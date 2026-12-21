@@ -86,6 +86,8 @@ This is data for the engine side. Nothing applies the parameters, and whether Un
 
 ## Unreal Engine (untested)
 
+A procedure for checking all of this by hand, with a generated sample and the numbers to compare, is in [Unreal Import Verification](UNREAL_VERIFICATION.md). It has not been run.
+
 Intended use with a shared skeleton and Leader Pose:
 
 1. Import one part FBX, normally the body, as a Skeletal Mesh and let it create the Skeleton asset.

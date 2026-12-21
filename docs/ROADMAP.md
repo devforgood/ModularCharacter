@@ -77,7 +77,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Validate shared Skeleton + Leader Pose first.
 - [ ] Use Copy Pose only for independent animation/physics requirements.
 - [ ] Evaluate Skeletal Mesh Merge as a later optimization.
-- [ ] Add UE import/animation smoke-test project.
+- [~] Add UE import/animation smoke-test project. A manual procedure, a sample builder (`tools/build_unreal_sample.py`) and expected numbers exist ([Unreal Import Verification](UNREAL_VERIFICATION.md)); it has not been run and there is no Unreal project in the repository.
 - [ ] Prototype Unreal Mutable as an optional assembly/customization backend and compare it with the separate-mesh path ([proposal](UNREAL_MUTABLE.md)); not a dependency until its acceptance criteria pass.
 
 ## Phase 8 — Cross-skeleton expansion
