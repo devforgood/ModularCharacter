@@ -24,7 +24,11 @@ import bpy
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from modularcharacter.adapters.blender.scene import load_source, rounded  # noqa: E402
+from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    export_glb,
+    load_source,
+    rounded,
+)
 from modularcharacter.core.extraction.parts import make_part_id  # noqa: E402
 from modularcharacter.core.extraction.split import (  # noqa: E402
     polygons_by_material,
@@ -129,9 +133,7 @@ def export_part(obj, path: Path, export_format: str) -> None:
     view_layer.objects.active = obj
     # Animation belongs to the source asset, not to an individual part.
     if export_format == "glb":
-        bpy.ops.export_scene.gltf(
-            filepath=str(path), export_format="GLB", use_selection=True, export_animations=False
-        )
+        export_glb(path, use_selection=True)
     elif export_format == "fbx":
         bpy.ops.export_scene.fbx(
             filepath=str(path), use_selection=True, bake_anim=False, add_leaf_bones=False

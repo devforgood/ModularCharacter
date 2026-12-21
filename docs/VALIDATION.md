@@ -1,0 +1,59 @@
+# Validation
+
+`validate` opens an assembled character, measures it, poses it, and records a verdict for each check in the assembly plan. It changes nothing in the assembled file.
+
+```powershell
+python -m modularcharacter validate data\output\assemblies\assembly-<id>\assembly-plan.json
+```
+
+Exit codes: `0` every check passed and the plan is now `validated`; `1` a check needs review or failed, and the plan stays `assembled`; `2` bad input (no such plan, plan not assembled, assembled file missing or changed).
+
+Measuring is done in Blender by `scripts/blender_validate.py`. Judging the numbers is done in `src/modularcharacter/core/validation/assembly.py`, which has no Blender dependency.
+
+## Checks
+
+A check **fails** when the file is not what the plan says, or would not work as a character. It **needs review** when the file is sound but a person should look.
+
+| Check | Passes when | Otherwise |
+|---|---|---|
+| `structure` | One armature with the target skeleton's fingerprints; exactly the planned parts as meshes, each deformed by that armature and non-empty; no other objects | `failed` |
+| `weight_integrity` | Every vertex has weight on the skeleton, and each vertex's weights add up to 1 within `weight_sum_tolerance` | `failed` for unweighted vertices; `needs_review` for sums off 1 |
+| `materials` | Every face has a material; every image texture is packed or on disk | `needs_review` for a face without material; `failed` for a missing texture |
+| `pose_deformation` | See below | `failed` or `needs_review` |
+| `intersections` | No face of one part crosses a face of another | `needs_review` |
+| `seams` | No part has open boundary edges (after welding by position) | `needs_review` |
+
+Three results from assembly are carried along and count too: `shared_skeleton`, `categories` and `pose_profiles` ([Assembly](ASSEMBLY.md)). A plan is `validated` only when all nine are `passed`. A plan assembled through the experimental pose override has `pose_profiles: not_run` and can never be validated.
+
+### Pose deformation
+
+Two tests, on the assembled file as imported:
+
+1. **Follow.** Every root bone is shifted by the same offset. A vertex that is fully and correctly weighted moves by exactly that offset. A vertex that lags by more than `follow_tolerance` fails the check: it is not bound, or its weights do not add up.
+2. **Bend.** Each deform bone that carries weight is turned by `bend_degrees` (30°) about its own X axis, one at a time. If an edge of any mesh changes length by more than a factor of `max_pose_edge_stretch` (4), the check needs review and names the bone and the mesh. Non-finite vertex positions fail it.
+
+The check is `not_run` when the structure check failed.
+
+### Intersections
+
+Each pair of parts is tested with a bounding-volume tree for crossing faces, at rest. A part lying entirely inside another, such as a body under a looser garment, does not cross it and passes. Clothing that cuts through a body does not.
+
+## What the plan records
+
+`validation` gains a result for each check, `findings` (the sentences behind every result that is not `passed`), `limits` (the settings used), `result` (`passed`, `needs_review` or `failed`), and `measurements` with the raw numbers: per mesh the weight, boundary and material figures, the follow error of each mesh, the worst edge stretch with its bone and mesh, and the crossing face pairs of each pair of parts.
+
+Assembling a plan again discards its validation.
+
+## Configuration
+
+The `validation` section of the configuration file sets `weight_sum_tolerance`, `follow_tolerance`, `bend_degrees` and `max_pose_edge_stretch`.
+
+## Limits
+
+- **The limits are not calibrated.** In particular the bend test's stretch limit is a guess; a real character may trip it at a legitimately tight joint or pass with a visibly broken one.
+- **Bending tests one bone at a time, about one axis, by one angle.** It does not pose a walk, a crouch or a raised arm, and does not look for self-intersection or volume loss.
+- **Intersections are tested at rest only**, between parts, not within a part.
+- **`seams` counts open edges.** It does not measure whether the edge of one part meets the edge of its neighbour.
+- **The check reads the file through Blender's importer.** Unreal's import of the same file is not tested.
+- **The bend test's cost grows with bones times vertices.** It has not been timed on a production character.
+- Tested on generated fixtures and Blender 4.5.18 only.

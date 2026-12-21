@@ -36,7 +36,7 @@ The public repository has no selected license. Decide before accepting external 
 
 ### KI-16 — The compatibility gate accepts nothing by default; assembly does no fitting
 The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans and the assembler ([Assembly](ASSEMBLY.md)) builds them.
-- The assembler places parts where they were authored. It does not fit a part to another body and does not check seams, intersections or deformation, so `assembled` does not mean the result looks right.
+- The assembler places parts where they were authored and does not fit a part to another body. [Validation](VALIDATION.md) reports parts that cut into each other, open edges and bones that tear a mesh, with uncalibrated limits; it does not repair anything, pose more than one bone at a time, or test the file in Unreal.
 - Materials with the same name from different assets are kept separately, not merged.
 - The default policy accepts only parts of assets whose pose profile passed, which today means fully rigged humanoids already in A-pose (KI-18). `--allow-unknown-pose` is an experimental override for development; its plans are marked and are not production results.
 - Unrigged and rigidly attached parts are always rejected; anchors for them are not defined.
@@ -59,6 +59,7 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 
 ### KI-19 — Baseline extraction only separates what the asset already separates
 - A single-material mesh containing several things (a body with painted-on clothes, a head joined to a torso) stays one part until Phase 3 segmentation.
+- GLB part and assembly files are written with every bone influence. Until this was fixed the exporter's default kept only the four strongest weights per vertex, silently changing the skinning of any vertex with more. FBX and `.blend` output never had the limit. A consumer that supports only four influences will reduce them itself.
 - Boundary edges opened by a material split are counted (`geometry.cut_boundary_edge_count`) but not closed.
 - A material split drops loose vertices and edges, and does not verify that custom normals and shape-key shapes match the source.
 - The only loss check that runs on every extraction is the polygon count. Part files are re-imported and compared in the test suite, not in the pipeline.

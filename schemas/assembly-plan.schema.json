@@ -145,7 +145,7 @@
         "validated",
         "failed"
       ],
-      "description": "planned: every listed part was accepted. rejected: at least one part was not, or no parts were given. assembled: `modularcharacter assemble` wrote the output. failed: assembly was attempted and `error` says why; no output is kept. validated is reserved for the validation stage."
+      "description": "planned: every listed part was accepted. rejected: at least one part was not, or no parts were given. assembled: `modularcharacter assemble` wrote the output. validated: `modularcharacter validate` ran and every check passed. failed: assembly was attempted and `error` says why; no output is kept."
     },
     "validation": {
       "type": [
@@ -223,6 +223,45 @@
             "failed",
             "not_applicable"
           ]
+        },
+        "structure": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "materials": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "result": {
+          "description": "Set by validate: passed only when every check passed.",
+          "type": "string",
+          "enum": [
+            "passed",
+            "needs_review",
+            "failed"
+          ]
+        },
+        "findings": {
+          "description": "Check name to the sentences that explain a result other than passed.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -327,7 +366,10 @@
       "if": {
         "properties": {
           "status": {
-            "const": "assembled"
+            "enum": [
+              "assembled",
+              "validated"
+            ]
           }
         }
       },
@@ -359,6 +401,29 @@
         "required": [
           "error"
         ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "validated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "validation": {
+            "required": [
+              "result"
+            ],
+            "properties": {
+              "result": {
+                "const": "passed"
+              }
+            }
+          }
+        }
       }
     }
   ]

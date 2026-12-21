@@ -72,3 +72,14 @@ compatibility:
 assembly:
   # File format of the assembled character: glb, fbx or blend.
   export_format: glb
+
+validation:
+  # Limits for `validate`. Not calibrated on real characters.
+  # A vertex's weights may miss a sum of 1 by this much.
+  weight_sum_tolerance: 1.0e-3
+  # When the skeleton is moved, a vertex may lag it by this many scene units.
+  follow_tolerance: 1.0e-4
+  # Each bone is turned by this angle; an edge that changes length by more than
+  # max_pose_edge_stretch marks the assembly for review.
+  bend_degrees: 30.0
+  max_pose_edge_stretch: 4.0

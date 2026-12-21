@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
+    export_glb,
     import_asset,
     reset_to_empty_scene,
     world_matrix,
@@ -78,7 +79,7 @@ def rebind(mesh, own_armature, shared) -> None:
 
 def export(path: Path, export_format: str) -> None:
     if export_format == "glb":
-        bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_animations=False)
+        export_glb(path)
     elif export_format == "fbx":
         bpy.ops.export_scene.fbx(filepath=str(path), bake_anim=False, add_leaf_bones=False)
     else:

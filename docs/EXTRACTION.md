@@ -137,6 +137,7 @@ The manifest stores the settings each run used. Machine-specific paths (the Blen
 - A mesh that joins several things under one material, such as a body and its clothes in a single skin, is extracted as one part.
 - Splitting by material is not semantic segmentation. It follows material assignments and knows nothing about faces, hair or clothing; two materials on one garment become two parts.
 - Cut edges from a material split are reported, not closed or capped.
+- GLB parts keep every bone influence of a vertex, not only the four strongest. A consumer limited to four will drop the rest itself.
 - A material split keeps faces. Loose vertices and edges that belong to no face are dropped, and the polygon count check does not see them.
 - Re-importing the parts is tested for polygon counts, UV layers, material assignment, bounds, open edges, skin groups and shape keys. Custom split normals and shape-key shapes after a material split are not compared with the source.
 - Parts that share an armature each carry their own copy of it.

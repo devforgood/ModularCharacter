@@ -48,6 +48,7 @@ from modularcharacter.core.pose.profile import (
 )
 from modularcharacter.core.rigging.fingerprint import FINGERPRINT_VERSION, profiles_from_report
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
+from modularcharacter.core.validation.assembly import evaluate_assembly
 
 MANIFEST_SCHEMA_VERSION = "1.1"
 REPORT_SCHEMA_VERSION = "1.3"
@@ -599,7 +600,7 @@ def assemble(
     result = read_json(plan_path)
     if not isinstance(result, dict) or "assembly_id" not in result:
         raise UsageError(f"Not an assembly plan: {plan_path}")
-    if result.get("status") not in ("planned", "assembled", "failed"):
+    if result.get("status") not in ("planned", "assembled", "validated", "failed"):
         raise UsageError(
             f"Plan {result['assembly_id']} is {result.get('status')}; only a planned "
             "assembly can be assembled."
@@ -678,6 +679,79 @@ def assemble(
     return result, output
 
 
+def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
+    """Measure an assembled character in Blender and record the verdicts in its plan.
+
+    The plan becomes "validated" only when every check passed. Otherwise it
+    stays "assembled" and the plan says which checks need review or failed.
+    """
+    plan_path = plan_path.expanduser().resolve()
+    if not plan_path.is_file():
+        raise UsageError(f"Plan not found: {plan_path}")
+    result = read_json(plan_path)
+    if not isinstance(result, dict) or result.get("status") not in ("assembled", "validated"):
+        raise UsageError(f"Only an assembled plan can be validated: {plan_path}")
+    output = plan_path.parent / result["output"]["path"]
+    if not output.is_file():
+        raise UsageError(f"Assembled file not found: {output}")
+    if sha256_file(output) != result["output"]["sha256"]:
+        raise UsageError(f"Assembled file changed since it was assembled: {output}")
+    blender = find_blender(config.blender.executable)
+
+    limits = config.validation.model_dump()
+    result_path = plan_path.parent / ".validation-result.json"
+    script_args = ["--result", str(result_path), "--bend-degrees", repr(limits["bend_degrees"]),
+                   "--weld-tolerance", repr(config.inspection.weld_tolerance)]
+    is_blend = output.suffix.lower() == ".blend"
+    try:
+        run_blender_script(
+            blender, script_path("blender_validate.py"),
+            script_args if is_blend else ["--input", str(output), *script_args],
+            startup_file=output if is_blend else None,
+            timeout_seconds=config.blender.timeout_seconds,
+        )
+        measured = read_json(result_path)
+    finally:
+        result_path.unlink(missing_ok=True)
+    if sha256_file(output) != result["output"]["sha256"]:
+        raise BlenderRunError(f"The assembled file changed while it was validated: {output}")
+
+    verdict = evaluate_assembly(
+        measured,
+        expected_parts=[entry["part_id"] for entry in result["parts"]],
+        target_fingerprints=(result.get("target_skeleton_fingerprint"),
+                             result.get("target_bind_pose_fingerprint")),
+        limits=limits,
+    )
+    kept = {key: result["validation"][key] for key in
+            ("shared_skeleton", "categories", "category_findings", "pose_profiles")
+            if key in result.get("validation", {})}
+    # Checks made at assembly time count too: a plan is validated only if all passed.
+    earlier = [kept.get(key, "not_run") for key in ("shared_skeleton", "categories",
+                                                    "pose_profiles")]
+    all_passed = verdict["overall"] == "passed" and all(value == "passed" for value in earlier)
+    result["validation"] = {
+        **kept,
+        **verdict["results"],
+        "findings": verdict["findings"],
+        "limits": verdict["limits"],
+        "result": "passed" if all_passed else (
+            "failed" if verdict["overall"] == "failed" else "needs_review"),
+        "validated_at": now(),
+        "blender_version": measured["blender"]["version"],
+        "bones_tested": (measured.get("pose") or {}).get("bones_tested", 0),
+        "measurements": {
+            "meshes": measured["meshes"],
+            "pose": measured.get("pose"),
+            "intersections": measured.get("intersections", []),
+        },
+    }
+    result["status"] = "validated" if all_passed else "assembled"
+    result["tool"] = {"name": "modularcharacter", "version": __version__}
+    write_json(plan_path, result)
+    return result
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="modularcharacter", description="Character part extraction pipeline."
@@ -726,6 +800,14 @@ def build_parser() -> argparse.ArgumentParser:
     assembler.add_argument("--blender", type=Path, help="override blender.executable")
     assembler.add_argument("--format", choices=["glb", "fbx", "blend"],
                            help="override assembly.export_format")
+
+    validator = commands.add_parser(
+        "validate", help="check an assembled character and record the results in its plan"
+    )
+    validator.add_argument("plan", type=Path, help="assembly-plan.json of an assembled plan")
+    validator.add_argument("--config", type=Path, help="YAML configuration file")
+    validator.add_argument("--output-root", type=Path, help="override output_root")
+    validator.add_argument("--blender", type=Path, help="override blender.executable")
     return parser
 
 
@@ -768,6 +850,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  review: {finding}")
             print(f"Output: {path}")
             return 0
+        if args.command == "validate":
+            result = validate(args.plan, config)
+            checks = result["validation"]
+            print(f"Assembly {result['assembly_id']}: validation {checks['result']}.")
+            for check, found in checks["findings"].items():
+                for finding in found:
+                    print(f"  {checks[check]} {check}: {finding}")
+            for check in ("categories", "pose_profiles"):
+                if checks.get(check) != "passed":
+                    print(f"  {checks.get(check, 'not_run')} {check}")
+            return 0 if result["status"] == "validated" else 1
         job = Job(args.input, config)
         source_job = job
         if args.command == "pose":

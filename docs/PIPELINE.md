@@ -64,5 +64,7 @@ Status: implemented for skinned parts on one skeleton as `modularcharacter assem
 ## Stage 10 — Validation
 Validate geometry, UV/material refs, transforms, skeleton/weights, representative-pose deformation, seams/intersections, and export round trip. Structural and deformation validation are both required.
 
+Status: implemented for assembled characters as `modularcharacter validate` ([Validation](VALIDATION.md)): structure against the plan, weight integrity, materials, a follow test and a per-bone bend test, intersections between parts at rest, and open edges. A plan becomes `validated` only when every check passed. Limits are uncalibrated; self-intersection, multi-bone poses, seam matching between parts and import into Unreal are not checked.
+
 ## Stage 11 — Export
 Export FBX for Unreal skeletal mesh workflows, GLB for interchange/review, and BLEND as editable intermediate. Include source part IDs, skeleton profile/version, bind-pose fingerprint, compatibility policy version, pose profile, and validation status. UE 5.9 import/animation tests are a separate acceptance gate.

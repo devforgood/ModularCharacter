@@ -56,14 +56,14 @@ The plan file is updated in place:
 | `weight_integrity` | `passed`: every vertex of every part has weight on the skeleton |
 | `categories` | `passed`, or `needs_review` with `category_findings` when there is no body, or more than one body, head or hair |
 | `pose_profiles` | `passed` when the plan required passed pose profiles; `not_run` for an experimental override plan |
-| `seams`, `intersections`, `pose_deformation` | `not_run`: not implemented |
+| `seams`, `intersections`, `pose_deformation` | `not_run` until [`validate`](VALIDATION.md) is run on the plan |
 
 Category findings do not stop the assembly. A character without hair or with layered bodies can be intended.
 
 ## Limits
 
 - **No fitting.** Parts are placed where they were authored. A shirt from one character is not adjusted to another character's body; if the bodies differ in shape, the meshes intersect or leave gaps, and nothing reports it.
-- **No seam, intersection or deformation checks.** `assembled` means the file was built, not that it looks right.
+- **`assembled` means the file was built, not that it looks right.** Run [`validate`](VALIDATION.md) for structure, weight, pose and intersection checks.
 - **Skinned parts only.** Unrigged and bone-parented parts never pass the gate.
 - **Materials are not merged.** Two parts with a material of the same name keep both; Blender renames the second (`Skin.001`).
 - **Under the default policy only parts of assets with a passed pose profile reach this stage**: fully rigged humanoids already in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)). A plan made with the experimental `--allow-unknown-pose` override can also be assembled; the run prints `EXPERIMENTAL`, records `validation.pose_profiles: not_run`, and is a diagnostic result, not a production assembly.

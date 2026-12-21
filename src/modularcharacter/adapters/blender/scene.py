@@ -39,6 +39,22 @@ def import_asset(path: Path) -> None:
         raise ValueError("Unsupported input: " + ext)
 
 
+def export_glb(path: Path, *, use_selection: bool = False) -> None:
+    """Write the scene, or the selection, as GLB without animation.
+
+    By default the exporter keeps only the four strongest bone weights of each
+    vertex and drops the rest. Parts must keep the weights they had, so all
+    influences are exported where the option exists.
+    """
+    options = {}
+    if "export_all_influences" in bpy.ops.export_scene.gltf.get_rna_type().properties:
+        options["export_all_influences"] = True
+    bpy.ops.export_scene.gltf(
+        filepath=str(path), export_format="GLB", use_selection=use_selection,
+        export_animations=False, **options,
+    )
+
+
 def load_source(source: Path | None) -> None:
     """Reset and import `source`; with None, keep the scene Blender already opened."""
     if source is None:

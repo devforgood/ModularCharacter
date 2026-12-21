@@ -1,0 +1,139 @@
+"""`modularcharacter validate` against a real Blender."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from modularcharacter.cli import main
+
+pytestmark = pytest.mark.blender
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+RULES = "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def schema_errors(plan: dict) -> list[str]:
+    schema = read(SCHEMAS / "assembly-plan.schema.json")
+    return [error.message for error in Draft202012Validator(schema).iter_errors(plan)]
+
+
+class Setup:
+    def __init__(self, root: Path, blender: str, assets: Path) -> None:
+        self.root, self.blender = root, blender
+        self.config = root / "pipeline.yaml"
+        self.config.write_text(RULES, encoding="utf-8")
+        self.workspaces = {}
+        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_shifted"):
+            source = assets / f"{name}.fbx"
+            assert main(["extract", str(source), "--output-root", str(root),
+                         "--blender", blender, "--config", str(self.config)]) == 0
+            asset_id = "asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+            self.workspaces[name] = root / asset_id
+
+    def assembled(self, label: str, *names: str, export_format: str = "glb") -> Path:
+        plan_path = self.root / "plans" / label / "assembly-plan.json"
+        assert main(["plan", *(str(self.workspaces[name]) for name in names),
+                     "--target", str(self.workspaces[names[0]]),
+                     "--output", str(plan_path)]) == 0
+        assert main(["assemble", str(plan_path), "--output-root", str(self.root),
+                     "--blender", self.blender, "--format", export_format]) == 0
+        return plan_path
+
+    def validate(self, plan_path: Path) -> tuple[int, dict]:
+        code = main(["validate", str(plan_path), "--blender", self.blender,
+                     "--config", str(self.config)])
+        plan = read(plan_path)
+        assert schema_errors(plan) == []
+        return code, plan
+
+
+@pytest.fixture(scope="module")
+def setup(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) -> Setup:
+    return Setup(tmp_path_factory.mktemp("validate"), blender, assets)
+
+
+def test_sound_assembly_is_validated(setup: Setup) -> None:
+    plan_path = setup.assembled("single", "humanoid_a")
+    before = hashlib.sha256((plan_path.parent / read(plan_path)["output"]["path"]).read_bytes())
+    code, plan = setup.validate(plan_path)
+    checks = plan["validation"]
+    assert code == 0 and plan["status"] == "validated" and checks["result"] == "passed"
+    for check in ("structure", "weight_integrity", "materials", "pose_deformation",
+                  "intersections", "seams", "shared_skeleton", "categories", "pose_profiles"):
+        assert checks[check] == "passed", check
+    assert checks["findings"] == {}
+    assert checks["bones_tested"] == 19
+    pose = checks["measurements"]["pose"]
+    assert pose["finite"] and max(pose["follow_error"].values()) <= 1e-4
+    assert 1.0 <= pose["max_edge_stretch"] <= 4.0
+    output = plan_path.parent / plan["output"]["path"]
+    assert hashlib.sha256(output.read_bytes()).hexdigest() == before.hexdigest()
+    assert sorted(path.name for path in plan_path.parent.iterdir()) == sorted(
+        ["assembly-plan.json", output.name])
+
+
+def test_duplicate_category_keeps_the_plan_from_being_validated(
+    setup: Setup, capsys: pytest.CaptureFixture
+) -> None:
+    plan_path = setup.assembled("two-bodies", "humanoid_a", "humanoid_a_outfit")
+    code, plan = setup.validate(plan_path)
+    assert code == 1 and plan["status"] == "assembled"
+    assert plan["validation"]["result"] == "needs_review"
+    assert plan["validation"]["categories"] == "needs_review"
+    assert plan["validation"]["intersections"] == "passed"  # one box lies inside the other
+    assert "needs_review categories" in capsys.readouterr().out
+
+
+def test_intersecting_parts_need_review(setup: Setup, capsys: pytest.CaptureFixture) -> None:
+    plan_path = setup.assembled("crossing", "humanoid_a", "humanoid_a_shifted")
+    code, plan = setup.validate(plan_path)
+    checks = plan["validation"]
+    assert code == 1 and plan["status"] == "assembled"
+    assert checks["intersections"] == "needs_review" and checks["structure"] == "passed"
+    assert checks["measurements"]["intersections"][0]["face_pairs"] > 0
+    assert "intersect in" in checks["findings"]["intersections"][0]
+    assert "needs_review intersections" in capsys.readouterr().out
+
+
+def test_revalidating_and_reassembling(setup: Setup) -> None:
+    plan_path = setup.assembled("again", "humanoid_a")
+    assert setup.validate(plan_path)[0] == 0
+    assert setup.validate(plan_path)[0] == 0  # a validated plan can be validated again
+    assert main(["assemble", str(plan_path), "--output-root", str(setup.root),
+                 "--blender", setup.blender]) == 0
+    again = read(plan_path)
+    assert again["status"] == "assembled" and "result" not in again["validation"]
+
+
+def test_changed_or_unassembled_input_is_refused(
+    setup: Setup, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    plan_path = setup.assembled("tampered", "humanoid_a")
+    output = plan_path.parent / read(plan_path)["output"]["path"]
+    output.write_bytes(output.read_bytes() + b"\0")
+    assert main(["validate", str(plan_path), "--blender", setup.blender]) == 2
+    assert "changed since it was assembled" in capsys.readouterr().err
+    assert read(plan_path)["status"] == "assembled"
+
+    planned = tmp_path / "assembly-plan.json"
+    assert main(["plan", str(setup.workspaces["humanoid_a"]),
+                 "--target", str(setup.workspaces["humanoid_a"]), "--output", str(planned)]) == 0
+    assert main(["validate", str(planned), "--blender", setup.blender]) == 2
+    assert "Only an assembled plan" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("export_format", ["fbx", "blend"])
+def test_other_output_formats(setup: Setup, export_format: str) -> None:
+    plan_path = setup.assembled(export_format, "humanoid_a", export_format=export_format)
+    code, plan = setup.validate(plan_path)
+    assert plan["validation"]["structure"] == "passed", plan["validation"]["findings"]
+    assert plan["validation"]["pose_deformation"] == "passed"
+    assert code == 0

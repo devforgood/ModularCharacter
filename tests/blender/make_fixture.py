@@ -16,7 +16,7 @@ extra non-deform bone, also saved as .blend), moved_bone (Tip shifted 0.1 in X),
 
 Humanoid rigs, FBX (humanoid_a also GLB): a spine, two arms and two legs with a box
 skinned to them, with arms 45 degrees down (humanoid_a, humanoid_a_outfit with a larger
-box, humanoid_a_plain without clavicles), horizontal (humanoid_t), 85 degrees down
+box, humanoid_a_shifted with the box moved sideways so that it cuts into the others, humanoid_a_plain without clavicles), horizontal (humanoid_t), 85 degrees down
 (humanoid_down) and one of each (humanoid_uneven). humanoid_t_sleeve adds a box skinned
 to the left upper arm, with a shape key, and an action on the rig.
 """
@@ -114,7 +114,8 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
-                   clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False) -> None:
+                   clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
+                   body_x: float = 0.0) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -159,7 +160,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     names = [b.name for b in armature.edit_bones]
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    bpy.ops.mesh.primitive_cube_add(size=body_size, location=(0.0, 0.0, 1.2))
+    bpy.ops.mesh.primitive_cube_add(size=body_size, location=(body_x, 0.0, 1.2))
     body = bpy.context.active_object
     body.name = "Body"
     material = bpy.data.materials.new("Skin")
@@ -218,6 +219,7 @@ def main() -> None:
     humanoids = {
         "humanoid_a": {"left_arm": 45.0},
         "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
+        "humanoid_a_shifted": {"left_arm": 45.0, "body_x": 0.1},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_down": {"left_arm": 85.0},

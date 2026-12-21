@@ -69,7 +69,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [~] Define attachment anchors and deterministic assembly order. Order is defined; the only anchor is the shared skeleton, so unskinned parts cannot be placed.
 - [~] Assemble head/hair/body/clothing from separate source assets (`modularcharacter assemble`, [Assembly](ASSEMBLY.md)). Works for skinned parts of separate assets on generated fixtures; not tried on real characters.
 - [x] Preserve separate meshes and shared skeleton binding.
-- [ ] Validate categories, transforms, seams, intersections, materials, and pose deformation.
+- [~] Validate categories, transforms, seams, intersections, materials, and pose deformation (`modularcharacter validate`, [Validation](VALIDATION.md)). Limits are uncalibrated; transforms, seam matching between parts and multi-bone poses are not checked.
 - [ ] Publish reproducible sample output and automated tests.
 
 ## Phase 7 — Unreal Engine 5.9

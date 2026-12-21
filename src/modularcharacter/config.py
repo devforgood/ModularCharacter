@@ -78,6 +78,15 @@ class AssemblyConfig(_Section):
     export_format: Literal["glb", "fbx", "blend"] = "glb"
 
 
+class ValidationConfig(_Section):
+    """Limits for `validate`. Uncalibrated."""
+
+    weight_sum_tolerance: float = Field(default=1e-3, ge=0)
+    follow_tolerance: float = Field(default=1e-4, ge=0)
+    bend_degrees: float = Field(default=30.0, gt=0, le=180)
+    max_pose_edge_stretch: float = Field(default=4.0, ge=1)
+
+
 class PipelineConfig(_Section):
     output_root: Path = Path("data/output")
     blender: BlenderConfig = Field(default_factory=BlenderConfig)
@@ -86,6 +95,7 @@ class PipelineConfig(_Section):
     pose: PoseConfig = Field(default_factory=PoseConfig)
     compatibility: CompatibilityConfig = Field(default_factory=CompatibilityConfig)
     assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
+    validation: ValidationConfig = Field(default_factory=ValidationConfig)
 
 
 def parse_config(data: object) -> PipelineConfig:
