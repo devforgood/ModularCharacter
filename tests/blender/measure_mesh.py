@@ -69,7 +69,7 @@ def mesh_attributes(objects: list) -> dict:
                 and item.weight > 0
             )
             if influences:
-                weighted_vertices.append((
+                weighted_vertices.add((
                     quantized(world @ vertex.co),
                     tuple(influences),
                 ))
