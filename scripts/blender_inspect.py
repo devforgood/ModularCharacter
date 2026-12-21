@@ -30,6 +30,24 @@ def sha256_file(path: Path) -> str:
             digest.update(chunk)
     return digest.hexdigest()
 
+def reset_to_empty_scene():
+    """Discard the startup scene so its objects cannot leak into the report.
+
+    Background mode loads the user's startup file, which by default contains a
+    cube, a camera, a light and a material. Factory settings are used instead
+    of the user's home file so the result does not depend on local preferences.
+    """
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+def used_material_count(objects) -> int:
+    """Count distinct materials assigned to the given objects' material slots."""
+    return len({
+        slot.material.as_pointer()
+        for obj in objects
+        for slot in obj.material_slots
+        if slot.material is not None
+    })
+
 def import_asset(path: Path):
     ext = path.suffix.lower()
     if ext == ".fbx":
@@ -156,6 +174,7 @@ def main():
             raise SystemExit("Input file not found: " + str(source))
         if source.suffix.lower() not in SUPPORTED:
             raise SystemExit("Unsupported input format: " + source.suffix)
+        reset_to_empty_scene()
         import_asset(source)
     scene_objects = list(bpy.context.scene.objects)
     meshes = [o for o in scene_objects if o.type == "MESH"]
@@ -189,7 +208,7 @@ def main():
             "object_count": len(scene_objects),
             "mesh_count": len(meshes),
             "armature_count": len(armatures),
-            "material_count": len(bpy.data.materials),
+            "material_count": used_material_count(scene_objects),
         },
         "objects": [inspect_object(o) for o in scene_objects],
         "warnings": sorted(set(warnings)),

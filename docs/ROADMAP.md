@@ -14,7 +14,7 @@ Defects and documentation gaps found in review are tracked in [Known Issues](KNO
 
 ## Phase 1 — Asset inspection
 - [~] Define supported Blender version and runtime matrix. The quickstart states Blender 4.x, but no version has been pinned or tested in CI.
-- [~] Build headless import harness for FBX, OBJ, and GLB. `scripts/blender_inspect.py` imports all three, but it does not clear Blender's startup scene first (KI-1).
+- [~] Build headless import harness for FBX, OBJ, and GLB. `scripts/blender_inspect.py` imports all three into an empty scene; this has not been verified in Blender or covered by a test yet (KI-1, KI-7).
 - [~] Generate JSON inspection reports. Reports are written, but their structure does not match `schemas/character.schema.json` and has no schema of its own (KI-2).
 - [~] Detect mesh islands, materials, UVs, armatures, vertex groups, and transforms. Implemented; rotation is unreliable for glTF imports (KI-3), and several fields listed in [Pipeline Stage 1](PIPELINE.md#stage-1--inspection) are not collected yet (KI-4).
 - [ ] Add representative test fixtures with clear redistribution rights.

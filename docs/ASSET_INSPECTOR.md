@@ -16,6 +16,8 @@ blender --background --python scripts/blender_inspect.py -- --input "D:\Assets\c
 
 Supported imported formats: `.fbx`, `.obj`, `.glb`, `.gltf`.
 
+With `--input`, the script first resets Blender to an empty factory-settings scene, so the report contains only what the file imports. Your startup file and preferences are not used, and a `.blend` passed on the same command line is discarded.
+
 For a Blender project, pass it as Blender's startup file:
 
 ```powershell
@@ -27,7 +29,7 @@ Write reports under `data\output\`, which git ignores. Other paths under `data\`
 ## Report contents
 
 - Source filename, format and SHA-256 for imported source files.
-- Blender version and scene object, mesh, armature and material counts.
+- Blender version and scene object, mesh, armature and material counts. The material count covers materials assigned to scene objects only.
 - Per-object hierarchy, transforms, dimensions and world-space bounds.
 - Mesh vertex/edge/polygon counts and connected polygon-island count.
 - UV layers, color attributes, vertex groups and armature modifiers.
@@ -43,7 +45,6 @@ Top-level report keys: `schema_version`, `generated_at`, `source`, `blender`, `s
 
 Defects, with details and suggested fixes in [Known Issues](KNOWN_ISSUES.md):
 
-- With `--input`, objects from Blender's startup scene (by default a cube, a camera and a light) are included in the report and its counts (KI-1). Until this is fixed, ignore those entries or configure an empty startup file.
 - `rotation_euler` is not meaningful for objects that use quaternion rotation, which is what Blender's glTF importer produces (KI-3).
 - Texture references, image dimensions, shape keys, animation actions and axis conventions are not reported (KI-4).
 - `source.path` is an absolute local path (KI-5).
@@ -60,7 +61,7 @@ By design:
 ## First validation checklist
 
 1. Run against one representative rigged FBX.
-2. Confirm mesh and armature counts against Blender's Outliner, allowing for startup-scene objects (KI-1).
+2. Confirm mesh and armature counts against Blender's Outliner, and that no startup-scene objects (`Cube`, `Camera`, `Light`) appear in the report (KI-1).
 3. Check UV, material and vertex-group data for each mesh.
 4. Review warnings and the JSON report.
 5. Keep the source file unchanged and retain its SHA-256 with the report.

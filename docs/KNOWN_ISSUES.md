@@ -2,15 +2,17 @@
 
 Defects, inconsistencies, and open decisions found by reviewing the repository on 2026-12-21. Each entry states what is wrong, why it matters, and the suggested fix. Remove an entry when the fix is merged.
 
-Blender was not available where this review was done, so the Blender-behavior entries (KI-1, KI-3) come from reading the code and are not yet reproduced. Reproduce them before and after fixing.
+Blender was not available where this review was done, so the Blender-behavior entries (KI-1, KI-3) come from reading the code and are not yet reproduced. Reproduce KI-3 before and after fixing it; KI-1 has a fix that still needs to be confirmed in Blender.
 
 ## Inspector defects
 
-### KI-1 — Startup scene objects leak into the report
+### KI-1 — Startup scene objects leak into the report (fix applied, not yet verified)
 
-`scripts/blender_inspect.py` imports the asset into whatever scene Blender starts with. With `blender --background --python ...` that is the default startup scene, which normally contains a cube, a camera, a light, and a default material. The report then counts and lists these as if they belonged to the asset: `object_count`, `mesh_count`, and `material_count` are inflated, and the "No mesh objects were found" warning can never fire.
+`scripts/blender_inspect.py` used to import the asset into whatever scene Blender started with. With `blender --background --python ...` that is the default startup scene, which normally contains a cube, a camera, a light, and a default material. The report counted and listed these as if they belonged to the asset.
 
-Suggested fix: when `--input` is given, reset to an empty scene before importing (`bpy.ops.wm.read_factory_settings(use_empty=True)`). Count only materials used by scene objects instead of every entry in `bpy.data.materials`.
+Fix: when `--input` is given, the script now resets Blender to an empty factory-settings scene before importing, and `material_count` counts only materials assigned to scene objects instead of every entry in `bpy.data.materials`.
+
+Remaining work: the fix has not been run in Blender. Inspect a file with a known object count, confirm the report lists no `Cube`, `Camera`, or `Light`, and confirm FBX and glTF import still work after the factory reset. Then remove this entry.
 
 ### KI-2 — The report does not match any schema
 
