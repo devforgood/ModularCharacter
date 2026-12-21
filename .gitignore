@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.env
+.env.*
+
+# Blender
+*.blend1
+*.blend2
+*.blend@
+.blend-cache/
+
+# Generated assets and large local data
+/data/input/*
+/data/processed/*
+/data/output/*
+!/data/input/.gitkeep
+!/data/processed/.gitkeep
+!/data/output/.gitkeep
+/models/*
+!/models/.gitkeep
+*.fbx
+*.obj
+*.glb
+*.gltf
+*.blend
+*.abc
+*.usd
+*.usdz
+*.exr
+*.tif
+*.tiff
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
