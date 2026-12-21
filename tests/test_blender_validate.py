@@ -79,9 +79,9 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     assert checks["bones_tested"] == 19
     pose = checks["measurements"]["pose"]
     assert pose["finite"] and max(pose["follow_error"].values()) <= 1e-4
-    assert 1.0 <= pose["max_edge_stretch"] <= 4.0
-    assert pose["edge_changes"]["edge_count"] >= 12 and pose["edge_changes"]["limit"] == 4.0
-    assert pose["edge_changes"]["over_limit_count"] == 0
+    assert pose["torn_poses"] == [] and pose["tears"]["torn"] is False
+    assert pose["skeleton_size"] == pytest.approx(1.5, abs=0.01)
+    assert pose["edge_changes"]["edge_count"] >= 12 and pose["edge_changes"]["limit"] == 1.5
     assert pose["edge_changes"]["max"] == pytest.approx(pose["max_edge_stretch"], abs=1e-5)
     assert pose["surface_area_ratio"] > 0 and pose["volume_ratio"] > 0
     [part] = plan["assembly"]["parts"]
@@ -159,7 +159,8 @@ def test_a_bend_over_the_limit_leaves_a_file_to_look_at(
 ) -> None:
     plan_path = setup.assembled("review", "humanoid_a")
     tight = tmp_path / "tight.yaml"
-    tight.write_text(RULES + "validation:\n  max_pose_edge_stretch: 1.0001\n", encoding="utf-8")
+    tight.write_text(RULES + "validation:\n  max_pose_edge_stretch: 1.0001\n"
+                     "deformation: {max_length_change: 0.00001}\n", encoding="utf-8")
     assert main(["validate", str(plan_path), "--blender", blender, "--config", str(tight)]) == 1
     plan = read(plan_path)
     assert schema_errors(plan) == []

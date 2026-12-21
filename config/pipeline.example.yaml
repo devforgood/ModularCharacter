@@ -59,7 +59,7 @@ pose:
   # A-pose, to target_arm_angle and continue with the converted copy. The source file is not changed.
   convert: true
   target_arm_angle: 45.0
-  # A conversion that changes an edge's length by more than this factor needs review.
+  # Edges whose length changes by more than this factor are judged by `deformation`.
   max_edge_stretch: 1.5
   # On: before the arms turn, take arm and leg weights off parts of the converted
   # copy that are nowhere near the limb, such as the sides of an automatically
@@ -86,10 +86,21 @@ validation:
   weight_sum_tolerance: 1.0e-3
   # When the skeleton is moved, a vertex may lag it by this many scene units.
   follow_tolerance: 1.0e-4
-  # Each bone is turned by this angle; an edge that changes length by more than
-  # max_pose_edge_stretch marks the assembly for review.
+  # Each bone is turned by this angle. Edges whose length changes by more than
+  # max_pose_edge_stretch are judged by `deformation`.
   bend_degrees: 30.0
-  max_pose_edge_stretch: 4.0
+  max_pose_edge_stretch: 1.5
+
+deformation:
+  # When a stretched edge is damage and not a fold at the joint that turned, in pose
+  # conversion and in validation. Fractions of the skeleton's height; set on real
+  # characters, see docs/REAL_CHARACTER_RESULTS.md.
+  max_length_change: 0.03
+  # Farther than this from the joint, less is allowed: a smaller change of length,
+  # and only this share of a mesh's edges.
+  far_distance: 0.25
+  max_far_length_change: 0.0075
+  max_far_fraction: 0.005
 
 export:
   # Export only plans that `validate` marked validated. Keep this on; turning it

@@ -216,7 +216,8 @@ def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
     assert run.profile["parameters"]["review_file"] is None
     assert not (run.source / "review").exists()
 
-    tight = Run(tmp_path, blender, assets, "pose: {max_edge_stretch: 1.0001}\n")
+    tight = Run(tmp_path, blender, assets, "pose: {max_edge_stretch: 1.0001}\n"
+                "deformation: {max_length_change: 0.00001}\n")
     assert tight.profile["status"] == "needs_review"
     assert tight.profile["parameters"]["review_file"] == "review/pose_conversion.blend"
     review = tight.source / "review" / "pose_conversion.blend"
@@ -227,7 +228,7 @@ def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
     assert str(review) in capsys.readouterr().out
     # The body bent and is in the file; the sleeve turned rigidly and is not.
     over = {mesh["name"] for mesh in tight.profile["parameters"]["meshes"]
-            if mesh["max_edge_stretch"] > 1.0001}
+            if mesh["tears"]["torn"]}
     assert over == {"Body"}
 
 

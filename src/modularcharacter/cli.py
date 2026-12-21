@@ -332,6 +332,7 @@ class Job:
         write_json(job_path, {
             "armature": profile["parameters"]["source_armature_name"],
             "edge_stretch_limit": settings.max_edge_stretch,
+            "tear_limits": self.config.deformation.model_dump(),
             "limbs": limbs_of(profile["parameters"], profile["joint_landmarks"]),
             "repair_stray_weights": settings.repair_stray_weights,
             "rotations": [
@@ -379,6 +380,7 @@ class Job:
             conversion=conversion,
             target_arm_angle=settings.target_arm_angle,
             max_edge_stretch=settings.max_edge_stretch,
+            tear_limits=self.config.deformation.model_dump(),
             accept_converted=settings.accept_converted,
         )
         reviewed = bool(conversion.get("review_file")) and review_file.is_file()
@@ -867,7 +869,8 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         raise UsageError(f"Assembled file changed since it was assembled: {output}")
     blender = find_blender(config.blender.executable)
 
-    limits = config.validation.model_dump()
+    tear_limits = config.deformation.model_dump()
+    limits = {**config.validation.model_dump(), **tear_limits}
     result_path = plan_path.parent / ".validation-result.json"
     review_dir = plan_path.parent / REVIEW_DIR
     shutil.rmtree(review_dir, ignore_errors=True)  # an earlier run's files are not this one's
@@ -875,6 +878,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     script_args = ["--result", str(result_path), "--bend-degrees", repr(limits["bend_degrees"]),
                    "--review-file", str(review_file),
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
+                   "--tear-limits", json.dumps(tear_limits),
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
     is_blend = output.suffix.lower() == ".blend"
     try:
@@ -916,7 +920,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         "review_files": [
             {"file": f"{REVIEW_DIR}/{review_file.name}", "sha256": sha256_file(review_file),
              "check": "pose_deformation",
-             "description": "The mesh with the worst edge, in the pose that produced it, "
+             "description": "The mesh that tears most, in the pose that tears it, "
                             "coloured by edge change (attribute edge_change)."}
         ] if review_file.is_file() else [],
         "limits": verdict["limits"],

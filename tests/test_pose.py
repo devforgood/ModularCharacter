@@ -16,6 +16,7 @@ from modularcharacter.core.pose.profile import (
     rig_class_from_report,
 )
 from modularcharacter.core.rigging.fingerprint import build_skeleton_profile
+from modularcharacter.core.validation.deformation import summarize_edge_changes
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
@@ -357,7 +358,14 @@ def test_conversion_that_misses_the_target_is_not_labelled_a_pose() -> None:
 
 
 def test_distortion_and_lost_attributes_need_review_even_when_accepted() -> None:
-    stretched = converted(max_edge_stretch=2.4)
+    folded = converted(max_edge_stretch=30.0)  # a short edge in the armpit
+    assert folded["status"] == "passed" and folded["validation"]["distortion"] == "passed"
+    tears = {"torn": True, "largest_change": 0.14, "long_changes": 3, "far_changes": 0,
+             "far_edges": 0, "far_fraction": 0.0}
+    stretched = converted(max_edge_stretch=2.4, meshes=[{
+        "name": "Cape", "tears": tears,
+        "edge_changes": summarize_edge_changes([1.0], [2.4], limit=1.5)}])
+    assert "Cape is torn: 3 edges" in stretched["validation"]["reasons"][0]
     assert stretched["status"] == "needs_review"
     assert stretched["validation"]["distortion"] == "needs_review"
     lossy = conversion()["preservation"] | {"weights": "changed", "uvs": "changed"}

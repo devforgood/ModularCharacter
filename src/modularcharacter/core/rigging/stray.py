@@ -15,7 +15,9 @@ from typing import Any
 STRAY_ALGORITHM_VERSION = "stray-weights-v1"
 _MIN_WEIGHT = 0.01     # share of a vertex's weight below which a limb does not count
 _RIGID_WEIGHT = 0.99   # a patch that follows the limb alone is a separate object on it
-_MIN_REMAINDER = 0.05  # less weight than this on other bones says nothing to build on
+# With less than this share on other bones, those are no better guide than the limb was:
+# scaling them up made a trace of head weight the only weight of a cape's corner.
+_MIN_REMAINDER = 0.5
 # How far from a limb a patch must stay to count as stray, relative to the upper arm
 # or the thigh. Set on five rigs: the cape this was written for lies at 1.74 and 0.54
 # or more. Patches with a noticeable share elsewhere were at most at 0.62 and 0.44.
@@ -136,8 +138,8 @@ def without_limbs(
 ) -> dict[int, dict[str, float]]:
     """New weights for `vertices`, each without the bones it is mapped to.
 
-    What a vertex has on other bones is scaled up to its old total. Where next to
-    nothing is left, it takes the average of the vertices around it.
+    What a vertex has on other bones is scaled up to its old total. Where that is less
+    than half of it, the vertex takes the average of the vertices around it instead.
     """
     result: dict[int, dict[str, float]] = {}
     open_vertices = set()

@@ -100,7 +100,7 @@ With `pose.repair_stray_weights` on, 6,513 of g1's 125,336 vertices lose arm or 
 | Worst edge in the conversion | 33.10 | 5.36 |
 | Edges over 1.5 | 2,850 (1.06%) | 554 (0.21%) |
 
-What is left lies in the armpits and where the cape touches the upper arm. It still ends `needs_review`; whether those folds are acceptable has not been decided (issue #8).
+What is left lies in the armpits and where the cape touches the upper arm. The owner looked at the picture and accepted these as normal folds.
 
 Turning single bones of the converted character by 30 degrees shows why the legs are included. Edges that change by more than a factor of 4:
 
@@ -110,11 +110,41 @@ Turning single bones of the converted character by 30 degrees shows why the legs
 | Right upper leg | 364 | 158 |
 | Left foot | 227 | 1 |
 
+A first version of the repair scaled up whatever weight was left. That turned 8% of head weight in a corner of the cape into 100%, and turning the head pulled the corner out; the bend test below found it. A vertex left with less than half of its weight now follows its neighbours.
+
 Stray groups on the other rigs with recognized limbs (Eleanor, a HIT2 swordswoman, a witch): none that the rule would change.
+
+## Calibration of the deformation limits
+
+Largest change of an edge's length as a fraction of the skeleton's height, among edges that change by more than a factor of 1.5, and the largest factor:
+
+| Character | Pose | Largest change | Largest factor | Judged |
+|---|---|---|---|---|
+| Eleanor | arms turned 30 or 45 degrees; each of 56 bones 30 degrees | 0.016 | 19.5 | sound |
+| HIT2 swordswoman | the same, 115 bones | 0.016 | 31 | sound |
+| Witch | the same, 73 bones | 0.022 | more than 10,000 | sound |
+| g1, g2, g3, weights repaired | converted to A-pose | 0.026, 0.026, 0.028 | 5.4 | accepted by eye (g1) |
+| g1, weights as they were | converted to A-pose | **0.138** | 33 | torn by eye |
+
+Farther than 0.25 of the height from the turned joint, no edge of the three sound characters changes by more than 0.0075; in the torn cape 1,908 do.
+
+Damage made on purpose, forearm weight given to vertices beside the hip of these characters and the arms turned 30 degrees:
+
+| Damage | Largest change | Caught by |
+|---|---|---|
+| One vertex, half its weight | 0.060 to 0.083 | length |
+| A patch, 30% of its weight | 0.035 to 0.058 | length |
+| A patch, 10% | 0.008 to 0.017 | change far from the joint |
+| A wide smooth blend, up to 50% | 0.005 to 0.017 | change far from the joint; on Eleanor's dense mesh only the share of edges, 0.83% |
+| The same, up to 20% | as undamaged | not caught; no edge changes by a factor of 1.5 |
+
+The share is limited to 0.5% because long hair on the swordswoman reaches 0.30%.
+
+With these limits, through the commands: g1 to g3 convert and pass with repaired weights, g1 without the repair is refused, and the bend test passes Eleanor and the swordswoman. It still holds g1 to g3 for review, rightly: when the spine bends, the upper cape follows the back and the lower cape the hips and legs, and the cloth between them tears by 0.15 to 0.17. That needs bones or cloth simulation for the cape. The witch was measured, not run through the commands: she has an unskinned part.
 
 ## Not checked
 
 - Import into Unreal Engine, and animation.
-- Whether the edges over the limits are visible defects.
+- Whether the edges over the limits in samples A to H are visible defects, and those samples under the new limits.
 - Customization parameters on these characters, beyond sample A's generated shoulder and hip width (2.21 and 2.56 against a limit of 2.0).
 - Splitting a single mesh into head, body and clothing (Phase 3).

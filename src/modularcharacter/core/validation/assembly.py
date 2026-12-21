@@ -10,13 +10,18 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from modularcharacter.core.rigging.fingerprint import skeleton_problems
-from modularcharacter.core.validation.deformation import describe_summary
+from modularcharacter.core.validation.deformation import (
+    DEFAULT_TEAR_LIMITS,
+    describe_summary,
+    describe_tears,
+)
 
 DEFAULT_LIMITS = {
     "weight_sum_tolerance": 1e-3,    # a vertex's weights may miss 1 by this much
     "follow_tolerance": 1e-4,        # scene units a vertex may lag the skeleton by
     "bend_degrees": 30.0,            # how far each bone is turned in the bend test
-    "max_pose_edge_stretch": 4.0,    # factor an edge may change length by when bent
+    "max_pose_edge_stretch": 1.5,    # edges that change by a larger factor are judged
+    **DEFAULT_TEAR_LIMITS,
 }
 CHECKS = ("structure", "weight_integrity", "materials", "pose_deformation",
           "intersections", "seams")
@@ -115,10 +120,12 @@ def evaluate_assembly(
                     f"{name} lags the skeleton by up to {error:.5f} units when it is moved."
                 )
                 verdicts.append("failed")
-        if pose["max_edge_stretch"] > settings["max_pose_edge_stretch"]:
+        if torn := pose["torn_poses"]:
+            others = len({entry["bone"] for entry in torn} - {pose["worst_bone"]})
             findings["pose_deformation"].append(
-                f"Turning {pose['worst_bone']} by {settings['bend_degrees']:g} degrees changes "
-                f"an edge of {pose['worst_mesh']} by a factor of {pose['max_edge_stretch']:.2f}."
+                f"Turning {pose['worst_bone']} by {settings['bend_degrees']:g} degrees tears "
+                f"{pose['worst_mesh']}: {describe_tears(pose['tears'])}"
+                + (f" So do {others} other bones." if others else "")
                 + (" In that pose, " + describe_summary(pose["edge_changes"])
                    if pose.get("edge_changes") else "")
             )

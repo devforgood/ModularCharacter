@@ -43,7 +43,7 @@ Automatic rigging can weight the side of a cape to the forearm and the foot beca
 
 What was found is in the profile under `parameters.stray_weights`. By default nothing is changed, and the reasons name the setting that would.
 
-**`pose.repair_stray_weights: true`** takes the weight off, in the derived copy only. What a vertex has on other bones is scaled up to its old total; a vertex with next to nothing left takes the average of its neighbours. Other vertices keep their weights exactly. The profile then says `preservation.weights: changed`, gives the number of vertices, and has another ID, so repaired and unrepaired copies do not mix. The distortion check runs on the result as always.
+**`pose.repair_stray_weights: true`** takes the weight off, in the derived copy only. What a vertex has on other bones is scaled up to its old total; a vertex with less than half of its weight left takes the average of its neighbours. Other vertices keep their weights exactly. The profile then says `preservation.weights: changed`, gives the number of vertices, and has another ID, so repaired and unrepaired copies do not mix. The distortion check runs on the result as always.
 
 The distances were set on five rigs ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The repair only runs as part of a conversion: an asset already in A-pose is not examined.
 
@@ -75,11 +75,11 @@ The pose profile records `normalization_method: bone_transform`, `bind_pose_bake
 |---|---|---|
 | Target pose reached | The derived skeleton is classified again | It is not `a_pose` with enough confidence; `result_pose` is then `unknown` |
 | Attributes preserved | Topology counts, UV layers, material slots and indices, vertex groups and weights, shape-key names compared before and after | Any differs |
-| Distortion | Every edge's length before and after | An edge changed by more than a factor of `pose.max_edge_stretch` (1.5) |
+| Distortion | Every edge's length before and after | A mesh is torn, as defined under [Validation](VALIDATION.md#folds-and-tears) |
 
-The worst edge decides. For each mesh the profile also records the distribution behind it (`parameters.meshes[].edge_changes`, `surface_area_ratio`, `volume_ratio`; fields as in [Validation](VALIDATION.md#pose-deformation)), and the reasons quote how many edges are over the limit and which bones they belong to. On the real characters tried, the edges over the limit are a fraction of a percent, in the upper arms and sleeves ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The limit was not changed.
+For each mesh the profile records the verdict (`parameters.meshes[].tears`) and the distribution of the changes (`edge_changes`, `surface_area_ratio`, `volume_ratio`; fields as in [Validation](VALIDATION.md#pose-deformation)). The reasons quote both for a torn mesh.
 
-When a mesh is over the limit, the conversion also writes `review/pose_conversion.blend` in the source asset's workspace and `pose` and `extract` print its path: every mesh that is over the limit, in its converted shape, coloured by edge change as described under [Validation](VALIDATION.md#pose-deformation). The profile names it in `parameters.review_file` and the manifest lists it with the stage's files. `tools/render_views.py --color-attribute edge_change` draws it.
+When a mesh is torn, the conversion also writes `review/pose_conversion.blend` in the source asset's workspace and `pose` and `extract` print its path: every torn mesh, in its converted shape, coloured by edge change as described under [Validation](VALIDATION.md#pose-deformation). The profile names it in `parameters.review_file` and the manifest lists it with the stage's files. `tools/render_views.py --color-attribute edge_change` draws it.
 
 Not checked: self-intersection, and deformation in representative poses. Both are `not_run`.
 

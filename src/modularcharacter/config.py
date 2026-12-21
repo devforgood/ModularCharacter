@@ -68,7 +68,7 @@ class PoseConfig(_Section):
     )
     target_arm_angle: float = Field(default=45.0, gt=0, lt=90)
     max_edge_stretch: float = Field(
-        default=1.5, ge=1, description="Largest factor an edge may change length by."
+        default=1.5, ge=1, description="Edges that change by a larger factor are judged."
     )
     repair_stray_weights: bool = Field(
         default=False,
@@ -91,7 +91,23 @@ class ValidationConfig(_Section):
     weight_sum_tolerance: float = Field(default=1e-3, ge=0)
     follow_tolerance: float = Field(default=1e-4, ge=0)
     bend_degrees: float = Field(default=30.0, gt=0, le=180)
-    max_pose_edge_stretch: float = Field(default=4.0, ge=1)
+    max_pose_edge_stretch: float = Field(
+        default=1.5, ge=1, description="Edges that change by a larger factor are judged."
+    )
+
+
+class DeformationConfig(_Section):
+    """When a change of edge length is damage and not a fold, in pose conversion and
+    validation. Fractions of the skeleton's height."""
+
+    max_length_change: float = Field(
+        default=0.03, ge=0, description="Largest change of an edge's length anywhere.")
+    far_distance: float = Field(
+        default=0.25, ge=0, description="Distance from the turned joint that counts as far.")
+    max_far_length_change: float = Field(
+        default=0.0075, ge=0, description="Largest change of an edge's length far away.")
+    max_far_fraction: float = Field(
+        default=0.005, ge=0, le=1, description="Share of a mesh's edges that may stretch there.")
 
 
 class ExportConfig(_Section):
@@ -150,6 +166,7 @@ class PipelineConfig(_Section):
     compatibility: CompatibilityConfig = Field(default_factory=CompatibilityConfig)
     assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
     validation: ValidationConfig = Field(default_factory=ValidationConfig)
+    deformation: DeformationConfig = Field(default_factory=DeformationConfig)
     export: ExportConfig = Field(default_factory=ExportConfig)
     customization: CustomizationConfig = Field(default_factory=CustomizationConfig)
 

@@ -73,6 +73,10 @@ def test_a_vertex_with_nothing_else_takes_the_weights_around_it() -> None:
     assert changed[1] == pytest.approx({"chest": 1.0})
     assert changed[2] == pytest.approx({"spine": 1.0})
     assert changed[3] == pytest.approx({"spine": 1.0})
+    # A trace of another bone is not made the only weight there is.
+    _, neighbours, weights = strip(
+        (0.5, {"chest": 1.0}), (0.6, {"fore": 0.92, "head": 0.08}))
+    assert without_limbs({1: ARM}, neighbours, weights)[1] == pytest.approx({"chest": 1.0})
     # Alone in the mesh there is nothing to take.
     assert without_limbs({0: ARM}, [set()], [{"fore": 1.0}]) == {}
 

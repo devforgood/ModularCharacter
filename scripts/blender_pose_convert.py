@@ -43,7 +43,9 @@ from modularcharacter.core.rigging.stray import (  # noqa: E402
 from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
     change_factor,
+    find_tears,
     ratio,
+    skeleton_size,
     summarize_edge_changes,
 )
 
@@ -218,6 +220,10 @@ def main():
     if any(obj.data.has_custom_normals for obj in meshes):
         warnings.append("Custom normals were kept as stored and may not suit the new shape.")
 
+    size = skeleton_size([armature.matrix_world @ bone.head_local
+                          for bone in armature.data.bones if bone.use_deform])
+    pivots = [armature.matrix_world @ armature.data.bones[rotation["bone"]].head_local
+              for rotation in job["rotations"] if abs(rotation["degrees"]) > 1e-6]
     to_armature = armature.matrix_world.inverted()
     for rotation in job["rotations"]:
         bone = armature.pose.bones[rotation["bone"]]
@@ -276,7 +282,15 @@ def main():
         triangles = triangles_of(obj)
         area_before, volume_before = area_and_volume(old_points, triangles)
         area_after, volume_after = area_and_volume(new_points, triangles)
-        if args.review_file is not None and stretch > limit:
+        midpoints = [(old_points[edge.vertices[0]] + old_points[edge.vertices[1]]) / 2
+                     for edge in obj.data.edges]
+        tears = find_tears(
+            old_lengths, new_lengths,
+            [min(((point - pivot).length for pivot in pivots), default=0.0)
+             for point in midpoints],
+            size=size, edge_count=len(old_lengths), stretch_limit=limit,
+            limits=job.get("tear_limits"))
+        if args.review_file is not None and tears["torn"]:
             factors = [change_factor(old, new)
                        for old, new in zip(old_lengths, new_lengths, strict=True)]
             edges = [tuple(edge.vertices) for edge in obj.data.edges]
@@ -287,10 +301,9 @@ def main():
             "name": obj.name, "vertex_count": now["vertex_count"],
             "edge_count": len(old_lengths),
             "max_edge_stretch": round(stretch, 6) if stretch != math.inf else 1e9,
+            "tears": tears,
             "edge_changes": summarize_edge_changes(
-                old_lengths, new_lengths, limit=limit,
-                midpoints=[(old_points[edge.vertices[0]] + old_points[edge.vertices[1]]) / 2
-                           for edge in obj.data.edges],
+                old_lengths, new_lengths, limit=limit, midpoints=midpoints,
                 labels=edge_bone_labels(obj)),
             "surface_area_ratio": ratio(area_after, area_before),
             "volume_ratio": ratio(volume_after, volume_before),

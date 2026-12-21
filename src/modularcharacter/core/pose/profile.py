@@ -12,7 +12,11 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from modularcharacter.core.validation.deformation import describe_summary
+from modularcharacter.core.validation.deformation import (
+    DEFAULT_TEAR_LIMITS,
+    describe_summary,
+    describe_tears,
+)
 
 from modularcharacter.core.formats import COORDINATE_SYSTEM
 from modularcharacter.core.pose.classify import (
@@ -185,6 +189,7 @@ def build_conversion_profile(
     conversion: Mapping[str, Any],
     target_arm_angle: float,
     max_edge_stretch: float,
+    tear_limits: Mapping[str, float] | None = None,
     accept_converted: bool,
 ) -> dict[str, Any]:
     """Pose profile of an asset whose arms were turned to the target pose.
@@ -214,15 +219,10 @@ def build_conversion_profile(
     if lost:
         reasons.append("Not preserved by the conversion: " + ", ".join(lost) + ".")
     stretch = conversion["max_edge_stretch"]
-    distorted = stretch > max_edge_stretch
-    if distorted:
-        reasons.append(
-            f"An edge changed length by a factor of {stretch:.2f}; the limit is "
-            f"{max_edge_stretch:.2f}."
-        )
-        reasons += [f"{mesh['name']}: {describe_summary(mesh['edge_changes'])}"
-                    for mesh in conversion["meshes"]
-                    if mesh.get("edge_changes", {}).get("over_limit_count")]
+    torn = [mesh for mesh in conversion["meshes"] if mesh["tears"]["torn"]]
+    distorted = bool(torn)
+    reasons += [f"{mesh['name']} is torn: {describe_tears(mesh['tears'])} "
+                f"{describe_summary(mesh['edge_changes'])}" for mesh in torn]
     if stray["patches"] and not repaired:
         count = sum(patch["vertex_count"] for patch in stray["patches"])
         limbs = ", ".join(sorted({patch["limb"] for patch in stray["patches"]}))
@@ -274,6 +274,7 @@ def build_conversion_profile(
             "source_arm_angles": base["parameters"]["arm_angles"],
             "arm_angles": after["arm_angles"],
             "max_edge_stretch": stretch,
+            "tear_limits": {**DEFAULT_TEAR_LIMITS, **(tear_limits or {})},
             "stray_weights": stray,
             "meshes": conversion["meshes"],
         },
