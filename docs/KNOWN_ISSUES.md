@@ -45,3 +45,6 @@ Skeleton-profile and assembly-plan schemas are data contracts, not working rig p
 
 ### KI-17 — Canonical skeleton conversion is not implemented
 The hybrid policy preserves source rigs by default. Canonical conversion still needs explicit mapping, rest-transform conversion, weight transfer, unmapped-bone policy, and representative-pose deformation validation.
+
+### KI-18 — Pose normalization is a design contract only
+Rigged and unrigged A-pose normalization are planned, not implemented. No pose classifier, landmark estimator, mesh deformer, auto-rig/weight-generation adapter, pose validator, or manual-review UI is currently available. Validate the rigged and unrigged routes on licensed real character assets before claiming production support.
