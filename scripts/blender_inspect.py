@@ -58,8 +58,8 @@ def component_count(mesh):
         return 0
     edge_polygons = defaultdict(list)
     for polygon in mesh.polygons:
-        for edge_index in polygon.edge_indices:
-            edge_polygons[edge_index].append(polygon.index)
+        for edge_key in polygon.edge_keys:
+            edge_polygons[tuple(sorted(edge_key))].append(polygon.index)
     adjacency = defaultdict(set)
     for indices in edge_polygons.values():
         for index in indices:
@@ -79,6 +79,13 @@ def component_count(mesh):
                     visited.add(neighbor)
                     queue.append(neighbor)
     return count
+
+def _edge_polygon_counts(mesh):
+    counts = defaultdict(int)
+    for polygon in mesh.polygons:
+        for edge_key in polygon.edge_keys:
+            counts[tuple(sorted(edge_key))] += 1
+    return counts
 
 def material_info(material):
     if material is None:
@@ -127,7 +134,8 @@ def inspect_object(obj) -> dict[str, Any]:
             "armature_modifiers": [
                 m.object.name if m.object else None for m in obj.modifiers if m.type == "ARMATURE"
             ],
-            "non_manifold_edge_count": sum(1 for edge in mesh.edges if not edge.is_manifold),
+            "boundary_edge_count": sum(1 for indices in _edge_polygon_counts(mesh).values() if indices == 1),
+            "non_manifold_edge_count": sum(1 for indices in _edge_polygon_counts(mesh).values() if indices > 2),
         }
     elif obj.type == "ARMATURE":
         item["armature"] = {
