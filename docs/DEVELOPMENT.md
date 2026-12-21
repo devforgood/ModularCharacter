@@ -23,7 +23,7 @@ python -m pip install -e ".[dev]"
 Run the same checks as CI before pushing:
 
 ```powershell
-python -m py_compile scripts/blender_inspect.py scripts/blender_extract.py
+python -m compileall -q scripts
 ruff check .
 pytest
 ```
