@@ -59,9 +59,9 @@ The profile lists the bones under `parameters.cape`, says `preservation.weights:
 
 ## Skirt bones
 
-A skirt skinned to the legs is pulled apart down the middle when they part. **`pose.skirt_bones: true`** does for a skirt, of cloth or of armour, what `cape_bones` does for a cape (`skirt-chains-v1`, `src/modularcharacter/core/rigging/skirt.py`).
+A skirt skinned to the legs is pulled apart down the middle when they part. **`pose.skirt_bones: true`** does for a skirt, of cloth or of armour, what `cape_bones` does for a cape (`skirt-chains-v2`, `src/modularcharacter/core/rigging/skirt.py`).
 
-1. **Find it.** The skirt is the largest connected part below the hips that stays 6.5% of the skeleton's height away from every bone line, reaches at least 80% of the way around the body, and crosses the space between the legs in front and behind, which trousers do not. It follows the legs with at least 20% of its weight; one that follows them less has bones of its own already. Down to the hem, where the outline shrinks, everything on the outermost surface belongs to it, also where it lies close to a thigh.
+1. **Find it.** The skirt is the largest connected part below the hips that stays 6.5% of the skeleton's height away from every bone line, reaches at least 80% of the way around the body, and crosses the space between the legs in front and behind, which trousers do not. It follows the legs with at least 20% of its weight; one that follows them less has bones of its own already. Down to the hem, where the outline shrinks, everything on the outermost surface belongs to it, also where it lies close to a thigh; what lies within half the outline is between the legs and does not.
 2. **Bones.** Eight chains of three bones, `skirt_<chain>_<bone>`, the first in front and on towards the character's left, hang on the bone both legs hang on.
 3. **Weights.** As for the cape. At the waist too the skirt lets go of the legs.
 

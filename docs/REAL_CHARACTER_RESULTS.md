@@ -158,16 +158,16 @@ What tore after that was the armoured skirt when a thigh turned (0.09 to 0.11), 
 
 ## Skirt bones and cuts on g1 to g3
 
-The skirt's lining and the trousers are one surface on this mesh, and so are the cape's sides and the sleeves. With `pose.skirt_bones` on as well, 24 bones are added under the hips, 35,340 vertices of g1 follow them, and the mesh is cut along 694 edges at the skirt and 176 at the cape.
+The skirt's lining and the trousers are one surface on this mesh, and so are the cape's sides and the sleeves. With `pose.skirt_bones` on as well, 24 bones are added under the hips, 35,057 vertices of g1 follow them, and the mesh is cut along 671 edges at the skirt and 176 at the cape.
 
 Bones that tear the mesh when turned 30 degrees:
 
 | | Cape bones | Cape and skirt bones, cut free |
 |---|---|---|
 | g1 | 10 | 1: the left thigh, 5 edges, 0.028 |
-| g3 | 12 | 5, each with 1 to 25 edges, at most 0.037 |
+| g3 | 12 | 4, each with 1 to 3 edges, at most 0.031 |
 
-The armpits and shoulders needed nothing of their own: what tore there was the cape fused to the sleeve. Skirt bones without the cut made the thighs worse, 0.18, because the trousers were then pulled between leg and skirt.
+The armpits and shoulders needed nothing of their own: what tore there was the cape fused to the sleeve. On g3 a first version took cloth between the legs for skirt. Beside the body's axis neighbouring vertices then followed different chains, and edges stretched by 0.16 in a run; what lies within half the outline now stays with the legs. Skirt bones without the cut made the thighs worse, 0.18, because the trousers were then pulled between leg and skirt.
 
 The three still end `needs_review`, for these few edges, for open edges in the source mesh and for weights that do not add up to 1. No skirt was found on Eleanor, the witch or the swordswoman, whose skirt has bones already.
 

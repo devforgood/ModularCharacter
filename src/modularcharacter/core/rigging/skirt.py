@@ -20,7 +20,7 @@ from modularcharacter.core.rigging.cape import (
     strongest,
 )
 
-SKIRT_ALGORITHM_VERSION = "skirt-chains-v1"
+SKIRT_ALGORITHM_VERSION = "skirt-chains-v2"
 CHAINS = 8
 SEGMENTS = 3
 _SECTORS = 24
@@ -32,6 +32,7 @@ _MIN_LENGTH = 0.15
 _MIDDLE = 0.03         # a ring crosses the space between the legs, in front and behind
 _LAYER = 0.03          # what lies this close under the outermost surface belongs to it
 _HEM = 0.85            # the hem is where the outline shrinks to less than this of its widest
+_INNER = 0.5           # of the outline: what is nearer to the middle is between the legs
 _BLEND = 0.08
 _FRAGMENT_GAP = 0.02
 _MIN_COVERAGE = 0.8    # of the way around the body
@@ -89,6 +90,10 @@ def find_skirt(
             radius = math.hypot(x, y - axis_y)
             places[index] = key, radius
             outer[key] = max(outer.get(key, 0.0), radius)
+    # On a coarse mesh a place can hold nothing but lining; its neighbours know better.
+    outline = {(sector, row): max(outer.get(((sector + turn) % _SECTORS, row + step), 0.0)
+                                  for turn in (-1, 0, 1) for step in (-1, 0, 1))
+               for sector, row in outer}
     hems = []
     for sector in range(_SECTORS):
         rows = {row: radius for (place, row), radius in outer.items() if place == sector}
@@ -96,9 +101,10 @@ def find_skirt(
         hems.append(max((row for row, radius in rows.items() if radius >= _HEM * widest),
                         default=-1))
     allowed = {index for index, (key, radius) in places.items()
-               if (index in ring and distances[index] > _CLEAR * size)
-               or (key[1] <= hems[key[0]]
-                   and (index in ring or radius > outer[key] - _LAYER * size))}
+               if radius > _INNER * outline[key]
+               and ((index in ring and distances[index] > _CLEAR * size)
+                    or (key[1] <= hems[key[0]]
+                        and (index in ring or radius > outer[key] - _LAYER * size)))}
     # Panels that hang side by side are one skirt, joined by the ring or not.
     skirt = set().union(*(group for group in components(allowed, neighbours)
                           if not ring.isdisjoint(group)))

@@ -79,7 +79,7 @@ Run on 2026-12-21, cape and skirt together, before the front chains were tied to
 
 Stretch is the change of an edge's length as a share of the skeleton's height, "in the body" how far the middle of a box reaches into a capsule. In pictures the cape flies back in the run, swings forward and is caught by the body at the stop and follows the back in the bow; the legs push the skirt ahead of them; both hang as before at the end. Before cape and sleeve were [cut apart](POSE_CONVERSION.md#cutting-cloth-free), the cloth between them stretched by 9.0% in the run on g1.
 
-- g3 is not as clean as g1: 58 edges of its skirt stretch in the run.
+- The 58 edges on g3 were cloth between the legs taken for skirt. That is corrected in the numbers for animation clips below, not in this table.
 - `FPhysAssetCreateParams` creates bodies that collide with nothing unless `bDisableCollisionsByDefault` is turned off. With it on, the cape swung through the body.
 
 ### With animation clips
@@ -94,13 +94,13 @@ Run on 2026-12-21 with Mixamo's Longbow Locomotion Pack, which is not in the rep
 
 | Phase | g1: longest stretch | Legs bare, chains not tied | Legs bare, tied | g3: longest stretch |
 |---|---|---|---|---|
-| Idle | 1.9% | 1% | 0% | 3.8% |
-| Walk | 1.9% | 0% | 0% | 5.7% |
-| Run | 3.6% | 8% | 5% | 16.1% |
-| Stop | 2.8% | 7% | 0% | 7.3% |
-| Turn 90 degrees | 2.7% | 5% | 0% | 5.5% |
-| Crouched walk | 4.7% | 9% | 3% | 12.7% |
-| Idle | 3.2% | 8% | 0% | 6.4% |
+| Idle | 1.9% | 1% | 1% | 2.1% |
+| Walk | 1.9% | 0% | 0% | 2.0% |
+| Run | 3.4% | 8% | 6% | 4.0% |
+| Stop | 2.6% | 7% | 1% | 3.3% |
+| Turn 90 degrees | 2.6% | 5% | 1% | 2.7% |
+| Crouched walk | 4.1% | 9% | 3% | 3.8% |
+| Idle again | 3.4% | 8% | 0% | 3.2% |
 
 "Legs bare" is the share of the leg's vertices that cloth hides at rest and that can be seen from a quarter of all around.
 

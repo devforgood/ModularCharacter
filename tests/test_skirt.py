@@ -69,6 +69,18 @@ def test_boots_under_the_skirt_stay_out() -> None:
     assert find(*whole) == set(range(len(skirt[0])))
 
 
+def test_cloth_between_the_legs_goes_with_the_legs() -> None:
+    skirt = tube(0.3, 1.04, 0.5)
+    whole = joined(skirt, tube(0.02, 0.9, 0.5))  # as far from the legs as a lining
+    middle = len(skirt[0])
+    whole[1][middle].add(0)  # and one piece with the skirt
+    whole[1][0].add(middle)
+    positions = [(x, y, z) for x, y, z in whole[0]]
+    distances = [0.2 if index >= middle else 0.25 for index in range(len(positions))]
+    assert find_skirt(positions, whole[1], distances, [1.0] * len(positions), size=SIZE,
+                      axis_y=0.0, hip_z=HIP) == set(range(middle))
+
+
 def test_chains_go_around_from_the_front_to_the_left() -> None:
     positions, _ = tube(0.3, 1.04, 0.5)
     weights = [{"hips": 0.4, "thigh": 0.6}] * len(positions)
