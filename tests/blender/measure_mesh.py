@@ -98,7 +98,7 @@ def mesh_attributes(objects: list) -> dict:
                         if material_index < len(material_names) else None)
             material_triangles.append((
                 canonical_triangle(corners),
-                material,
+                material if material is not None else "<no-material>",
             ))
             uv_triangles.append(canonical_triangle(uv_corners))
             normal_triangles.append(canonical_triangle(normal_corners))
