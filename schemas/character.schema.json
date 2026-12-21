@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/character.schema.json",
+  "title": "ModularCharacter Asset",
+  "type": "object",
+  "required": ["schema_version", "asset_id", "source", "inspection"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "asset_id": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "object",
+      "required": ["file_name", "format"],
+      "properties": {
+        "file_name": { "type": "string" },
+        "format": { "type": "string", "enum": ["fbx", "obj", "glb", "gltf", "blend", "unknown"] },
+        "sha256": { "type": "string" },
+        "license": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "inspection": {
+      "type": "object",
+      "required": ["object_count", "mesh_count"],
+      "properties": {
+        "object_count": { "type": "integer", "minimum": 0 },
+        "mesh_count": { "type": "integer", "minimum": 0 },
+        "armature_count": { "type": "integer", "minimum": 0 },
+        "unit_scale": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "up_axis": { "type": ["string", "null"] },
+        "forward_axis": { "type": ["string", "null"] },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "parts": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  },
+  "additionalProperties": true
+}
