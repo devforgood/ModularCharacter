@@ -1,64 +1,66 @@
 # Roadmap
 
-Status legend: `[x]` done, `[~]` partially done (see the note on the item), `[ ]` not started.
+Selected policy: **Hybrid Skeleton** and **Same-Skeleton First**. Preserve source rigs by default; only explicit validated conversions target the project canonical skeleton. MVP assembly accepts exact structural + bind-pose matches.
 
-Defects and documentation gaps found in review are tracked in [Known Issues](KNOWN_ISSUES.md); the items that block a phase are repeated here.
+## Phase 0 — Foundation
+- [x] Repository, package skeleton, documentation, CI, initial schemas.
+- [x] Blender headless inspector and generated fixture tests.
+- [ ] Select repository license before accepting external contributions or redistributing fixtures.
 
-## Phase 0 — Repository foundation
-- [x] Create repository and initial documentation.
-- [x] Define module boundaries and data-flow.
-- [x] Add CI for Python linting and unit tests (`.github/workflows/python-ci.yml`).
-- [x] Add schemas and schema validation. `character`, `part` and `inspection-report` schemas are checked by `tests/test_schemas.py`. Configuration validation moves to Phase 2, where the first configuration is introduced.
-- [~] Add Blender headless smoke-test workflow. `tests/test_blender_inspector.py` passes locally on Blender 4.5.18; the `blender` CI job that runs it has not had its first run on GitHub yet.
-- [x] Choose a single source of truth for dependencies: `pyproject.toml`; `requirements.txt` only installs from it.
+## Phase 1 — Inspection hardening
+- [x] Import FBX, OBJ, GLB/glTF and BLEND in inspector/test harness.
+- [x] Generate schema-validated inspection reports.
+- [~] Validate real rigged character assets; current fixture is synthetic.
+- [ ] Correct quaternion/world transform reporting.
+- [ ] Add texture/image, shape-key, action, and axis-convention inspection.
+- [ ] Distinguish raw topology counts from position-welded surface connectivity.
+- [ ] Make portable reports workspace-relative; absolute paths opt-in.
+- [ ] Move Blender-independent logic into unit-testable core modules.
 
-## Phase 1 — Asset inspection
-- [~] Define supported Blender version and runtime matrix. Blender 4.5.18 LTS is the tested version; other 4.x releases and 5.x are untested.
-- [x] Build headless import harness for FBX, OBJ, and GLB. `scripts/blender_inspect.py` imports all three into an empty scene, covered by the Blender tests.
-- [~] Generate JSON inspection reports. Reports are written and validated against `schemas/inspection-report.schema.json`; converting a report into a character record is not defined yet (KI-2).
-- [~] Detect mesh islands, materials, UVs, armatures, vertex groups, and transforms. Implemented; rotation is unreliable for glTF imports (KI-3), island and boundary counts are misleading for glTF (KI-13), and several fields listed in [Pipeline Stage 1](PIPELINE.md#stage-1--inspection) are not collected yet (KI-4).
-- [~] Add representative test fixtures with clear redistribution rights. A generated cube-and-two-bone asset (`tests/blender/make_fixture.py`) covers the mechanics; no realistic character asset is available yet.
-- [ ] Validate the Phase 2 configuration format once it exists (moved from Phase 0).
-- [ ] Move reusable inspection logic into `src/modularcharacter/core/inspection` and cover it with unit tests. The package is currently an empty namespace.
-- [ ] Run the [first validation checklist](ASSET_INSPECTOR.md#first-validation-checklist) against a real rigged character asset and record the result. Only the generated fixture has been inspected so far.
+## Phase 2 — Contracts and deterministic extraction
+- [ ] Finalize character, part, skeleton-profile, and assembly-plan schemas.
+- [ ] Implement inspection-report to character-record conversion and stable asset IDs.
+- [ ] Canonicalize part taxonomy and subcategories.
+- [ ] Extract separate objects and material-assigned regions.
+- [ ] Preserve UV/material/transform/weight/provenance data.
+- [ ] Add topology and attribute-preservation fixtures.
 
-## Phase 2 — Baseline extraction
-- [ ] Extract already-separated objects.
-- [ ] Extract by material assignment.
-- [ ] Preserve UVs, material slots, transforms, and provenance.
-- [ ] Validate topology and report boundary defects.
+## Phase 3 — Classification and segmentation
+- [ ] Object-level deterministic classifier.
+- [ ] Multi-view renders and projection of 2D masks to mesh surfaces.
+- [ ] Evaluate local AI candidates on licensed realistic/stylized character fixtures.
+- [ ] Replaceable AI adapters, confidence thresholds, and review artifacts.
+- [ ] Test joined body/clothing, face/hair boundaries, and layered garments.
 
-## Phase 3 — AI-assisted semantic segmentation
-- [ ] Implement multi-view render generation.
-- [ ] Evaluate detection and segmentation candidates.
-- [ ] Implement model adapter interfaces.
-- [ ] Map 2D masks back to mesh surfaces.
-- [ ] Add confidence scoring and review outputs.
+## Phase 4 — Hybrid skeleton profiling
+- [ ] Specify fingerprint algorithm v1: deform hierarchy + normalized rest/bind transforms.
+- [ ] Add fixtures for exact rig, renamed/reordered bones, changed bind pose, and missing bones.
+- [ ] Preserve source skeleton as default.
+- [ ] Create versioned canonical skeleton profile and explicit mapping format.
+- [ ] Implement opt-in mapping, transform conversion, weight transfer, and deformation tests.
+- [ ] Keep converted rigs out of MVP assembly until validated.
 
-## Phase 4 — Normalization and rigging
-- [ ] Define canonical axes, scale, naming, and A-pose.
-- [ ] Inspect and classify source skeletons.
-- [ ] Define canonical skeleton mapping.
-- [ ] Implement weight transfer and deformation tests.
+## Phase 5 — Same-skeleton assembly MVP
+- [ ] Compatibility report with fail-closed policy.
+- [ ] Accept exact matches only.
+- [ ] Define anchors and assembly ordering.
+- [ ] Assemble head/hair/body/clothing from separate source assets.
+- [ ] Preserve separate meshes and shared skeleton binding.
+- [ ] Validate categories, transforms, seams, intersections, materials, and pose deformation.
+- [ ] Publish repeatable sample output and automated tests.
 
-## Phase 5 — Modular assembly
-- [ ] Define part compatibility profiles and attachment anchors.
-- [ ] Assemble compatible parts from separate source characters.
-- [ ] Detect and repair seam gaps and intersections.
-- [ ] Generate assembly validation reports.
+## Phase 6 — Unreal Engine 5.9
+- [ ] FBX export/import presets and naming conventions.
+- [ ] Shared Skeleton + Leader Pose validation first.
+- [ ] Copy Pose only for independent animation/physics needs.
+- [ ] Evaluate Skeletal Mesh Merge as a later optimization.
+- [ ] UE import/animation smoke-test project.
 
-## Phase 6 — Unreal Engine integration
-- [ ] Define UE 5.9 export presets.
-- [ ] Validate skeletal mesh and material imports.
-- [ ] Add automated import smoke tests where practical.
+## Phase 7 — Cross-skeleton expansion
+- [ ] Admit approved `compatible` profile aliases after validation.
+- [ ] Add `convertible` cross-skeleton retarget/weight-transfer workflows.
+- [ ] Add proportion-aware deformation and garment fitting.
+- [ ] Improve seam repair, occlusion, and automated review.
 
 ## Definition of done
-
-A milestone is complete only when it has:
-- reproducible inputs and configuration
-- automated tests or a documented validation procedure
-- structured logs and output metadata
-- license review for new third-party dependencies
-- a sample output and known limitations
-
-By this definition Phase 1 is **not** complete: the inspector has automated tests, but no validation run against a real character asset and no sample output.
+Every phase needs reproducible inputs/configuration, automated tests or documented validation, structured diagnostics, sample outputs, known limitations, and license review for new dependencies. Syntax checks alone do not constitute end-to-end validation.
