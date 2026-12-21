@@ -13,8 +13,9 @@
       "properties": {
         "file_name": { "type": "string" },
         "format": { "type": "string", "enum": ["fbx", "obj", "glb", "gltf", "blend", "unknown"] },
-        "sha256": { "type": "string" },
-        "license": { "type": ["string", "null"] }
+        "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "license": { "type": ["string", "null"] },
+        "relative_path": { "type": ["string", "null"] }
       },
       "additionalProperties": true
     },
@@ -32,10 +33,16 @@
       },
       "additionalProperties": true
     },
-    "parts": {
+    "skeleton_profiles": {
       "type": "array",
-      "items": { "type": "object" }
-    }
+      "items": { "type": "object", "required": ["skeleton_profile_id", "classification"], "properties": {
+        "skeleton_profile_id": { "type": "string" },
+        "classification": { "type": "string", "enum": ["source", "canonical", "converted"] },
+        "skeleton_fingerprint": { "type": ["string", "null"] },
+        "bind_pose_fingerprint": { "type": ["string", "null"] }
+      }, "additionalProperties": true }
+    },
+    "parts": { "type": "array", "items": { "type": "object" } }
   },
   "additionalProperties": true
 }
