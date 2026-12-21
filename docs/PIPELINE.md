@@ -1,115 +1,104 @@
 # Character Processing Pipeline
 
-This document is the target design. Only part of Stage 1 is implemented; see the status note in that stage and the [Roadmap](ROADMAP.md) for everything else.
+The selected policy is **Hybrid Skeleton + Same-Skeleton First**. The pipeline preserves original rigs by default and gates first-generation assembly on verified skeleton and bind-pose compatibility.
 
 ## Stage 0 — Ingestion
 
-Supported initial formats: FBX, OBJ, GLB/glTF. Format support is subject to Blender importer/exporter behavior.
+- Accept FBX, OBJ, GLB/glTF, and Blender project files through explicit entry points.
+- Copy input into an immutable job workspace; calculate SHA-256.
+- Record source format, license/provenance if known, tool version, and job configuration.
+- Never write derived files over the source.
 
-Copy source assets into a job workspace. Compute a content hash and retain the original file unchanged.
+Output: job manifest and immutable source reference.
 
 ## Stage 1 — Inspection
 
-Collect:
-- Object names, types, parent hierarchy, transforms.
-- Mesh vertex/edge/polygon counts and connected components.
-- Bounding boxes and dimensions.
-- Material slots and texture references.
-- UV layers and image dimensions.
-- Armatures, bone names, hierarchy, and vertex groups.
-- Existing shape keys and animation actions.
-- Scene units, axis conventions, and transforms.
+Collect object hierarchy, local and world transforms, mesh statistics, UVs, material slots, texture references, armatures, bone hierarchy, vertex groups, modifiers, shape keys, actions, scene units, and axis conventions.
 
-Output: an inspection report and warnings. No destructive edits.
+Output: `inspection-report.json`. It is a raw report, not a character or part record.
 
-Status: implemented by `scripts/blender_inspect.py` ([quickstart](ASSET_INSPECTOR.md)), except texture references, image dimensions, shape keys, animation actions and axis conventions, which are not collected yet. Stage 0's job workspace copy is also not implemented; the inspector reads the source file in place and records its SHA-256.
+Status: Blender background inspector exists and has fixture-based tests. Real production character assets and several inspector fields still require validation; see Known Issues.
 
 ## Stage 2 — Classification
 
-Infer semantic categories at object and region level:
-- head / face
-- hair
-- body
-- clothing subcategories
-- accessories
-- unknown
+Classify object and region candidates into canonical top-level groups:
+- `head`
+- `hair`
+- `body`
+- `clothing`
+- `accessory`
+- `unknown`
 
-Classification must support multiple labels and uncertainty. Unknown regions must not be silently discarded.
+Use `subcategory` for face, armor, footwear, gloves, facial hair, and similar refinements. Classification may be multi-label with confidence and evidence. Unknown geometry is retained, not discarded.
 
 ## Stage 3 — Segmentation
 
-Use a layered strategy:
-1. Existing object boundaries and hierarchy.
-2. Material slots and texture/material clues.
-3. Connected components and geometric heuristics.
-4. Armature and vertex-group information.
-5. Optional local AI image/point/mesh segmentation.
-6. Multi-view review or correction when confidence is low.
+Evidence order:
+1. object and collection boundaries;
+2. material slots and texture/material clues;
+3. topology and connected surface analysis;
+4. armature, vertex groups and weights;
+5. local AI inference on rendered views or 3D data;
+6. review/correction for uncertain boundaries.
 
-AI predictions are hints, not unquestioned ground truth. A segmentation result must record its coordinate frame, source mesh, mask type, and confidence.
+Keep semantic segmentation masks distinct from mesh topology. A mask must identify its source mesh, mask domain (object/face/vertex/point), coordinate frame, method, confidence, and model provenance.
 
 ## Stage 4 — Extraction
 
-Convert semantic masks into independent meshes. Preserve:
-- transforms and source-space coordinates
-- UV layers
-- material indices
-- normals and smoothing data where possible
-- vertex groups and weights when meaningful
-- provenance to the source mesh
+Create derived meshes from accepted masks. Preserve source-space transforms, UV layers, material indices, normals/smoothing where possible, vertex groups and skin weights. Record source vertex/face correspondence when available.
 
-Create boundary diagnostics for open edges, non-manifold geometry, tiny fragments, and unexpected holes.
+Report open boundaries, non-manifold edges, tiny fragments, overlapping surfaces, and lost attributes. Do not claim a semantic part is watertight merely because extraction succeeded.
 
 ## Stage 5 — Normalization
 
-Normalize:
-- forward/up axis and unit scale
-- origin and pivot
-- canonical pose (initial target: A-pose)
-- naming and collection hierarchy
-- material naming and texture paths
+Normalize and record units, axes, origin/pivot, naming, material paths, and canonical pose (initial target: A-pose). Keep original source coordinates and transforms in provenance.
 
-Do not automatically retarget skin weights until source and target skeleton compatibility has been evaluated.
+Do not apply rig conversion during generic geometry normalization. Pose normalization must distinguish a mesh transform from a change to the armature rest pose.
 
-## Stage 6 — Rigging
+## Stage 6 — Skeleton profiling and rigging (Hybrid)
 
-Rigging modes:
-- preserve a compatible source armature
-- map source bones to a canonical skeleton
-- transfer weights to a target body
-- generate a new rig only as a fallback
+For each armature:
+1. extract ordered deform-bone hierarchy and rest/bind transforms;
+2. compute structural and bind-pose fingerprints using a versioned deterministic algorithm;
+3. classify rig state and weight integrity;
+4. preserve the source rig by default;
+5. optionally map to the project canonical skeleton only through a versioned, explicit mapping.
 
-Record bone mapping confidence and deformation validation results.
+Conversion path: source profile → bone mapping → rest/bind transform conversion → weight transfer → deformation tests → target profile record. Failed or low-confidence conversions remain `convertible` or `unknown`, never silently promoted.
 
-## Stage 7 — Assembly
+## Stage 7 — Compatibility gate
 
-Assemble compatible parts using:
-- canonical coordinate system and pose
-- attachment anchors and relative transforms
-- skeleton compatibility
-- body/garment coverage and occlusion rules
-- seam and intersection checks
+Compare candidate parts against the assembly target:
+- skeleton structural fingerprint;
+- bind-pose fingerprint and pose label;
+- required deform bones and parent chains;
+- coordinate system and unit scale;
+- skin-weight integrity and armature binding;
+- attachment anchors and body proportion constraints.
 
-The first milestone should support parts that already share a compatible skeleton and pose. Cross-skeleton retargeting is a later capability.
+Initial policy: accept `exact` only. Reject `compatible`, `convertible`, `incompatible`, and `unknown` with explicit reasons. The policy can be widened after automated deformation fixtures pass.
 
-## Stage 8 — Validation
+Output: compatibility report for each candidate pair/assembly.
 
-Validate:
-- missing or duplicate parts
-- scale and orientation
-- seam gaps and intersections
-- non-manifold boundaries
-- UV and material references
-- skeleton and weight integrity
-- export/import round trip
+## Stage 8 — Assembly
 
-Produce a machine-readable report and optional preview renders.
+Build an assembly plan from eligible parts only. Apply deterministic attachment transforms and category ordering. Preserve each part as a separate mesh/object in the intermediate Blender result.
 
-## Stage 9 — Export
+Check missing required categories, duplicate categories, anchor alignment, body/clothing coverage, seam gaps, and intersections. Do not automatically weld or Boolean-union parts in the first implementation.
 
-Initial output targets:
-- FBX for Unreal skeletal/static mesh workflows
-- GLB for inspection and interchange
-- Blender project file for editable intermediate results
+Output: assembly plan, assembled Blender scene, and diagnostics.
 
-Unreal-specific naming, skeleton assignment, material setup, and import validation should be configurable.
+## Stage 9 — Validation
+
+Validate geometry, UV/material references, transforms, skeleton profile, weight integrity, representative-pose deformation, seams/intersections, and export round trip.
+
+A successful assembly requires both structural validation and deformation validation. Produce machine-readable results and optional preview renders.
+
+## Stage 10 — Export
+
+Initial targets:
+- FBX: Unreal skeletal mesh workflow;
+- GLB: interchange and visual review;
+- BLEND: editable intermediate.
+
+Export metadata must include skeleton profile ID/version, bind-pose fingerprint, source part IDs, compatibility policy version, and validation status. UE 5.9 import and animation smoke tests are a separate acceptance gate.
