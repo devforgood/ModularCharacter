@@ -64,9 +64,9 @@ models/       Locally installed model weights (not committed)
 
 ## Development status
 
-This repository is at the architecture and foundation stage. The first implementation milestone is **asset inspection and a reproducible Blender batch-processing harness**, before attempting fully automatic segmentation.
+Phase 1 includes a Blender background-mode asset inspector. It imports FBX/OBJ/GLB/glTF assets and writes a JSON report before any destructive segmentation step.
 
-See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [AI model policy](docs/AI_MODELS.md), and [Roadmap](docs/ROADMAP.md).
+See [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md), [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [AI model policy](docs/AI_MODELS.md), and [Roadmap](docs/ROADMAP.md).
 
 ## License
 
