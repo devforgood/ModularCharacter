@@ -54,7 +54,7 @@ Status: source profiles and fingerprint algorithm v1 are implemented ([Skeleton 
 ## Stage 8 — Compatibility gate
 Compare fingerprint algorithm version, structural fingerprint, bind-pose fingerprint, required deform bones, hierarchy, weights, coordinate system, unit scale, pose, and attachment anchors. MVP accepts `exact` only; reject `compatible`, `convertible`, `incompatible`, and `unknown` with machine-readable reasons.
 
-Status: not implemented. Parts carry fingerprints but are all written as `unknown`.
+Status: implemented as `modularcharacter plan` ([Compatibility Gate](COMPATIBILITY.md)). It compares fingerprint version, both fingerprints, weight coverage, category, coordinate system, unit scale, pose profile and part file hashes, and writes an assembly plan with a reason code for every rejection. It produces only `exact`, `incompatible` and `unknown`. Under the default policy nothing is accepted until pose normalization exists; required deform bones beyond the fingerprint, and anchors for unskinned parts, are not checked.
 
 ## Stage 9 — Assembly
 Create a plan from eligible parts only. Apply deterministic anchors/transforms and category ordering. Check missing/duplicate categories, alignment, coverage, seams, and intersections. Keep meshes separate; no destructive weld/Boolean in MVP.

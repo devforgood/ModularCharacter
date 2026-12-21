@@ -24,7 +24,7 @@ Other Blender 4.x releases and Blender 5.x are untested. Select a supported rang
 Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Labels such as face, armor, footwear, and gloves belong in `subcategory`. Existing records using the former flat enum may need migration.
 
 ### KI-10 — Part metadata contract expanded; runtime population pending
-The part schema defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Baseline extraction populates geometry, transform, attributes, rig status and weight coverage. It fills `rig.skeleton_profile_id` and both fingerprints for skinned parts, leaves `pose` and `pose_profile_id` null because there is no pose classifier (KI-18), and writes `compatibility.class: unknown` because there is no compatibility gate (KI-16).
+The part schema defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Baseline extraction populates geometry, transform, attributes, rig status and weight coverage. It fills `rig.skeleton_profile_id` and both fingerprints for skinned parts, leaves `pose` and `pose_profile_id` null because there is no pose classifier (KI-18), and writes `compatibility.class: unknown` because compatibility is relative to a target skeleton and is decided in the assembly plan (KI-16).
 
 ### KI-11 — Data directories are created on demand
 `config/` holds the example configuration. `data/output/` is created by the first pipeline run; `models/` does not exist until a model is adopted. Local assets and weights stay ignored by git. `.gitignore` also ignores image files everywhere, so documentation images will need an exception.
@@ -34,8 +34,13 @@ The public repository has no selected license. Decide before accepting external 
 
 ## Skeleton and assembly implementation gaps
 
-### KI-16 — Compatibility and assembly are contracts only
-Source skeleton profiles and fingerprints are implemented; the assembly-plan schema is still a data contract with no code. Nothing compares a part's fingerprints with a target skeleton, so no part is ever accepted. The MVP must fail closed and accept exact matches only after implementation; cross-skeleton retargeting is not available yet.
+### KI-16 — The compatibility gate accepts nothing by default, and nothing is assembled
+The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans, but no assembler reads them.
+- Every part lacks a pose profile (KI-18), so the default policy rejects every part. `--allow-unknown-pose` accepts skinned parts on equal bind-pose fingerprints alone and marks the plan as such.
+- Unrigged and rigidly attached parts are always rejected; anchors for them are not defined.
+- The gate trusts part records. It does not re-open part files to confirm they contain what the record says.
+- Missing or duplicate categories are not checked.
+- Cross-skeleton retargeting is not available; `compatible` and `convertible` are never produced.
 
 ### KI-17 — Canonical skeleton conversion is not implemented
 The hybrid policy preserves source rigs by default. Canonical conversion still needs explicit mapping, rest-transform conversion, weight transfer, unmapped-bone policy, and representative-pose deformation validation.

@@ -33,11 +33,11 @@ Blender + Python for inspection and mesh processing; optional local AI adapters;
 ## Repository status
 Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures.
 
-Phase 2 deterministic extraction is implemented: `python -m modularcharacter extract` writes each mesh object, or each material region of a mesh, as a separate part file with a schema-validated part record, topology and weight diagnostics, and a job manifest. Skeleton profiling is implemented for source rigs: every armature gets a profile with versioned structural and bind-pose fingerprints ([Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md)), and skinned parts record the fingerprints of their skeleton. Parts stay `compatibility.class: unknown` because the compatibility gate that compares them with a target skeleton does not exist yet.
+Phase 2 deterministic extraction is implemented: `python -m modularcharacter extract` writes each mesh object, or each material region of a mesh, as a separate part file with a schema-validated part record, topology and weight diagnostics, and a job manifest. Skeleton profiling is implemented for source rigs: every armature gets a profile with versioned structural and bind-pose fingerprints ([Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md)), and skinned parts record the fingerprints of their skeleton. The compatibility gate is implemented: `python -m modularcharacter plan` compares extracted parts with a target skeleton and writes an assembly plan that accepts exact matches only and gives a reason code for every rejection ([Compatibility Gate](docs/COMPATIBILITY.md)). Under the default policy it accepts nothing yet, because parts need a pose profile and pose normalization does not exist.
 
-None of this has been validated on a real production character. Classification, segmentation of joined meshes, pose normalization, canonical skeleton conversion, the compatibility gate, assembly, and Unreal integration remain planned.
+None of this has been validated on a real production character. Classification, segmentation of joined meshes, pose normalization, canonical skeleton conversion, assembly, and Unreal integration remain planned.
 
-See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
+See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md), [Compatibility Gate](docs/COMPATIBILITY.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
 
 ## Development
 ```powershell
@@ -48,6 +48,7 @@ pytest
 To run the pipeline on an asset (needs Blender 4.5 LTS; set `BLENDER_BIN` or put `blender` on `PATH`):
 ```powershell
 python -m modularcharacter extract "D:\Assets\character.fbx" --mode materials
+python -m modularcharacter plan data\output\asset-<id> --target data\output\asset-<id>
 ```
 Output goes to `data/output/asset-<id>/`. See [Extraction](docs/EXTRACTION.md) for options and [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md) for the report.
 

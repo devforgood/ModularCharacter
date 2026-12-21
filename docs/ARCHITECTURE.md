@@ -20,7 +20,7 @@ Pose normalization is an asset-level stage: it needs the whole body to estimate 
 Blender/Python owns inspection, geometry processing, pose normalization, skeleton profiling, compatibility decisions, and asset export. Unreal owns engine import, material/animation setup, runtime part swapping, and performance-specific assembly. The factory must remain usable without Unreal.
 
 ## 4. Module responsibilities
-Implemented: `core.inspection` (topology diagnostics, file hashing, report-to-record conversion), `core.extraction` (material split planning, part IDs, part records, diagnostics), `core.rigging` (source skeleton profiles, fingerprint algorithm v1, asset-level rig class), `adapters/blender` (headless runner, scene setup), `config` (validated YAML settings), and `cli` (job workspace and manifest). Code that touches Blender data lives in `scripts/blender_inspect.py` and `scripts/blender_extract.py`. Other modules are planned.
+Implemented: `core.inspection` (topology diagnostics, file hashing, report-to-record conversion), `core.extraction` (material split planning, part IDs, part records, diagnostics), `core.rigging` (source skeleton profiles, fingerprint algorithm v1, asset-level rig class), `core.compatibility` (same-skeleton gate and assembly plan), `adapters/blender` (headless runner, scene setup), `config` (validated YAML settings), and `cli` (job workspace and manifest). Code that touches Blender data lives in `scripts/blender_inspect.py` and `scripts/blender_extract.py`. Other modules are planned.
 
 `core` and `adapters/blender/scene.py` are also imported by the Blender scripts, so they use only the standard library.
 
@@ -62,7 +62,7 @@ Canonicalize serialization order and quantize floating-point values with a docum
 - `incompatible`: hierarchy, pose, or required weights contradict the target.
 - `unknown`: insufficient evidence.
 
-The MVP accepts **exact only**. Later versions may admit `compatible` after repeatable deformation fixtures pass.
+The MVP accepts **exact only**. The gate that applies this is specified in [Compatibility Gate](COMPATIBILITY.md). Later versions may admit `compatible` after repeatable deformation fixtures pass.
 
 ### 5.4 Canonical skeleton conversion
 A versioned canonical profile is an optional target. Conversion must record source/target profiles, mapping version, unmapped-bone policy, transform conversion, weight-transfer method, and deformation validation. No implicit name-based mapping or silent weight loss.
@@ -103,7 +103,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `manifest` | 1.1 (1.0 still accepted) | `modularcharacter inspect` / `extract` |
 | `skeleton-profile` | 1.0 | `modularcharacter inspect` / `extract` (source profiles) |
 | `pose-profile` | 1.0 | contract only |
-| `assembly-plan` | 1.0 | contract only |
+| `assembly-plan` | 1.0 | `modularcharacter plan` |
 
 A schema that code writes is versioned `MAJOR.MINOR`: adding an optional field raises the minor number, anything that can make an existing record invalid raises the major number, and the writer's version constant changes in the same commit. The schema's `schema_version` lists every version it still accepts. A contract-only schema may still change freely at 1.0, because no records of it exist; it comes under the rule when the first code writes it.
 

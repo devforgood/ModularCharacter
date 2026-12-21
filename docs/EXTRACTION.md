@@ -97,7 +97,7 @@ Warnings are written for cut edges, open edges from the source, non-manifold edg
 
 Every armature in the asset gets a skeleton profile with a structural and a bind-pose fingerprint ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)). A skinned part records the profile ID and both fingerprints of its armature under `rig`. Parts from different assets that show the same `rig.skeleton_profile_id` are on the same skeleton.
 
-The project's assembly policy accepts only parts whose fingerprints match a target skeleton exactly. The compatibility gate that makes this comparison is not implemented, so every part is written with `compatibility.class: unknown` and `accepted_for_same_skeleton_mvp: false`. Extraction never marks a part as eligible.
+The project's assembly policy accepts only parts whose fingerprints match a target skeleton exactly. That comparison needs a target, so it is made later by `modularcharacter plan` ([Compatibility Gate](COMPATIBILITY.md)) and recorded in an assembly plan. Part records themselves always say `compatibility.class: unknown` and `accepted_for_same_skeleton_mvp: false`. Extraction never marks a part as eligible.
 
 The manifest records the asset-level rig class under `stages.extraction.rig_status` (`rigged`, `unrigged`, `partial`, `invalid` or `unknown`), derived from the parts as described in [Pose Normalization](POSE_NORMALIZATION.md#2-input-classes).
 

@@ -2,36 +2,202 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/assembly-plan.schema.json",
   "title": "ModularCharacter Assembly Plan",
-  "description": "Contract only; no code produces it yet. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "description": "Result of the compatibility gate: which parts may be assembled on a target skeleton, and why the others may not. Written by `modularcharacter plan`. Shared conventions are defined in docs/ARCHITECTURE.md section 7; reason codes in docs/COMPATIBILITY.md.",
   "type": "object",
-  "required": ["schema_version", "assembly_id", "compatibility_policy_version", "target_skeleton_profile_id", "parts", "status"],
+  "required": [
+    "schema_version",
+    "assembly_id",
+    "compatibility_policy_version",
+    "target_skeleton_profile_id",
+    "parts",
+    "status"
+  ],
   "properties": {
-    "schema_version": { "type": "string", "const": "1.0" },
-    "assembly_id": { "type": "string", "minLength": 1 },
-    "compatibility_policy_version": { "type": "string", "minLength": 1 },
-    "target_skeleton_profile_id": { "type": "string", "minLength": 1 },
-    "target_bind_pose_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "assembly_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "compatibility_policy_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_skeleton_profile_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_bind_pose_fingerprint": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
     "parts": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["part_id", "category", "accepted", "compatibility_class"],
+        "required": [
+          "part_id",
+          "category",
+          "accepted",
+          "compatibility_class"
+        ],
         "properties": {
-          "part_id": { "type": "string" },
-          "category": { "type": "string", "enum": ["head", "hair", "body", "clothing", "accessory", "unknown"] },
-          "subcategory": { "type": ["string", "null"] },
-          "accepted": { "type": "boolean" },
-          "compatibility_class": { "type": "string", "enum": ["exact", "compatible", "convertible", "incompatible", "unknown"] },
-          "attachment_anchor": { "type": ["string", "null"] },
-          "local_transform": { "description": "Row-major 4x4; translation is the last element of the first three rows.", "type": ["array", "null"], "minItems": 4, "maxItems": 4, "items": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 } },
-          "reasons": { "type": "array", "items": { "type": "string" } }
+          "part_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "head",
+              "hair",
+              "body",
+              "clothing",
+              "accessory",
+              "unknown"
+            ]
+          },
+          "subcategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "True only when compatibility_class is accepted by the policy and reason_codes is empty."
+          },
+          "compatibility_class": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "compatible",
+              "convertible",
+              "incompatible",
+              "unknown"
+            ]
+          },
+          "attachment_anchor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "local_transform": {
+            "description": "Row-major 4x4; translation is the last element of the first three rows.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason_codes": {
+            "description": "Machine-readable reasons the part was not accepted, in the order of `reasons`. Empty when accepted.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          },
+          "source_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         },
         "additionalProperties": true
       }
     },
-    "status": { "type": "string", "enum": ["planned", "rejected", "assembled", "validated", "failed"] },
-    "validation": { "type": ["object", "null"], "additionalProperties": true },
-    "warnings": { "type": "array", "items": { "type": "string" } }
+    "status": {
+      "type": "string",
+      "enum": [
+        "planned",
+        "rejected",
+        "assembled",
+        "validated",
+        "failed"
+      ],
+      "description": "planned: every listed part was accepted. rejected: at least one part was not, or no parts were given. assembled, validated and failed are set by later stages."
+    },
+    "validation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "target_skeleton_fingerprint": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "target_fingerprint_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "accepted_classes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "require_pose_profile": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "part_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": true
+    }
   },
   "additionalProperties": true
 }

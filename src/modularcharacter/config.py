@@ -46,11 +46,18 @@ class ExtractionConfig(_Section):
     category_rules: list[CategoryRule] = Field(default_factory=list)
 
 
+class CompatibilityConfig(_Section):
+    require_pose_profile: bool = Field(
+        default=True, description="Reject parts whose pose has not been classified or normalized."
+    )
+
+
 class PipelineConfig(_Section):
     output_root: Path = Path("data/output")
     blender: BlenderConfig = Field(default_factory=BlenderConfig)
     inspection: InspectionConfig = Field(default_factory=InspectionConfig)
     extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
+    compatibility: CompatibilityConfig = Field(default_factory=CompatibilityConfig)
 
 
 def parse_config(data: object) -> PipelineConfig:

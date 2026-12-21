@@ -1,0 +1,206 @@
+"""Compatibility gate: which parts may share a target skeleton, and why not."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from modularcharacter.core.compatibility.gate import (
+    POLICY_VERSION,
+    REASONS,
+    build_plan,
+    classify_skeleton,
+    evaluate_part,
+)
+from modularcharacter.core.extraction.parts import build_part_record
+from modularcharacter.core.rigging.fingerprint import build_skeleton_profile
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+
+
+def at(x: float, z: float) -> list[list[float]]:
+    return [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, z], [0.0, 0.0, 0.0, 1.0]]
+
+
+def skeleton(*, tip: str = "Tip", tip_x: float = 0.0, unit_scale: float = 1.0) -> dict:
+    bones = [
+        {"name": "Root", "parent": None, "use_deform": True, "matrix_local": at(0.0, 0.0)},
+        {"name": tip, "parent": "Root", "use_deform": True, "matrix_local": at(tip_x, 0.5)},
+    ]
+    return build_skeleton_profile("Rig", bones, IDENTITY, asset_id="asset-t", unit_scale=unit_scale)
+
+
+def part(
+    part_id: str = "part-a",
+    *,
+    on: dict | None = None,
+    armature: str | None = "Rig",
+    weighted: int = 8,
+    parent_bone: str | None = None,
+    category: str = "body",
+    unit_scale: float | None = 1.0,
+    pose_profile_id: str | None = "pose-1",
+) -> dict:
+    """A part record as extraction writes it, skinned to the skeleton `on`."""
+    bounds = {"min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 1.0]}
+    welded = {"tolerance": 1e-5, "vertex_count": 8, "connected_component_count": 1,
+              "boundary_edge_count": 0, "non_manifold_edge_count": 0}
+    raw = {
+        "part_id": part_id,
+        "extraction": {"method": "object", "object_name": "Body", "material_name": None},
+        "file": {"path": f"parts/{part_id}.glb", "format": "glb"},
+        "geometry": {"vertex_count": 8, "edge_count": 12, "polygon_count": 6,
+                     "connected_component_count": 1, "boundary_edge_count": 0,
+                     "non_manifold_edge_count": 0, "welded": welded,
+                     "bounds_local": bounds, "bounds_world": bounds},
+        "transform": {"origin": [0.0, 0.0, 0.0], "rotation_quaternion": [1.0, 0.0, 0.0, 0.0],
+                      "scale": [1.0, 1.0, 1.0], "matrix_world": IDENTITY},
+        "uv_layers": ["UVMap"], "vertex_groups": ["Root"], "shape_keys": [], "materials": ["Skin"],
+        "rig": {"armature": armature, "parent_bone": parent_bone,
+                "vertex_count": 8, "weighted_vertex_count": weighted},
+    }
+    record = build_part_record(
+        raw, asset_id="asset-p",
+        source={"file_name": "hero.fbx", "format": "fbx", "sha256": "0" * 64},
+        unit_scale=unit_scale,
+        category_rules=[{"match": "body", "category": category}] if category != "unknown" else [],
+        skeleton_profiles={"Rig": on if on is not None else skeleton()},
+    )
+    record["pose_profile_id"] = pose_profile_id  # what a pose stage would set
+    return record
+
+
+def codes(record: dict, target: dict | None = None, **options) -> tuple[str, list[str], bool]:
+    entry = evaluate_part(record, target or skeleton(), **options)
+    return entry["compatibility_class"], entry["reason_codes"], entry["accepted"]
+
+
+def test_part_on_the_same_skeleton_is_accepted() -> None:
+    entry = evaluate_part(part(), skeleton())
+    assert entry["compatibility_class"] == "exact" and entry["accepted"] is True
+    assert entry["reason_codes"] == [] and entry["reasons"] == []
+    assert entry["attachment_anchor"] == "skeleton"
+    assert entry["local_transform"] == IDENTITY
+
+
+@pytest.mark.parametrize(("record", "expected_class", "expected_codes"), [
+    (part(on=skeleton(tip_x=0.1)), "incompatible", ["bind_pose_mismatch"]),
+    (part(on=skeleton(tip="Head")), "incompatible",
+     ["skeleton_structure_mismatch", "bind_pose_mismatch"]),
+    (part(weighted=0), "incompatible", ["weights_missing"]),
+    (part(armature=None), "unknown", ["not_rigged"]),
+    (part(armature=None, parent_bone="Tip"), "unknown", ["rigid_attachment_unsupported"]),
+    (part(weighted=5), "exact", ["weights_partial"]),
+    (part(category="unknown"), "exact", ["category_unknown"]),
+    (part(unit_scale=None), "exact", ["unit_scale_unknown"]),
+    (part(unit_scale=0.01), "exact", ["unit_scale_mismatch"]),
+    (part(pose_profile_id=None), "exact", ["pose_unknown"]),
+])
+def test_everything_else_is_rejected_with_a_reason(
+    record: dict, expected_class: str, expected_codes: list[str]
+) -> None:
+    assert codes(record) == (expected_class, expected_codes, False)
+
+
+def test_reasons_accumulate() -> None:
+    record = part(on=skeleton(tip_x=0.1), category="unknown", pose_profile_id=None, weighted=5)
+    assert codes(record) == (
+        "incompatible",
+        ["bind_pose_mismatch", "category_unknown", "weights_partial", "pose_unknown"],
+        False,
+    )
+
+
+def test_missing_evidence_is_unknown_not_compatible() -> None:
+    no_prints = part()
+    no_prints["rig"]["bind_pose_fingerprint"] = None
+    assert codes(no_prints)[:2] == ("unknown", ["fingerprints_missing"])
+
+    other_version = part()
+    other_version["rig"]["fingerprint_version"] = "v2"
+    assert codes(other_version)[:2] == ("unknown", ["fingerprint_version_mismatch"])
+
+    no_rig = part()
+    no_rig["rig"] = None
+    assert codes(no_rig)[:2] == ("unknown", ["rig_status_unknown"])
+
+    empty_target = skeleton()
+    for bone in empty_target["bones"]:
+        bone["use_deform"] = False
+    assert classify_skeleton(part(), empty_target) == ("unknown", ["target_fingerprints_missing"])
+
+
+def test_coordinate_system_must_be_known_and_equal() -> None:
+    record = part()
+    record["transform"]["coordinate_system"] = None
+    assert codes(record)[1] == ["coordinate_system_unknown"]
+    other = skeleton()
+    other["coordinate_system"] = "unreal_z_up_x_forward"
+    assert codes(part(), other)[1] == ["coordinate_system_mismatch"]
+
+
+def test_part_file_state_is_a_requirement() -> None:
+    assert codes(part(), file_state="ok")[2] is True
+    assert codes(part(), file_state="missing")[1] == ["part_file_missing"]
+    assert codes(part(), file_state="changed")[1] == ["part_file_changed"]
+
+
+def test_unknown_pose_is_allowed_only_on_request_and_recorded() -> None:
+    record = part(pose_profile_id=None)
+    assert codes(record, require_pose_profile=False) == ("exact", [], True)
+    plan = build_plan([record], skeleton(), require_pose_profile=False)
+    assert plan["status"] == "planned"
+    assert plan["policy"]["require_pose_profile"] is False
+    assert any("pose profile" in warning for warning in plan["warnings"])
+    strict = build_plan([record], skeleton())
+    assert strict["status"] == "rejected" and strict["warnings"] == []
+    assert strict["assembly_id"] != plan["assembly_id"]
+
+
+def test_one_rejected_part_rejects_the_plan() -> None:
+    good, bad = part("part-a"), part("part-b", on=skeleton(tip_x=0.1))
+    plan = build_plan([bad, good], skeleton())
+    assert plan["status"] == "rejected"
+    assert plan["summary"] == {"part_count": 2, "accepted": 1, "rejected": 1}
+    assert [entry["part_id"] for entry in plan["parts"]] == ["part-a", "part-b"]
+    assert [entry["accepted"] for entry in plan["parts"]] == [True, False]
+    assert build_plan([good], skeleton())["status"] == "planned"
+
+
+def test_empty_plan_is_rejected() -> None:
+    plan = build_plan([], skeleton())
+    assert plan["status"] == "rejected" and plan["warnings"] == ["No parts were given."]
+
+
+def test_plan_is_deterministic_and_names_its_target() -> None:
+    target = skeleton()
+    first = build_plan([part("part-a"), part("part-b")], target)
+    second = build_plan([part("part-b"), part("part-a")], target)
+    assert first == second
+    assert first["compatibility_policy_version"] == POLICY_VERSION
+    assert first["target_skeleton_profile_id"] == target["skeleton_profile_id"]
+    assert first["target_bind_pose_fingerprint"] == target["bind_pose_fingerprint"]
+    assert build_plan([part("part-a")], target)["assembly_id"] != first["assembly_id"]
+
+
+def test_duplicate_part_is_an_error() -> None:
+    with pytest.raises(ValueError, match="more than once"):
+        build_plan([part("part-a"), part("part-a")], skeleton())
+
+
+@pytest.mark.parametrize("parts", [
+    [],
+    [part()],
+    [part("part-a"), part("part-b", armature=None), part("part-c", on=skeleton(tip="Head"))],
+])
+def test_plan_matches_the_schema(parts: list[dict]) -> None:
+    schema = json.loads((SCHEMAS / "assembly-plan.schema.json").read_text(encoding="utf-8"))
+    plan = build_plan(parts, skeleton())
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(plan)] == []
+    for entry in plan["parts"]:
+        assert entry["accepted"] == (not entry["reason_codes"])
+        assert len(entry["reasons"]) == len(entry["reason_codes"])
+        assert set(entry["reason_codes"]) <= set(REASONS)

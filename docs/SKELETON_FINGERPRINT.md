@@ -68,7 +68,7 @@ Each row is covered by `tests/test_fingerprint.py`; the rows that can be produce
 - **FBX does not carry the deform flag.** Blender imports every FBX bone as a deform bone, so helper and control bones in an FBX become part of the skeleton. The same rig saved as `.blend` keeps the flag and gets different fingerprints. Compare assets that came through the same format, or strip non-deform bones before export.
 - **The quantum is a noise filter, not a tolerance.** It absorbs float noise from an export and import round trip. Two values closer than 0.0001 still differ if they fall on opposite sides of a rounding boundary, and "almost the same" skeletons are simply different. Similar-but-not-equal rigs belong to the `compatible` and `convertible` classes, which are not implemented.
 - **Only source profiles exist.** Canonical profiles, bone mapping and conversion are not implemented. `pose_label` is always null because there is no pose classifier.
-- **A fingerprint match is not eligibility.** The compatibility gate, which compares a part's fingerprints with a target skeleton and checks weights, pose and anchors, is not implemented. Part records keep `compatibility.class: unknown`.
+- **A fingerprint match is not eligibility.** The [compatibility gate](COMPATIBILITY.md) also requires full weights, a category, matching units and a pose profile.
 
 ## Changing the algorithm
 

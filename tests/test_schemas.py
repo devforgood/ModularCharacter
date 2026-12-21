@@ -189,7 +189,7 @@ POSE = {
     ("assembly-plan.schema.json", ASSEMBLY),
     ("pose-profile.schema.json", POSE),
 ])
-def test_contracts_without_code_accept_minimal_documents(schema: str, document: dict) -> None:
+def test_rig_and_assembly_contracts_accept_minimal_documents(schema: str, document: dict) -> None:
     assert errors(schema, document) == []
 
 

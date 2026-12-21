@@ -41,3 +41,9 @@ extraction:
       category: clothing
       subcategory: footwear
       applies_to: material
+
+compatibility:
+  # Reject parts that have no pose profile. Pose normalization is not implemented,
+  # so with this on no part is accepted yet. Turning it off accepts parts on equal
+  # bind-pose fingerprints alone; the plan records that this was done.
+  require_pose_profile: true

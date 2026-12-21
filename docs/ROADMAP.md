@@ -61,8 +61,9 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Keep converted rigs out of MVP assembly until independently validated.
 
 ## Phase 6 — Same-skeleton assembly MVP
-- [ ] Implement fail-closed compatibility report and rejection reasons.
-- [ ] Accept exact fingerprint matches only.
+- [x] Implement fail-closed compatibility report and rejection reasons (`modularcharacter plan`, [Compatibility Gate](COMPATIBILITY.md)).
+- [x] Accept exact fingerprint matches only.
+- [ ] Decide whether skinned parts need a pose profile when their bind-pose fingerprints already match (default: required, so nothing is accepted yet).
 - [ ] Define attachment anchors and deterministic assembly order.
 - [ ] Assemble head/hair/body/clothing from separate source assets.
 - [ ] Preserve separate meshes and shared skeleton binding.

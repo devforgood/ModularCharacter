@@ -29,6 +29,7 @@ from modularcharacter.adapters.blender.runner import (
     script_path,
 )
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
+from modularcharacter.core.compatibility.gate import build_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import sha256_file
@@ -47,6 +48,8 @@ CHARACTER_NAME = "character.json"
 PARTS_DIR = "parts"
 SKELETONS_DIR = "skeletons"
 STAGING_DIR = ".extraction-staging"
+ASSEMBLIES_DIR = "assemblies"
+PLAN_NAME = "assembly-plan.json"
 POSE_NOT_RUN = (
     "Pose normalization is not implemented. Parts are cut from the source asset as "
     "imported and carry no pose profile."
@@ -342,6 +345,83 @@ class Job:
         return records, stage
 
 
+def load_target_profile(target: Path) -> dict[str, Any]:
+    """Read the target skeleton profile from a profile file or a job workspace."""
+    target = target.expanduser().resolve()
+    if target.is_file():
+        profile = read_json(target)
+    elif (target / CHARACTER_NAME).is_file():
+        listed = read_json(target / CHARACTER_NAME).get("skeleton_profiles", [])
+        records = sorted({entry["record"] for entry in listed})
+        if len(records) != 1:
+            raise UsageError(
+                f"{target} has {len(records)} skeleton profiles; "
+                "pass the profile file of the one to use as --target."
+            )
+        profile = read_json(target / records[0])
+    else:
+        raise UsageError(f"Target is neither a skeleton profile nor a job workspace: {target}")
+    if not isinstance(profile, dict) or "skeleton_profile_id" not in profile:
+        raise UsageError(f"Not a skeleton profile: {target}")
+    return profile
+
+
+def load_workspace_parts(workspace: Path) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Read the part records of a job workspace and check each part file's hash."""
+    workspace = workspace.expanduser().resolve()
+    if not (workspace / CHARACTER_NAME).is_file():
+        raise UsageError(f"Not a job workspace (no {CHARACTER_NAME}): {workspace}")
+    manifest_path = workspace / MANIFEST_NAME
+    stage = read_json(manifest_path)["stages"].get("extraction") if manifest_path.is_file() else {}
+    if (stage or {}).get("status") != "completed":
+        raise UsageError(f"No completed extraction in {workspace}; run `extract` first.")
+    parts, states = [], {}
+    for entry in read_json(workspace / CHARACTER_NAME).get("parts", []):
+        record = read_json(workspace / entry["record"])
+        part_file = workspace / record["file"]["path"]
+        if not part_file.is_file():
+            states[record["part_id"]] = "missing"
+        elif sha256_file(part_file) != record["file"].get("sha256"):
+            states[record["part_id"]] = "changed"
+        else:
+            states[record["part_id"]] = "ok"
+        parts.append(record)
+    return parts, states
+
+
+def plan(
+    workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
+    only: list[str] | None = None,
+) -> tuple[dict[str, Any], Path]:
+    """Run the compatibility gate over the parts of some workspaces; write the plan."""
+    profile = load_target_profile(target)
+    parts: list[dict[str, Any]] = []
+    states: dict[str, str] = {}
+    for workspace in workspaces:
+        found, found_states = load_workspace_parts(workspace)
+        parts += found
+        states.update(found_states)
+    if only:
+        unknown = sorted(set(only) - {part["part_id"] for part in parts})
+        if unknown:
+            raise UsageError("No such part in the given workspaces: " + ", ".join(unknown))
+        parts = [part for part in parts if part["part_id"] in only]
+    try:
+        result = build_plan(
+            parts, profile,
+            require_pose_profile=config.compatibility.require_pose_profile,
+            file_states=states,
+        )
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    result["tool"] = {"name": "modularcharacter", "version": __version__}
+    if output is None:
+        output = config.output_root / ASSEMBLIES_DIR / result["assembly_id"] / PLAN_NAME
+    output = output.expanduser().resolve()
+    write_json(output, result)
+    return result, output
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="modularcharacter", description="Character part extraction pipeline."
@@ -359,6 +439,21 @@ def build_parser() -> argparse.ArgumentParser:
     extract = commands.add_parser("extract", help="extract parts into separate files")
     add_common(extract)
     extract.add_argument("--mode", choices=["objects", "materials"], help="override the mode")
+
+    planner = commands.add_parser(
+        "plan", help="check extracted parts against a target skeleton and write an assembly plan"
+    )
+    planner.add_argument("workspaces", type=Path, nargs="+", metavar="workspace",
+                         help="job workspace whose parts to check")
+    planner.add_argument("--target", type=Path, required=True,
+                         help="skeleton profile JSON, or a job workspace with one skeleton")
+    planner.add_argument("--config", type=Path, help="YAML configuration file")
+    planner.add_argument("--output-root", type=Path, help="override output_root")
+    planner.add_argument("--output", type=Path, help="where to write the plan")
+    planner.add_argument("--part", action="append", metavar="PART_ID",
+                         help="check only this part; may be given several times")
+    planner.add_argument("--allow-unknown-pose", action="store_true",
+                         help="do not reject parts for lacking a pose profile")
     return parser
 
 
@@ -368,10 +463,23 @@ def main(argv: list[str] | None = None) -> int:
         config = load_config(args.config)
         if args.output_root:
             config.output_root = args.output_root
-        if args.blender:
+        if getattr(args, "blender", None):
             config.blender.executable = args.blender
         if getattr(args, "mode", None):
             config.extraction.mode = args.mode
+        if args.command == "plan":
+            if args.allow_unknown_pose:
+                config.compatibility.require_pose_profile = False
+            result, path = plan(args.workspaces, args.target, config, args.output, args.part)
+            summary = result["summary"]
+            print(f"Assembly plan {result['assembly_id']}: {result['status']}, "
+                  f"{summary['accepted']} of {summary['part_count']} parts accepted.")
+            for entry in result["parts"]:
+                if not entry["accepted"]:
+                    print(f"  rejected {entry['part_id']} ({entry['compatibility_class']}): "
+                          + ", ".join(entry["reason_codes"]))
+            print(f"Plan: {path}")
+            return 0 if result["status"] == "planned" else 1
         job = Job(args.input, config)
         if args.command == "inspect":
             report = job.inspect()
@@ -384,7 +492,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Pose normalization: not run (not implemented); no part is eligible "
                   "for assembly.")
         print(f"Workspace: {job.workspace}")
-    except (ConfigError, UsageError, BlenderNotFoundError, FileNotFoundError) as error:
+    except (ConfigError, UsageError, BlenderNotFoundError, FileNotFoundError,
+            json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     except BlenderRunError as error:
