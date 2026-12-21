@@ -3,34 +3,67 @@
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/part.schema.json",
   "title": "ModularCharacter Part",
   "type": "object",
-  "required": ["schema_version", "part_id", "category", "source_asset_id", "geometry"],
+  "required": ["schema_version", "part_id", "category", "source_asset_id", "geometry", "rig"],
   "properties": {
     "schema_version": { "type": "string", "const": "1.0" },
     "part_id": { "type": "string", "minLength": 1 },
-    "category": {
-      "type": "string",
-      "enum": ["head", "face", "hair", "body", "clothing", "armor", "footwear", "accessory", "unknown"]
-    },
+    "category": { "type": "string", "enum": ["head", "hair", "body", "clothing", "accessory", "unknown"] },
+    "subcategory": { "type": ["string", "null"] },
+    "parent_part_id": { "type": ["string", "null"] },
     "source_asset_id": { "type": "string", "minLength": 1 },
     "source_objects": { "type": "array", "items": { "type": "string" } },
+    "source_file_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
     "geometry": {
       "type": "object",
+      "required": ["vertex_count", "edge_count", "polygon_count"],
       "properties": {
         "vertex_count": { "type": "integer", "minimum": 0 },
         "edge_count": { "type": "integer", "minimum": 0 },
         "polygon_count": { "type": "integer", "minimum": 0 },
-        "connected_component_count": { "type": "integer", "minimum": 0 },
-        "is_manifold": { "type": ["boolean", "null"] }
+        "connected_component_count_raw": { "type": ["integer", "null"], "minimum": 0 },
+        "connected_component_count_welded": { "type": ["integer", "null"], "minimum": 0 },
+        "is_manifold": { "type": ["boolean", "null"] },
+        "boundary_edge_count": { "type": ["integer", "null"], "minimum": 0 },
+        "non_manifold_edge_count": { "type": ["integer", "null"], "minimum": 0 },
+        "bounds_local": { "$ref": "#/$defs/bounds3" },
+        "bounds_world": { "$ref": "#/$defs/bounds3" }
+      },
+      "additionalProperties": true
+    },
+    "transform": {
+      "type": "object",
+      "properties": {
+        "coordinate_system": { "type": ["string", "null"] },
+        "unit_scale": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "origin": { "$ref": "#/$defs/vector3" },
+        "rotation_quaternion": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+        "scale": { "$ref": "#/$defs/vector3" },
+        "pose": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "attributes": {
+      "type": "object",
+      "properties": {
+        "uv_layers": { "type": "array", "items": { "type": "string" } },
+        "material_refs": { "type": "array", "items": { "type": "string" } },
+        "texture_refs": { "type": "array", "items": { "type": "string" } },
+        "vertex_groups": { "type": "array", "items": { "type": "string" } },
+        "shape_keys": { "type": "array", "items": { "type": "string" } }
       },
       "additionalProperties": true
     },
     "rig": {
       "type": ["object", "null"],
       "properties": {
+        "status": { "type": "string", "enum": ["skinned", "rigid_attached", "unrigged", "invalid", "unknown"] },
         "armature_id": { "type": ["string", "null"] },
-        "skeleton_profile": { "type": ["string", "null"] },
+        "skeleton_profile_id": { "type": ["string", "null"] },
+        "skeleton_fingerprint": { "type": ["string", "null"] },
+        "bind_pose_fingerprint": { "type": ["string", "null"] },
         "pose": { "type": ["string", "null"] },
-        "weight_status": { "type": ["string", "null"] }
+        "weight_status": { "type": ["string", "null"], "enum": ["valid", "partial", "missing", "invalid", "unknown", null] },
+        "conversion": { "type": ["object", "null"] }
       },
       "additionalProperties": true
     },
@@ -40,12 +73,41 @@
         "method": { "type": ["string", "null"] },
         "model": { "type": ["string", "null"] },
         "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-        "review_required": { "type": "boolean" }
+        "review_required": { "type": "boolean" },
+        "mask_domain": { "type": ["string", "null"], "enum": ["object", "face", "vertex", "point", null] }
       },
       "additionalProperties": true
     },
-    "compatibility_profile": { "type": ["string", "null"] },
+    "compatibility": {
+      "type": ["object", "null"],
+      "properties": {
+        "class": { "type": "string", "enum": ["exact", "compatible", "convertible", "incompatible", "unknown"] },
+        "policy_version": { "type": ["string", "null"] },
+        "accepted_for_same_skeleton_mvp": { "type": "boolean" },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["class", "accepted_for_same_skeleton_mvp"],
+      "additionalProperties": true
+    },
+    "export": {
+      "type": ["object", "null"],
+      "properties": {
+        "status": { "type": "string", "enum": ["not_exported", "exported", "failed", "unknown"] },
+        "format": { "type": ["string", "null"] },
+        "path": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
     "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "vector3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+    "bounds3": {
+      "type": "object",
+      "required": ["min", "max"],
+      "properties": { "min": { "$ref": "#/$defs/vector3" }, "max": { "$ref": "#/$defs/vector3" } },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": true
 }
