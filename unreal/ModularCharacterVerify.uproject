@@ -1,0 +1,12 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "",
+	"Description": "Checks files exported by ModularCharacter in Unreal Engine. See docs/UNREAL_VERIFICATION.md.",
+	"Modules": [
+		{"Name": "ModularCharacterVerify", "Type": "Editor", "LoadingPhase": "Default"}
+	],
+	"Plugins": [
+		{"Name": "PythonScriptPlugin", "Enabled": true}
+	]
+}

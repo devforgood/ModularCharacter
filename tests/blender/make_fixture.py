@@ -35,6 +35,17 @@ def principled(material):
     return next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
 
 
+def add_shape_key(obj, name: str):
+    """Add a shape key that starts as the basis, at value 0, in every Blender version.
+
+    Blender 5 creates keys at value 1. A key added after it with the default
+    from_mix=True would then start with the first key's offsets in it.
+    """
+    key = obj.shape_key_add(name=name, from_mix=False)
+    key.value = 0.0
+    return key
+
+
 def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0.0,
                 body_size: float = 1.0, helper_bone: bool = False) -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -47,7 +58,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
     skin.use_nodes = True
     body.data.materials.append(skin)
     body.shape_key_add(name="Basis")
-    smile = body.shape_key_add(name="Smile")
+    smile = add_shape_key(body, "Smile")
     smile.data[0].co.z += 0.1
 
     bpy.ops.mesh.primitive_plane_add(
@@ -220,11 +231,11 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         body.data.materials.append(trim)
         body.data.polygons[0].material_index = 1
         body.shape_key_add(name="Basis")
-        wide = body.shape_key_add(name="Wide")
+        wide = add_shape_key(body, "Wide")
         for point in wide.data:
             if point.co.x > 0:
                 point.co.x += 0.05
-        tall = body.shape_key_add(name="Tall")
+        tall = add_shape_key(body, "Tall")
         for index, point in enumerate(tall.data):
             if point.co.z > 0:
                 point.co.z += 0.02 * (index + 1)
@@ -258,10 +269,10 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         cuff.vertex_groups.new(name=left_upper_arm).add(
             [vertex.index for vertex in cuff.data.vertices], 1.0, "REPLACE")
         cuff.shape_key_add(name="Basis")
-        bulge = cuff.shape_key_add(name="Bulge")
+        bulge = add_shape_key(cuff, "Bulge")
         for point in bulge.data:
             point.co.y *= 2.0
-        longer = cuff.shape_key_add(name="Long")  # along the arm when the arm is level
+        longer = add_shape_key(cuff, "Long")  # along the arm when the arm is level
         for point in longer.data:
             if point.co.x > 0:
                 point.co.x += 0.03

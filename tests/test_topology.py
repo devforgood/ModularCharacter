@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from modularcharacter.core.inspection.topology import (
     polygon_edges,
+    same_indexed_mesh,
     topology_stats,
     weld_by_position,
     welded_topology_stats,
@@ -105,3 +106,22 @@ def test_weld_tolerance_controls_merging() -> None:
 def test_zero_tolerance_merges_exact_matches() -> None:
     positions = [(0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (0.5, 0.5, 0.5000001)]
     assert weld_by_position(positions, 0.0) == [0, 0, 1]
+
+
+def test_rounding_across_a_grid_line_does_not_make_another_mesh() -> None:
+    """Two vertices weld or not by which side of a grid line a file's rounding puts them."""
+    triangles = [(0, 1, 2), (3, 1, 0)]
+    before = [(0.0000149, 0, 0), (1, 0, 0), (0, 1, 0), (0.0000060, 0, 0)]
+    after = [(0.0000151, 0, 0), (1, 0, 0), (0, 1, 0), (0.0000060, 0, 0)]
+    assert len(set(weld_by_position(before, 1e-5))) != len(set(weld_by_position(after, 1e-5)))
+    assert same_indexed_mesh(before, triangles, after, triangles, 1e-5)
+    assert same_indexed_mesh(before, triangles, after, [(1, 0, 3), (1, 2, 0)], 1e-5)
+
+
+def test_a_changed_mesh_is_not_the_same() -> None:
+    triangles = [(0, 1, 2)]
+    points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    assert not same_indexed_mesh(points, triangles, points, [(0, 2, 1)], 1e-5)  # flipped
+    assert not same_indexed_mesh(points, triangles, points, [], 1e-5)
+    assert not same_indexed_mesh(points, triangles, [*points, (0, 0, 1)], triangles, 1e-5)
+    assert not same_indexed_mesh(points, triangles, [(0, 0, 2e-5), *points[1:]], triangles, 1e-5)

@@ -202,6 +202,12 @@ def triangulated(obj, weld_tolerance: float) -> dict[str, int]:
             "non_manifold_edge_count": welded["non_manifold_edge_count"]}
 
 
+def indexed_mesh(obj) -> tuple[list[tuple], list[tuple[int, int, int]]]:
+    """World positions and triangles of a mesh object, for `same_indexed_mesh`."""
+    world = obj.matrix_world
+    return [tuple(world @ vertex.co) for vertex in obj.data.vertices], triangles_of(obj)
+
+
 TRIANGULATED_LABELS = {"triangle_count": "triangles",
                        "boundary_edge_count": "open boundary edges",
                        "non_manifold_edge_count": "non-manifold edges"}

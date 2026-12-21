@@ -73,11 +73,11 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Publish reproducible sample output and automated tests.
 
 ## Phase 7 — Unreal Engine 5.9
-- [~] FBX export/import presets and naming conventions. `modularcharacter export` writes part and combined FBX files with fixed settings and `SK_<Name>_<Category><NN>` names ([Export](EXPORT.md)). No Unreal import preset exists and nothing has been imported into Unreal.
-- [ ] Validate shared Skeleton + Leader Pose first.
+- [~] FBX export/import presets and naming conventions. `modularcharacter export` writes part and combined FBX files with fixed settings and `SK_<Name>_<Category><NN>` names ([Export](EXPORT.md)). The files import into Unreal 5.9 with default settings; no import preset exists.
+- [~] Validate shared Skeleton + Leader Pose first. Skinned vertices match Blender for posed bones ([results](UNREAL_VERIFICATION.md#results)); not tried with animation.
 - [ ] Use Copy Pose only for independent animation/physics requirements.
 - [ ] Evaluate Skeletal Mesh Merge as a later optimization.
-- [~] Add UE import/animation smoke-test project. A manual procedure, a sample builder (`tools/build_unreal_sample.py`) and expected numbers exist ([Unreal Import Verification](UNREAL_VERIFICATION.md)); it has not been run and there is no Unreal project in the repository.
+- [~] Add UE import/animation smoke-test project. `unreal/` and `tools/verify_unreal.py` import exports and compare them with Blender ([Unreal Import Verification](UNREAL_VERIFICATION.md)). No animation yet, and not in CI.
 - [ ] Prototype Unreal Mutable as an optional assembly/customization backend and compare it with the separate-mesh path ([proposal](UNREAL_MUTABLE.md)); not a dependency until its acceptance criteria pass.
 
 ## Phase 8 — Cross-skeleton expansion

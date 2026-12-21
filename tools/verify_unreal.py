@@ -1,0 +1,226 @@
+"""Import exported characters into Unreal Engine and compare them with Blender.
+
+    python tools/verify_unreal.py --blender <blender> --engine <UE_5.9> <export dir>...
+
+An export dir is what `modularcharacter export` wrote (it holds export.json).
+Blender measures the assembled file each export was made from; Unreal imports the
+FBX files into the project in unreal/ and skins them in the same poses; the two are
+compared vertex by vertex. Nothing is changed in the export directories. Writes
+result.json for each character under --output. See docs/UNREAL_VERIFICATION.md.
+
+Exit codes: 0 every check passed, 1 a check failed or a step did not run, 2 bad input.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from modularcharacter.core.export.naming import unreal_name  # noqa: E402
+
+PROJECT = REPO_ROOT / "unreal" / "ModularCharacterVerify.uproject"
+BLENDER_SCRIPT = REPO_ROOT / "scripts" / "blender_unreal_check.py"
+UNREAL_SCRIPT = REPO_ROOT / "unreal" / "Scripts" / "import_and_measure.py"
+DISTANCE_CM = 0.01
+# Unreal stores skin weights in 8 bits by default, which alone moved the posed
+# vertices of a character with clean weights by up to 0.064 cm. More than this limit
+# means weights the default cannot hold; --high-precision-weights tells the two apart.
+POSED_DISTANCE_CM = 0.1
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def renamed(expected: dict) -> dict[str, dict[str, str]]:
+    """Exported names that are different in Unreal, by kind."""
+    names = {"bones": set(expected["bones"]),
+             "materials": {name for mesh in expected["meshes"].values()
+                           for name in mesh["materials"]},
+             "morph_targets": {name for mesh in expected["meshes"].values()
+                               for name in mesh["morph_targets"]}}
+    changed = {}
+    for kind, found in names.items():
+        given = {name: unreal_name(name, bone=kind == "bones") for name in sorted(found)}
+        changed[kind] = {name: new for name, new in given.items() if new != name}
+    return changed
+
+
+def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_CM,
+          posed_limit: float = POSED_DISTANCE_CM) -> dict:
+    """Every check with the problems it found; an empty list is a pass.
+
+    Names are compared as Unreal writes them; see `renamed` for the difference.
+    """
+    checks: dict[str, list[str]] = {name: [] for name in (
+        "bones", "bone_positions", "shared_skeleton", "triangles", "bone_influences",
+        "materials", "morph_targets", "rest", "poses", "morph_shapes", "combined")}
+
+    def bones(label: str, found: dict) -> None:
+        wanted = {unreal_name(name, bone=True): {
+            "head": bone["head"],
+            "parent": bone["parent"] and unreal_name(bone["parent"], bone=True)}
+            for name, bone in expected["bones"].items()}
+        if extra := sorted(set(found) - set(wanted)):
+            checks["bones"].append(f"{label}: extra bones {', '.join(extra)}")
+        if missing := sorted(set(wanted) - set(found)):
+            checks["bones"].append(f"{label}: missing bones {', '.join(missing)}")
+        for name in sorted(set(wanted) & set(found)):
+            if found[name]["parent"] != wanted[name]["parent"]:
+                checks["bones"].append(f"{label}: {name} is under {found[name]['parent']}, "
+                                       f"not {wanted[name]['parent']}")
+            x, y, z = wanted[name]["head"]
+            away = max(abs(a - b) for a, b in
+                       zip(found[name]["head"], (x * 100, -y * 100, z * 100), strict=True))
+            if away > limit:
+                checks["bone_positions"].append(f"{label}: {name} is {away:.4f} cm away")
+
+    skeletons = {part["skeleton"] for part in unreal["parts"].values()}
+    if len(skeletons) != 1:
+        checks["shared_skeleton"].append(f"the parts use {len(skeletons)} skeletons")
+    for name, wanted in expected["meshes"].items():
+        found = unreal["parts"][name]
+        bones(name, found["bones"])
+        for key in ("triangles", "bone_influences"):
+            if found[key] != wanted[key]:
+                checks[key].append(f"{name}: {found[key]} instead of {wanted[key]}")
+        for key in ("materials", "morph_targets"):
+            if sorted(found[key]) != sorted(map(unreal_name, wanted[key])):
+                checks[key].append(f"{name}: {found[key]} instead of {wanted[key]}")
+        for pose in expected["poses"]:
+            if name not in pose["meshes"]:
+                continue
+            kind = "morph_shapes" if pose["morphs"] else "poses" if pose["moves"] else "rest"
+            measured = compared.get(name, {}).get(pose["name"])
+            if measured is None:
+                checks[kind].append(f"{name}: {pose['name']} was not measured")
+            elif measured["largest_distance_cm"] > (posed_limit if pose["moves"] else limit):
+                checks[kind].append(
+                    f"{name}: {pose['name']}: a vertex is {measured['largest_distance_cm']} cm "
+                    f"away, {measured['vertices_over_0.01_cm']} over 0.01 cm")
+    if len(unreal["combined"]) != 1:
+        checks["combined"].append(f"{len(unreal['combined'])} skeletal meshes instead of 1")
+    else:
+        combined = unreal["combined"][0]
+        bones("combined", combined["bones"])
+        triangles = sum(mesh["triangles"] for mesh in expected["meshes"].values())
+        if combined["triangles"] != triangles:
+            checks["combined"].append(f"{combined['triangles']} triangles instead of {triangles}")
+        morphs = sorted({unreal_name(key) for mesh in expected["meshes"].values()
+                         for key in mesh["morph_targets"]})
+        if combined["morph_targets"] != morphs:
+            checks["combined"].append(f"morph targets {combined['morph_targets']}")
+    return checks
+
+
+def blender_step(blender: Path, *arguments: str) -> str | None:
+    """Run one Blender step; return the end of its output when it failed."""
+    done = subprocess.run(
+        [str(blender), "--background", "--factory-startup", "--python-exit-code", "1",
+         "--python", str(BLENDER_SCRIPT), "--", *arguments],
+        capture_output=True, text=True, errors="replace", check=False)
+    return None if done.returncode == 0 else (done.stdout + done.stderr)[-2000:]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("exports", type=Path, nargs="+", help="directories with export.json")
+    parser.add_argument("--blender", type=Path, required=True, help="Blender executable")
+    parser.add_argument("--engine", type=Path, required=True, help="Unreal Engine directory")
+    parser.add_argument("--output", type=Path,
+                        default=REPO_ROOT / "data" / "output" / "unreal-check")
+    parser.add_argument("--high-precision-weights", action="store_true",
+                        help="import with 16-bit skin weights instead of Unreal's default")
+    args = parser.parse_args()
+    editor = args.engine / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
+    works: dict[Path, Path] = {}
+    for export in args.exports:
+        if not (export / "export.json").is_file():
+            print(f"error: {export} has no export.json", file=sys.stderr)
+            return 2
+        work = args.output.resolve() / read(export / "export.json")["name"]
+        if work in works:
+            print(f"error: two exports are named {work.name}", file=sys.stderr)
+            return 2
+        works[work] = export.resolve()
+    for path in (args.blender, editor):
+        if not path.is_file():
+            print(f"error: {path} not found", file=sys.stderr)
+            return 2
+    for work in works:
+        if work.exists() and any(work.iterdir()) and not (work / "expected.json").is_file():
+            print(f"error: {work} is not an earlier check; choose another --output",
+                  file=sys.stderr)
+            return 2
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+
+    built = subprocess.run(
+        [str(args.engine / "Engine" / "Build" / "BatchFiles" / "Build.bat"),
+         "ModularCharacterVerifyEditor", "Win64", "Development", f"-Project={PROJECT}",
+         "-WaitMutex"], capture_output=True, text=True, errors="replace", check=False)
+    if built.returncode != 0:
+        print("error: the Unreal project does not build:\n" + built.stdout[-3000:],
+              file=sys.stderr)
+        return 1
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        failures = list(pool.map(lambda item: blender_step(
+            args.blender, "measure", "--export", str(item[1]), "--work", str(item[0])),
+            works.items()))
+        for work, failure in zip(works, failures, strict=True):
+            if failure:
+                print(f"error: Blender could not measure {work.name}:\n{failure}",
+                      file=sys.stderr)
+                return 1
+        # The editor's command line loses quotes inside -script, so paths go this way.
+        environment = {**os.environ,
+                       "MODULARCHARACTER_CHECK": json.dumps([work.as_posix() for work in works]),
+                       "MODULARCHARACTER_HIGH_PRECISION": str(int(args.high_precision_weights))}
+        log = args.output.resolve() / "unreal.log"
+        with log.open("w", encoding="utf-8", errors="replace") as stream:
+            subprocess.run(
+                f'"{editor}" "{PROJECT}" -run=pythonscript -script="{UNREAL_SCRIPT.as_posix()}" '
+                "-unattended -nosplash -nullrhi -stdout", stdout=stream,
+                stderr=subprocess.STDOUT, env=environment, check=False)
+        list(pool.map(lambda work: blender_step(
+            args.blender, "compare", "--work", str(work)), works))
+
+    passed = True
+    for work in works:
+        if not (work / "unreal.json").is_file() or not (work / "compared.json").is_file():
+            passed = False
+            error = work / "unreal_error.txt"
+            print(f"{work.name}: NOT CHECKED; see {error if error.is_file() else log}")
+            continue
+        unreal, compared = read(work / "unreal.json"), read(work / "compared.json")
+        checks = judge(read(work / "expected.json"), unreal, compared)
+        result = {"name": work.name, "engine": unreal["engine"],
+                  "export_directory": str(works[work]),
+                  "high_precision_weights": args.high_precision_weights,
+                  "result": "failed" if any(checks.values()) else "passed", "checks": checks,
+                  "renamed": renamed(read(work / "expected.json")),
+                  "morph_weight_from_leader": unreal["morph_weight_from_leader"],
+                  "distances": compared}
+        (work / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+        passed &= result["result"] == "passed"
+        largest = max(pose["largest_distance_cm"] for mesh in compared.values()
+                      for pose in mesh.values())
+        print(f"{work.name}: {result['result']}, largest vertex distance {largest} cm")
+        for name, problems in checks.items():
+            print(f"  {name}: {'ok' if not problems else f'{len(problems)} problems'}")
+            for problem in problems[:5]:
+                print(f"    {problem}")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

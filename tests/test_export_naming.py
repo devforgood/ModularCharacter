@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import pytest
 
-from modularcharacter.core.export.naming import check_name, export_plan, part_names
+from modularcharacter.core.export.naming import (
+    check_name,
+    export_plan,
+    part_names,
+    unreal_name,
+)
 
 
 def entries(*pairs: tuple[str, str]) -> list[dict]:
@@ -42,3 +47,13 @@ def test_names_that_cannot_be_asset_names_are_refused(name: str) -> None:
 def test_valid_names() -> None:
     for name in ("Hero", "hero_2", "A", "x" * 48):
         assert check_name(name) == name
+
+
+@pytest.mark.parametrize(("name", "bone", "expected"), [
+    ("mixamorig:Head", True, "Head"), ("a:b:Hip", True, "Hip"),
+    ("Bip01 L Thigh", True, "Bip01-L-Thigh"), ("Bip01-Head", True, "Bip01-Head"),
+    ("Material.001", False, "Material_001"), ("Skin tone", False, "Skin_tone"),
+    ("SK_Hero_Body01", False, "SK_Hero_Body01"),
+])
+def test_names_as_unreal_writes_them(name: str, bone: bool, expected: str) -> None:
+    assert unreal_name(name, bone=bone) == expected

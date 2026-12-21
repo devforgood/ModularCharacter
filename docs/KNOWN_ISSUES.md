@@ -15,8 +15,8 @@ The tests use generated geometry and small generated rigs. Eight third-party cha
 
 ## Testing and CI gaps
 
-### KI-7 — Only Blender 4.5.18 LTS is tested
-Other Blender 4.x releases and Blender 5.x are untested. Select a supported range and add a CI matrix.
+### KI-7 — Only Blender 4.5.18 LTS and 5.3.0 are tested
+CI runs 4.5.18. The full suite also passed on 5.3.0 on Windows by hand (2026-12-21) after two test-side fixes: Blender 5 creates shape keys at value 1, which the fixture builder assumed to be 0, and a measurement told -0.0 from 0.0. Nothing in the pipeline had to change. Other releases are untested, and CI has no version matrix.
 
 ## Schema/design status
 
@@ -77,11 +77,16 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 - Bone orientation is part of the bind pose. Two skeletons whose joints coincide but whose bones are rolled differently get different fingerprints; this is what separates a converted T-pose rig from the same rig authored in A-pose (KI-18). Whether assembly should compare joint positions only is undecided.
 - The bind pose is measured in world space, so an off-origin character differs from the same character at the origin until pivots are normalized (Stage 6, not implemented).
 
-### KI-21 — Exported files have not been imported into Unreal Engine
-[Export](EXPORT.md) writes FBX files with Blender's default axis and scale settings and reads them back in Blender. Whether they import into Unreal 5.9 at the right size and orientation, without an extra root bone, and whether part files are accepted against a shared Skeleton, is unverified. There is no Unreal project, import preset or automated smoke test in the repository. A manual procedure with a sample and expected numbers is in [Unreal Import Verification](UNREAL_VERIFICATION.md); it has not been run.
+### KI-21 — Unreal import works; names, weight precision and influence count change
+Checked in Unreal Engine 5.9.0 with `tools/verify_unreal.py` on the generated sample and four real characters ([results](UNREAL_VERIFICATION.md#results)). Size, axes, skeleton, shared Skeleton, triangles, morph targets and material slots arrive as exported. What Unreal changes on import:
+- **Names.** `mixamorig:Head` becomes `Head`, `Material.001` becomes `Material_001`. The export manifest, including the bones of customization parameters, still has Blender's names. `unreal_name` in `core/export/naming.py` gives the Unreal one; nothing warns when two names become the same.
+- **Weight precision.** The default is 8 bits. A character with clean weights moved by up to 0.064 cm when a bone turned 30 degrees, one with weights that do not add up to 1 and many tiny ones by up to 0.52 cm. With "Use High Precision Skin Weights" both are exact to 0.002 cm.
+- **Influences.** Vertices keep 8 bones at most by default. The generated sample has 19 on every body vertex and deforms wrongly; no real character tried has more than 5.
 
-### KI-22 — Bone-driven parameters are defined but never applied in an engine
-`parameters --bone-parameters` writes bone translations for shoulder and hip width and measures them in Blender ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). The amounts are uncalibrated, the look is unjudged, and nothing has shown that Unreal can apply the definition as written.
+Not checked: how the characters look (materials, textures, normals), animation playback, packaged builds, and Unreal's older FBX importer. The check needs an engine, so CI does not run it.
+
+### KI-22 — Bone-driven parameters are not applied by any runtime code
+`parameters --bone-parameters` writes bone translations for shoulder and hip width and measures them in Blender ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). The amounts are uncalibrated and the look is unjudged. Applied to a posed mesh in Unreal 5.9 as written, with Y flipped and metres turned into centimetres, they move the generated sample exactly as in Blender ([results](UNREAL_VERIFICATION.md#results)); applying them on top of an animation is untried.
 
 ### KI-23 — Real characters run, none approved; limits are uncalibrated (issue #8)
 Eight real rigged characters were run through every command ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The result is a partial pass: the commands work on them, one character's pose conversion passes its checks (and the default gate, with `pose.accept_converted` on), and every one ends `needs_review` in validation. None is an approved automatic assembly. Decisions (issue #6):
@@ -93,6 +98,7 @@ Eight real rigged characters were run through every command ([Results on Real Ch
 - FBX files older than 7.1, and ASCII FBX files, are read with Blender's newer FBX importer (Blender 4.5 and later), because the standard one refuses them. The two importers agreed on the four files both can read, to within 0.000001 in bone position. That is the only evidence that results from the two are comparable, and such a difference can still change a fingerprint (KI-24). With an older Blender these files fail with the reason.
 - One part of one character came back from GLB with more open and non-manifold edges than it had when extracted (6 to 10 open, 0 to 2 non-manifold). Fixed: the mesh has faces lying on part of another face, such as a triangle on three corners of a quad; as triangles they are the same triangle twice, and Blender's glTF importer removes one. The GLB file itself holds all of them. Part and assembly files are now `.blend` by default, which stores meshes as they are, and every part file is read again when it is extracted ([Extraction](EXTRACTION.md#part-file-format)). With the new default all eight samples keep their triangles, edges, positions, weights and joints through extraction, assembly and FBX export.
 - The review GLB that `export` writes still holds every triangle, but a program that removes repeated triangles when reading it, as Blender does, will show such a mesh without them. The FBX files are not affected.
+- Three more characters (125,336 vertices each) were refused by `export` because their open-edge count changed by 4 to 33 in the FBX. Fixed: the mesh was the same vertex by vertex, moved by at most 0.0000003; welding snaps to a grid, and on a mesh with thousands of vertices about one weld tolerance apart that rounding changes which ones meet. Export now accepts a mesh whose vertices and triangles match by index and uses the counts only otherwise.
 - Extraction, assembly and export each read their files again and compare triangle counts and open and non-manifold edges. Vertex positions, weights, UVs and normals are compared across stages in tests only (`tests/test_blender_mesh_preservation.py`), not in a run.
 - Conversion and validation write a coloured review file when a limit is exceeded ([Validation](VALIDATION.md#pose-deformation)). Nobody has yet gone through the samples with them to say which exceedances are damage; that is issue #8.
 

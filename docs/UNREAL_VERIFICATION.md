@@ -1,8 +1,47 @@
-# Unreal Import Verification (manual)
+# Unreal Import Verification
 
-**Status: a procedure to run, with no results yet.** Nothing in this project has been opened in Unreal Engine ([KI-21](KNOWN_ISSUES.md), [KI-22](KNOWN_ISSUES.md)). This page says how to check the exported files in Unreal Engine 5.9 by hand and what to write down. It was written without access to Unreal: menu and option names may differ in 5.9, and every "expected" value below is an assumption under test, not a fact.
+**Status: run on 2026-12-21 with Unreal Engine 5.9.0 and Blender 5.3.0.** The assumptions about axes, scale, skeleton and morph targets hold; Unreal changes names, weight precision and the number of influences ([KI-21](KNOWN_ISSUES.md)). The check is automatic. The manual procedure below it is for looking at the sample by eye.
 
-When it has been run, record the results in the table at the end, change the documents the table names, and close or update the known issues.
+## Automatic check
+
+```powershell
+python tools\verify_unreal.py --blender "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --engine "C:\Program Files\Epic Games\UE_5.9" <export dir> [<export dir> ...]
+```
+
+An export dir is the `export/` directory `modularcharacter export` wrote. The tool:
+
+1. builds the small C++ module of the project in `unreal/` (needs Visual Studio's C++ tools; about a minute the first time);
+2. has Blender open the assembled file and write where every vertex is at rest, with each morph target at 1, with each of the four most used bones turned by 30 degrees, and with each bone-driven parameter at 1;
+3. has Unreal import the part files on one shared Skeleton and the combined file on its own, using Interchange's default settings, and skin the parts in the same poses, following the first part by Leader Pose;
+4. compares the two vertex by vertex, both ways.
+
+It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores.
+
+The vertices are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets. Nothing is rendered.
+
+## Results
+
+| Character | Bones | Vertices | Default import | Largest distance in a pose | 16-bit weights |
+|---|---|---|---|---|---|
+| Generated sample | 19 | 16 | **failed**: 19 influences cut to 8 | 5.90 cm | same |
+| g1, g2, g3 | 65 | 125,336 each | **failed** in 3 of 4 poses, all else passed | 0.52 cm | passed, 0.0017 cm |
+| Eleanor, 8 parts | 57 | 169,766 | passed | 0.064 cm | passed, 0.0002 cm |
+
+At rest every vertex is within 0.0001 cm in all five. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
+
+- **Axes and scale:** 1 Blender unit is 100 cm, X stays, Y flips, Z stays up.
+- **Skeleton:** no extra `Armature` bone; every part file is accepted on the Skeleton made by the first. The combined file becomes one skeletal mesh.
+- **Morph targets:** `Wide`, `Tall`, `Bulge` and `Long` have Blender's shape and start at 0, also when the source had them at another value.
+- **Leader Pose:** followers move with the leader's bones. A morph target set on a leader component also acts on a follower that has one of that name.
+- **Bone-driven parameters:** `shoulder_width` and `hip_width`, applied as component-space bone offsets, land within 0.0001 cm of Blender's preview.
+- **Names:** the part of a name before its last `:` is dropped, spaces in bone names become `-`, and other characters an object name cannot hold become `_`. `renamed` in `result.json` lists them.
+- g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".
+
+Not checked: rendering, materials and textures by eye, animation (check 18 below), packaged builds, and the older FBX importer.
+
+# Manual procedure
+
+Useful for looking at the sample in the editor. It was written before the automatic check; checks 1 to 13 and 15 to 17 are covered by the results above.
 
 ## 1. Build the sample
 
@@ -68,18 +107,3 @@ In an empty Unreal Engine 5.9 project:
 |---|---|---|
 | 17 | Move the left shoulder bone by 2.7 cm along the axis that corresponds to Blender's +X, in component space, with a bone-modifying node in an Animation Blueprint or a control rig | the sleeve bounds become X 25.6..35.6 |
 | 18 | Do the same while an animation plays | write down whether the offset survives animation and where it must be applied |
-
-## 4. Results
-
-Not run. Fill in when it has been.
-
-| Date | Unreal version | Who | Checks passed | Checks failed or different | Import settings changed |
-|---|---|---|---|---|---|
-| | | | | | |
-
-What to change afterwards:
-
-- Axis or scale differ from the assumption: [Export](EXPORT.md) (FBX settings), and the offset convention of `bone_translation` in [Customization Parameters](PARAMETERS.md).
-- An extra root bone appears: [Export](EXPORT.md) (armature name), [Skeleton Fingerprint](SKELETON_FINGERPRINT.md) if bones differ from the profile.
-- Morph targets are missing or renamed: [Export](EXPORT.md) and the `morph_target` names in the export manifest.
-- Leader Pose does not carry morph targets: [Numeric Customization](CUSTOMIZATION.md) (Blender and Unreal) and [Unreal Mutable](UNREAL_MUTABLE.md).

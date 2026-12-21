@@ -82,7 +82,7 @@ With `--bone-parameters` (or `customization.bone_parameters.enabled`), two body 
 Limits of this version:
 
 - A translation moves the joint but does not scale anything. Mesh weighted to the parent (the chest, the pelvis) stays, so the area between stretches or compresses; that is what the edge check measures.
-- Whether Unreal can apply this definition as written (a bone translation in the skeleton's rest frame, on top of animation) is **untested**. The axes differ from Blender's and must be converted by whatever reads the manifest.
+- Unreal 5.9 can apply this definition to a mesh in its rest pose and gets Blender's shape ([results](UNREAL_VERIFICATION.md#results)); on top of an animation it is **untested**. The axes differ from Blender's and must be converted by whatever reads the manifest.
 - `height`, `muscle`, `body_fat` and limb lengths are not generated.
 - Intersections between parts at the changed shape are not checked.
 - Tested on generated rigs only.

@@ -29,7 +29,8 @@ PRECISION = 4
 
 
 def quantized(values) -> tuple[float, ...]:
-    return tuple(round(float(value), PRECISION) for value in values)
+    # Adding 0.0 turns -0.0 into 0.0; the two are equal but are written differently.
+    return tuple(round(float(value), PRECISION) + 0.0 for value in values)
 
 
 def fingerprint(value) -> str:
