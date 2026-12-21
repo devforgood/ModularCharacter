@@ -9,7 +9,7 @@ ModularCharacter turns existing FBX/OBJ/GLB/glTF character assets into reusable 
 - **First automated assembly: Same-skeleton only.** The MVP accepts parts with matching, versioned structural and bind-pose fingerprints. It does not silently retarget unrelated rigs.
 - **Pose normalization: Rigged + Unrigged.** Normalize both skinned and static character meshes toward A-pose. Preserve rigged sources; estimate landmarks and deform unrigged meshes, with optional downstream auto-rigging. Low-confidence cases require review. This is a planned capability, not implemented yet.
 - **Automation: Full as a goal.** Confidence, provenance, diagnostics, and review artifacts remain visible; uncertain results fail closed.
-- **Runtime target: Unreal Engine 5.9.** Blender/Python owns asset preparation. Unreal owns engine import, animation setup, runtime part swapping, and performance-specific assembly.
+- **Runtime target: Unreal Engine 5.9.** Blender/Python owns asset preparation. Unreal owns engine import, animation setup, runtime part swapping, and performance-specific assembly. Unreal Mutable is proposed as an optional assembly/customization backend; it is not yet integrated or validated. See [Unreal Mutable Integration Proposal](docs/UNREAL_MUTABLE.md).
 
 ## Pipeline
 `Ingest → Inspect → Classify → Pose Normalize → Segment → Extract → Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
@@ -17,7 +17,7 @@ ModularCharacter turns existing FBX/OBJ/GLB/glTF character assets into reusable 
 Pose normalization works on the whole character before it is cut into parts. Until it is implemented, extraction runs directly on the source asset.
 
 ## Part taxonomy
-Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, and similar refinements. See `schemas/part.schema.json`.
+Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, and similar refinements. See [schemas/part.schema.json](schemas/part.schema.json).
 
 ## Design principles
 1. Inspect before modifying; preserve source assets.
@@ -28,7 +28,7 @@ Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessor
 6. Keep AI models replaceable; review code, weights, and dataset licenses independently.
 
 ## Technology
-Blender + Python for inspection and mesh processing; optional local AI adapters; JSON Schema contracts; Unreal Engine 5.9 for final import/runtime modular-character behavior. No AI model is mandatory until license, hardware, and measured quality are verified.
+Blender + Python for inspection and mesh processing; optional local AI adapters; JSON Schema contracts; Unreal Engine 5.9 for final import/runtime modular-character behavior. Unreal Mutable is under evaluation as a possible downstream customization/assembly backend. No AI model is mandatory until license, hardware, and measured quality are verified.
 
 ## Repository status
 Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures.
@@ -37,7 +37,7 @@ Phase 2 deterministic extraction is implemented: `python -m modularcharacter ext
 
 None of this has been validated on a real production character. Classification, segmentation of joined meshes, conversion of poses other than T-pose and the unrigged route, canonical skeleton conversion, part fitting, and testing in Unreal Engine remain planned.
 
-See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Pose Classification](docs/POSE_CLASSIFICATION.md), [Pose Conversion](docs/POSE_CONVERSION.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md), [Compatibility Gate](docs/COMPATIBILITY.md), [Assembly](docs/ASSEMBLY.md), [Validation](docs/VALIDATION.md), [Export](docs/EXPORT.md), [Numeric Customization](docs/CUSTOMIZATION.md) (design proposal, not implemented), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
+See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Pose Classification](docs/POSE_CLASSIFICATION.md), [Pose Conversion](docs/POSE_CONVERSION.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md), [Compatibility Gate](docs/COMPATIBILITY.md), [Assembly](docs/ASSEMBLY.md), [Validation](docs/VALIDATION.md), [Export](docs/EXPORT.md), [Numeric Customization](docs/CUSTOMIZATION.md) (design proposal, not implemented), [Unreal Mutable Integration Proposal](docs/UNREAL_MUTABLE.md) (proposed, not implemented), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
 
 ## Development
 ```powershell
