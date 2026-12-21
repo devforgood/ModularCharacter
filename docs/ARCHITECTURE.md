@@ -8,14 +8,15 @@ Convert heterogeneous source character assets into reusable modular parts, then 
 - **Same-skeleton MVP:** first automated assembly accepts only parts whose structural and bind-pose fingerprints match exactly under the same fingerprint algorithm version. No implicit retargeting.
 - **Fail closed:** missing/unknown rig, transform, pose, or extraction data makes a part ineligible for automated assembly.
 - **Full automation goal:** AI predictions retain confidence and provenance; uncertain/destructive boundaries produce review artifacts.
+- **Pose normalization:** support both rigged and unrigged assets. Rigged assets use preserve-first bone transforms; unrigged assets use landmark/region estimation, mesh deformation, and optional auto-rig/weight generation. Low-confidence or failed results require review. See [Pose Normalization](POSE_NORMALIZATION.md).
 
 ## 3. System boundaries and data flow
 ```text
 Ingest -> Inspect -> Classify -> Segment -> Extract -> Normalize
-      -> Skeleton Profile -> Compatibility Gate -> Assemble
-      -> Validate -> FBX/GLB/BLEND -> Unreal Engine 5.9
+      -> Pose Normalization -> Skeleton Profile -> Compatibility Gate
+      -> Assemble -> Validate -> FBX/GLB/BLEND -> Unreal Engine 5.9
 ```
-Blender/Python owns inspection, geometry processing, skeleton profiling, compatibility decisions, and asset export. Unreal owns engine import, material/animation setup, runtime part swapping, and performance-specific assembly. The factory must remain usable without Unreal.
+Blender/Python owns inspection, geometry processing, pose normalization, skeleton profiling, compatibility decisions, and asset export. Unreal owns engine import, material/animation setup, runtime part swapping, and performance-specific assembly. The factory must remain usable without Unreal.
 
 ## 4. Module responsibilities
 Only `core.inspection` currently has working implementation: topology diagnostics, file hashing, report-to-record conversion, and Blender inspector integration. Other modules are planned.
@@ -25,15 +26,16 @@ Only `core.inspection` currently has working implementation: topology diagnostic
 - `classification`: semantic object/region labels and subcategories.
 - `segmentation`: face/vertex/point masks, confidence, coordinate frame, provenance.
 - `extraction`: derived meshes and source correspondence.
-- `normalization`: axes, units, pivots, transforms, pose.
-- `rigging`: skeleton profiles, fingerprints, explicit bone mappings, weight transfer.
+- `normalization`: axes, units, pivots, transforms.
+- `pose`: pose classification, landmark estimation, A-pose planning/application, mesh deformation, and pose validation.
+- `rigging`: skeleton profiles, fingerprints, explicit bone mappings, weight transfer, optional auto-rig adapters.
 - `compatibility`: deterministic compatibility classification and rejection reasons.
 - `assembly`: plans, anchors, transforms, occlusion and seams.
 - `validation`: geometry, rig, material, export, and round-trip checks.
 
 ### Adapters
 - `adapters/blender`: Blender Python operations and headless batch execution.
-- `adapters/ai`: replaceable local inference backends.
+- `adapters/ai`: replaceable local inference backends for segmentation, landmarks, and optional rigging.
 - `adapters/unreal`: export conventions and optional UE-side validation.
 
 ## 5. Hybrid skeleton policy
@@ -70,7 +72,7 @@ Assemble body/base first, then head, hair, clothing, and accessories using expli
 ## 7. Metadata and provenance
 Every derived artifact records source asset ID/hash, source object IDs, schema/pipeline versions, operation parameters, tool/model/checkpoint versions, coordinate frame, skeleton profile, compatibility decision, warnings, confidence, and validation status. Portable paths are workspace-relative; absolute paths are opt-in.
 
-Inspection reports are raw inspector output; character records are stable asset metadata; part, skeleton-profile, and assembly-plan documents are separate contracts.
+Inspection reports are raw inspector output; character records are stable asset metadata; part, skeleton-profile, pose-profile, and assembly-plan documents are separate contracts.
 
 ## 8. AI and geometry constraints
 Do not assume object names are meaningful or one mesh object equals one semantic part. A semantic mask is not automatically a valid topological cut or watertight mesh. Prefer object/material/vertex-group evidence before AI inference. Preserve UVs, material indices, normals, transforms, shape keys, and weights where possible. Low-confidence or destructive cuts require review artifacts.
@@ -82,7 +84,9 @@ Export skeletal mesh parts plus metadata. Start with shared Skeleton + Leader Po
 1. Harden inspection against real character assets.
 2. Deterministic extraction of already-separated objects/material regions.
 3. Classification and segmentation with confidence/review.
-4. Hybrid skeleton profiling and fingerprint fixtures.
-5. Same-skeleton compatibility gate and assembly MVP.
-6. Unreal Engine 5.9 import/animation validation.
-7. Cross-skeleton conversion and retargeting.
+4. Rigged pose normalization and deformation/export fixtures.
+5. Unrigged landmark estimation, mesh deformation, and optional auto-rig/weight generation.
+6. Hybrid skeleton profiling and fingerprint fixtures.
+7. Same-skeleton compatibility gate and assembly MVP.
+8. Unreal Engine 5.9 import/animation validation.
+9. Cross-skeleton conversion and retargeting.
