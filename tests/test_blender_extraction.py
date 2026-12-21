@@ -214,7 +214,8 @@ def test_manifest_hashes_every_file(by_material: dict, extension: str) -> None:
     assert workspace.manifest["files"] == on_disk
     skeletons = len(workspace.character["skeleton_profiles"])
     assert skeletons == (0 if extension == "obj" else 1)
-    assert len(on_disk) == 2 + 2 * len(workspace.parts) + skeletons
+    # character, inspection and pose profile, a file and a record per part, the skeleton
+    assert len(on_disk) == 3 + 2 * len(workspace.parts) + skeletons
 
 
 @pytest.mark.parametrize("extension", ALL_FORMATS)
@@ -236,7 +237,7 @@ def test_rig_data_stays_on_the_part(by_material: dict, extension: str) -> None:
     assert body["attributes"]["shape_keys"] == ["Basis", "Smile"]
     assert body["compatibility"]["reasons"] == [
         "Not yet compared with a target skeleton; the compatibility gate decides.",
-        "Pose has not been classified or normalized.",
+        "Pose profile needs review; the asset is not confirmed to be in A-pose.",
     ]
     assert body["compatibility"]["accepted_for_same_skeleton_mvp"] is False
     profiles = by_material[extension].character["skeleton_profiles"]
@@ -312,7 +313,7 @@ def test_rerun_replaces_parts_and_keeps_ids_stable(
     assert len(remaining) == 6, remaining  # the material parts of the earlier runs are gone
     skeleton = by_object.character["skeleton_profiles"][0]["record"]
     assert set(by_object.manifest["files"]) == {
-        "character.json", "inspection.json", skeleton,
+        "character.json", "inspection.json", "pose-profile.json", skeleton,
         *(f"parts/{name}" for name in remaining),
     }
 
@@ -375,18 +376,24 @@ def test_inspect_command_writes_report_and_character(
 
 
 @pytest.mark.parametrize("extension", ALL_FORMATS)
-def test_pose_normalization_is_recorded_as_not_run(by_material: dict, extension: str) -> None:
-    """No pose stage exists yet: the manifest says so and no part passes as posed."""
+def test_unclassifiable_pose_is_recorded_and_fails_closed(by_material: dict, extension: str) -> None:
+    """The test asset is no humanoid and only partly rigged: its pose stays unknown."""
     workspace = by_material[extension]
     stage = workspace.manifest["stages"]["pose_normalization"]
-    assert stage["status"] == "not_run" and "not implemented" in stage["reason"]
-    assert not list(workspace.path.glob("pose*"))
+    profile = read(workspace.path / stage["record"])
+    assert schema_errors("pose-profile.schema.json", profile) == []
+    assert stage["status"] == "completed" and stage["result"] == "needs_review"
+    assert stage["pose_profile_id"] == profile["pose_profile_id"]
+    assert profile["source_pose"] == "unknown" and profile["review_required"] is True
+    assert profile["rig_status"] == ("unrigged" if extension == "obj" else "partial")
+    assert profile["normalization_method"] == "none"
     for part in workspace.parts:
-        assert part["pose_profile_id"] is None
-        assert part["transform"]["pose"] is None and part["rig"]["pose"] is None
+        assert part["pose_profile_id"] == profile["pose_profile_id"]
+        assert part["pose_status"] == "needs_review"
+        assert part["transform"]["pose"] == "unknown"
         assert part["compatibility"]["class"] == "unknown"
         assert part["compatibility"]["accepted_for_same_skeleton_mvp"] is False
-        assert "Pose has not been classified or normalized." in part["compatibility"]["reasons"]
+        assert any("needs review" in reason for reason in part["compatibility"]["reasons"])
 
 
 # -- unusual names and failures ---------------------------------------------------

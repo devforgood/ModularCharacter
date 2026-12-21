@@ -4,117 +4,454 @@
   "title": "ModularCharacter Part",
   "description": "Metadata for one extracted part. Shared conventions (matrices, coordinate system, pose labels, fingerprints) are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
-  "required": ["schema_version", "part_id", "category", "source_asset_id", "geometry", "rig"],
+  "required": [
+    "schema_version",
+    "part_id",
+    "category",
+    "source_asset_id",
+    "geometry",
+    "rig"
+  ],
   "properties": {
-    "schema_version": { "type": "string", "const": "1.0" },
-    "part_id": { "type": "string", "minLength": 1 },
-    "category": { "type": "string", "enum": ["head", "hair", "body", "clothing", "accessory", "unknown"] },
-    "subcategory": { "type": ["string", "null"] },
-    "parent_part_id": { "type": ["string", "null"] },
-    "source_asset_id": { "type": "string", "minLength": 1 },
-    "source_objects": { "type": "array", "items": { "type": "string" } },
-    "source_file_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "part_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "head",
+        "hair",
+        "body",
+        "clothing",
+        "accessory",
+        "unknown"
+      ]
+    },
+    "subcategory": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_part_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_asset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_objects": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source_file_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "pose_profile_id": {
       "description": "Pose profile of the asset this part was extracted from; null when the asset has not been through pose normalization.",
-      "type": ["string", "null"]
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "geometry": {
       "type": "object",
-      "required": ["vertex_count", "edge_count", "polygon_count"],
+      "required": [
+        "vertex_count",
+        "edge_count",
+        "polygon_count"
+      ],
       "properties": {
-        "vertex_count": { "type": "integer", "minimum": 0 },
-        "edge_count": { "type": "integer", "minimum": 0 },
-        "polygon_count": { "type": "integer", "minimum": 0 },
-        "connected_component_count_raw": { "type": ["integer", "null"], "minimum": 0 },
-        "connected_component_count_welded": { "type": ["integer", "null"], "minimum": 0 },
-        "is_manifold": { "type": ["boolean", "null"] },
-        "boundary_edge_count": { "type": ["integer", "null"], "minimum": 0 },
-        "non_manifold_edge_count": { "type": ["integer", "null"], "minimum": 0 },
-        "bounds_local": { "$ref": "#/$defs/bounds3" },
-        "bounds_world": { "$ref": "#/$defs/bounds3" }
+        "vertex_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "edge_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "polygon_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "connected_component_count_raw": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "connected_component_count_welded": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "is_manifold": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "boundary_edge_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "non_manifold_edge_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "bounds_local": {
+          "$ref": "#/$defs/bounds3"
+        },
+        "bounds_world": {
+          "$ref": "#/$defs/bounds3"
+        }
       },
       "additionalProperties": true
     },
     "transform": {
       "type": "object",
       "properties": {
-        "coordinate_system": { "$ref": "#/$defs/coordinate_system" },
-        "unit_scale": { "type": ["number", "null"], "exclusiveMinimum": 0 },
-        "origin": { "$ref": "#/$defs/vector3" },
-        "rotation_quaternion": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
-        "scale": { "$ref": "#/$defs/vector3" },
-        "pose": { "$ref": "#/$defs/pose_label" }
+        "coordinate_system": {
+          "$ref": "#/$defs/coordinate_system"
+        },
+        "unit_scale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "origin": {
+          "$ref": "#/$defs/vector3"
+        },
+        "rotation_quaternion": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "scale": {
+          "$ref": "#/$defs/vector3"
+        },
+        "pose": {
+          "$ref": "#/$defs/pose_label"
+        }
       },
       "additionalProperties": true
     },
     "attributes": {
       "type": "object",
       "properties": {
-        "uv_layers": { "type": "array", "items": { "type": "string" } },
-        "material_refs": { "type": "array", "items": { "type": "string" } },
-        "texture_refs": { "type": "array", "items": { "type": "string" } },
-        "vertex_groups": { "type": "array", "items": { "type": "string" } },
-        "shape_keys": { "type": "array", "items": { "type": "string" } }
+        "uv_layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "material_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "texture_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vertex_groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shape_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       },
       "additionalProperties": true
     },
     "rig": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
         "status": {
           "description": "Part-level rig state. skinned: deformed by an armature with at least one bone-weighted vertex. rigid_attached: parented to a bone. invalid: armature modifier without usable weights. The asset-level class in a pose profile (rig_status) is derived from these; see docs/POSE_NORMALIZATION.md section 2.",
-          "type": "string", "enum": ["skinned", "rigid_attached", "unrigged", "invalid", "unknown"]
+          "type": "string",
+          "enum": [
+            "skinned",
+            "rigid_attached",
+            "unrigged",
+            "invalid",
+            "unknown"
+          ]
         },
-        "armature_id": { "type": ["string", "null"] },
-        "skeleton_profile_id": { "type": ["string", "null"] },
-        "skeleton_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
-        "bind_pose_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
-        "pose": { "$ref": "#/$defs/pose_label" },
-        "weight_status": { "type": ["string", "null"], "enum": ["valid", "partial", "missing", "invalid", "unknown", null] },
-        "conversion": { "type": ["object", "null"] }
+        "armature_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skeleton_profile_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skeleton_fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bind_pose_fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "pose": {
+          "$ref": "#/$defs/pose_label"
+        },
+        "weight_status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "valid",
+            "partial",
+            "missing",
+            "invalid",
+            "unknown",
+            null
+          ]
+        },
+        "conversion": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
       },
       "additionalProperties": true
     },
     "segmentation": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
-        "method": { "type": ["string", "null"] },
-        "model": { "type": ["string", "null"] },
-        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-        "review_required": { "type": "boolean" },
-        "mask_domain": { "type": ["string", "null"], "enum": ["object", "face", "vertex", "point", null] }
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "review_required": {
+          "type": "boolean"
+        },
+        "mask_domain": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "object",
+            "face",
+            "vertex",
+            "point",
+            null
+          ]
+        }
       },
       "additionalProperties": true
     },
     "compatibility": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
-        "class": { "type": "string", "enum": ["exact", "compatible", "convertible", "incompatible", "unknown"] },
-        "policy_version": { "type": ["string", "null"] },
-        "accepted_for_same_skeleton_mvp": { "type": "boolean" },
-        "reasons": { "type": "array", "items": { "type": "string" } }
+        "class": {
+          "type": "string",
+          "enum": [
+            "exact",
+            "compatible",
+            "convertible",
+            "incompatible",
+            "unknown"
+          ]
+        },
+        "policy_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "accepted_for_same_skeleton_mvp": {
+          "type": "boolean"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       },
-      "required": ["class", "accepted_for_same_skeleton_mvp"],
+      "required": [
+        "class",
+        "accepted_for_same_skeleton_mvp"
+      ],
       "additionalProperties": true
     },
     "export": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
-        "status": { "type": "string", "enum": ["not_exported", "exported", "failed", "unknown"] },
-        "format": { "type": ["string", "null"] },
-        "path": { "type": ["string", "null"] }
+        "status": {
+          "type": "string",
+          "enum": [
+            "not_exported",
+            "exported",
+            "failed",
+            "unknown"
+          ]
+        },
+        "format": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       },
       "additionalProperties": true
     },
-    "warnings": { "type": "array", "items": { "type": "string" } }
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "pose_status": {
+      "description": "Status of the pose profile named by pose_profile_id when the part was extracted: passed or needs_review. Null when the asset has no pose profile.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "passed",
+        "needs_review",
+        "failed",
+        "not_run",
+        null
+      ]
+    }
   },
   "$defs": {
-    "coordinate_system": { "type": ["string", "null"], "enum": ["blender_z_up_neg_y_forward", null] },
-    "pose_label": { "type": ["string", "null"], "enum": ["a_pose", "t_pose", "other", "unknown", null] },
-    "vector3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+    "coordinate_system": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "blender_z_up_neg_y_forward",
+        null
+      ]
+    },
+    "pose_label": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "a_pose",
+        "t_pose",
+        "other",
+        "unknown",
+        null
+      ]
+    },
+    "vector3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
     "bounds3": {
-      "type": "object", "required": ["min", "max"],
-      "properties": { "min": { "$ref": "#/$defs/vector3" }, "max": { "$ref": "#/$defs/vector3" } },
+      "type": "object",
+      "required": [
+        "min",
+        "max"
+      ],
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/vector3"
+        },
+        "max": {
+          "$ref": "#/$defs/vector3"
+        }
+      },
       "additionalProperties": false
     }
   },

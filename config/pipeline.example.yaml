@@ -42,10 +42,22 @@ extraction:
       subcategory: footwear
       applies_to: material
 
+pose:
+  # A rigged asset's pose is read from its arms, in degrees below horizontal.
+  # These defaults are not calibrated on real characters.
+  t_pose_max_angle: 15.0
+  a_pose_min_angle: 25.0
+  a_pose_max_angle: 65.0
+  # Left and right arm may differ by this much before the pose counts as "other".
+  max_side_difference: 10.0
+  max_elbow_bend: 30.0
+  # Below this confidence an A-pose verdict needs review instead of passing.
+  min_confidence: 0.75
+
 compatibility:
-  # Reject parts that have no pose profile. Pose normalization is not implemented,
-  # so with this on no part is accepted yet. Turning it off accepts parts on equal
-  # bind-pose fingerprints alone; the plan records that this was done.
+  # Reject parts whose asset has no passed pose profile. Keep this on. Turning it
+  # off is an experimental override for development: parts are then accepted on
+  # equal bind-pose fingerprints alone, and the plan is marked as such.
   require_pose_profile: true
 
 assembly:

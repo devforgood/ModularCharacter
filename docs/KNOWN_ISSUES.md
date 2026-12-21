@@ -24,7 +24,7 @@ Other Blender 4.x releases and Blender 5.x are untested. Select a supported rang
 Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Labels such as face, armor, footwear, and gloves belong in `subcategory`. Existing records using the former flat enum may need migration.
 
 ### KI-10 — Part metadata contract expanded; runtime population pending
-The part schema defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Baseline extraction populates geometry, transform, attributes, rig status and weight coverage. It fills `rig.skeleton_profile_id` and both fingerprints for skinned parts, leaves `pose` and `pose_profile_id` null because there is no pose classifier (KI-18), and writes `compatibility.class: unknown` because compatibility is relative to a target skeleton and is decided in the assembly plan (KI-16).
+The part schema defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Baseline extraction populates geometry, transform, attributes, rig status and weight coverage. It fills `rig.skeleton_profile_id` and both fingerprints for skinned parts, copies the pose profile ID, status and label of its asset (KI-18), and writes `compatibility.class: unknown` because compatibility is relative to a target skeleton and is decided in the assembly plan (KI-16).
 
 ### KI-11 — Data directories are created on demand
 `config/` holds the example configuration. `data/output/` is created by the first pipeline run; `models/` does not exist until a model is adopted. Local assets and weights stay ignored by git. `.gitignore` also ignores image files everywhere, so documentation images will need an exception.
@@ -38,21 +38,22 @@ The public repository has no selected license. Decide before accepting external 
 The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans and the assembler ([Assembly](ASSEMBLY.md)) builds them.
 - The assembler places parts where they were authored. It does not fit a part to another body and does not check seams, intersections or deformation, so `assembled` does not mean the result looks right.
 - Materials with the same name from different assets are kept separately, not merged.
-- Every part lacks a pose profile (KI-18), so the default policy rejects every part. `--allow-unknown-pose` accepts skinned parts on equal bind-pose fingerprints alone and marks the plan as such.
+- The default policy accepts only parts of assets whose pose profile passed, which today means fully rigged humanoids already in A-pose (KI-18). `--allow-unknown-pose` is an experimental override for development; its plans are marked and are not production results.
 - Unrigged and rigidly attached parts are always rejected; anchors for them are not defined.
-- The gate trusts part records. It does not re-open part files to confirm they contain what the record says.
+- The gate trusts part records; only the assembler re-opens part files and fingerprints their armatures.
 - Missing or duplicate categories are not checked.
 - Cross-skeleton retargeting is not available; `compatible` and `convertible` are never produced.
 
 ### KI-17 — Canonical skeleton conversion is not implemented
 The hybrid policy preserves source rigs by default. Canonical conversion still needs explicit mapping, rest-transform conversion, weight transfer, unmapped-bone policy, and representative-pose deformation validation.
 
-### KI-18 — Pose normalization is a design contract only
-Pose normalization is defined as an asset-level stage before extraction, but it does not exist, so extraction runs on the source asset as imported and parts have no pose profile and no pose label.
-
-Rigged and unrigged A-pose normalization are planned, not implemented. No pose classifier, landmark estimator, mesh deformer, auto-rig/weight-generation adapter, pose validator, or manual-review UI is currently available. Validate the rigged and unrigged routes on licensed real character assets before claiming production support.
-
-## Extraction limitations
+### KI-18 — Pose normalization only recognizes A-pose; it converts nothing
+[Pose classification](POSE_CLASSIFICATION.md) labels the rest pose of a fully rigged humanoid and writes a pose profile. That is all of pose normalization that exists.
+- Assets in T-pose or any other pose are recognized and left as they are, with a profile that needs review. No bone transform, mesh deformation, auto-rig, weight generation or review UI exists.
+- Unrigged and partly rigged assets are not classified. A character with one unskinned accessory is `partial` and needs review.
+- The angle thresholds and the confidence rule are uncalibrated defaults. No real character has been classified.
+- A passed profile says the skeleton rests in A-pose. It does not check the mesh against the skeleton, and no deformation test is run.
+- The classifier assumes an upright, symmetric humanoid centred on X = 0 and facing −Y; anything else is `unknown`.
 
 ### KI-19 — Baseline extraction only separates what the asset already separates
 - A single-material mesh containing several things (a body with painted-on clothes, a head joined to a torso) stays one part until Phase 3 segmentation.
@@ -68,4 +69,5 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 - Importers choose bone orientation, so the same real rig exported to FBX and to glTF may get different bind-pose fingerprints. Unverified.
 - FBX has no deform flag; Blender imports every FBX bone as a deform bone, so helper and control bones count as part of an FBX skeleton.
 - Values within 0.0001 of each other can still land on different sides of a rounding boundary and produce different fingerprints.
+- A fingerprint is only comparable with another computed from identically rounded input. The inspector rounds matrices to six decimals first; the assembler once skipped that step and rejected a T-pose rig against its own profile because one value sat on a rounding boundary. Both now read bones through one function (`adapters/blender/scene.py`).
 - The bind pose is measured in world space, so an off-origin character differs from the same character at the origin until pivots are normalized (Stage 6, not implemented).

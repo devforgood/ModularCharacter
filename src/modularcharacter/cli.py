@@ -38,11 +38,16 @@ from modularcharacter.core.inspection.record import (
     asset_id_from_sha256,
     character_record_from_report,
 )
+from modularcharacter.core.pose.profile import (
+    build_pose_profile,
+    part_pose,
+    rig_class_from_report,
+)
 from modularcharacter.core.rigging.fingerprint import FINGERPRINT_VERSION, profiles_from_report
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 
 MANIFEST_SCHEMA_VERSION = "1.1"
-REPORT_SCHEMA_VERSION = "1.2"
+REPORT_SCHEMA_VERSION = "1.3"
 MANIFEST_NAME = "manifest.json"
 INSPECTION_NAME = "inspection.json"
 CHARACTER_NAME = "character.json"
@@ -51,10 +56,7 @@ SKELETONS_DIR = "skeletons"
 STAGING_DIR = ".extraction-staging"
 ASSEMBLIES_DIR = "assemblies"
 PLAN_NAME = "assembly-plan.json"
-POSE_NOT_RUN = (
-    "Pose normalization is not implemented. Parts are cut from the source asset as "
-    "imported and carry no pose profile."
-)
+POSE_PROFILE_NAME = "pose-profile.json"
 
 
 class UsageError(Exception):
@@ -205,6 +207,46 @@ class Job:
         self.save_manifest(manifest)
         return report
 
+    def current_report(self) -> dict[str, Any]:
+        """The inspection report of this source, inspecting again if it is stale."""
+        report_path = self.workspace / INSPECTION_NAME
+        if report_path.is_file():
+            report = read_json(report_path)
+            if (report["source"].get("sha256") == self.sha256
+                    and report.get("schema_version") == REPORT_SCHEMA_VERSION):
+                return report
+        return self.inspect()
+
+    def classify_pose(self, report: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Write the asset's pose profile. The asset itself is not changed."""
+        report = report or self.current_report()
+        profiles = profiles_from_report(report, self.asset_id)
+        distinct = list({p["skeleton_profile_id"]: p for p in profiles.values()}.values())
+        profile = build_pose_profile(
+            asset_id=self.asset_id,
+            source_sha256=self.sha256,
+            rig_status=rig_class_from_report(report),
+            skeleton_profiles=distinct,
+            parameters=self.config.pose.model_dump(),
+            tool_versions={"modularcharacter": __version__,
+                           "blender": report["blender"]["version"]},
+        )
+        write_json(self.workspace / POSE_PROFILE_NAME, profile)
+        manifest = self.load_manifest()
+        manifest["stages"]["pose_normalization"] = {
+            "status": "completed",
+            "completed_at": now(),
+            "result": profile["status"],
+            "pose_profile_id": profile["pose_profile_id"],
+            "source_pose": profile["source_pose"],
+            "rig_status": profile["rig_status"],
+            "normalization_method": profile["normalization_method"],
+            "record": POSE_PROFILE_NAME,
+            "files": [POSE_PROFILE_NAME],
+        }
+        self.save_manifest(manifest)
+        return profile
+
     def remove_recorded_files(self, manifest: dict[str, Any], stage: str, directory: str) -> None:
         """Delete the files a previous run of a stage recorded, and nothing else."""
         target = (self.workspace / directory).resolve()
@@ -214,12 +256,10 @@ class Job:
                 path.unlink()
 
     def extract(self) -> list[dict[str, Any]]:
-        report_path = self.workspace / INSPECTION_NAME
-        report = read_json(report_path) if report_path.is_file() else self.inspect()
-        if (report["source"].get("sha256") != self.sha256
-                or report.get("schema_version") != REPORT_SCHEMA_VERSION):
-            report = self.inspect()
+        report = self.current_report()
         profiles = profiles_from_report(report, self.asset_id)
+        # Pose comes before extraction: parts inherit the pose profile of their asset.
+        self.pose = part_pose(self.classify_pose(report))
 
         settings = self.config.extraction
         manifest = self.load_manifest()
@@ -229,7 +269,6 @@ class Job:
         character = read_json(character_path)
         character["parts"] = []
         write_json(character_path, character)
-        manifest["stages"]["pose_normalization"] = {"status": "not_run", "reason": POSE_NOT_RUN}
 
         staging = self.workspace / STAGING_DIR
         shutil.rmtree(staging, ignore_errors=True)
@@ -316,6 +355,7 @@ class Job:
                 category_rules=rules,
                 material_textures=textures,
                 skeleton_profiles=profiles,
+                pose=self.pose,
                 file_sha256=sha256_file(staging / file_name),
             )
             write_json(staging / f"{raw['part_id']}.json", record)
@@ -505,6 +545,7 @@ def assemble(
         result_path.unlink(missing_ok=True)
 
     findings = category_findings(entries)
+    experimental = bool(result.get("policy", {}).get("experimental_override"))
     result.pop("error", None)
     result.update(
         status="assembled",
@@ -524,6 +565,7 @@ def assemble(
             "seams": "not_run",
             "intersections": "not_run",
             "pose_deformation": "not_run",
+            "pose_profiles": "not_run" if experimental else "passed",
         },
     )
     result["tool"] = {"name": "modularcharacter", "version": __version__}
@@ -548,6 +590,10 @@ def build_parser() -> argparse.ArgumentParser:
     extract = commands.add_parser("extract", help="extract parts into separate files")
     add_common(extract)
     extract.add_argument("--mode", choices=["objects", "materials"], help="override the mode")
+
+    add_common(commands.add_parser(
+        "pose", help="classify the asset's pose and write its pose profile"
+    ))
 
     planner = commands.add_parser(
         "plan", help="check extracted parts against a target skeleton and write an assembly plan"
@@ -593,6 +639,9 @@ def main(argv: list[str] | None = None) -> int:
                 config.compatibility.require_pose_profile = False
             result, path = plan(args.workspaces, args.target, config, args.output, args.part)
             summary = result["summary"]
+            if not config.compatibility.require_pose_profile:
+                print("EXPERIMENTAL: pose profiles were not required. This plan is for "
+                      "diagnostics, not a production assembly.")
             print(f"Assembly plan {result['assembly_id']}: {result['status']}, "
                   f"{summary['accepted']} of {summary['part_count']} parts accepted.")
             for entry in result["parts"]:
@@ -605,6 +654,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.format:
                 config.assembly.export_format = args.format
             result, path = assemble(args.plan, config, args.workspace)
+            if result["validation"]["pose_profiles"] != "passed":
+                print("EXPERIMENTAL: assembled from a plan that did not require pose "
+                      "profiles. Not a production assembly.")
             print(f"Assembly {result['assembly_id']}: {len(result['parts'])} parts on one "
                   f"skeleton, categories {result['validation']['categories']}.")
             for finding in result["validation"]["category_findings"]:
@@ -612,7 +664,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Output: {path}")
             return 0
         job = Job(args.input, config)
-        if args.command == "inspect":
+        if args.command == "pose":
+            profile = job.classify_pose()
+            print(f"Asset {job.asset_id}: rig {profile['rig_status']}, pose "
+                  f"{profile['source_pose']}, profile {profile['status']}.")
+            for reason in profile["validation"]["reasons"]:
+                print(f"  {reason}")
+        elif args.command == "inspect":
             report = job.inspect()
             print(f"Asset {job.asset_id}: {report['scene']['mesh_count']} meshes, "
                   f"{len(report['warnings'])} warnings.")
@@ -620,8 +678,7 @@ def main(argv: list[str] | None = None) -> int:
             records = job.extract()
             warned = sum(1 for record in records if record["warnings"])
             print(f"Asset {job.asset_id}: {len(records)} parts, {warned} with warnings.")
-            print("Pose normalization: not run (not implemented); no part is eligible "
-                  "for assembly.")
+            print(f"Pose: {job.pose['label']}, profile {job.pose['status']}.")
         print(f"Workspace: {job.workspace}")
     except (ConfigError, UsageError, BlenderNotFoundError, FileNotFoundError,
             json.JSONDecodeError) as error:

@@ -1,0 +1,243 @@
+"""Rest-pose classification and pose profiles, without Blender."""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from modularcharacter.core.pose.classify import classify_rest_pose
+from modularcharacter.core.pose.profile import (
+    build_pose_profile,
+    mesh_rig_class,
+    part_pose,
+    rig_class_from_report,
+)
+from modularcharacter.core.rigging.fingerprint import build_skeleton_profile
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+
+
+def humanoid(left: float = 45.0, right: float | None = None, *, clavicles: bool = True,
+             wrists: bool = True, fingers: bool = False, twist: bool = False,
+             elbow_bend: float = 0.0, scale: float = 1.0, legs: bool = True) -> list[dict]:
+    """Profile bones of a humanoid; arm angles are degrees below horizontal.
+
+    Names are meaningless on purpose.
+    """
+    right = left if right is None else right
+    bones: list[dict] = []
+
+    def bone(head: tuple[float, float, float], parent: str | None, deform: bool = True) -> str:
+        name = f"b{len(bones):02d}"
+        matrix = [[1.0, 0.0, 0.0, head[0] * scale], [0.0, 1.0, 0.0, head[1] * scale],
+                  [0.0, 0.0, 1.0, head[2] * scale], [0.0, 0.0, 0.0, 1.0]]
+        bones.append({"name": name, "parent_name": parent, "use_deform": deform,
+                      "rest_matrix": matrix})
+        return name
+
+    hips = bone((0, 0, 1.0), None)
+    spine = bone((0, 0, 1.2), hips)
+    chest = bone((0, 0, 1.4), spine)
+    neck = bone((0, 0, 1.5), chest)
+    bone((0, 0, 1.6), neck)
+    for side, angle in ((1, left), (-1, right)):
+        def along(start, length, degrees, side=side):
+            return (start[0] + length * math.cos(math.radians(degrees)) * side, 0.0,
+                    start[2] - length * math.sin(math.radians(degrees)))
+        shoulder = (0.18 * side, 0.0, 1.45)
+        parent = bone((0.03 * side, 0, 1.45), chest) if clavicles else chest
+        upper = bone(shoulder, parent)
+        elbow = along(shoulder, 0.28, angle)
+        if twist:
+            bone(along(shoulder, 0.14, angle), upper)
+        fore = bone(elbow, upper)
+        if wrists:
+            wrist = along(elbow, 0.26, angle + elbow_bend)
+            hand = bone(wrist, fore)
+            if fingers:
+                for spread in (-10, 0, 10):
+                    bone(along(wrist, 0.09, angle + spread), hand)
+        if legs:
+            thigh = bone((0.1 * side, 0, 1.0), hips)
+            shin = bone((0.1 * side, 0, 0.55), thigh)
+            bone((0.1 * side, 0, 0.1), shin)
+    return bones
+
+
+@pytest.mark.parametrize(("angle", "expected"), [
+    (0.0, "t_pose"), (10.0, "t_pose"), (-10.0, "t_pose"),
+    (30.0, "a_pose"), (45.0, "a_pose"), (60.0, "a_pose"),
+    (20.0, "other"), (85.0, "other"), (-60.0, "other"),
+])
+def test_arm_angle_decides_the_label(angle: float, expected: str) -> None:
+    result = classify_rest_pose(humanoid(angle))
+    assert result["label"] == expected
+    assert result["arm_angles"]["mean"] == pytest.approx(angle, abs=1e-3)
+
+
+@pytest.mark.parametrize("options", [
+    {"clavicles": False}, {"fingers": True}, {"twist": True}, {"scale": 100.0},
+    {"scale": 0.01}, {"clavicles": False, "fingers": True, "twist": True},
+])
+def test_rig_details_do_not_change_the_verdict(options: dict) -> None:
+    result = classify_rest_pose(humanoid(45.0, **options))
+    assert result["label"] == "a_pose" and result["confidence"] == 1.0
+    assert result["arm_angles"]["left"] == pytest.approx(45.0, abs=1e-3)
+
+
+def test_landmarks_name_sides_and_joints() -> None:
+    result = classify_rest_pose(humanoid(45.0))
+    landmarks = {item["name"]: item["position"] for item in result["landmarks"]}
+    assert set(landmarks) == {
+        f"{side}_{joint}" for side in ("left", "right")
+        for joint in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle")
+    }
+    assert landmarks["left_shoulder"] == pytest.approx([0.18, 0.0, 1.45])  # past the clavicle
+    assert landmarks["right_shoulder"][0] < 0 < landmarks["left_shoulder"][0]
+    assert landmarks["left_knee"] == pytest.approx([0.1, 0.0, 0.55])
+
+
+def test_bone_order_and_helper_bones_do_not_matter() -> None:
+    bones = humanoid(45.0)
+    helper = {"name": "ik", "parent_name": None, "use_deform": False,
+              "rest_matrix": [[1, 0, 0, 5.0], [0, 1, 0, 0], [0, 0, 1, 9.0], [0, 0, 0, 1]]}
+    shuffled = [*reversed(bones), helper]
+    first, second = classify_rest_pose(bones), classify_rest_pose(shuffled)
+    assert (first["label"], first["arm_angles"]) == (second["label"], second["arm_angles"])
+
+
+def test_uneven_or_bent_arms_are_other() -> None:
+    uneven = classify_rest_pose(humanoid(45.0, 0.0))
+    assert uneven["label"] == "other" and "differ" in uneven["reasons"][0]
+    bent = classify_rest_pose(humanoid(45.0, elbow_bend=50.0))
+    assert bent["label"] == "other" and "elbow" in bent["reasons"][0]
+
+
+def test_confidence_drops_near_a_boundary_and_without_wrists() -> None:
+    assert classify_rest_pose(humanoid(45.0))["confidence"] == 1.0
+    near = classify_rest_pose(humanoid(26.0))
+    assert near["label"] == "a_pose" and near["confidence"] < 0.75
+    slightly_uneven = classify_rest_pose(humanoid(45.0, 39.0))
+    assert slightly_uneven["label"] == "a_pose" and slightly_uneven["confidence"] == 0.7
+    no_wrists = classify_rest_pose(humanoid(45.0, wrists=False))
+    assert no_wrists["label"] == "a_pose" and no_wrists["confidence"] == 0.7
+
+
+@pytest.mark.parametrize(("bones", "reason"), [
+    (humanoid(45.0)[:3], "Too few deform bones"),
+    (humanoid(45.0, legs=False), "No mirrored pair of"),  # the arms may pass for legs
+    ([{**bone, "rest_matrix": IDENTITY} for bone in humanoid(45.0)], "no vertical extent"),
+])
+def test_not_a_humanoid_is_unknown(bones: list[dict], reason: str) -> None:
+    result = classify_rest_pose(bones)
+    assert result["label"] == "unknown" and result["confidence"] == 0.0
+    assert reason in result["reasons"][0]
+
+
+def test_legs_without_arms_is_unknown() -> None:
+    bones = [bone for bone in humanoid(45.0) if bone["name"] <= "b04"
+             or bone["rest_matrix"][2][3] <= 1.0]
+    assert "No mirrored pair of arms" in classify_rest_pose(bones)["reasons"][0]
+
+
+def test_thresholds_are_parameters() -> None:
+    assert classify_rest_pose(humanoid(20.0), {"a_pose_min_angle": 18.0,
+                                               "t_pose_max_angle": 10.0})["label"] == "a_pose"
+
+
+# -- pose profiles ---------------------------------------------------------------
+
+
+def skeleton(angle: float = 45.0, **options) -> dict:
+    bones = [{"name": bone["name"], "parent": bone["parent_name"], "use_deform": True,
+              "matrix_local": bone["rest_matrix"]} for bone in humanoid(angle, **options)]
+    return build_skeleton_profile("Rig", bones, IDENTITY, asset_id="asset-1", unit_scale=1.0)
+
+
+def profile(rig_status: str = "rigged", skeletons: list[dict] | None = None, **options) -> dict:
+    result = build_pose_profile(
+        asset_id="asset-1", source_sha256="0" * 64, rig_status=rig_status,
+        skeleton_profiles=[skeleton()] if skeletons is None else skeletons, **options,
+    )
+    schema = json.loads((SCHEMAS / "pose-profile.schema.json").read_text(encoding="utf-8"))
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(result)] == []
+    return result
+
+
+def test_a_pose_asset_passes_without_being_changed() -> None:
+    result = profile()
+    assert result["status"] == "passed" and result["review_required"] is False
+    assert (result["source_pose"], result["target_pose"]) == ("a_pose", "a_pose")
+    assert result["normalization_method"] == "none"
+    assert result["derived_asset_id"] is None and result["bind_pose_baked"] is False
+    assert result["output_skeleton_profile_id"] == result["source_skeleton_profile_id"]
+    assert result["validation"]["deformation"] == "not_run"
+    assert result["validation"]["distortion"] == "not_applicable"
+    assert len(result["joint_landmarks"]) == 12
+    assert part_pose(result) == {"pose_profile_id": result["pose_profile_id"],
+                                 "label": "a_pose", "status": "passed"}
+
+
+@pytest.mark.parametrize(("angle", "label"), [(0.0, "t_pose"), (85.0, "other")])
+def test_other_poses_need_review_because_nothing_converts_them(angle: float, label: str) -> None:
+    result = profile(skeletons=[skeleton(angle)])
+    assert result["status"] == "needs_review" and result["source_pose"] == label
+    assert "Conversion to the target pose is not implemented." in result["validation"]["reasons"]
+    assert part_pose(result)["status"] == "needs_review"
+
+
+def test_low_confidence_a_pose_needs_review() -> None:
+    result = profile(skeletons=[skeleton(26.0)])
+    assert result["source_pose"] == "a_pose" and result["status"] == "needs_review"
+    assert any("below the required" in reason for reason in result["validation"]["reasons"])
+
+
+@pytest.mark.parametrize("rig_status", ["unrigged", "partial", "invalid", "unknown"])
+def test_assets_without_a_full_rig_are_not_classified(rig_status: str) -> None:
+    result = profile(rig_status=rig_status)
+    assert result["status"] == "needs_review" and result["source_pose"] == "unknown"
+    assert result["joint_landmarks"] == [] and result["overall_confidence"] is None
+    assert rig_status in result["validation"]["reasons"][0]
+
+
+def test_several_or_no_skeletons_need_review() -> None:
+    assert profile(skeletons=[skeleton(), skeleton(0.0)])["status"] == "needs_review"
+    assert profile(skeletons=[])["source_skeleton_profile_id"] is None
+
+
+def test_profile_id_follows_asset_skeleton_and_parameters() -> None:
+    assert profile()["pose_profile_id"] == profile()["pose_profile_id"]
+    assert profile()["pose_profile_id"] != profile(skeletons=[skeleton(0.0)])["pose_profile_id"]
+    assert profile()["pose_profile_id"] != profile(
+        parameters={"min_confidence": 0.9})["pose_profile_id"]
+    assert part_pose(None) is None
+
+
+@pytest.mark.parametrize(("obj", "expected"), [
+    ({"mesh": {"armature_modifiers": ["Rig"], "vertex_count": 8, "weighted_vertex_count": 8}},
+     "rigged"),
+    ({"mesh": {"armature_modifiers": ["Rig"], "vertex_count": 8, "weighted_vertex_count": 3}},
+     "partial"),
+    ({"mesh": {"armature_modifiers": ["Rig"], "vertex_count": 8, "weighted_vertex_count": 0}},
+     "invalid"),
+    ({"mesh": {"armature_modifiers": ["Rig"], "vertex_count": 8}}, "unknown"),
+    ({"mesh": {"armature_modifiers": []}, "parent_bone": "Hand"}, "rigged"),
+    ({"mesh": {"armature_modifiers": []}}, "unrigged"),
+])
+def test_mesh_rig_class(obj: dict, expected: str) -> None:
+    assert mesh_rig_class(obj) == expected
+
+
+def test_rig_class_from_report_ignores_non_meshes_and_empty_meshes() -> None:
+    skinned = {"type": "MESH", "mesh": {"armature_modifiers": ["Rig"], "vertex_count": 8,
+                                        "weighted_vertex_count": 8, "polygon_count": 6}}
+    static = {"type": "MESH", "mesh": {"armature_modifiers": [], "polygon_count": 2}}
+    empty = {"type": "MESH", "mesh": {"armature_modifiers": [], "polygon_count": 0}}
+    rig = {"type": "ARMATURE"}
+    assert rig_class_from_report({"objects": [skinned, empty, rig]}) == "rigged"
+    assert rig_class_from_report({"objects": [skinned, static]}) == "partial"
+    assert rig_class_from_report({"objects": [rig]}) == "unknown"

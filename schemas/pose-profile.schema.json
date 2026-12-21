@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/pose-profile.schema.json",
   "title": "ModularCharacter Pose Profile",
-  "description": "Record of one pose-normalization run on a whole asset. Contract only; no code produces it yet. Pose normalization works on the complete character before parts are extracted, so a profile refers to an asset, and parts point back to it through pose_profile_id. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "description": "Record of one pose-normalization run on a whole asset, written by `modularcharacter pose` and `extract`. Pose normalization works on the complete character before parts are extracted, so a profile refers to an asset, and parts point back to it through pose_profile_id. Only classification is implemented: normalization_method is always none. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
   "required": [
     "schema_version",
@@ -281,7 +281,8 @@
             "not_run",
             "passed",
             "needs_review",
-            "failed"
+            "failed",
+            "not_applicable"
           ]
         },
         "distortion": {
@@ -290,7 +291,8 @@
             "not_run",
             "passed",
             "needs_review",
-            "failed"
+            "failed",
+            "not_applicable"
           ]
         },
         "self_intersection": {
@@ -299,7 +301,8 @@
             "not_run",
             "passed",
             "needs_review",
-            "failed"
+            "failed",
+            "not_applicable"
           ]
         },
         "weight_integrity": {

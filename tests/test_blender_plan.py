@@ -61,17 +61,19 @@ def entry(plan: dict, wanted: str) -> dict:
     return next(item for item in plan["parts"] if item["part_id"] == wanted)
 
 
-def test_nothing_is_accepted_while_poses_are_unknown(extracted: dict, tmp_path: Path) -> None:
-    """Default policy: an exact skeleton match is still rejected without a pose profile."""
+def test_exact_skeleton_match_is_rejected_without_a_passed_pose_profile(
+    extracted: dict, tmp_path: Path
+) -> None:
+    """Default policy: the two-bone test rig is no humanoid, so its pose needs review."""
     target, donor = extracted["fixture.fbx"], extracted["same_rig.fbx"]
     code, plan = run_plan(tmp_path, donor, "--target", target)
     assert code == 1 and plan["status"] == "rejected"
     assert plan["summary"] == {"part_count": 3, "accepted": 0, "rejected": 3}
     body = entry(plan, part_id(donor, "Body"))
     assert body["compatibility_class"] == "exact"
-    assert body["reason_codes"] == ["pose_unknown"]
+    assert body["reason_codes"] == ["pose_not_validated"]
     assert entry(plan, part_id(donor, "Prop"))["reason_codes"] == [
-        "not_rigged", "category_unknown", "pose_unknown"]
+        "not_rigged", "category_unknown", "pose_not_validated"]
     assert entry(plan, part_id(donor, "Suit"))["compatibility_class"] == "unknown"
 
 
@@ -89,7 +91,9 @@ def test_body_from_another_asset_on_the_same_rig_is_planned(
     assert {item["source_asset_id"] for item in plan["parts"]} == {target.name, donor.name}
     assert all(item["accepted"] and item["attachment_anchor"] == "skeleton"
                for item in plan["parts"])
-    assert plan["policy"]["require_pose_profile"] is False and plan["warnings"]
+    assert plan["policy"]["require_pose_profile"] is False
+    assert plan["policy"]["experimental_override"] is True
+    assert "Experimental override" in plan["warnings"][0]
     profile = read(target / read(target / "character.json")["skeleton_profiles"][0]["record"])
     assert plan["target_skeleton_profile_id"] == profile["skeleton_profile_id"]
 

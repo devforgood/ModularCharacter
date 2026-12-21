@@ -19,7 +19,12 @@ from mathutils import Vector
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from modularcharacter.adapters.blender.scene import load_source, rounded  # noqa: E402
+from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    armature_bones,
+    load_source,
+    rounded,
+    world_matrix,
+)
 from modularcharacter.core.formats import COORDINATE_FRAME  # noqa: E402
 from modularcharacter.core.inspection.files import sha256_file  # noqa: E402
 from modularcharacter.core.inspection.topology import (  # noqa: E402
@@ -27,7 +32,7 @@ from modularcharacter.core.inspection.topology import (  # noqa: E402
     welded_topology_stats,
 )
 
-REPORT_SCHEMA_VERSION = "1.2"
+REPORT_SCHEMA_VERSION = "1.3"
 DEFAULT_WELD_TOLERANCE = 1e-5
 
 
@@ -143,8 +148,20 @@ def mesh_info(obj, weld_tolerance: float) -> dict[str, Any]:
     polygons = [tuple(polygon.vertices) for polygon in mesh.polygons]
     world = obj.matrix_world
     positions = [tuple(world @ vertex.co) for vertex in mesh.vertices]
+    armature = next((m.object for m in obj.modifiers if m.type == "ARMATURE" and m.object), None)
+    weighted = None
+    if armature is not None:
+        bone_names = {bone.name for bone in armature.data.bones}
+        bone_groups = {group.index for group in obj.vertex_groups if group.name in bone_names}
+        weighted = sum(
+            1 for vertex in mesh.vertices
+            if any(g.group in bone_groups and g.weight > 0 for g in vertex.groups)
+        )
     return {
         "data_name": mesh.name,
+        # Vertices with weight on a bone of the armature that deforms the mesh;
+        # null when no armature does.
+        "weighted_vertex_count": weighted,
         "vertex_count": len(mesh.vertices),
         "edge_count": len(mesh.edges),
         "polygon_count": len(mesh.polygons),
@@ -170,12 +187,13 @@ def inspect_object(obj, weld_tolerance: float) -> dict[str, Any]:
         "name": obj.name,
         "type": obj.type,
         "parent": obj.parent.name if obj.parent else None,
+        "parent_bone": obj.parent_bone if obj.parent_type == "BONE" and obj.parent_bone else None,
         "location_local": rounded(obj.location),
         "rotation_mode": obj.rotation_mode,
         "rotation_euler": rounded(rotation.to_euler("XYZ")),
         "rotation_quaternion": rounded(rotation),
         "scale": rounded(obj.scale),
-        "matrix_world": [rounded(row) for row in obj.matrix_world],
+        "matrix_world": world_matrix(obj),
         "dimensions_world": rounded(obj.dimensions),
         "bounds_world": bounds(obj),
         "materials": [material_info(s.material) for s in obj.material_slots],
@@ -188,13 +206,7 @@ def inspect_object(obj, weld_tolerance: float) -> dict[str, Any]:
     elif obj.type == "ARMATURE":
         item["armature"] = {
             "bone_count": len(obj.data.bones),
-            "bones": [
-                {"name": b.name, "parent": b.parent.name if b.parent else None,
-                 "use_deform": b.use_deform,
-                 # Rest transform in armature space; skeleton fingerprints are built from it.
-                 "matrix_local": [rounded(row) for row in b.matrix_local]}
-                for b in obj.data.bones
-            ],
+            "bones": armature_bones(obj),
         }
     return item
 

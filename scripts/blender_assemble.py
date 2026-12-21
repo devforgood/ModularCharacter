@@ -20,8 +20,10 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    armature_bones,
     import_asset,
     reset_to_empty_scene,
+    world_matrix,
 )
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
@@ -54,17 +56,9 @@ def load_part(path: Path) -> list:
 
 
 def fingerprints(armature) -> tuple[str, str]:
-    bones = [
-        {
-            "name": bone.name,
-            "parent": bone.parent.name if bone.parent else None,
-            "use_deform": bone.use_deform,
-            "matrix_local": [list(row) for row in bone.matrix_local],
-        }
-        for bone in armature.data.bones
-    ]
-    world = [list(row) for row in armature.matrix_world]
-    return structural_fingerprint(bones), bind_pose_fingerprint(bones, world)
+    # Read exactly as the inspector does, so the result is comparable with a profile.
+    bones = armature_bones(armature)
+    return structural_fingerprint(bones), bind_pose_fingerprint(bones, world_matrix(armature))
 
 
 def rebind(mesh, own_armature, shared) -> None:

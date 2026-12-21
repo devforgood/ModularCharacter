@@ -16,6 +16,7 @@ PLAN_SCHEMA_VERSION = "1.0"
 POLICY_VERSION = "same-skeleton-v1"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
+TARGET_POSE = "a_pose"
 UNIT_SCALE_TOLERANCE = 1e-9
 
 REASONS = {
@@ -42,6 +43,8 @@ REASONS = {
     "unit_scale_unknown": "Unit scale of the part or the target is not recorded.",
     "unit_scale_mismatch": "Part and target use different unit scales.",
     "pose_unknown": "Part has no pose profile; its pose has not been classified or normalized.",
+    "pose_not_validated": "Part's pose profile did not pass; it needs review.",
+    "pose_not_target": "Part's pose is not the target pose.",
     "part_file_missing": "Part file is missing.",
     "part_file_changed": "Part file does not match the hash in its record.",
 }
@@ -107,8 +110,13 @@ def missing_requirements(
     elif abs(part_scale - target_scale) > UNIT_SCALE_TOLERANCE:
         reasons.append("unit_scale_mismatch")
 
-    if require_pose_profile and not part.get("pose_profile_id"):
-        reasons.append("pose_unknown")
+    if require_pose_profile:
+        if not part.get("pose_profile_id"):
+            reasons.append("pose_unknown")
+        elif part.get("pose_status") != "passed":
+            reasons.append("pose_not_validated")
+        elif transform.get("pose") != TARGET_POSE:
+            reasons.append("pose_not_target")
     if file_state in ("missing", "changed"):
         reasons.append(f"part_file_{file_state}")
     return reasons
@@ -183,8 +191,9 @@ def build_plan(
         warnings.append("No parts were given.")
     if not require_pose_profile:
         warnings.append(
-            "Parts without a pose profile were allowed; equal bind-pose fingerprints "
-            "are the only evidence that their poses agree."
+            "Experimental override: parts were not required to have a passed pose profile. "
+            "Equal bind-pose fingerprints are the only evidence that their poses agree. "
+            "This is a diagnostic plan, not a production assembly."
         )
     return {
         "schema_version": PLAN_SCHEMA_VERSION,
@@ -193,6 +202,7 @@ def build_plan(
         "policy": {
             "accepted_classes": list(ACCEPTED_CLASSES),
             "require_pose_profile": require_pose_profile,
+            "experimental_override": not require_pose_profile,
         },
         "target_skeleton_profile_id": target["skeleton_profile_id"],
         "target_fingerprint_version": target.get("fingerprint_version"),

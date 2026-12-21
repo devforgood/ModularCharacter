@@ -271,7 +271,7 @@
           "additionalProperties": true
         },
         "pose_normalization": {
-          "description": "Added in manifest version 1.1. Pose normalization is not implemented, so the status is always not_run.",
+          "description": "Added in manifest version 1.1. completed means the asset's pose was classified and a pose profile written; `result` is that profile's status. Nothing is transformed.",
           "type": "object",
           "required": [
             "status"
@@ -294,6 +294,35 @@
                 "string",
                 "null"
               ]
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "passed",
+                "needs_review",
+                "failed"
+              ]
+            },
+            "source_pose": {
+              "type": "string",
+              "enum": [
+                "a_pose",
+                "t_pose",
+                "other",
+                "unknown"
+              ]
+            },
+            "rig_status": {
+              "type": "string"
+            },
+            "record": {
+              "type": "string"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "additionalProperties": true

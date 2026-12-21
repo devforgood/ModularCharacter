@@ -94,6 +94,7 @@ def test_parts_of_two_assets_are_assembled_on_one_skeleton(
     assert plan["validation"]["categories"] == "needs_review"  # two bodies
     assert plan["validation"]["category_findings"] == ["2 parts have the category body."]
     assert plan["validation"]["seams"] == "not_run"
+    assert plan["validation"]["pose_profiles"] == "not_run"  # experimental override plan
     assert sorted(path.name for path in plan_path.parent.iterdir()) == sorted(
         ["assembly-plan.json", output.name])
 

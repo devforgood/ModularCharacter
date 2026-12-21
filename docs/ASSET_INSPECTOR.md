@@ -42,7 +42,7 @@ Write reports under `data\output\`, which git ignores. Other paths under `data\`
 
 ## Report contents
 
-The layout is defined by `schemas/inspection-report.schema.json` (report schema version 1.2).
+The layout is defined by `schemas/inspection-report.schema.json` (report schema version 1.3, which adds each mesh's `weighted_vertex_count` and each object's `parent_bone`).
 
 | Key | Contents |
 |---|---|

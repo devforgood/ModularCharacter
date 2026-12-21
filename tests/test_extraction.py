@@ -312,5 +312,22 @@ def test_unrigged_part() -> None:
     assert record["compatibility"]["accepted_for_same_skeleton_mvp"] is False
     assert record["compatibility"]["reasons"] == [
         "Part is not rigged.", "Pose has not been classified or normalized."]
+    assert record["pose_profile_id"] is None and record["pose_status"] is None
     assert record["segmentation"]["mask_domain"] == "object"
     assert schema_errors(record) == []
+
+
+def test_part_inherits_the_pose_of_its_asset() -> None:
+    passed = build(raw_part(), pose={"pose_profile_id": "pose-1", "label": "a_pose",
+                                     "status": "passed"})
+    assert (passed["pose_profile_id"], passed["pose_status"]) == ("pose-1", "passed")
+    assert passed["transform"]["pose"] == passed["rig"]["pose"] == "a_pose"
+    assert len(passed["compatibility"]["reasons"]) == 1  # only the skeleton comparison is open
+    assert passed["compatibility"]["accepted_for_same_skeleton_mvp"] is False
+    assert schema_errors(passed) == []
+
+    review = build(raw_part(), pose={"pose_profile_id": "pose-2", "label": "t_pose",
+                                     "status": "needs_review"})
+    assert review["transform"]["pose"] == "t_pose" and review["pose_status"] == "needs_review"
+    assert any("needs review" in reason for reason in review["compatibility"]["reasons"])
+    assert schema_errors(review) == []

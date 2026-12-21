@@ -37,6 +37,7 @@ Each source file gets one directory, named after an asset ID derived from the fi
 data/output/asset-<16 hex digits>/
   manifest.json      what was run, with which settings, and a SHA-256 of every file here
   inspection.json    inspection report (schemas/inspection-report.schema.json)
+  pose-profile.json  pose profile of the asset (schemas/pose-profile.schema.json)
   skeletons/         one skeleton profile per distinct armature (schemas/skeleton-profile.schema.json)
   character.json     character record, listing the parts (schemas/character.schema.json)
   parts/
@@ -117,7 +118,11 @@ Blender writes into a staging directory. The parts are moved into `parts/` only 
 
 If any check fails, the staging directory is deleted, the parts of earlier runs are removed, `character.json` lists no parts, and the manifest records `stages.extraction.status: failed` with the reason under `error` and an empty `files` list. The command prints the reason and exits with `1`. Run it again once the cause is fixed.
 
-A stage's `status` is `completed`, `failed` or `not_run`. Pose normalization is not implemented, so every extraction records `stages.pose_normalization.status: not_run`.
+A stage's `status` is `completed`, `failed` or `not_run`.
+
+### Pose
+
+Before cutting parts, `extract` classifies the asset's pose and writes `pose-profile.json` ([Pose Classification](POSE_CLASSIFICATION.md)). Each part records that profile's ID (`pose_profile_id`), its status (`pose_status`) and the pose label. The asset itself is not changed.
 
 ## Configuration
 

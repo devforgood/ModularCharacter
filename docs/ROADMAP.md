@@ -39,16 +39,17 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 
 ## Phase 4 — Pose normalization
 Pose normalization is an asset-level stage that runs before extraction in the pipeline, although it is implemented after it. When it lands, extraction takes the derived A-pose asset as input.
-- [ ] Run extraction on the derived asset and record `pose_profile_id` on parts.
+- [~] Run extraction on the derived asset and record `pose_profile_id` on parts. Parts record the profile ID, status and pose label of their asset; there is no derived asset because nothing is converted.
 - [x] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)); recorded as `stages.extraction.rig_status` in the manifest. Based on weight coverage only.
-- [~] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. Extraction already measures per-part weight coverage (`rig.status`, `rig.weight_status`), using the part schema's vocabulary; it does not yet verify hierarchy or emit the pose-profile classes.
-- [ ] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform.
+- [x] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. The inspector counts weighted vertices per mesh and the pose stage derives the asset's class from the report. Hierarchy is not verified.
+- [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names, and the rest pose is labelled ([Pose Classification](POSE_CLASSIFICATION.md)). The A-pose transform is not implemented.
+- [ ] Calibrate the pose thresholds and confidence rule on licensed real characters.
 - [ ] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates.
 - [ ] Unrigged route: landmark/region estimation adapter with per-joint confidence and provenance.
 - [ ] Implement joint-aware mesh deformation and attribute-preservation tests.
 - [ ] Evaluate local auto-rig and weight-generation backends separately; verify code/model/dataset licenses.
 - [ ] Add symmetry, distortion, self-intersection, weight, and representative-deformation validation.
-- [ ] Emit pose-profile records and manual-review artifacts for low-confidence/unsupported cases.
+- [~] Emit pose-profile records and manual-review artifacts for low-confidence/unsupported cases. Profiles are written with `needs_review` and reasons; there are no review artifacts beyond the profile.
 - [ ] Validate both routes on licensed real character fixtures.
 
 ## Phase 5 — Hybrid skeleton profiling
@@ -63,7 +64,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 ## Phase 6 — Same-skeleton assembly MVP
 - [x] Implement fail-closed compatibility report and rejection reasons (`modularcharacter plan`, [Compatibility Gate](COMPATIBILITY.md)).
 - [x] Accept exact fingerprint matches only.
-- [ ] Decide whether skinned parts need a pose profile when their bind-pose fingerprints already match (default: required, so nothing is accepted yet).
+- [x] Pose profile requirement: decided in issue #4. Required by default; `--allow-unknown-pose` is an experimental override only.
 - [~] Define attachment anchors and deterministic assembly order. Order is defined; the only anchor is the shared skeleton, so unskinned parts cannot be placed.
 - [~] Assemble head/hair/body/clothing from separate source assets (`modularcharacter assemble`, [Assembly](ASSEMBLY.md)). Works for skinned parts of separate assets on generated fixtures; not tried on real characters.
 - [x] Preserve separate meshes and shared skeleton binding.

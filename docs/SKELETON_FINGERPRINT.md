@@ -12,6 +12,8 @@ For every bone of the armature, from the inspection report:
 - `use_deform`
 - rest transform in armature space (`matrix_local`)
 
+Every matrix element is rounded to six decimals when it is read from Blender, before anything else. That rounding is part of the algorithm: a fingerprint computed from unrounded values can differ when an element lies on a quantization boundary.
+
 and the armature object's world transform.
 
 ## Deform bones

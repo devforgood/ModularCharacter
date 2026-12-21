@@ -123,6 +123,7 @@ def build_part_record(
     category_rules: Sequence[Mapping[str, Any]] = (),
     material_textures: Mapping[str, list] | None = None,
     skeleton_profiles: Mapping[str, Mapping[str, Any]] | None = None,
+    pose: Mapping[str, Any] | None = None,
     file_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Build a part record (schemas/part.schema.json) from one raw extraction result."""
@@ -149,8 +150,14 @@ def build_part_record(
         reason = "Not yet compared with a target skeleton; the compatibility gate decides."
     else:
         reason = "Skeleton profile and fingerprints have not been computed."
-    # The pose is not known either, and an unknown pose is never treated as a match.
-    reasons = [reason, "Pose has not been classified or normalized."]
+    # `pose` is what the asset's pose profile says; see core.pose.profile.part_pose.
+    # An unknown or unreviewed pose is never treated as a match.
+    reasons = [reason]
+    if pose is None:
+        reasons.append("Pose has not been classified or normalized.")
+    elif pose["status"] != "passed":
+        reasons.append("Pose profile needs review; the asset is not confirmed to be in A-pose.")
+    pose_label = pose["label"] if pose else None
 
     return {
         "schema_version": PART_SCHEMA_VERSION,
@@ -162,8 +169,8 @@ def build_part_record(
         "source_asset_id": asset_id,
         "source_objects": [extraction["object_name"]],
         "source_file_sha256": source.get("sha256"),
-        # Extraction currently runs on the source asset; there is no pose profile yet.
-        "pose_profile_id": None,
+        "pose_profile_id": pose["pose_profile_id"] if pose else None,
+        "pose_status": pose["status"] if pose else None,
         "source": {"file_name": source.get("file_name") or "", "format": source["format"]},
         "extraction": dict(extraction),
         "file": {**raw["file"], "sha256": file_sha256},
@@ -199,7 +206,7 @@ def build_part_record(
             "rotation_quaternion": raw["transform"]["rotation_quaternion"],
             "scale": raw["transform"]["scale"],
             "matrix_world": raw["transform"]["matrix_world"],
-            "pose": None,
+            "pose": pose_label,
         },
         "attributes": {
             "uv_layers": list(raw.get("uv_layers", [])),
@@ -217,7 +224,7 @@ def build_part_record(
             "fingerprint_version": profile.get("fingerprint_version"),
             "skeleton_fingerprint": profile.get("skeleton_fingerprint"),
             "bind_pose_fingerprint": profile.get("bind_pose_fingerprint"),
-            "pose": None,
+            "pose": pose_label if rigged else None,
             "weight_status": weight_status,
             "weighted_vertex_count": rig.get("weighted_vertex_count", 0),
             "conversion": None,

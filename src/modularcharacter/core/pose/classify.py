@@ -1,0 +1,215 @@
+"""Classify the rest pose of a humanoid skeleton as A-pose, T-pose or other.
+
+Works on bone positions and hierarchy only. Bone names are never read, so a rig
+with unfamiliar or missing naming conventions is treated the same way; see
+docs/POSE_CLASSIFICATION.md for the method and its limits.
+
+Positions are in the scene's coordinate system (Z up, character facing -Y), so
+the character's left side is +X.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from modularcharacter.core.rigging.fingerprint import deform_parents
+
+ALGORITHM_VERSION = "rest-pose-v1"
+
+# Uncalibrated defaults; override through the `pose` section of the configuration.
+DEFAULT_PARAMETERS = {
+    "t_pose_max_angle": 15.0,      # arm within this many degrees of horizontal
+    "a_pose_min_angle": 25.0,      # arm this far below horizontal ...
+    "a_pose_max_angle": 65.0,      # ... but no further than this
+    "max_side_difference": 10.0,   # left and right arm may differ by this much
+    "max_elbow_bend": 30.0,
+    "min_confidence": 0.75,
+}
+
+_MIRROR_TOLERANCE = 0.02      # of skeleton height
+_MIN_LIMB_LENGTH = 0.15       # of skeleton height, first two segments
+_LEAD_SEGMENT_RATIO = 0.6     # a first segment shorter than this times the second is a clavicle
+_LEG_DROP = 0.2               # of skeleton height: a leg ends this far below where it starts
+
+Vector = tuple[float, float, float]
+
+
+def _sub(a: Vector, b: Vector) -> Vector:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _length(v: Vector) -> float:
+    return math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+
+
+def _angle_between(a: Vector, b: Vector) -> float:
+    denominator = _length(a) * _length(b)
+    if denominator == 0:
+        return 0.0
+    cosine = max(-1.0, min(1.0, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / denominator))
+    return math.degrees(math.acos(cosine))
+
+
+def _unknown(reason: str, **extra: Any) -> dict[str, Any]:
+    return {"label": "unknown", "confidence": 0.0, "landmarks": [], "arm_angles": None,
+            "reasons": [reason], **extra}
+
+
+def _limb(start: str, positions: Mapping[str, Vector],
+          children: Mapping[str, list[str]]) -> list[str]:
+    """Follow a limb from its first bone to its end.
+
+    Where a bone has several children (twist bones along it, fingers on a hand),
+    the child whose head lies farthest away continues the limb.
+    """
+    chain = [start]
+    while children.get(chain[-1]):
+        here = positions[chain[-1]]
+        chain.append(max(children[chain[-1]],
+                         key=lambda name: (_length(_sub(positions[name], here)), name)))
+    return chain
+
+
+def _joints(chain: Sequence[str], positions: Mapping[str, Vector]) -> list[Vector]:
+    """Joint positions of a limb, without a leading clavicle-like segment and
+    without zero-length steps."""
+    points: list[Vector] = []
+    for name in chain:
+        if not points or _length(_sub(positions[name], points[-1])) > 1e-9:
+            points.append(positions[name])
+    if len(points) >= 3:
+        first = _length(_sub(points[1], points[0]))
+        second = _length(_sub(points[2], points[1]))
+        if first < _LEAD_SEGMENT_RATIO * second:
+            points = points[1:]
+    return points
+
+
+def classify_rest_pose(
+    bones: Sequence[Mapping[str, Any]], parameters: Mapping[str, float] | None = None
+) -> dict[str, Any]:
+    """Classify a skeleton from its bones' world-space rest positions.
+
+    `bones` are skeleton-profile bones: name, parent_name, use_deform and a
+    row-major 4x4 rest_matrix. Returns the label, a confidence between 0 and 1,
+    joint landmarks, the measured arm angles and the reasons for the verdict.
+    """
+    settings = {**DEFAULT_PARAMETERS, **(parameters or {})}
+    plain = [{"name": bone["name"], "parent": bone.get("parent_name"),
+              "use_deform": bone["use_deform"]} for bone in bones]
+    parents = deform_parents(plain)
+    positions: dict[str, Vector] = {
+        bone["name"]: tuple(bone["rest_matrix"][row][3] for row in range(3))
+        for bone in bones if bone["name"] in parents
+    }
+    if len(positions) < 5:
+        return _unknown("Too few deform bones to be a humanoid skeleton.")
+    heights = [position[2] for position in positions.values()]
+    height = max(heights) - min(heights)
+    if height <= 0:
+        return _unknown("Skeleton has no vertical extent.")
+    tolerance = _MIRROR_TOLERANCE * height
+    children: dict[str, list[str]] = {}
+    for name, parent in parents.items():
+        if parent is not None:
+            children.setdefault(parent, []).append(name)
+
+    def centered(name: str | None) -> bool:
+        return name is None or abs(positions[name][0]) <= tolerance
+
+    # Limbs start at bones that sit off the centre line under a centred parent
+    # and have a mirror image on the other side.
+    left_starts = sorted(
+        name for name in positions
+        if positions[name][0] > tolerance and centered(parents[name])
+    )
+    right_starts = [
+        name for name in positions
+        if positions[name][0] < -tolerance and centered(parents[name])
+    ]
+    limbs = []
+    for left in left_starts:
+        mirrored = (-positions[left][0], positions[left][1], positions[left][2])
+        partners = [name for name in right_starts
+                    if _length(_sub(positions[name], mirrored)) <= 2 * tolerance]
+        if not partners:
+            continue
+        right = min(partners, key=lambda name: (_length(_sub(positions[name], mirrored)), name))
+        sides = [_joints(_limb(start, positions, children), positions) for start in (left, right)]
+        if any(len(points) < 2 for points in sides):
+            continue
+        reach = min(
+            sum(_length(_sub(points[i + 1], points[i])) for i in range(min(2, len(points) - 1)))
+            for points in sides
+        )
+        if reach >= _MIN_LIMB_LENGTH * height:
+            limbs.append(sides)
+
+    legs = [sides for sides in limbs
+            if all(points[0][2] - points[min(2, len(points) - 1)][2] >= _LEG_DROP * height
+                   for points in sides)]
+    if not legs:
+        return _unknown("No mirrored pair of legs was found.")
+    leg = min(legs, key=lambda sides: sides[0][0][2])
+    arms = [sides for sides in limbs if sides is not leg and sides[0][0][2] > leg[0][0][2]]
+    if not arms:
+        return _unknown("No mirrored pair of arms was found above the legs.")
+    arm = max(arms, key=lambda sides: sides[0][0][2])
+
+    landmarks = []
+    for side, points in zip(("left", "right"), arm, strict=True):
+        for joint, point in zip(("shoulder", "elbow", "wrist"), points, strict=False):
+            landmarks.append({"name": f"{side}_{joint}", "position": [round(v, 6) for v in point],
+                              "evidence": ["mirrored limb chain", "bone hierarchy"]})
+    for side, points in zip(("left", "right"), leg, strict=True):
+        for joint, point in zip(("hip", "knee", "ankle"), points, strict=False):
+            landmarks.append({"name": f"{side}_{joint}", "position": [round(v, 6) for v in point],
+                              "evidence": ["mirrored limb chain", "bone hierarchy"]})
+
+    angles, bends, outward = [], [], []
+    for points in arm:
+        upper = _sub(points[1], points[0])
+        angles.append(math.degrees(math.atan2(-upper[2], math.hypot(upper[0], upper[1]))))
+        outward.append(upper[0] * (1 if points[0][0] > 0 else -1))
+        bends.append(_angle_between(upper, _sub(points[2], points[1])) if len(points) > 2 else 0.0)
+    mean = sum(angles) / 2
+    difference = abs(angles[0] - angles[1])
+    measured = {"left": round(angles[0], 3), "right": round(angles[1], 3),
+                "mean": round(mean, 3), "elbow_bend": [round(bend, 3) for bend in bends]}
+
+    reasons = []
+    if difference > settings["max_side_difference"]:
+        label = "other"
+        reasons.append(f"Arms differ by {difference:.1f} degrees.")
+    elif max(bends) > settings["max_elbow_bend"]:
+        label = "other"
+        reasons.append(f"An elbow is bent by {max(bends):.1f} degrees.")
+    elif abs(mean) <= settings["t_pose_max_angle"] and min(outward) > 0:
+        label = "t_pose"
+        reasons.append(f"Arms are {mean:.1f} degrees below horizontal.")
+    elif settings["a_pose_min_angle"] <= mean <= settings["a_pose_max_angle"] and min(outward) > 0:
+        label = "a_pose"
+        reasons.append(f"Arms are {mean:.1f} degrees below horizontal.")
+    else:
+        label = "other"
+        reasons.append(f"Arms are {mean:.1f} degrees below horizontal, in neither range.")
+
+    # How far the angle is from the nearest boundary between labels, how alike the
+    # two sides are, and whether the wrists were found.
+    boundaries = [settings["t_pose_max_angle"], -settings["t_pose_max_angle"],
+                  settings["a_pose_min_angle"], settings["a_pose_max_angle"]]
+    margin = min(abs(mean - boundary) for boundary in boundaries)
+    confidence = min(
+        1.0,
+        0.5 + margin / 20.0,
+        1.0 - difference / (2 * settings["max_side_difference"]),
+        1.0 if all(len(points) > 2 for points in arm) else 0.7,
+    )
+    confidence = round(max(0.0, confidence), 3)
+    for landmark in landmarks:
+        landmark["confidence"] = confidence
+    if not all(len(points) > 2 for points in arm):
+        reasons.append("No wrist joint was found; the elbow bend could not be measured.")
+    return {"label": label, "confidence": confidence, "landmarks": landmarks,
+            "arm_angles": measured, "reasons": reasons}

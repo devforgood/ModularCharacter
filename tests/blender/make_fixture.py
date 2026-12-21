@@ -13,6 +13,11 @@ Contents:
 
 Rig variants, FBX only: same_rig (a smaller Body on the same rig), helper_bone (an
 extra non-deform bone, also saved as .blend), moved_bone (Tip shifted 0.1 in X), renamed_bone (Tip called Head).
+
+Humanoid rigs, FBX (humanoid_a also GLB): a spine, two arms and two legs with a box
+skinned to them, with arms 45 degrees down (humanoid_a, humanoid_a_outfit with a larger
+box, humanoid_a_plain without clavicles), horizontal (humanoid_t), 85 degrees down
+(humanoid_down) and one of each (humanoid_uneven).
 """
 from __future__ import annotations
 
@@ -107,6 +112,62 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
     bpy.context.scene.frame_set(1)
 
 
+def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
+                   clavicles: bool = True, body_size: float = 0.3) -> None:
+    """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
+
+    Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
+    """
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    right_arm = left_arm if right_arm is None else right_arm
+    armature = bpy.data.armatures.new("Rig")
+    rig = bpy.data.objects.new("Rig", armature)
+    bpy.context.scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    counter = [0]
+
+    def bone(head, tail, parent=None):
+        counter[0] += 1
+        new = armature.edit_bones.new(f"Bone{counter[0]:02d}")
+        new.head, new.tail, new.parent = head, tail, parent
+        return new
+
+    hips = bone((0, 0, 1.0), (0, 0, 1.2))
+    spine = bone((0, 0, 1.2), (0, 0, 1.4), hips)
+    chest = bone((0, 0, 1.4), (0, 0, 1.5), spine)
+    neck = bone((0, 0, 1.5), (0, 0, 1.6), chest)
+    bone((0, 0, 1.6), (0, 0, 1.8), neck)
+    for side, angle in ((1, left_arm), (-1, right_arm)):
+        dx = math.cos(math.radians(angle)) * side
+        dz = -math.sin(math.radians(angle))
+        shoulder = (0.18 * side, 0, 1.45)
+        elbow = (shoulder[0] + 0.28 * dx, 0, shoulder[2] + 0.28 * dz)
+        wrist = (elbow[0] + 0.26 * dx, 0, elbow[2] + 0.26 * dz)
+        tip = (wrist[0] + 0.08 * dx, 0, wrist[2] + 0.08 * dz)
+        parent = bone((0.03 * side, 0, 1.45), shoulder, chest) if clavicles else chest
+        upper = bone(shoulder, elbow, parent)
+        fore = bone(elbow, wrist, upper)
+        bone(wrist, tip, fore)
+        thigh = bone((0.1 * side, 0, 1.0), (0.1 * side, 0, 0.55), hips)
+        shin = bone((0.1 * side, 0, 0.55), (0.1 * side, 0, 0.1), thigh)
+        bone((0.1 * side, 0, 0.1), (0.1 * side, -0.15, 0.0), shin)
+    names = [b.name for b in armature.edit_bones]
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    bpy.ops.mesh.primitive_cube_add(size=body_size, location=(0.0, 0.0, 1.2))
+    body = bpy.context.active_object
+    body.name = "Body"
+    material = bpy.data.materials.new("Skin")
+    material.use_nodes = True
+    body.data.materials.append(material)
+    vertex_indices = [vertex.index for vertex in body.data.vertices]
+    for name in names:
+        body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(names), "REPLACE")
+    body.modifiers.new("Armature", "ARMATURE").object = rig
+    body.parent = rig
+
+
 def main() -> None:
     out_dir = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -128,6 +189,21 @@ def main() -> None:
         bpy.ops.export_scene.fbx(filepath=str(out_dir / f"{name}.fbx"), add_leaf_bones=False)
         if name == "helper_bone":  # FBX cannot carry the deform flag; a .blend can
             bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / f"{name}.blend"))
+
+    # Humanoid rigs in different rest poses, for pose classification.
+    humanoids = {
+        "humanoid_a": {"left_arm": 45.0},
+        "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
+        "humanoid_t": {"left_arm": 0.0},
+        "humanoid_down": {"left_arm": 85.0},
+        "humanoid_uneven": {"left_arm": 45.0, "right_arm": 0.0},
+        "humanoid_a_plain": {"left_arm": 45.0, "clavicles": False},
+    }
+    for name, options in humanoids.items():
+        build_humanoid(**options)
+        bpy.ops.export_scene.fbx(filepath=str(out_dir / f"{name}.fbx"), add_leaf_bones=False)
+    build_humanoid(left_arm=45.0)
+    bpy.ops.export_scene.gltf(filepath=str(out_dir / "humanoid_a.glb"), export_format="GLB")
 
 
 if __name__ == "__main__":

@@ -117,4 +117,11 @@ Pose normalization is an asset-preparation operation, not a retargeting or compa
 
 ## 10. Current implementation status
 
-This is a design contract and roadmap addition. Pose estimation, normalization, mesh deformation, auto-rigging, weight generation, and review UI are not implemented. The repository implements inspection, baseline extraction and source skeleton profiling; extraction therefore runs on the source asset as imported, and writes parts with `pose_profile_id: null`, a null pose, and `compatibility.class: unknown`.
+Implemented ([Pose Classification](POSE_CLASSIFICATION.md)):
+- the asset-level rig class, from weighted-vertex counts in the inspection report;
+- rest-pose classification of fully rigged humanoids (`a_pose`, `t_pose`, `other`, `unknown`) from bone hierarchy and positions, without bone names;
+- pose-profile records, with `normalization_method: none`, and the link from parts to their asset's profile.
+
+An asset already in A-pose gets a `passed` profile. Everything else gets `needs_review`.
+
+Not implemented: converting any pose to A-pose (bone transform or mesh deformation), the unrigged route, landmark estimation from geometry, auto-rigging, weight generation, distortion, self-intersection and deformation validation, calibration of thresholds, and a review UI. No real character has been processed.

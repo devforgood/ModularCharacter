@@ -53,3 +53,27 @@ def load_source(source: Path | None) -> None:
 
 def rounded(values, digits: int = 6) -> list[float]:
     return [round(float(value), digits) for value in values]
+
+
+def armature_bones(armature) -> list[dict]:
+    """Bones of an armature object as inspection reports list them.
+
+    Skeleton fingerprints are computed from exactly these values, rounded as
+    they are here. Every script that fingerprints a skeleton must read it
+    through this function, or a value near a quantization boundary can come out
+    differently.
+    """
+    return [
+        {
+            "name": bone.name,
+            "parent": bone.parent.name if bone.parent else None,
+            "use_deform": bone.use_deform,
+            # Rest transform in armature space.
+            "matrix_local": [rounded(row) for row in bone.matrix_local],
+        }
+        for bone in armature.data.bones
+    ]
+
+
+def world_matrix(obj) -> list[list[float]]:
+    return [rounded(row) for row in obj.matrix_world]

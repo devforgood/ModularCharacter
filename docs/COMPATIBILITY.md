@@ -53,7 +53,7 @@ Checked for every part, whatever its class.
 | `weights_partial` | Skinned, but some vertices have no weight on the skeleton |
 | `coordinate_system_unknown` / `coordinate_system_mismatch` | Coordinate system not recorded, or different from the target's |
 | `unit_scale_unknown` / `unit_scale_mismatch` | Unit scale not recorded, or different from the target's |
-| `pose_unknown` | The part has no pose profile |
+| `pose_unknown` / `pose_not_validated` / `pose_not_target` | See [Pose requirement](#pose-requirement) |
 | `part_file_missing` / `part_file_changed` | The part file is gone, or its SHA-256 no longer matches the record |
 
 The plan lists codes in `reason_codes` and the matching sentences in `reasons`.
@@ -64,15 +64,29 @@ An accepted part gets `attachment_anchor: "skeleton"` and its world matrix as `l
 
 ## Pose requirement
 
-Pose normalization is not implemented, so no part has a pose profile and, by default, **no part is accepted**. That is the documented contract: a part is eligible only when its pose is known.
+A part must come from an asset whose pose profile passed. This is the default and it stays the default.
 
-For skinned parts the bind-pose fingerprint already covers the skeleton's rest pose: two parts with equal bind-pose fingerprints are bound to skeletons that rest in the same place. `--allow-unknown-pose` (or `compatibility.require_pose_profile: false`) accepts parts on that evidence alone. The plan records `policy.require_pose_profile: false` and a warning, and gets a different `assembly_id`, so a plan made this way cannot be mistaken for one made under the default policy.
+| Reason code | Meaning |
+|---|---|
+| `pose_unknown` | The part has no pose profile |
+| `pose_not_validated` | The profile's status is not `passed`; it needs review |
+| `pose_not_target` | The profile passed but the pose is not `a_pose` |
 
-What the option does not cover: the fingerprint says where the bones rest, not that the mesh was modelled to fit them, and it says nothing about unrigged parts.
+Today a profile passes only for a fully rigged humanoid that already rests in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)). Parts of such assets are accepted under the default policy. Everything else is rejected until pose conversion exists.
+
+A matching bind-pose fingerprint is not a substitute. It shows that two parts are bound to skeletons that rest in the same place; it does not show that the asset went through pose normalization, which is what the profile records.
+
+### Experimental override
+
+`--allow-unknown-pose` (or `compatibility.require_pose_profile: false`) skips the three checks above. It exists for development and technical validation, for example to exercise the assembler on rigs that are not humanoid.
+
+- The plan records `policy.require_pose_profile: false` and `policy.experimental_override: true`, carries a warning, and gets a different `assembly_id`.
+- `plan` and `assemble` print `EXPERIMENTAL`, and the assembled plan records `validation.pose_profiles: not_run`.
+- A plan made this way is a diagnostic result. It is not a production assembly and must not be reported as one.
 
 ## Determinism
 
-The same parts, target and policy give the same plan, byte for byte apart from the tool version. Parts are listed in part ID order. `assembly_id` is derived from the policy version, the pose setting, the target profile ID and the part IDs.
+The same parts, target and policy give the same plan, byte for byte apart from the tool version. Parts are listed in part ID order. `assembly_id` is derived from the policy version, the pose requirement setting, the target profile ID and the part IDs.
 
 ## Limits
 

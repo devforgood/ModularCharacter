@@ -212,6 +212,17 @@
             "failed",
             "not_applicable"
           ]
+        },
+        "pose_profiles": {
+          "description": "passed when the plan required passed pose profiles; not_run for an experimental override plan.",
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
         }
       },
       "additionalProperties": true
@@ -245,6 +256,10 @@
           }
         },
         "require_pose_profile": {
+          "type": "boolean"
+        },
+        "experimental_override": {
+          "description": "True when the plan was made without requiring pose profiles. Such a plan is for diagnostics, not production.",
           "type": "boolean"
         }
       },

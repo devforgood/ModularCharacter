@@ -43,6 +43,8 @@ def part(
     category: str = "body",
     unit_scale: float | None = 1.0,
     pose_profile_id: str | None = "pose-1",
+    pose_label: str = "a_pose",
+    pose_status: str = "passed",
 ) -> dict:
     """A part record as extraction writes it, skinned to the skeleton `on`."""
     bounds = {"min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 1.0]}
@@ -68,8 +70,9 @@ def part(
         unit_scale=unit_scale,
         category_rules=[{"match": "body", "category": category}] if category != "unknown" else [],
         skeleton_profiles={"Rig": on if on is not None else skeleton()},
+        pose=({"pose_profile_id": pose_profile_id, "label": pose_label, "status": pose_status}
+              if pose_profile_id else None),
     )
-    record["pose_profile_id"] = pose_profile_id  # what a pose stage would set
     return record
 
 
@@ -98,6 +101,9 @@ def test_part_on_the_same_skeleton_is_accepted() -> None:
     (part(unit_scale=None), "exact", ["unit_scale_unknown"]),
     (part(unit_scale=0.01), "exact", ["unit_scale_mismatch"]),
     (part(pose_profile_id=None), "exact", ["pose_unknown"]),
+    (part(pose_status="needs_review"), "exact", ["pose_not_validated"]),
+    (part(pose_label="t_pose"), "exact", ["pose_not_target"]),
+    (part(pose_label="unknown", pose_status="needs_review"), "exact", ["pose_not_validated"]),
 ])
 def test_everything_else_is_rejected_with_a_reason(
     record: dict, expected_class: str, expected_codes: list[str]
@@ -153,10 +159,13 @@ def test_unknown_pose_is_allowed_only_on_request_and_recorded() -> None:
     assert codes(record, require_pose_profile=False) == ("exact", [], True)
     plan = build_plan([record], skeleton(), require_pose_profile=False)
     assert plan["status"] == "planned"
-    assert plan["policy"]["require_pose_profile"] is False
-    assert any("pose profile" in warning for warning in plan["warnings"])
+    assert plan["policy"] == {"accepted_classes": ["exact"], "require_pose_profile": False,
+                              "experimental_override": True}
+    assert any("not a production assembly" in warning for warning in plan["warnings"])
+    assert codes(part(pose_label="t_pose"), require_pose_profile=False)[2] is True
     strict = build_plan([record], skeleton())
     assert strict["status"] == "rejected" and strict["warnings"] == []
+    assert strict["policy"]["experimental_override"] is False
     assert strict["assembly_id"] != plan["assembly_id"]
 
 

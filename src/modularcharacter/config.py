@@ -52,6 +52,17 @@ class CompatibilityConfig(_Section):
     )
 
 
+class PoseConfig(_Section):
+    """Arm angles, in degrees below horizontal, that count as each pose. Uncalibrated."""
+
+    t_pose_max_angle: float = Field(default=15.0, ge=0, le=90)
+    a_pose_min_angle: float = Field(default=25.0, ge=0, le=90)
+    a_pose_max_angle: float = Field(default=65.0, ge=0, le=90)
+    max_side_difference: float = Field(default=10.0, gt=0, le=90)
+    max_elbow_bend: float = Field(default=30.0, ge=0, le=180)
+    min_confidence: float = Field(default=0.75, ge=0, le=1)
+
+
 class AssemblyConfig(_Section):
     export_format: Literal["glb", "fbx", "blend"] = "glb"
 
@@ -61,6 +72,7 @@ class PipelineConfig(_Section):
     blender: BlenderConfig = Field(default_factory=BlenderConfig)
     inspection: InspectionConfig = Field(default_factory=InspectionConfig)
     extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
+    pose: PoseConfig = Field(default_factory=PoseConfig)
     compatibility: CompatibilityConfig = Field(default_factory=CompatibilityConfig)
     assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
 
