@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/part.schema.json",
+  "title": "ModularCharacter Part",
+  "type": "object",
+  "required": ["schema_version", "part_id", "category", "source_asset_id", "geometry"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "part_id": { "type": "string", "minLength": 1 },
+    "category": {
+      "type": "string",
+      "enum": ["head", "face", "hair", "body", "clothing", "armor", "footwear", "accessory", "unknown"]
+    },
+    "source_asset_id": { "type": "string", "minLength": 1 },
+    "source_objects": { "type": "array", "items": { "type": "string" } },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "vertex_count": { "type": "integer", "minimum": 0 },
+        "edge_count": { "type": "integer", "minimum": 0 },
+        "polygon_count": { "type": "integer", "minimum": 0 },
+        "connected_component_count": { "type": "integer", "minimum": 0 },
+        "is_manifold": { "type": ["boolean", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "rig": {
+      "type": ["object", "null"],
+      "properties": {
+        "armature_id": { "type": ["string", "null"] },
+        "skeleton_profile": { "type": ["string", "null"] },
+        "pose": { "type": ["string", "null"] },
+        "weight_status": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "segmentation": {
+      "type": ["object", "null"],
+      "properties": {
+        "method": { "type": ["string", "null"] },
+        "model": { "type": ["string", "null"] },
+        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "review_required": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "compatibility_profile": { "type": ["string", "null"] },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}
