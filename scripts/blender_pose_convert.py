@@ -39,6 +39,7 @@ from modularcharacter.core.rigging.stray import (  # noqa: E402
     find_stray_patches,
     limb_bones,
     limb_segments,
+    limb_share,
     notable,
     without_limbs,
 )
@@ -165,7 +166,10 @@ def add_cape(armature, meshes, limbs: list[dict]) -> dict:
     heads = {bone.name: tuple(armature.matrix_world @ bone.head_local)
              for bone in armature.data.bones}
     deform = {bone.name for bone in armature.data.bones if bone.use_deform}
+    arms = set().union(*(limb_bones(limb["bone"], parents) for limb in limbs
+                         if limb["limb"].endswith("arm")))
     segments = limb_segments(deform, parents, heads)
+    without_arms = limb_segments(deform - arms, parents, heads)
     size = skeleton_size([heads[name] for name in deform])
     legs = [heads[limb["bone"]] for limb in limbs if limb["limb"].endswith("leg")]
     if not legs:
@@ -176,7 +180,13 @@ def add_cape(armature, meshes, limbs: list[dict]) -> dict:
         positions = [tuple(point) for point in world_points(obj)]
         neighbours = joined_vertices(obj, positions)
         distances = [distance_to_segments(point, segments) for point in positions]
-        sheet = find_cape(positions, neighbours, distances, size=size, axis_y=axis_y)
+        # Cloth that does not follow an arm is not part of it for hanging beside it.
+        beside_arms = [distance if limb_share(weights, arms) > 0.5
+                       else distance_to_segments(point, without_arms)
+                       for point, distance, weights in zip(
+                           positions, distances, bone_weights(obj, parents), strict=True)]
+        sheet = find_cape(positions, neighbours, distances, size=size, axis_y=axis_y,
+                          beside_arms=beside_arms)
         if sheet and (best is None or len(sheet) > len(best[1])):
             best = (obj, sheet, positions, neighbours)
     if best is None:

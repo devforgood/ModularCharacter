@@ -51,7 +51,7 @@ The distances were set on five rigs ([Results on Real Characters](REAL_CHARACTER
 
 A cape skinned to the body tears whenever the body bends: its upper half follows the back, its lower half the hips and legs. **`pose.cape_bones: true`** gives it bones of its own in the derived copy (`cape-chains-v1`, `src/modularcharacter/core/rigging/cape.py`).
 
-1. **Find it.** The cape is the largest connected sheet that stays 14% of the skeleton's height away from every line between two joints, lies behind the hips, and is at least 30% of the height wide and 25% tall. It is followed up to 10% from the body, and loose pieces of the mesh lying on it are included. Plumes, long hair, aprons and skirts that reach around to the front do not qualify. Without a cape nothing is added, and the profile says so.
+1. **Find it.** The cape is the largest connected sheet that stays 14% of the skeleton's height away from every line between two joints, lies behind the hips, and is at least 30% of the height wide and 25% tall. It is followed up to 10% from the body, and behind the hips past the arms, whose lowered bones its sides hang beside, unless the cloth follows an arm. Loose pieces of the mesh lying on it are included as well. Plumes, long hair, aprons and skirts that reach around to the front do not qualify. Without a cape nothing is added, and the profile says so.
 2. **Bones.** Five chains of four bones, `cape_<chain>_<bone>`, from the character's right to the left, hang on the trunk bone the upper edge follows most. Every bone points straight up from its joint and has X to the side, so turning about X swings it back.
 3. **Weights.** From the upper edge down, over 8% of the height, the old weights give way to the chains. Below that the cape follows nothing else. A vertex has at most 8 bones.
 
@@ -59,7 +59,7 @@ The profile lists the bones under `parameters.cape`, says `preservation.weights:
 
 **The skeleton is no longer the source's.** The [compatibility gate](COMPATIBILITY.md) is unchanged and compares skeletons exactly, so these parts assemble with each other and not with parts on the original skeleton. Letting a skeleton with extra leaf bones match is a separate decision.
 
-The bones do not move by themselves. Swinging them is up to the engine, for example with AnimDynamics or a physics asset; that has not been tried. One chain turned on its own pulls at its neighbours, so chains should be kept from drifting apart.
+The bones do not move by themselves; the engine swings them. `tools/try_cape.py` builds a physics asset for them in Unreal and measures a trial motion ([Unreal Import Verification](UNREAL_VERIFICATION.md#cape-physics)). One chain turned on its own pulls at its neighbours, so neighbouring chains need to be tied.
 
 ## Result
 

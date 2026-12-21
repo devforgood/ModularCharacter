@@ -61,6 +61,18 @@ def test_loose_pieces_on_the_cape_belong_to_it_and_others_do_not() -> None:
     assert find(positions, neighbours) == set(range(count + 2))
 
 
+def test_the_sides_beside_the_arms_belong_to_the_cape() -> None:
+    positions, neighbours = sheet()
+    beside = [math.hypot(p[0], p[1]) for p in positions]
+    # An arm hangs along the left edge and hides it from the first measure.
+    distances = [min(d, abs(p[0] - 0.4)) for d, p in zip(beside, positions, strict=True)]
+    short = find_cape(positions, neighbours, distances, size=SIZE, axis_y=0.0)
+    assert max(positions[index][0] for index in short) < 0.3
+    whole = find_cape(positions, neighbours, distances, size=SIZE, axis_y=0.0,
+                      beside_arms=beside)
+    assert whole == set(range(len(positions)))
+
+
 def chains() -> tuple[dict, list, list]:
     positions, neighbours = sheet()
     weights = [{"chest": 0.9, "arm": 0.1} if p[2] > 1.0 else {"hips": 1.0} for p in positions]

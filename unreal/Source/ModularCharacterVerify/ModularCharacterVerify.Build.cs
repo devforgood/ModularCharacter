@@ -6,6 +6,6 @@ public class ModularCharacterVerify : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "RenderCore" });
+		PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "RenderCore", "PhysicsCore", "PhysicsUtilities" });
 	}
 }

@@ -41,6 +41,40 @@ At rest every vertex is within 0.0001 cm in all five. None of the four real char
 
 Not checked: rendering, materials and textures by eye, animation (check 18 below), packaged builds, and the older FBX importer.
 
+## Cape physics
+
+```powershell
+python tools\try_cape.py --blender <blender.exe> --engine <UE_5.9> <export dir> [<export dir> ...]
+```
+
+For characters converted with [`pose.cape_bones`](POSE_CONVERSION.md#cape-bones). Unreal imports the export, builds a physics asset for the cape and runs a fixed motion of 9.5 seconds with it: stand, run at 4 m/s, stop, bow 45 degrees, rise, turn about, stand. Blender compares every sixth step with the mesh at rest. The tool measures and passes no verdict. Mesh and physics asset are saved in the project under `/Game/Cape/<name>`; numbers and frames to look at go to `data/output/cape-trial/<name>/`.
+
+The physics asset (`UCapeLibrary::BuildCapePhysics`):
+
+- a flat simulated box for each cape bone, jointed along its chain: the root swings up to 70 degrees, the others 25, sideways 10 to 15;
+- ties between neighbouring chains, at the lower end of each box, that let them drift by 10% of their distance;
+- kinematic capsules for the body, as thick as three quarters of the mesh around the bone, and no thicker than leaves the cape free at rest;
+- linear damping of 1.5 on the boxes in place of air. Without it the cape hangs straight down at any steady speed.
+
+Run on 2026-12-21, largest over each phase:
+
+| Phase | g1: longest stretch | Edges over 3% | In the body | g3: longest stretch |
+|---|---|---|---|---|
+| Stand | 0.4% | 0 | 0.0 cm | 0.5% |
+| Run | 9.0% | 290 | 0.0 cm | 9.9% |
+| Stop | 5.2% | 70 | 0.0 cm | 6.4% |
+| Bow | 0.9% | 0 | 0.0 cm | 1.5% |
+| Turn about | 8.2% | 109 | 1.7 cm | 10.1% |
+| Stand again | 1.0% | 0 | 0.0 cm | 1.4% |
+
+Stretch is the change of an edge's length as a share of the skeleton's height, "in the body" how far the middle of a box reaches into a capsule. In pictures the cape flies back in the run, swings forward and is caught by the body at the stop, follows the back in the bow, and hangs as before at the end.
+
+- **What still stretches** is where this character's cape and sleeve are one piece of mesh. No weights can solve that; the mesh would have to be cut there.
+- Without the ties, 723 edges over 3% instead of 219 in the run (measured on an earlier version of the weights).
+- `FPhysAssetCreateParams` creates bodies that collide with nothing unless `bDisableCollisionsByDefault` is turned off. With it on, the cape swung through the body.
+
+**Not tried:** a running game, an animation instead of the scripted motion, the RigidBody animation node, which takes the same physics asset and costs less than simulating in the world, frame rates other than 60, and the cost itself. The capsules follow the bones' thickness, not armour: a few dozen cape vertices still lie in the skirt.
+
 # Manual procedure
 
 Useful for looking at the sample in the editor. It was written before the automatic check; checks 1 to 13 and 15 to 17 are covered by the results above.

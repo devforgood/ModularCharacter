@@ -14,33 +14,16 @@ from pathlib import Path
 
 import unreal
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+sys.path[:0] = [str(Path(__file__).resolve().parent),
+                str(Path(__file__).resolve().parents[2] / "src")]
+from interchange import import_fbx, skeletal_meshes  # noqa: E402
+
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
 
 ROOT = "/Game/Check"
 HIGH_PRECISION = os.environ.get("MODULARCHARACTER_HIGH_PRECISION") == "1"
 library = unreal.VerifyLibrary
 assets = unreal.EditorAssetLibrary
-
-
-def import_fbx(path, folder, skeleton=None):
-    pipeline = unreal.new_object(unreal.InterchangeGenericAssetsPipeline)
-    if HIGH_PRECISION:
-        pipeline.get_editor_property("mesh_pipeline").set_editor_property(
-            "use_high_precision_skin_weights", True)
-    if skeleton:
-        shared = pipeline.get_editor_property("common_skeletal_meshes_and_animations_properties")
-        shared.set_editor_property("skeleton", skeleton)
-    parameters = unreal.ImportAssetParameters()
-    parameters.set_editor_property("is_automated", True)
-    parameters.set_editor_property("replace_existing", True)
-    parameters.set_editor_property(
-        "override_pipelines", [unreal.SoftObjectPath(pipeline.get_path_name())])
-    source = unreal.InterchangeManager.create_source_data(str(path))
-    manager = unreal.InterchangeManager.get_interchange_manager_scripted()
-    if not manager.import_asset(folder, source, parameters):
-        raise RuntimeError(f"Interchange refused {path.name}")
-    return [assets.load_asset(name) for name in assets.list_assets(folder, recursive=True)]
 
 
 def describe(mesh):
@@ -57,10 +40,6 @@ def describe(mesh):
                               "head": [head.x, head.y, head.z]}
                   for name, parent, head in zip(names, parents, heads, strict=True)},
     }
-
-
-def meshes_in(found):
-    return [asset for asset in found if isinstance(asset, unreal.SkeletalMesh)]
 
 
 def write_pose(mesh, leader, pose, path):
@@ -86,8 +65,8 @@ def check(work):
     result = {"engine": unreal.SystemLibrary.get_engine_version(), "parts": {}}
     leader, skeleton, parts = None, None, {}
     for name, part in expected["meshes"].items():
-        made = import_fbx(export / part["file"], f"{folder}/{name}", skeleton)
-        meshes = meshes_in(made)
+        made = import_fbx(export / part["file"], f"{folder}/{name}", skeleton, HIGH_PRECISION)
+        meshes = skeletal_meshes(made)
         if len(meshes) != 1:
             raise RuntimeError(f"{part['file']} made {len(meshes)} skeletal meshes")
         parts[name] = meshes[0]
@@ -103,8 +82,9 @@ def check(work):
         f"{name}: {morph}": library.get_morph_weight_through_leader(
             parts[name], leader, unreal_name(morph))
         for name, part in expected["meshes"].items() for morph in part["morph_targets"]}
-    made = import_fbx(export / expected["combined"], f"{folder}/Combined")
-    result["combined"] = [describe(mesh) for mesh in meshes_in(made)]
+    made = import_fbx(export / expected["combined"], f"{folder}/Combined",
+                      high_precision=HIGH_PRECISION)
+    result["combined"] = [describe(mesh) for mesh in skeletal_meshes(made)]
     (work / "unreal.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
 
 

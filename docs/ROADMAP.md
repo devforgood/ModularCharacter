@@ -77,7 +77,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [~] Validate shared Skeleton + Leader Pose first. Skinned vertices match Blender for posed bones ([results](UNREAL_VERIFICATION.md#results)); not tried with animation.
 - [ ] Use Copy Pose only for independent animation/physics requirements.
 - [ ] Evaluate Skeletal Mesh Merge as a later optimization.
-- [~] Add UE import/animation smoke-test project. `unreal/` and `tools/verify_unreal.py` import exports and compare them with Blender ([Unreal Import Verification](UNREAL_VERIFICATION.md)). No animation yet, and not in CI.
+- [~] Add UE import/animation smoke-test project. `unreal/` and `tools/verify_unreal.py` import exports and compare them with Blender ([Unreal Import Verification](UNREAL_VERIFICATION.md)). `tools/try_cape.py` simulates cape bones in a scripted motion. No animation yet, and not in CI.
 - [ ] Prototype Unreal Mutable as an optional assembly/customization backend and compare it with the separate-mesh path ([proposal](UNREAL_MUTABLE.md)); not a dependency until its acceptance criteria pass.
 
 ## Phase 8 — Cross-skeleton expansion

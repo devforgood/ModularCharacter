@@ -144,7 +144,7 @@ With these limits, through the commands: g1 to g3 convert and pass with repaired
 
 ## Cape bones on g1 to g3
 
-With `pose.cape_bones` on as well, 20 bones are added under the upper spine and 13,505 vertices follow them (13,901 on g3). Largest change of length when a bone turns 30 degrees, on g1:
+With `pose.cape_bones` on as well, 20 bones are added under the upper spine and 16,721 vertices follow them (18,234 on g3). Largest change of length when a bone turns 30 degrees, on g1:
 
 | Bone | Without cape bones | With |
 |---|---|---|

@@ -130,13 +130,23 @@ def import_warnings(log: str, export: Path) -> list[str]:
     return sorted(line for line in found if export.as_posix() + "/" in line)
 
 
-def blender_step(blender: Path, *arguments: str) -> str | None:
+def run_blender(blender: Path, script: Path, *arguments: str) -> str | None:
     """Run one Blender step; return the end of its output when it failed."""
     done = subprocess.run(
         [str(blender), "--background", "--factory-startup", "--python-exit-code", "1",
-         "--python", str(BLENDER_SCRIPT), "--", *arguments],
+         "--python", str(script), "--", *arguments],
         capture_output=True, text=True, errors="replace", check=False)
     return None if done.returncode == 0 else (done.stdout + done.stderr)[-2000:]
+
+
+def build_project(engine: Path) -> str | None:
+    """Build the project's C++ module; return what went wrong, if anything."""
+    built = subprocess.run(
+        [str(engine / "Engine" / "Build" / "BatchFiles" / "Build.bat"),
+         "ModularCharacterVerifyEditor", "Win64", "Development", f"-Project={PROJECT}",
+         "-WaitMutex"], capture_output=True, text=True, errors="replace", check=False)
+    return None if built.returncode == 0 else (
+        "error: the Unreal project does not build:\n" + built.stdout[-3000:])
 
 
 def main() -> int:
@@ -172,18 +182,13 @@ def main() -> int:
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True)
 
-    built = subprocess.run(
-        [str(args.engine / "Engine" / "Build" / "BatchFiles" / "Build.bat"),
-         "ModularCharacterVerifyEditor", "Win64", "Development", f"-Project={PROJECT}",
-         "-WaitMutex"], capture_output=True, text=True, errors="replace", check=False)
-    if built.returncode != 0:
-        print("error: the Unreal project does not build:\n" + built.stdout[-3000:],
-              file=sys.stderr)
+    if problem := build_project(args.engine):
+        print(problem, file=sys.stderr)
         return 1
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        failures = list(pool.map(lambda item: blender_step(
-            args.blender, "measure", "--export", str(item[1]), "--work", str(item[0])),
+        failures = list(pool.map(lambda item: run_blender(
+            args.blender, BLENDER_SCRIPT, "measure", "--export", str(item[1]), "--work", str(item[0])),
             works.items()))
         for work, failure in zip(works, failures, strict=True):
             if failure:
@@ -200,8 +205,8 @@ def main() -> int:
                 f'"{editor}" "{PROJECT}" -run=pythonscript -script="{UNREAL_SCRIPT.as_posix()}" '
                 "-unattended -nosplash -nullrhi -stdout", stdout=stream,
                 stderr=subprocess.STDOUT, env=environment, check=False)
-        list(pool.map(lambda work: blender_step(
-            args.blender, "compare", "--work", str(work)), works))
+        list(pool.map(lambda work: run_blender(
+            args.blender, BLENDER_SCRIPT, "compare", "--work", str(work)), works))
 
     passed = True
     for work in works:

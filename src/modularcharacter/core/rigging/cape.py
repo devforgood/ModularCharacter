@@ -77,11 +77,15 @@ def _fragments(sheet: set[int], positions: Sequence[Point],
 def find_cape(
     positions: Sequence[Point], neighbours: Sequence[Collection[int]],
     distances: Sequence[float], *, size: float, axis_y: float,
+    beside_arms: Sequence[float] | None = None,
 ) -> set[int]:
     """Vertices of the sheet that hangs behind the body, or an empty set.
 
     `distances` is how far each vertex lies from the nearest line between two
-    joints, `size` the skeleton's height and `axis_y` where the hips are.
+    joints, `size` the skeleton's height and `axis_y` where the hips are. The sides
+    of a cape hang close to lowered arms and end too early by that measure;
+    `beside_arms` is the distance to use for going on from there, behind the hips
+    only: to the lines without the arms, for vertices that do not follow an arm.
     """
     def side(group: Collection[int], axis: int) -> tuple[float, float]:
         values = [positions[index][axis] for index in group]
@@ -102,6 +106,11 @@ def find_cape(
         if not core.isdisjoint(group))
     if side(sheet, 1)[0] < axis_y - _FRONT_MARGIN * size:
         sheet = core  # nearer to the body it runs into something in front
+    if beside_arms is not None:
+        allowed = sheet | {index for index, distance in enumerate(beside_arms)
+                           if distance > _EDGE_DISTANCE * size and positions[index][1] > axis_y}
+        sheet = next(group for group in _components(allowed, neighbours)
+                     if not core.isdisjoint(group))
     # Places where the sheet comes close to the body are holes in it: fill them.
     around = {other for index in sheet for other in neighbours[index]} - sheet
     rest = _components(set(range(len(positions))) - sheet, neighbours)

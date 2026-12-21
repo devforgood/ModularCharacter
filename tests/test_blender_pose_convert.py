@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 from modularcharacter import cli
 from modularcharacter.adapters.blender.runner import BlenderRunError
 from modularcharacter.cli import main
+from conftest import REPO_ROOT, run_blender
 
 pytestmark = pytest.mark.blender
 
@@ -327,5 +328,21 @@ def test_a_cape_gets_bones_of_its_own(blender: str, assets: Path, tmp_path: Path
     assert any("20 cape bones" in warning for warning in chained["warnings"])
     assert plain["derived_asset_id"] != chained["derived_asset_id"]
     assert plain["parameters"]["arm_bones"] == chained["parameters"]["arm_bones"]
+    # The trial in Unreal finds the parts of the body it moves.
+    export = tmp_path / "True" / "plan"
+    main(["export", str(export / "assembly-plan.json"), "--blender", blender,
+          "--name", "Caped", "--allow-unvalidated"])
+    done = run_blender(blender, "--factory-startup", "--python-exit-code", "1", "--python",
+                       str(REPO_ROOT / "scripts" / "blender_cape_trial.py"), "--", "prepare",
+                       "--export", str(export / "export"), "--work", str(tmp_path))
+    assert done.returncode == 0, done.stdout + done.stderr
+    roles = read(tmp_path / "job.json")["roles"]
+    assert roles["chain_roots"] == [f"cape_{chain:02d}_01" for chain in range(1, 6)]
+    heads = {bone["name"]: [row[3] for row in bone["rest_matrix"][:3]]
+             for bone in skeleton["bones"]}
+    assert heads[roles["left_calf"][0]] == pytest.approx([0.1, 0.0, 0.55], abs=1e-3)
+    assert heads[roles["right_thigh"][0]] == pytest.approx([-0.1, 0.0, 1.0], abs=1e-3)
+    assert len(roles["spine"]) == 2  # up to the bone the cape hangs on
+
     assert any(entry["mesh"].startswith("part-") for entry in results[False][1]["torn_poses"])
     assert results[True][1]["torn_poses"] == []

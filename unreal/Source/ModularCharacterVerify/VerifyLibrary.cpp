@@ -1,5 +1,7 @@
 #include "VerifyLibrary.h"
 
+#include "SkinVertices.h"
+
 #include "Animation/MorphTarget.h"
 #include "AssetCompilingManager.h"
 #include "Components/PoseableMeshComponent.h"
@@ -50,61 +52,61 @@ namespace
 			return Component;
 		}
 	};
+}
 
-	/** Reference pose vertices with the component's active morph targets, through its bone matrices. */
-	bool SkinVertices(USkeletalMeshComponent* Component, TArray<FVector3f>& Out)
+/** Reference pose vertices with the component's active morph targets, through its bone matrices. */
+bool SkinVertices(USkeletalMeshComponent* Component, TArray<FVector3f>& Out)
+{
+	USkeletalMesh* Mesh = Component->GetSkeletalMeshAsset();
+	const FSkeletalMeshLODRenderData* Lod = GetLod(Mesh);
+	if (!Lod)
 	{
-		USkeletalMesh* Mesh = Component->GetSkeletalMeshAsset();
-		const FSkeletalMeshLODRenderData* Lod = GetLod(Mesh);
-		if (!Lod)
-		{
-			return false;
-		}
-		const FPositionVertexBuffer& Positions = Lod->StaticVertexBuffers.PositionVertexBuffer;
-		const FSkinWeightVertexBuffer& Weights = Lod->SkinWeightVertexBuffer;
-		const uint32 Count = Positions.GetNumVertices();
-		if (Count == 0 || !Positions.GetVertexData() || !Weights.GetDataVertexBuffer()->GetWeightData())
-		{
-			return false;
-		}
-		TArray<FVector3f> Rest;
-		Rest.SetNumUninitialized(Count);
-		for (uint32 Index = 0; Index < Count; ++Index)
-		{
-			Rest[Index] = Positions.VertexPosition(Index);
-		}
-		for (const auto& Active : Component->ActiveMorphTargets)
-		{
-			const float Weight = Component->MorphTargetWeights[Active.Value];
-			for (const FMorphTargetDelta& Delta : Active.Key->GetMorphTargetDeltas(0))
-			{
-				Rest[Delta.SourceIdx] += Delta.PositionDelta * Weight;
-			}
-		}
-		TArray<FMatrix44f> Matrices;
-		Component->GetCurrentRefToLocalMatrices(Matrices, 0);
-		Out.SetNumZeroed(Count);
-		for (const FSkelMeshRenderSection& Section : Lod->RenderSections)
-		{
-			for (uint32 Index = Section.BaseVertexIndex; Index < Section.BaseVertexIndex + Section.NumVertices; ++Index)
-			{
-				FVector3f Sum = FVector3f::ZeroVector;
-				float Total = 0.f;
-				for (uint32 Slot = 0; Slot < Weights.GetMaxBoneInfluences(); ++Slot)
-				{
-					const float Weight = Weights.GetBoneWeight(Index, Slot);
-					if (Weight > 0.f)
-					{
-						const int32 Bone = Section.BoneMap[Weights.GetBoneIndex(Index, Slot)];
-						Sum += FVector3f(Matrices[Bone].TransformPosition(Rest[Index])) * Weight;
-						Total += Weight;
-					}
-				}
-				Out[Index] = Total > 0.f ? Sum / Total : Rest[Index];
-			}
-		}
-		return true;
+		return false;
 	}
+	const FPositionVertexBuffer& Positions = Lod->StaticVertexBuffers.PositionVertexBuffer;
+	const FSkinWeightVertexBuffer& Weights = Lod->SkinWeightVertexBuffer;
+	const uint32 Count = Positions.GetNumVertices();
+	if (Count == 0 || !Positions.GetVertexData() || !Weights.GetDataVertexBuffer()->GetWeightData())
+	{
+		return false;
+	}
+	TArray<FVector3f> Rest;
+	Rest.SetNumUninitialized(Count);
+	for (uint32 Index = 0; Index < Count; ++Index)
+	{
+		Rest[Index] = Positions.VertexPosition(Index);
+	}
+	for (const auto& Active : Component->ActiveMorphTargets)
+	{
+		const float Weight = Component->MorphTargetWeights[Active.Value];
+		for (const FMorphTargetDelta& Delta : Active.Key->GetMorphTargetDeltas(0))
+		{
+			Rest[Delta.SourceIdx] += Delta.PositionDelta * Weight;
+		}
+	}
+	TArray<FMatrix44f> Matrices;
+	Component->GetCurrentRefToLocalMatrices(Matrices, 0);
+	Out.SetNumZeroed(Count);
+	for (const FSkelMeshRenderSection& Section : Lod->RenderSections)
+	{
+		for (uint32 Index = Section.BaseVertexIndex; Index < Section.BaseVertexIndex + Section.NumVertices; ++Index)
+		{
+			FVector3f Sum = FVector3f::ZeroVector;
+			float Total = 0.f;
+			for (uint32 Slot = 0; Slot < Weights.GetMaxBoneInfluences(); ++Slot)
+			{
+				const float Weight = Weights.GetBoneWeight(Index, Slot);
+				if (Weight > 0.f)
+				{
+					const int32 Bone = Section.BoneMap[Weights.GetBoneIndex(Index, Slot)];
+					Sum += FVector3f(Matrices[Bone].TransformPosition(Rest[Index])) * Weight;
+					Total += Weight;
+				}
+			}
+			Out[Index] = Total > 0.f ? Sum / Total : Rest[Index];
+		}
+	}
+	return true;
 }
 
 void UVerifyLibrary::GetReferenceBones(USkeletalMesh* Mesh, TArray<FName>& Names, TArray<FName>& Parents, TArray<FVector>& Heads)
