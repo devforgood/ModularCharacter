@@ -147,7 +147,7 @@ def test_edited_plan_cannot_smuggle_in_another_skeleton(
     assert setup.assemble(plan_path) == 1
     assert "bind pose differs" in capsys.readouterr().err
     failed = read(plan_path)
-    assert failed["status"] == "failed" and "fingerprints" in failed["error"]
+    assert failed["status"] == "failed" and "bind pose differs" in failed["error"]
     assert failed["output"] is None and schema_errors(failed) == []
     assert [path.name for path in plan_path.parent.iterdir()] == ["assembly-plan.json"]
 

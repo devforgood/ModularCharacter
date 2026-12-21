@@ -103,7 +103,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `manifest` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter inspect` / `extract` / `parameters` |
 | `skeleton-profile` | 1.0 | `modularcharacter inspect` / `extract` (source profiles) |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
-| `assembly-plan` | 1.0 | `modularcharacter plan` / `assemble` / `validate` / `export` |
+| `assembly-plan` | 1.1 | `modularcharacter plan` / `assemble` / `validate` / `export` |
 | `export-manifest` | 1.1 (1.0 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |
 | `deformation-profile` | 1.1 (1.0 still accepted) | `modularcharacter parameters` |

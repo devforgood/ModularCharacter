@@ -28,6 +28,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 )
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
+    deform_rest_matrices,
     structural_fingerprint,
 )
 
@@ -80,6 +81,7 @@ def read_back(path: Path) -> dict:
         described["skeleton_fingerprint"] = structural_fingerprint(bones)
         described["bind_pose_fingerprint"] = bind_pose_fingerprint(
             bones, world_matrix(armatures[0]))
+        described["rest_matrices"] = deform_rest_matrices(bones, world_matrix(armatures[0]))
         described["bone_count"] = len(bones)
         for mesh in meshes:
             described["meshes"][mesh.name] = {

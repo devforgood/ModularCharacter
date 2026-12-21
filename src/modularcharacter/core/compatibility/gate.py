@@ -12,7 +12,9 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-PLAN_SCHEMA_VERSION = "1.0"
+from modularcharacter.core.rigging.fingerprint import profile_rest_matrices
+
+PLAN_SCHEMA_VERSION = "1.1"
 POLICY_VERSION = "same-skeleton-v1"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
@@ -209,6 +211,9 @@ def build_plan(
         "target_fingerprint_version": target.get("fingerprint_version"),
         "target_skeleton_fingerprint": target.get("skeleton_fingerprint"),
         "target_bind_pose_fingerprint": target.get("bind_pose_fingerprint"),
+        # Kept so that files read back later can be compared with the target within
+        # tolerance; a fingerprint can only be compared exactly.
+        "target_rest_matrices": profile_rest_matrices(target) if target.get("bones") else None,
         "parts": entries,
         "summary": {"part_count": len(entries), "accepted": accepted,
                     "rejected": len(entries) - accepted},

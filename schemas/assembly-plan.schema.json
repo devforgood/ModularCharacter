@@ -15,7 +15,10 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "assembly_id": {
       "type": "string",
@@ -378,6 +381,26 @@
         },
         "validated": {
           "type": "boolean"
+        }
+      }
+    },
+    "target_rest_matrices": {
+      "description": "Since 1.1. World-space rest transform (first three rows, row-major) of every deform bone of the target skeleton, by bone name. Files read back by assemble, validate and export are compared with these within tolerance, because a fingerprint can only be compared exactly. Null when the target profile lists no bones.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          }
         }
       }
     }

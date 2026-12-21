@@ -72,6 +72,21 @@ Each row is covered by `tests/test_fingerprint.py`; the rows that can be produce
 - **Only source profiles exist.** Canonical profiles, bone mapping and conversion are not implemented. `pose_label` is always null because there is no pose classifier.
 - **A fingerprint match is not eligibility.** The [compatibility gate](COMPATIBILITY.md) also requires full weights, a category, matching units and a pose profile.
 
+## Re-verifying a skeleton read back from a file
+
+The fingerprints decide which skeleton a part belongs to; that is the [compatibility gate](COMPATIBILITY.md), and it compares fingerprints exactly. `assemble`, `validate` and `export` then read files that the pipeline itself wrote and check that the skeleton in them is still the plan's target. That check is not a second gate, and an exact hash is the wrong tool for it: writing a rig to GLB or FBX and reading it back moves values by about 0.00002, which is enough to carry one across a rounding boundary and change the hash of an unchanged skeleton.
+
+So a skeleton read back from a file is the target skeleton when (`skeleton_problems` in `core/rigging/fingerprint.py`):
+
+1. its structural fingerprint equals the target's exactly — bones, names and hierarchy are never compared by tolerance; and
+2. its bind-pose fingerprint equals the target's, or every deform bone's rest transform is within tolerance of the target profile's:
+   - origin within `0.0001` scene units on each axis;
+   - rotation-and-scale part within `0.001` of the length of the target bone's axes, so the test does not depend on the scale the rig is stored at.
+
+The plan carries the target's rest transforms (`target_rest_matrices`, assembly plan 1.1) for this. A plan without them (1.0) is checked by fingerprint alone, as before. A bone moved by 0.1 still fails; `tests/test_skeleton_verification.py` covers the rule and `tests/test_blender_round_trip.py` runs a centimetre-scaled rig through extract, assemble, validate and export.
+
+The tolerances are set from one generated rig and one real character and are not calibrated further.
+
 ## Changing the algorithm
 
 Any change to what is hashed, to the serialization or to the quantum is a new `fingerprint_version`. Fingerprints of different versions are never compared; the assets are profiled again.

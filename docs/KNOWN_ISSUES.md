@@ -71,7 +71,8 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is tested on a two-bone rig whose bones point straight up.
 - Importers choose bone orientation, so the same real rig exported to FBX and to glTF may get different bind-pose fingerprints. Unverified.
 - FBX has no deform flag; Blender imports every FBX bone as a deform bone, so helper and control bones count as part of an FBX skeleton.
-- Values within 0.0001 of each other can still land on different sides of a rounding boundary and produce different fingerprints.
+- Values within 0.0001 of each other can still land on different sides of a rounding boundary and produce different fingerprints. This broke assembly of the first real character: its part file came back with 4 of 780 quantized values changed. Files the pipeline wrote are now compared with the target [within a tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file). The compatibility gate still compares fingerprints exactly, so the same rig stored in two source files may be rejected as a different skeleton. Unverified; whether the gate should use the same tolerance is undecided.
+- Rotation is hashed at an absolute quantum of 0.0001, so its precision depends on the scale the rig is stored at. An armature scaled 0.01 (centimetre FBX) keeps about two significant digits of bone orientation.
 - A fingerprint is only comparable with another computed from identically rounded input. The inspector rounds matrices to six decimals first; the assembler once skipped that step and rejected a T-pose rig against its own profile because one value sat on a rounding boundary. Both now read bones through one function (`adapters/blender/scene.py`).
 - Bone orientation is part of the bind pose. Two skeletons whose joints coincide but whose bones are rolled differently get different fingerprints; this is what separates a converted T-pose rig from the same rig authored in A-pose (KI-18). Whether assembly should compare joint positions only is undecided.
 - The bind pose is measured in world space, so an off-origin character differs from the same character at the origin until pivots are normalized (Stage 6, not implemented).
@@ -81,3 +82,12 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 
 ### KI-22 — Bone-driven parameters are defined but never applied in an engine
 `parameters --bone-parameters` writes bone translations for shoulder and hip width and measures them in Blender ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). The amounts are uncalibrated, the look is unjudged, and nothing has shown that Unreal can apply the definition as written.
+
+### KI-23 — One real character has been run; several limits look wrong for it
+A rigged single-mesh humanoid (65 bones, 8,094 vertices, T-pose, armature scale 0.01) was run through every command once. Inspection, pose classification, extraction, assembly, export and the customization preview completed. Observed:
+- T-pose to A-pose conversion is `needs_review`: 55 of 22,604 edges change length by more than the limit of 1.5, all in the armpits, the largest by 4.62. This is ordinary skinning collapse, so the limit is probably too strict for real characters. Not changed; the limit needs calibrating on more than one character.
+- Because the conversion is not accepted, the default gate rejects the part (`pose_not_validated`), as intended. Everything after `plan` was reached only with the diagnostic `--allow-unknown-pose`.
+- `validate` is `needs_review`: turning a shoulder by 30 degrees changes one edge by a factor of 17.91, and the body has 1,302 open boundary edges. Whether these are defects of the asset or of the checks is unjudged.
+- Generated shoulder and hip width parameters exceed the stretch limit of 2.0 (2.21 and 2.56).
+- The character is one mesh with one material, so it becomes one part. Splitting it needs segmentation (Phase 3, not implemented).
+- Not checked: textures in the exported FBX files, and what any output looks like.

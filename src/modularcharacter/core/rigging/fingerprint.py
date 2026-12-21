@@ -20,6 +20,11 @@ FINGERPRINT_VERSION = "v1"
 # Rest-matrix elements are snapped to this grid before hashing. It absorbs the
 # float noise of an export/import round trip; it is not a similarity threshold.
 QUANTUM = 1e-4
+# When a file is read back to check that it still holds a known skeleton, rest
+# transforms are compared with these tolerances instead of by hash: a value
+# between two grid steps can land on either after a file round trip.
+VERIFY_POSITION_TOLERANCE = 1e-4  # scene units
+VERIFY_AXIS_TOLERANCE = 1e-3  # relative to the length of the target bone's axes
 SKELETON_PROFILE_SCHEMA_VERSION = "1.0"
 _PROFILE_ID_LENGTH = 16
 
@@ -99,6 +104,76 @@ def bind_pose_fingerprint(bones: Sequence[Bone], armature_world: Matrix) -> str:
         "quantum": QUANTUM,
         "bones": [[name, quantize(rest[name])] for name in deform],
     })
+
+
+def deform_rest_matrices(bones: Sequence[Bone], armature_world: Matrix) -> dict[str, list]:
+    """World-space rest transform (first three rows) of every deform bone."""
+    rest = world_rest_matrices(bones, armature_world)
+    return {bone["name"]: [[round(float(value), 6) for value in row]
+                           for row in rest[bone["name"]][:3]]
+            for bone in bones if bone["use_deform"]}
+
+
+def profile_rest_matrices(profile: Mapping[str, Any]) -> dict[str, list]:
+    """The same, read from a skeleton profile."""
+    return {bone["name"]: [list(row) for row in bone["rest_matrix"][:3]]
+            for bone in profile["bones"] if bone["use_deform"]}
+
+
+def bind_pose_difference(
+    found: Mapping[str, Matrix], target: Mapping[str, Matrix]
+) -> dict[str, Any] | None:
+    """How far two sets of rest transforms are apart; None when the bones differ.
+
+    position_error is the largest distance between bone origins along one axis.
+    axis_error is the largest difference in the rotation-and-scale part, relative
+    to the length of the target bone's longest axis, so it does not depend on the
+    scale the rig is stored at.
+    """
+    if set(found) != set(target):
+        return None
+    position_error, axis_error, worst = 0.0, 0.0, None
+    for name, wanted in target.items():
+        got = found[name]
+        scale = max(sum(wanted[row][column] ** 2 for row in range(3)) ** 0.5
+                    for column in range(3)) or 1.0
+        position = max(abs(got[row][3] - wanted[row][3]) for row in range(3))
+        axis = max(abs(got[row][column] - wanted[row][column])
+                   for row in range(3) for column in range(3)) / scale
+        if position > position_error:
+            position_error, worst = position, name
+        axis_error = max(axis_error, axis)
+    return {"position_error": round(position_error, 9), "axis_error": round(axis_error, 9),
+            "worst_bone": worst}
+
+
+def skeleton_problems(
+    found: Mapping[str, Any], *, target_structural: str | None, target_bind_pose: str | None,
+    target_rest_matrices: Mapping[str, Matrix] | None,
+) -> list[str]:
+    """Why a skeleton read back from a file is not the target skeleton; empty if it is.
+
+    `found` holds "skeleton_fingerprint", "bind_pose_fingerprint" and, when the
+    reader supplies them, "rest_matrices". Structure must match exactly. The bind
+    pose is compared within tolerance when both sides have rest transforms, and
+    by fingerprint otherwise.
+    """
+    if found.get("skeleton_fingerprint") != target_structural:
+        return ["the skeleton's bones or hierarchy differ from the target skeleton"]
+    if found.get("bind_pose_fingerprint") == target_bind_pose:
+        return []
+    if not target_rest_matrices or not found.get("rest_matrices"):
+        return ["the skeleton's bind pose fingerprint differs from the target skeleton's"]
+    difference = bind_pose_difference(found["rest_matrices"], target_rest_matrices)
+    if difference is None:
+        return ["the skeleton's deform bones differ from the target skeleton's"]
+    if difference["position_error"] > VERIFY_POSITION_TOLERANCE:
+        return [f"the bind pose differs from the target skeleton: bone "
+                f"{difference['worst_bone']} is {difference['position_error']:g} away"]
+    if difference["axis_error"] > VERIFY_AXIS_TOLERANCE:
+        return [f"the bind pose differs from the target skeleton: bone axes differ by "
+                f"{difference['axis_error']:g} of their length"]
+    return []
 
 
 def parents_first(bones: Sequence[Bone]) -> list[Bone]:

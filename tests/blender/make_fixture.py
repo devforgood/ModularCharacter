@@ -115,7 +115,8 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
-                   body_x: float = 0.0, morph: bool = False, band: bool = False) -> None:
+                   body_x: float = 0.0, morph: bool = False, band: bool = False,
+                   centimetres: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -128,11 +129,18 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode="EDIT")
     counter = [0]
+    # centimetres: bones are stored a little over 100 times larger under an armature
+    # scaled down to match, as rigs exported in centimetres arrive. World positions
+    # then come out of a multiplication and do not sit on round values.
+    unit = 100.0437 if centimetres else 1.0
+    rig.scale = (1.0 / unit,) * 3
 
     def bone(head, tail, parent=None):
         counter[0] += 1
         new = armature.edit_bones.new(f"Bone{counter[0]:02d}")
-        new.head, new.tail, new.parent = head, tail, parent
+        new.head = tuple(value * unit for value in head)
+        new.tail = tuple(value * unit for value in tail)
+        new.parent = parent
         return new
 
     hips = bone((0, 0, 1.0), (0, 0, 1.2))
@@ -187,6 +195,8 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         tall.value = 0.5
     body.modifiers.new("Armature", "ARMATURE").object = rig
     body.parent = rig
+    bpy.context.view_layer.update()
+    body.matrix_parent_inverse = rig.matrix_world.inverted()  # stay put under a scaled rig
 
     if band:  # a box across the left shoulder: its inner half follows the chest
         bpy.ops.mesh.primitive_cube_add(size=0.2, location=(0.18, 0.0, 1.45))
@@ -256,6 +266,7 @@ def main() -> None:
         "humanoid_a_shifted": {"left_arm": 45.0, "body_x": 0.1},
         "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
         "humanoid_a_band": {"left_arm": 45.0, "band": True},
+        "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_down": {"left_arm": 85.0},

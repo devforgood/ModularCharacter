@@ -33,9 +33,9 @@ Meshes stay separate objects on one skeleton, which is the form Unreal's shared-
 Each of these stops the run:
 
 - A part file does not contain exactly one mesh and one armature.
-- The armature in a part file does not have the target skeleton's structural and bind-pose fingerprints. The fingerprints are computed again from the imported file, so a plan edited by hand cannot bring in a part on another skeleton.
+- The armature in a part file is not the target skeleton. It is measured again from the imported file — structure exactly, bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file) — so a plan edited by hand cannot bring in a part on another skeleton.
 - The mesh is not deformed by the armature in its file, or has vertices without weight on it.
-- More than one armature remains at the end, or the shared skeleton's fingerprints changed.
+- More than one armature remains at the end, or the shared skeleton is no longer the target skeleton.
 
 A failed run keeps no output. The plan is updated to `status: failed` with the reason under `error`; running `assemble` again retries it.
 
@@ -52,7 +52,7 @@ The plan file is updated in place:
 
 | Check | Result |
 |---|---|
-| `shared_skeleton` | `passed`: one armature with the target's fingerprints |
+| `shared_skeleton` | `passed`: one armature that is the target skeleton |
 | `weight_integrity` | `passed`: every vertex of every part has weight on the skeleton |
 | `categories` | `passed`, or `needs_review` with `category_findings` when there is no body, or more than one body, head or hair |
 | `pose_profiles` | `passed` when the plan required passed pose profiles; `not_run` for an experimental override plan |
@@ -67,5 +67,5 @@ Category findings do not stop the assembly. A character without hair or with lay
 - **Skinned parts only.** Unrigged and bone-parented parts never pass the gate.
 - **Materials are not merged.** Two parts with a material of the same name keep both; Blender renames the second (`Skin.001`).
 - **Under the default policy only parts of assets with a passed pose profile reach this stage**: fully rigged humanoids already in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)). A plan made with the experimental `--allow-unknown-pose` override can also be assembled; the run prints `EXPERIMENTAL`, records `validation.pose_profiles: not_run`, and is a diagnostic result, not a production assembly.
-- **Fingerprints must survive the part file format.** A part file is exported and imported again before its armature is compared with the target. This works for the generated test rig in GLB, FBX and `.blend`; for a real rig whose bone orientation an exporter changes, assembly fails with "bind pose differs" rather than proceeding (KI-20).
+- **Fingerprints must survive the part file format.** A part file is exported and imported again before its armature is compared with the target. The comparison allows the small numeric change a file round trip causes; a real rig whose bone orientation an exporter changes beyond that fails with "bind pose differs" rather than proceeding (KI-20).
 - Tested on generated fixtures and Blender 4.5.18 only. Import into Unreal is not tested.

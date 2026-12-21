@@ -46,7 +46,7 @@ def test_structure_failures() -> None:
         (measured(meshes=[mesh("part-a")]), "missing ['part-b']"),
         (measured(meshes=[mesh("part-a"), mesh("part-b"), mesh("stray")]), "unexpected ['stray']"),
         (measured(other_objects=["Camera"]), "Unexpected objects: Camera."),
-        (measured(bind_pose_fingerprint="sha256:" + "c" * 64), "fingerprints"),
+        (measured(bind_pose_fingerprint="sha256:" + "c" * 64), "bind pose fingerprint"),
         (measured(meshes=[mesh("part-a", bound_to_skeleton=False), mesh("part-b")]),
          "not deformed by the skeleton"),
         (measured(meshes=[mesh("part-a", polygon_count=0), mesh("part-b")]), "no polygons"),

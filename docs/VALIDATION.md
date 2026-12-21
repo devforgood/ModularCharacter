@@ -16,7 +16,7 @@ A check **fails** when the file is not what the plan says, or would not work as 
 
 | Check | Passes when | Otherwise |
 |---|---|---|
-| `structure` | One armature with the target skeleton's fingerprints; exactly the planned parts as meshes, each deformed by that armature and non-empty; no other objects | `failed` |
+| `structure` | One armature that is the target skeleton (structure exactly, bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file)); exactly the planned parts as meshes, each deformed by that armature and non-empty; no other objects | `failed` |
 | `weight_integrity` | Every vertex has weight on the skeleton, and each vertex's weights add up to 1 within `weight_sum_tolerance` | `failed` for unweighted vertices; `needs_review` for sums off 1 |
 | `materials` | Every face has a material; every image texture is packed or on disk | `needs_review` for a face without material; `failed` for a missing texture |
 | `pose_deformation` | See below | `failed` or `needs_review` |

@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from modularcharacter.core.rigging.fingerprint import skeleton_problems
+
 DEFAULT_LIMITS = {
     "weight_sum_tolerance": 1e-3,    # a vertex's weights may miss 1 by this much
     "follow_tolerance": 1e-4,        # scene units a vertex may lag the skeleton by
@@ -29,6 +31,7 @@ def evaluate_assembly(
     *,
     expected_parts: Sequence[str],
     target_fingerprints: tuple[str | None, str | None],
+    target_rest_matrices: Mapping[str, Any] | None = None,
     limits: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Return {check: result}, the findings behind them, and an overall result.
@@ -53,9 +56,12 @@ def evaluate_assembly(
         structure.append(f"Meshes do not match the plan: missing {missing}, unexpected {extra}.")
     if measured.get("other_objects"):
         structure.append("Unexpected objects: " + ", ".join(measured["other_objects"]) + ".")
-    found = (measured.get("skeleton_fingerprint"), measured.get("bind_pose_fingerprint"))
-    if found != tuple(target_fingerprints):
-        structure.append("The skeleton does not have the target skeleton's fingerprints.")
+    structure += [
+        "The skeleton is not the target skeleton: " + problem + "."
+        for problem in skeleton_problems(
+            measured, target_structural=target_fingerprints[0],
+            target_bind_pose=target_fingerprints[1], target_rest_matrices=target_rest_matrices)
+    ]
     for mesh in meshes:
         if not mesh["bound_to_skeleton"]:
             structure.append(f"{mesh['name']} is not deformed by the skeleton.")

@@ -28,6 +28,8 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 )
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
+    deform_rest_matrices,
+    skeleton_problems,
     structural_fingerprint,
 )
 
@@ -56,10 +58,13 @@ def load_part(path: Path) -> list:
     return [obj for obj in bpy.data.objects if obj not in before]
 
 
-def fingerprints(armature) -> tuple[str, str]:
+def skeleton_of(armature) -> dict:
     # Read exactly as the inspector does, so the result is comparable with a profile.
     bones = armature_bones(armature)
-    return structural_fingerprint(bones), bind_pose_fingerprint(bones, world_matrix(armature))
+    world = world_matrix(armature)
+    return {"skeleton_fingerprint": structural_fingerprint(bones),
+            "bind_pose_fingerprint": bind_pose_fingerprint(bones, world),
+            "rest_matrices": deform_rest_matrices(bones, world)}
 
 
 def rebind(mesh, own_armature, shared) -> None:
@@ -89,7 +94,9 @@ def export(path: Path, export_format: str) -> None:
 def main():
     args = arguments()
     job = json.loads(args.job.read_text(encoding="utf-8"))
-    expected = (job["target_skeleton_fingerprint"], job["target_bind_pose_fingerprint"])
+    target = {"target_structural": job["target_skeleton_fingerprint"],
+              "target_bind_pose": job["target_bind_pose_fingerprint"],
+              "target_rest_matrices": job.get("target_rest_matrices")}
     reset_to_empty_scene()
 
     shared = None
@@ -106,12 +113,11 @@ def main():
                 f"{len(meshes)} meshes, {len(armatures)} armatures, other objects {others}."
             )
         mesh, armature = meshes[0], armatures[0]
-        found = fingerprints(armature)
-        if found != expected:
-            verdicts = ["matches" if a == b else "differs" for a, b in zip(found, expected, strict=True)]
+        problems = skeleton_problems(skeleton_of(armature), **target)
+        if problems:
             raise RuntimeError(
-                f"{part_id}: the armature in the part file does not have the target skeleton's "
-                f"fingerprints (structure {verdicts[0]}, bind pose {verdicts[1]})."
+                f"{part_id}: the armature in the part file is not the target skeleton: "
+                + "; ".join(problems) + "."
             )
         if not any(m.type == "ARMATURE" and m.object == armature for m in mesh.modifiers):
             raise RuntimeError(f"{part_id}: the mesh is not deformed by the armature in its file.")
@@ -152,9 +158,10 @@ def main():
         shared.name
     ]:
         raise RuntimeError(f"Expected one armature after assembly, found {remaining}.")
-    final = fingerprints(shared)
-    if final != expected:
-        raise RuntimeError("The shared skeleton no longer has the target fingerprints.")
+    final = skeleton_of(shared)
+    if problems := skeleton_problems(final, **target):
+        raise RuntimeError("The shared skeleton is no longer the target skeleton: "
+                           + "; ".join(problems) + ".")
 
     output = Path(job["output"])
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -167,8 +174,8 @@ def main():
         "skeleton": {
             "object_name": shared.name,
             "bone_count": len(shared.data.bones),
-            "skeleton_fingerprint": final[0],
-            "bind_pose_fingerprint": final[1],
+            "skeleton_fingerprint": final["skeleton_fingerprint"],
+            "bind_pose_fingerprint": final["bind_pose_fingerprint"],
         },
         "parts": assembled,
     }

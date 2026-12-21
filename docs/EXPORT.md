@@ -56,7 +56,7 @@ Files are written to a staging directory. Each FBX is imported again into an emp
 
 - holds exactly one armature named `Armature` and exactly the expected meshes;
 - has weight on every vertex and no fewer vertices than were exported;
-- has a skeleton whose structural and bind-pose fingerprints equal the plan's target.
+- has the plan's target skeleton: the same structure exactly and a bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file).
 
 If any check fails, or Blender fails, nothing is kept and an earlier export is not left in place.
 

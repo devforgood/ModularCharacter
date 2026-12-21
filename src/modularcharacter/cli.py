@@ -62,7 +62,11 @@ from modularcharacter.core.pose.profile import (
     part_pose,
     rig_class_from_report,
 )
-from modularcharacter.core.rigging.fingerprint import FINGERPRINT_VERSION, profiles_from_report
+from modularcharacter.core.rigging.fingerprint import (
+    FINGERPRINT_VERSION,
+    profiles_from_report,
+    skeleton_problems,
+)
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.validation.assembly import evaluate_assembly
 
@@ -755,6 +759,7 @@ def assemble(
         "skeleton_name": "Skeleton",
         "target_skeleton_fingerprint": result["target_skeleton_fingerprint"],
         "target_bind_pose_fingerprint": result["target_bind_pose_fingerprint"],
+        "target_rest_matrices": result.get("target_rest_matrices"),
         "export_format": export_format,
         "output": str(output),
         "parts": [{"part_id": entry["part_id"], "file": str(files[entry["part_id"]])}
@@ -851,6 +856,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         expected_parts=[entry["part_id"] for entry in result["parts"]],
         target_fingerprints=(result.get("target_skeleton_fingerprint"),
                              result.get("target_bind_pose_fingerprint")),
+        target_rest_matrices=result.get("target_rest_matrices"),
         limits=limits,
     )
     kept = {key: result["validation"][key] for key in
@@ -966,12 +972,11 @@ def export(
             timeout_seconds=config.blender.timeout_seconds,
         )
         done = read_json(result_path)
-        wanted = (result.get("target_skeleton_fingerprint"),
-                  result.get("target_bind_pose_fingerprint"))
         for file_name, found in done["files"].items():
-            problems = list(found["problems"])
-            if (found.get("skeleton_fingerprint"), found.get("bind_pose_fingerprint")) != wanted:
-                problems.append("the skeleton read back differs from the target skeleton")
+            problems = list(found["problems"]) + skeleton_problems(
+                found, target_structural=result.get("target_skeleton_fingerprint"),
+                target_bind_pose=result.get("target_bind_pose_fingerprint"),
+                target_rest_matrices=result.get("target_rest_matrices"))
             if problems:
                 raise ValueError(f"{file_name}: " + "; ".join(problems))
         lost = missing_morph_targets(customization, done["files"], names["combined"])

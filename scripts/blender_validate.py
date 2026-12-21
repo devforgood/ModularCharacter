@@ -28,6 +28,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
+    deform_rest_matrices,
     structural_fingerprint,
 )
 
@@ -184,6 +185,7 @@ def main():
         ),
         "skeleton_fingerprint": None,
         "bind_pose_fingerprint": None,
+        "rest_matrices": None,
         "pose": None,
         "intersections": [],
     }
@@ -191,6 +193,7 @@ def main():
         bones = armature_bones(armature)
         result["skeleton_fingerprint"] = structural_fingerprint(bones)
         result["bind_pose_fingerprint"] = bind_pose_fingerprint(bones, world_matrix(armature))
+        result["rest_matrices"] = deform_rest_matrices(bones, world_matrix(armature))
         bound = [obj for obj in meshes if obj.data.polygons and any(
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
         if bound:
