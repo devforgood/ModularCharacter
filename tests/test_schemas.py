@@ -22,9 +22,11 @@ def errors(schema_name: str, document: dict) -> list[str]:
 
 def test_expected_schemas_exist() -> None:
     assert {path.name for path in SCHEMA_FILES} == {
+        "assembly-plan.schema.json",
         "character.schema.json",
         "inspection-report.schema.json",
         "part.schema.json",
+        "skeleton-profile.schema.json",
     }
 
 
@@ -48,7 +50,8 @@ PART = {
     "part_id": "part-0001",
     "category": "hair",
     "source_asset_id": "asset-0001",
-    "geometry": {"vertex_count": 8, "polygon_count": 6},
+    "geometry": {"vertex_count": 8, "edge_count": 12, "polygon_count": 6},
+    "rig": None,
 }
 
 REPORT = {
@@ -133,3 +136,37 @@ def test_report_is_not_a_character_record() -> None:
 def test_report_rejects_malformed_hash() -> None:
     broken = {**REPORT, "source": {**REPORT["source"], "sha256": "abc"}}
     assert errors("inspection-report.schema.json", broken)
+
+
+SKELETON = {
+    "schema_version": "1.0", "skeleton_profile_id": "skeleton-001",
+    "profile_kind": "source", "fingerprint_version": "v1",
+    "skeleton_fingerprint": "sha256:structural", "bind_pose_fingerprint": "sha256:bind",
+    "coordinate_system": "Blender_Z_UP_Y_FORWARD", "unit_scale": 1.0,
+    "bones": [{"name": "root", "parent_name": None, "use_deform": True,
+               "rest_matrix": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}],
+}
+ASSEMBLY = {
+    "schema_version": "1.0", "assembly_id": "assembly-001",
+    "compatibility_policy_version": "same-skeleton-v1",
+    "target_skeleton_profile_id": "skeleton-001",
+    "target_bind_pose_fingerprint": "sha256:bind",
+    "parts": [{"part_id": "part-0001", "category": "hair", "accepted": True,
+               "compatibility_class": "exact", "reasons": []}],
+    "status": "planned",
+}
+
+@pytest.mark.parametrize(("schema", "document"), [
+    ("skeleton-profile.schema.json", SKELETON),
+    ("assembly-plan.schema.json", ASSEMBLY),
+])
+def test_skeleton_and_assembly_contracts_accept_minimal_documents(schema: str, document: dict) -> None:
+    assert errors(schema, document) == []
+
+def test_skeleton_profile_requires_bone_hierarchy() -> None:
+    broken = {key: value for key, value in SKELETON.items() if key != "bones"}
+    assert errors("skeleton-profile.schema.json", broken)
+
+def test_assembly_plan_requires_target_skeleton() -> None:
+    broken = {key: value for key, value in ASSEMBLY.items() if key != "target_skeleton_profile_id"}
+    assert errors("assembly-plan.schema.json", broken)

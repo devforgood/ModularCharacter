@@ -1,102 +1,44 @@
 # ModularCharacter
 
-**An automated 3D character part extraction, normalization, and recombination pipeline.**
+**A local-first factory for extracting, normalizing, and recombining 3D character parts.**
 
-ModularCharacter is a local-first toolchain for turning existing 3D character assets into reusable modular parts and assembling new characters from compatible parts.
+ModularCharacter turns existing FBX/OBJ/GLB/glTF character assets into reusable parts and assembles new characters for Unreal Engine 5.9. The workflow targets unknown topology, object organization, materials, and rigging states.
 
-The initial target is an automated pipeline that accepts character assets with unknown mesh topology, object organization, materials, and rigging state.
+## Product decisions
+- **Skeleton policy: Hybrid / preserve-first.** Keep each source skeleton and weights by default. Convert to a versioned project canonical skeleton only through explicit bone mapping, rest/bind transform conversion, weight transfer, and deformation validation.
+- **First automated assembly: Same-skeleton only.** The MVP accepts parts with matching, versioned structural and bind-pose fingerprints. It does not silently retarget unrelated rigs.
+- **Automation: Full as a goal.** Confidence, provenance, diagnostics, and review artifacts remain visible; uncertain results fail closed.
+- **Runtime target: Unreal Engine 5.9.** Blender/Python owns asset preparation. Unreal owns engine import, animation setup, runtime part swapping, and performance-specific assembly.
 
-## Goals
+## Pipeline
+`Ingest → Inspect → Classify → Segment → Extract → Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
 
-- Inspect imported character assets and infer their structure.
-- Segment and extract reusable parts: head/face, hair, body, and clothing.
-- Preserve or reconstruct geometry, materials, UVs, and useful metadata.
-- Normalize coordinate systems, proportions, pose, and skeleton compatibility.
-- Assemble parts from different source characters into a coherent character.
-- Export game-ready assets for Unreal Engine 5.9.
-- Run locally without requiring paid cloud APIs.
+## Part taxonomy
+Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, and similar refinements. See `schemas/part.schema.json`.
 
 ## Design principles
+1. Inspect before modifying; preserve source assets.
+2. Deterministic geometry first; AI-assisted inference for ambiguous regions.
+3. Preserve source skeletons unless explicit validated conversion is requested.
+4. Fail closed when skeleton or extraction compatibility is unknown.
+5. Record confidence, provenance, decisions, warnings, and validation.
+6. Keep AI models replaceable; review code, weights, and dataset licenses independently.
 
-1. **Inspect before modifying** — never assume an input asset has a known hierarchy or rig.
-2. **Geometry-first, AI-assisted** — use deterministic mesh processing wherever possible; use AI for ambiguous recognition and segmentation.
-3. **Non-destructive processing** — preserve source assets and write derived artifacts to separate output directories.
-4. **Human-reviewable automation** — record confidence, decisions, warnings, and provenance for every generated part.
-5. **Replaceable components** — keep segmentation models, reconstruction methods, and exporters behind clear interfaces.
-6. **License-aware dependencies** — verify code, model-weight, and dataset licenses independently before bundling or distributing them.
+## Technology
+Blender + Python for inspection and mesh processing; optional local AI adapters; JSON Schema contracts; Unreal Engine 5.9 for final import/runtime modular-character behavior. No AI model is mandatory until license, hardware, and measured quality are verified.
 
-## Planned pipeline
+## Repository status
+Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures. It has not yet been validated on a real production character. Classification, segmentation, extraction, skeleton profiling, compatibility, assembly, and Unreal integration remain planned.
 
-`Import → Inspect → Classify → Segment → Extract → Normalize → Rig → Assemble → Validate → Export`
+See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
 
-## Initial part categories
-
-| Category | Description |
-|---|---|
-| Head / Face | Head geometry and facial region |
-| Hair | Scalp hair, facial hair, and hair accessories |
-| Body | Base body mesh and exposed skin regions |
-| Clothing | Garments, armor, shoes, gloves, and wearable accessories |
-
-The part taxonomy is extensible and must support nested parts and multiple meshes per category. These four are top-level groups; `schemas/part.schema.json` currently uses a finer flat list, and the two are not reconciled yet (see [Known Issues](docs/KNOWN_ISSUES.md), KI-9).
-
-## Technology direction
-
-- **Blender + Python** — primary 3D inspection, mesh processing, automation, and export environment.
-- **Local AI models** — candidate tools for visual recognition and segmentation; model selection is gated by accuracy, hardware requirements, and license review.
-- **Python** — orchestration, schemas, testing, and pipeline services.
-- **Unreal Engine 5.9** — target runtime and asset validation environment.
-
-No specific AI model is a mandatory dependency until its license and suitability are verified.
-
-## Repository layout
-
-Present today:
-
-```text
-docs/         Architecture, pipeline, model, roadmap and development documentation
-schemas/      JSON schemas for inspection reports, and drafts for character and part metadata
-scripts/      Blender entry points (currently the asset inspector)
-src/          Python package; `core.inspection` holds the inspection logic that does not need Blender
-tests/        Unit tests, schema tests and Blender end-to-end tests
-```
-
-Planned, not created yet:
-
-```text
-config/       Pipeline configuration
-data/         Local input, processed and output assets (not committed)
-models/       Locally installed model weights (not committed)
-```
-
-AI adapters, Blender integration modules and exporters described in the architecture will live under `src/` once implemented.
-
-## Development status
-
-Phase 1 (asset inspection) is implemented. A Blender background-mode inspector imports FBX/OBJ/GLB/glTF assets and writes a JSON report on meshes, topology, materials, textures, rig, shape keys and animation without modifying the source; a report can be converted into a character record. It is tested end to end against Blender 4.5 LTS with a generated asset and has not been validated on real character assets yet. Every later pipeline stage is design only.
-
-## Getting started
-
+## Development
 ```powershell
 python -m pip install -e ".[dev]"
 ruff check .
 pytest
 ```
-
-To inspect an asset with Blender, follow the [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md).
-
-## Documentation
-
-| Document | Contents |
-|---|---|
-| [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md) | Running the inspector, report contents, limitations |
-| [Development Guide](docs/DEVELOPMENT.md) | Setup, checks, the two Python runtimes, local data rules |
-| [Architecture](docs/ARCHITECTURE.md) | Components, module responsibilities, processing contract |
-| [Pipeline](docs/PIPELINE.md) | Stage-by-stage design |
-| [AI model policy](docs/AI_MODELS.md) | Model selection, licensing, evaluation protocol |
-| [Roadmap](docs/ROADMAP.md) | Phases and current status |
-| [Known Issues](docs/KNOWN_ISSUES.md) | Defects, inconsistencies and open decisions |
+For Blender inspection, see [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md).
 
 ## License
-
-The repository license will be selected before public distribution of implementation code. Third-party models, weights, datasets, and sample assets retain their own licenses.
+The repository license must be selected before public distribution of implementation code or acceptance of external contributions. Third-party assets, models, weights, and datasets retain their own licenses.
