@@ -22,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
+    edge_bone_labels,
     load_source,
+    triangles_of,
     world_matrix,
 )
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
@@ -30,6 +32,11 @@ from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
     deform_rest_matrices,
     structural_fingerprint,
+)
+from modularcharacter.core.validation.deformation import (  # noqa: E402
+    area_and_volume,
+    ratio,
+    summarize_edge_changes,
 )
 
 FOLLOW_OFFSET = Vector((0.37, -0.21, 0.53))
@@ -41,6 +48,7 @@ def arguments():
     parser.add_argument("--input", type=Path)
     parser.add_argument("--result", type=Path, required=True)
     parser.add_argument("--bend-degrees", type=float, default=30.0)
+    parser.add_argument("--edge-stretch-limit", type=float, default=4.0)
     parser.add_argument("--weld-tolerance", type=float, default=1e-5)
     args, unknown = parser.parse_known_args(raw)
     if unknown:
@@ -109,7 +117,7 @@ def bvh_of(obj) -> BVHTree:
     return BVHTree.FromPolygons(points, [tuple(p.vertices) for p in obj.data.polygons])
 
 
-def pose_tests(armature, meshes, bend_degrees: float) -> dict:
+def pose_tests(armature, meshes, bend_degrees: float, limit: float) -> dict:
     """Move the whole skeleton, then turn each bone, and watch the meshes."""
     rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
     edges = {obj.name: edges_of(obj) for obj in meshes}
@@ -144,6 +152,7 @@ def pose_tests(armature, meshes, bend_degrees: float) -> dict:
     bones = [bone for bone in armature.pose.bones
              if bone.bone.use_deform and bone.name in weighted]
     worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None}
+    worst_shape = None
     for bone in bones:
         bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
         bpy.context.view_layer.update()
@@ -159,8 +168,21 @@ def pose_tests(armature, meshes, bend_degrees: float) -> dict:
             if stretch > worst["max_edge_stretch"]:
                 worst = {"max_edge_stretch": round(stretch, 6), "worst_bone": bone.name,
                          "worst_mesh": obj.name}
+                worst_shape = (obj, bent, after)
         bone.matrix_basis.identity()
     reset()
+    if worst_shape is not None:  # how much of the mesh the worst edge speaks for
+        obj, bent, after = worst_shape
+        points, pairs = rest[obj.name], edges[obj.name]
+        triangles = triangles_of(obj)
+        area_before, volume_before = area_and_volume(points.tolist(), triangles)
+        area_after, volume_after = area_and_volume(bent.tolist(), triangles)
+        worst["edge_changes"] = summarize_edge_changes(
+            rest_lengths[obj.name].tolist(), after.tolist(), limit=limit,
+            midpoints=((points[pairs[:, 0]] + points[pairs[:, 1]]) / 2).tolist(),
+            labels=edge_bone_labels(obj))
+        worst["surface_area_ratio"] = ratio(area_after, area_before)
+        worst["volume_ratio"] = ratio(volume_after, volume_before)
     return {"finite": bool(finite), "follow_error": follow, "bones_tested": len(bones), **worst}
 
 
@@ -197,7 +219,8 @@ def main():
         bound = [obj for obj in meshes if obj.data.polygons and any(
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
         if bound:
-            result["pose"] = pose_tests(armature, bound, args.bend_degrees)
+            result["pose"] = pose_tests(armature, bound, args.bend_degrees,
+                                        args.edge_stretch_limit)
 
     solid = [obj for obj in meshes if obj.data.polygons]
     trees = {obj.name: bvh_of(obj) for obj in solid}

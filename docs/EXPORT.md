@@ -23,6 +23,8 @@ assemblies/assembly-<id>/
     SK_Hero_Body01.fbx         one part on the whole skeleton
     SK_Hero_Clothing01.fbx
     Hero_review.glb            every part, for viewing
+    textures/                  images the materials use, if any
+      T_hero_diffuse.png
     export.json                export manifest (schemas/export-manifest.schema.json)
 ```
 
@@ -48,6 +50,8 @@ Running `export` again replaces the directory. Assembling the plan again deletes
 
 Every bone influence of a vertex is written; FBX has no limit of four.
 
+Textures are written as files, not embedded. Every image a material of an exported mesh uses is written to `textures/` once, with the bytes the assembled file held (no re-encoding), under the name `T_<image name>` with characters other than letters, digits and `_` replaced. An image that exists only in memory is saved as PNG. Each FBX refers to the files by a path relative to itself, so `export/` must be moved as a whole.
+
 Shape keys are written as they are, with their current values, into the FBX files and the review GLB. A test compares their shapes with the source asset; the export itself does not check them.
 
 ## Checks
@@ -56,9 +60,12 @@ Files are written to a staging directory. Each FBX is imported again into an emp
 
 - holds exactly one armature named `Armature` and exactly the expected meshes;
 - has weight on every vertex and no fewer vertices than were exported;
+- can read every texture it names, from `textures/`;
 - has the plan's target skeleton: the same structure exactly and a bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file).
 
-If any check fails, or Blender fails, nothing is kept and an earlier export is not left in place.
+If any check fails, or Blender fails, nothing is kept and an earlier export is not left in place. That includes a texture that is neither in the assembled file nor on disk.
+
+FBX carries a texture only where Blender's exporter recognizes the connection: base colour and normal map in the samples tried, not a specular or glossiness map that reaches the shader through other nodes. Such a texture is still written to `textures/`, and the manifest's `warnings` name the file, the material and the shader input for every FBX that does not connect it. The export is kept.
 
 ## Validation requirement
 
@@ -82,7 +89,7 @@ This is data for the engine side. Nothing applies the parameters, and whether Un
 
 ## Manifest
 
-`export.json` (schema 1.1; 1.0 manifests have no `customization`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names.
+`export.json` (schema 1.2; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
 
 ## Unreal Engine (untested)
 
@@ -108,6 +115,6 @@ What is not known until this is tried in Unreal 5.9:
 - Not tested in Unreal Engine.
 - No animation, no LODs, no collision or physics assets, no material conversion.
 - Parameters reach only the parts whose own shape keys were mapped. Clothing does not follow a body parameter unless it has a mapped key of its own.
-- Textures are referenced or embedded as Blender's exporters do by default; nothing is copied or renamed.
+- Materials are not converted. Only the texture links FBX carries are in the files; the rest are listed in the manifest to be connected by hand. Texture files keep their format and size.
 - A character whose parts have vertices weighted to more than four bones may have influences reduced by the engine on import, depending on its settings.
 - Tested on generated fixtures and Blender 4.5.18 only.

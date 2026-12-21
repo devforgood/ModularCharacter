@@ -128,6 +128,16 @@ def test_mesh_followed_the_arm_and_kept_its_data(run: Run) -> None:
                for mesh in run.profile["parameters"]["meshes"]}
     assert stretch["Sleeve"] == pytest.approx(1.0, abs=1e-4)  # it turned rigidly
     assert 1.0 <= stretch["Body"] <= 1.5
+    # The distribution behind the worst edge is recorded for every mesh.
+    for mesh in run.profile["parameters"]["meshes"]:
+        changes = mesh["edge_changes"]
+        assert changes["edge_count"] == mesh["edge_count"] == 12
+        assert changes["limit"] == 1.5 and changes["over_limit_count"] == 0
+        assert changes["max"] == pytest.approx(mesh["max_edge_stretch"], abs=1e-5)
+        assert changes["percentiles"]["p50"] <= changes["percentiles"]["p999"] <= changes["max"]
+    sleeve_mesh = next(m for m in run.profile["parameters"]["meshes"] if m["name"] == "Sleeve")
+    assert sleeve_mesh["surface_area_ratio"] == pytest.approx(1.0, abs=1e-4)
+    assert sleeve_mesh["volume_ratio"] == pytest.approx(1.0, abs=1e-4)
 
 
 def test_converted_parts_are_rejected_until_accepted(run: Run, tmp_path: Path) -> None:

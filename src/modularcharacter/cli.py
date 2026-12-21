@@ -49,7 +49,7 @@ from modularcharacter.core.customization.profile import build_deformation_profil
 from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
-from modularcharacter.core.inspection.files import sha256_file
+from modularcharacter.core.inspection.files import sha256_file, unreadable_fbx_reason
 from modularcharacter.core.inspection.record import (
     asset_id_from_sha256,
     character_record_from_report,
@@ -125,6 +125,8 @@ class Job:
         extension = source.suffix.lower()
         if extension != ".blend" and extension not in IMPORT_EXTENSIONS:
             raise UsageError(f"Unsupported input format: {source.suffix}")
+        if extension == ".fbx" and (reason := unreadable_fbx_reason(source)):
+            raise UsageError(f"{source.name} cannot be read: {reason}")
         self.source = source
         self.config = config
         self.is_blend = extension == ".blend"
@@ -328,6 +330,7 @@ class Job:
         result_path = self.workspace / ".pose-result.json"
         write_json(job_path, {
             "armature": profile["parameters"]["source_armature_name"],
+            "edge_stretch_limit": settings.max_edge_stretch,
             "rotations": [
                 # About +Y a positive angle turns +X down, so the right arm turns the other way.
                 {"bone": arm_bones["left"],
@@ -776,6 +779,16 @@ def assemble(
             raise ValueError("the assembled file was not written")
         if [part["part_id"] for part in done["parts"]] != [e["part_id"] for e in ordered]:
             raise ValueError("the assembled parts are not the planned parts")
+        for part in done["parts"]:  # what the part was like when extracted, for validate
+            record_path = files[part["part_id"]].with_suffix(".json")
+            geometry = (read_json(record_path).get("geometry") or {}
+                        if record_path.is_file() else {})
+            if "boundary_edge_count" in geometry:
+                part["source_geometry"] = {
+                    "boundary_edge_count": geometry["boundary_edge_count"],
+                    "cut_boundary_edge_count": geometry.get("cut_boundary_edge_count", 0),
+                    "weld_tolerance": geometry.get("weld_tolerance"),
+                }
     except (BlenderRunError, OSError, ValueError, KeyError) as error:
         output.unlink(missing_ok=True)
         result.update(status="failed", error=str(error) or type(error).__name__, output=None)
@@ -836,6 +849,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     limits = config.validation.model_dump()
     result_path = plan_path.parent / ".validation-result.json"
     script_args = ["--result", str(result_path), "--bend-degrees", repr(limits["bend_degrees"]),
+                   "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
     is_blend = output.suffix.lower() == ".blend"
     try:
@@ -857,6 +871,9 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         target_fingerprints=(result.get("target_skeleton_fingerprint"),
                              result.get("target_bind_pose_fingerprint")),
         target_rest_matrices=result.get("target_rest_matrices"),
+        part_geometry={part["part_id"]: part["source_geometry"]
+                       for part in result.get("assembly", {}).get("parts", [])
+                       if part.get("source_geometry")},
         limits=limits,
     )
     kept = {key: result["validation"][key] for key in
@@ -870,6 +887,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         **kept,
         **verdict["results"],
         "findings": verdict["findings"],
+        "seam_origins": verdict["seam_origins"],
         "limits": verdict["limits"],
         "result": "passed" if all_passed else (
             "failed" if verdict["overall"] == "failed" else "needs_review"),
@@ -982,9 +1000,15 @@ def export(
         lost = missing_morph_targets(customization, done["files"], names["combined"])
         if lost:
             raise ValueError("; ".join(lost))
+        textures = done.get("textures", [])
         produced = sorted(path.name for path in staging.iterdir())
-        if produced != sorted([*done["files"], names["review"]]):
+        expected_names = [*done["files"], names["review"], *(["textures"] if textures else [])]
+        if produced != sorted(expected_names):
             raise ValueError(f"unexpected export files: {produced}")
+        if textures and sorted(f"textures/{path.name}" for path in
+                               (staging / "textures").iterdir()) != sorted(
+                                   texture["file"] for texture in textures):
+            raise ValueError("unexpected texture files")
     except (BlenderRunError, OSError, ValueError, KeyError) as error:
         shutil.rmtree(staging, ignore_errors=True)
         write_json(plan_path, result)
@@ -1035,10 +1059,17 @@ def export(
         ],
         "fbx_settings": {**settings, "add_leaf_bones": False, "bake_anim": False,
                          "object_types": ["ARMATURE", "MESH"]},
+        "textures": [{**texture, "sha256": sha256_file(target / texture["file"])}
+                     for texture in textures],
         "customization": customization,
         "warnings": [] if validated else [
             "Exported from a plan that is not validated. Not a production export."],
     }
+    manifest["warnings"] += sorted({
+        f"{file_name} does not connect {lost['file']} to material {lost['material']} "
+        f"({lost['inputs']}); FBX did not carry that link. The texture file is exported."
+        for file_name, found in done["files"].items()
+        for lost in found.get("unreferenced_textures", [])})
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
             "A deformation profile needs review: a parameter has more than one shape key "

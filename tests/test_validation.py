@@ -98,3 +98,52 @@ def test_intersections_and_seams_ask_for_review() -> None:
     open_edges = judge(measured(meshes=[mesh("part-a", boundary_edge_count=4), mesh("part-b")]))
     assert open_edges["results"]["seams"] == "needs_review"
     assert open_edges["overall"] == "needs_review"
+
+
+def seams(count: int, known: dict | None) -> tuple[dict, str]:
+    verdict = judge(measured(meshes=[mesh("part-a", boundary_edge_count=count), mesh("part-b")]),
+                    part_geometry={"part-a": known} if known else None)
+    return verdict["seam_origins"][0], " ".join(verdict["findings"].get("seams", []))
+
+
+def test_open_edges_say_where_they_come_from() -> None:
+    origin, text = seams(6, {"boundary_edge_count": 6, "cut_boundary_edge_count": 0})
+    assert origin["origin"] == "source_mesh" and "6 already open in the source mesh" in text
+    origin, text = seams(6, {"boundary_edge_count": 6, "cut_boundary_edge_count": 6})
+    assert origin["origin"] == "material_split" and "6 opened by splitting" in text
+    origin, text = seams(6, {"boundary_edge_count": 6, "cut_boundary_edge_count": 4})
+    assert origin["origin"] == "source_mesh_and_material_split"
+    assert "4 opened by splitting" in text and "2 already open" in text
+    origin, text = seams(6, None)
+    assert origin["origin"] == "unknown" and text == "part-a has 6 open boundary edges."
+
+
+def test_edges_opened_after_extraction_are_called_out() -> None:
+    origin, text = seams(8, {"boundary_edge_count": 6, "cut_boundary_edge_count": 0})
+    assert origin["origin"] == "changed_after_extraction" and "its part had 6" in text
+    # Closing up is a change too, even though no open edge is left to report.
+    verdict = judge(measured(), part_geometry={
+        "part-a": {"boundary_edge_count": 3, "cut_boundary_edge_count": 0}})
+    assert verdict["results"]["seams"] == "needs_review"
+    assert verdict["seam_origins"][0]["origin"] == "changed_after_extraction"
+
+
+def test_open_edges_need_review_whatever_their_origin() -> None:
+    for known in (None, {"boundary_edge_count": 6, "cut_boundary_edge_count": 0}):
+        verdict = judge(measured(meshes=[mesh("part-a", boundary_edge_count=6), mesh("part-b")]),
+                        part_geometry={"part-a": known} if known else None)
+        assert verdict["results"]["seams"] == "needs_review"
+
+
+def test_a_torn_edge_needs_review_however_few_edges_it_is() -> None:
+    pose = measured()["pose"]
+    pose.update(max_edge_stretch=17.9, edge_changes={
+        "edge_count": 22604, "limit": 4.0, "max": 17.9, "over_limit_count": 3,
+        "over_limit_fraction": 0.000133,
+        "percentiles": {"p50": 1.0, "p90": 1.01, "p99": 1.2, "p999": 1.9},
+        "over_limit_by_label": [{"label": "Shoulder", "count": 3}]})
+    verdict = judge(measured(pose=pose))
+    assert verdict["results"]["pose_deformation"] == "needs_review"
+    [finding] = verdict["findings"]["pose_deformation"]
+    assert "17.90" in finding and "3 of 22604 edges (0.01%)" in finding
+    assert "Shoulder (3)" in finding

@@ -165,7 +165,7 @@ def test_export_carries_the_parameters_by_exported_mesh(
     assert main(["export", str(plan_path), *root, "--blender", blender, "--name", "Hero"]) == 0
     manifest = read(plan_path.parent / "export" / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.1" and manifest["customization"] is None
+    assert manifest["schema_version"] == "1.2" and manifest["customization"] is None
 
     assert main(["parameters", str(workspace), "--config", str(config)]) == 0
     capsys.readouterr()

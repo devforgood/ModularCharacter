@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from modularcharacter.core.rigging.fingerprint import skeleton_problems
+from modularcharacter.core.validation.deformation import describe_summary
 
 DEFAULT_LIMITS = {
     "weight_sum_tolerance": 1e-3,    # a vertex's weights may miss 1 by this much
@@ -32,6 +33,7 @@ def evaluate_assembly(
     expected_parts: Sequence[str],
     target_fingerprints: tuple[str | None, str | None],
     target_rest_matrices: Mapping[str, Any] | None = None,
+    part_geometry: Mapping[str, Mapping[str, Any]] | None = None,
     limits: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Return {check: result}, the findings behind them, and an overall result.
@@ -117,6 +119,8 @@ def evaluate_assembly(
             findings["pose_deformation"].append(
                 f"Turning {pose['worst_bone']} by {settings['bend_degrees']:g} degrees changes "
                 f"an edge of {pose['worst_mesh']} by a factor of {pose['max_edge_stretch']:.2f}."
+                + (" In that pose, " + describe_summary(pose["edge_changes"])
+                   if pose.get("edge_changes") else "")
             )
             verdicts.append("needs_review")
         results["pose_deformation"] = _worst(verdicts)
@@ -130,11 +134,36 @@ def evaluate_assembly(
     results["intersections"] = "needs_review" if overlaps else "passed"
 
     # -- open edges, where a part was cut from its neighbour
+    # Open edges always need review. Where they come from is recorded with them:
+    # the source mesh, a material split, or a change after the part was extracted.
+    seam_origins = []
     for mesh in meshes:
-        if mesh["boundary_edge_count"]:
-            findings["seams"].append(
-                f"{mesh['name']} has {mesh['boundary_edge_count']} open boundary edges."
-            )
+        count = mesh["boundary_edge_count"]
+        known = (part_geometry or {}).get(mesh["name"])
+        origin = {"mesh": mesh["name"], "boundary_edge_count": count,
+                  "part_boundary_edge_count": None, "cut_boundary_edge_count": None,
+                  "origin": "unknown"}
+        text = f"{mesh['name']} has {count} open boundary edges."
+        if known is not None:
+            before, cut = known["boundary_edge_count"], known.get("cut_boundary_edge_count", 0)
+            origin.update(part_boundary_edge_count=before, cut_boundary_edge_count=cut)
+            if count != before:
+                origin["origin"] = "changed_after_extraction"
+                text = (f"{mesh['name']} has {count} open boundary edges, but its part had "
+                        f"{before} when it was extracted: assembly or a file round trip "
+                        "changed the mesh.")
+            elif count:
+                origin["origin"] = ("source_mesh" if cut == 0 else
+                                    "material_split" if cut >= count else
+                                    "source_mesh_and_material_split")
+                text = (f"{mesh['name']} has {count} open boundary edges, as many as its part "
+                        f"had when it was extracted: {cut} opened by splitting the source "
+                        f"mesh, {max(count - cut, 0)} already open in the source mesh.")
+            else:
+                origin["origin"] = "none"
+        if count or origin["origin"] == "changed_after_extraction":
+            findings["seams"].append(text)
+        seam_origins.append(origin)
     results["seams"] = "needs_review" if findings["seams"] else "passed"
 
     overall = _worst(list(results.values()))
@@ -142,5 +171,6 @@ def evaluate_assembly(
         "results": results,
         "findings": {check: found for check, found in findings.items() if found},
         "overall": "needs_review" if overall == "not_run" else overall,
+        "seam_origins": seam_origins,
         "limits": settings,
     }

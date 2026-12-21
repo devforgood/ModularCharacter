@@ -63,6 +63,8 @@ The pose profile records `normalization_method: bone_transform`, `bind_pose_bake
 | Attributes preserved | Topology counts, UV layers, material slots and indices, vertex groups and weights, shape-key names compared before and after | Any differs |
 | Distortion | Every edge's length before and after | An edge changed by more than a factor of `pose.max_edge_stretch` (1.5) |
 
+The worst edge decides. For each mesh the profile also records the distribution behind it (`parameters.meshes[].edge_changes`, `surface_area_ratio`, `volume_ratio`; fields as in [Validation](VALIDATION.md#pose-deformation)), and the reasons quote how many edges are over the limit and which bones they belong to. On the real characters tried, the edges over the limit are a fraction of a percent, in the upper arms and sleeves ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The limit was not changed.
+
 Not checked: self-intersection, and deformation in representative poses. Both are `not_run`.
 
 A failed check leaves the derived asset in place for inspection with a `needs_review` profile and the reasons.

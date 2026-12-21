@@ -83,11 +83,14 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 ### KI-22 — Bone-driven parameters are defined but never applied in an engine
 `parameters --bone-parameters` writes bone translations for shoulder and hip width and measures them in Blender ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). The amounts are uncalibrated, the look is unjudged, and nothing has shown that Unreal can apply the definition as written.
 
-### KI-23 — One real character has been run; several limits look wrong for it
-A rigged single-mesh humanoid (65 bones, 8,094 vertices, T-pose, armature scale 0.01) was run through every command once. Inspection, pose classification, extraction, assembly, export and the customization preview completed. Observed:
-- T-pose to A-pose conversion is `needs_review`: 55 of 22,604 edges change length by more than the limit of 1.5, all in the armpits, the largest by 4.62. This is ordinary skinning collapse, so the limit is probably too strict for real characters. Not changed; the limit needs calibrating on more than one character.
-- Because the conversion is not accepted, the default gate rejects the part (`pose_not_validated`), as intended. Everything after `plan` was reached only with the diagnostic `--allow-unknown-pose`.
-- `validate` is `needs_review`: turning a shoulder by 30 degrees changes one edge by a factor of 17.91, and the body has 1,302 open boundary edges. Whether these are defects of the asset or of the checks is unjudged.
-- Generated shoulder and hip width parameters exceed the stretch limit of 2.0 (2.21 and 2.56).
-- The character is one mesh with one material, so it becomes one part. Splitting it needs segmentation (Phase 3, not implemented).
-- Not checked: textures in the exported FBX files, and what any output looks like.
+### KI-23 — Real characters run, none approved; limits are uncalibrated
+Four real rigged characters were run through every command ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The result is a partial pass: the commands work on them, one character's pose conversion passes its checks (and the default gate, with `pose.accept_converted` on), and every one ends `needs_review` in validation. None is an approved automatic assembly. Decisions (issue #6):
+- **Limits are not raised from these samples.** `pose.max_edge_stretch` (1.5) and `validation.max_pose_edge_stretch` (4) stay. They are tripped by a few edges out of tens of thousands; whether those are skinning folds or damage has not been judged. Limits change only after calibration on several characters.
+- **The worst edge still decides.** Conversion and validation now also record how many edges are over the limit, percentiles, where they are, which bones they belong to, and the change in surface area and volume. These are for review and calibration and do not soften any result.
+- **Open boundary edges always need review.** Validation now says whether they were in the source mesh, opened by a material split, or appeared after extraction. In the samples all were in the source mesh.
+- **A single-mesh character becomes one part.** Splitting it needs segmentation (Phase 3, not implemented); nothing here verified it.
+- A rest pose between T-pose and A-pose is classified `other` and is not converted.
+- FBX files older than 7.1 cannot be read; they are refused with the reason.
+
+### KI-24 — The compatibility gate rejects the same rig saved through GLB
+The gate requires equal fingerprints. One real rig saved again as GLB came back with bone positions up to 0.000007 away, which changed 2 of 780 quantized values and got it rejected as `bind_pose_mismatch`; two different characters on the same bone names differ by 0.07 or more ([Results on Real Characters](REAL_CHARACTER_RESULTS.md#skeleton-identity)). Saved again as FBX, the same rig was accepted. Decision (issue #6): the exact policy stays for now. A fingerprint v2 is to be considered separately, with coordinates and scale normalized so that a rig is recognized across files and armature scales, and with rotation not hashed at an absolute quantum (KI-20).

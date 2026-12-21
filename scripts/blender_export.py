@@ -3,13 +3,15 @@
 Normally started by `python -m modularcharacter export`; see docs/EXPORT.md.
 
 Writes one FBX with every part, one FBX per part (each with the whole skeleton),
-and a GLB for review. Every FBX is then imported again and compared with what
-was exported. The assembled file is not changed.
+a GLB for review, and the textures the materials use as files beside them, which
+the FBX files refer to by relative path. Every FBX is then imported again and
+compared with what was exported. The assembled file is not changed.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -55,11 +57,97 @@ def export_fbx(path: Path, objects, settings: dict) -> None:
         object_types={"ARMATURE", "MESH"},
         add_leaf_bones=False,
         bake_anim=False,
+        path_mode="RELATIVE",
         use_armature_deform_only=settings["deform_bones_only"],
         mesh_smooth_type=settings["mesh_smooth_type"],
     )
     if not path.is_file():
         raise RuntimeError(f"Exporter did not write {path.name}.")
+
+
+IMAGE_SIGNATURES = ((b"\x89PNG", ".png"), (b"\xff\xd8", ".jpg"), (b"DDS ", ".dds"),
+                    (b"BM", ".bmp"), (b"II*\x00", ".tif"), (b"MM\x00*", ".tif"),
+                    (b"\x76\x2f\x31\x01", ".exr"), (b"#?RADIANCE", ".hdr"))
+IMAGE_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "TARGA": ".tga", "TARGA_RAW": ".tga",
+                 "BMP": ".bmp", "TIFF": ".tif", "OPEN_EXR": ".exr", "HDR": ".hdr"}
+
+
+def shader_inputs(node) -> list[str]:
+    """Names of the Principled BSDF inputs an image node reaches, through any nodes between."""
+    reached, seen, queue = set(), {node.name}, [node]
+    while queue:
+        for output in queue.pop().outputs:
+            for link in output.links:
+                if link.to_node.type == "BSDF_PRINCIPLED":
+                    reached.add(link.to_socket.name)
+                elif link.to_node.name not in seen:
+                    seen.add(link.to_node.name)
+                    queue.append(link.to_node)
+    return sorted(reached)
+
+
+def texture_uses(meshes) -> list[tuple]:
+    """(material, image node) for every image a material of these meshes uses."""
+    uses, seen = [], set()
+    for mesh in meshes:
+        for slot in mesh.material_slots:
+            material = slot.material
+            if material is None or material.name in seen or material.node_tree is None:
+                continue
+            seen.add(material.name)
+            uses += [(material, node) for node in material.node_tree.nodes
+                     if node.type == "TEX_IMAGE" and node.image is not None]
+    return uses
+
+
+def write_textures(out_dir: Path, meshes) -> list[dict]:
+    """Write every image the materials use to `textures/` and point the image at the file.
+
+    The bytes are the ones stored in the assembled file, not a re-encoding. FBX
+    files written afterwards refer to these files by relative path.
+    """
+    written: dict[str, dict] = {}
+    taken: set[str] = set()
+    for material, node in texture_uses(meshes):
+        image = node.image
+        entry = written.get(image.name)
+        if entry is None:
+            source = Path(bpy.path.abspath(image.filepath)) if image.filepath else None
+            if image.packed_file is not None:
+                data = bytes(image.packed_file.data)
+            elif source is not None and source.is_file():
+                data = source.read_bytes()
+            elif image.source == "GENERATED" and image.size[0] > 0:
+                data = None  # pixels exist only in memory; Blender encodes them below
+            else:
+                raise RuntimeError(f"Texture {image.name} of material {material.name} is "
+                                   "not in the assembled file and not on disk.")
+            suffix = ".png" if data is None else next(
+                (ext for magic, ext in IMAGE_SIGNATURES if data.startswith(magic)),
+                IMAGE_FORMATS.get(image.file_format))
+            if suffix is None:
+                raise RuntimeError(f"Texture {image.name} has an unsupported image format.")
+            stem = "T_" + (re.sub(r"[^A-Za-z0-9_]+", "_", Path(image.name).stem).strip("_")
+                           or "Texture")
+            name, index = stem, 1
+            while name.lower() in taken:
+                index += 1
+                name = f"{stem}_{index:02d}"
+            taken.add(name.lower())
+            path = out_dir / "textures" / (name + suffix)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if data is None:
+                image.file_format = "PNG"
+                image.save(filepath=str(path))
+            else:
+                path.write_bytes(data)
+            image.filepath_raw = str(path)
+            entry = written[image.name] = {
+                "file": f"textures/{path.name}", "image": image.name,
+                "width": image.size[0], "height": image.size[1], "used_by": [],
+            }
+        entry["used_by"].append({"material": material.name, "inputs": shader_inputs(node)})
+    return list(written.values())
 
 
 def weighted_count(mesh, armature) -> int:
@@ -75,7 +163,15 @@ def read_back(path: Path) -> dict:
     import_asset(path)
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE"]
     meshes = [obj for obj in bpy.data.objects if obj.type == "MESH"]
-    described = {"armatures": [obj.name for obj in armatures], "meshes": {}}
+    described = {"armatures": [obj.name for obj in armatures], "meshes": {}, "textures": []}
+    for material, node in texture_uses(meshes):
+        found = Path(bpy.path.abspath(node.image.filepath))
+        readable = found.is_file() and node.image.size[0] > 0 and found.parent.name == "textures"
+        described["textures"].append({
+            "material": material.name, "image": node.image.name,
+            "file": f"textures/{found.name}" if readable else None,
+            "inputs": shader_inputs(node),
+        })
     if len(armatures) == 1:
         bones = armature_bones(armatures[0])
         described["skeleton_fingerprint"] = structural_fingerprint(bones)
@@ -127,6 +223,10 @@ def main():
             "weighted_vertex_count": weighted_count(mesh, armature),
         }
     export_glb(out_dir / job["review"])
+    textures = write_textures(out_dir, list(meshes.values()))
+    materials_of = {part["mesh_name"]: {slot.material.name for slot in
+                                        meshes[part["part_id"]].material_slots if slot.material}
+                    for part in job["parts"]}
     export_fbx(out_dir / job["combined"], [armature, *meshes.values()], job["fbx"])
     for part in job["parts"]:
         export_fbx(out_dir / part["file"], [armature, meshes[part["part_id"]]], job["fbx"])
@@ -147,9 +247,22 @@ def main():
                 problems.append(f"{name} has vertices without weight")
             if mesh and mesh["vertex_count"] < expected[name]["vertex_count"]:
                 problems.append(f"{name} lost vertices")
-        checked[file_name] = {**found, "problems": problems}
+        # A texture the file names must be readable; one it does not name is still
+        # written, and reported so that it can be connected by hand.
+        problems += [f"material {use['material']} names texture {use['image']}, which "
+                     "cannot be read" for use in found["textures"] if use["file"] is None]
+        referenced = {(use["material"], use["file"]) for use in found["textures"]}
+        in_file = set().union(*(materials_of[name] for name in mesh_names))
+        unreferenced = sorted(
+            (use["material"], texture["file"], ", ".join(use["inputs"]) or "no shader input")
+            for texture in textures for use in texture["used_by"]
+            if use["material"] in in_file and (use["material"], texture["file"]) not in referenced)
+        checked[file_name] = {**found, "problems": problems, "unreferenced_textures": [
+            {"material": material, "file": file, "inputs": inputs}
+            for material, file, inputs in unreferenced]}
 
-    result = {"blender": {"version": bpy.app.version_string}, "files": checked}
+    result = {"blender": {"version": bpy.app.version_string}, "files": checked,
+              "textures": textures}
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Exported {len(files)} FBX files and a review GLB.")
 

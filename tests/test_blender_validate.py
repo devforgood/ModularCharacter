@@ -74,6 +74,15 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     pose = checks["measurements"]["pose"]
     assert pose["finite"] and max(pose["follow_error"].values()) <= 1e-4
     assert 1.0 <= pose["max_edge_stretch"] <= 4.0
+    assert pose["edge_changes"]["edge_count"] >= 12 and pose["edge_changes"]["limit"] == 4.0
+    assert pose["edge_changes"]["over_limit_count"] == 0
+    assert pose["edge_changes"]["max"] == pytest.approx(pose["max_edge_stretch"], abs=1e-5)
+    assert pose["surface_area_ratio"] > 0 and pose["volume_ratio"] > 0
+    [part] = plan["assembly"]["parts"]
+    assert part["source_geometry"]["boundary_edge_count"] == 0
+    assert checks["seam_origins"] == [{
+        "mesh": part["part_id"], "boundary_edge_count": 0, "part_boundary_edge_count": 0,
+        "cut_boundary_edge_count": 0, "origin": "none"}]
     output = plan_path.parent / plan["output"]["path"]
     assert hashlib.sha256(output.read_bytes()).hexdigest() == before.hexdigest()
     assert sorted(path.name for path in plan_path.parent.iterdir()) == sorted(

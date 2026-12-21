@@ -21,7 +21,7 @@ A check **fails** when the file is not what the plan says, or would not work as 
 | `materials` | Every face has a material; every image texture is packed or on disk | `needs_review` for a face without material; `failed` for a missing texture |
 | `pose_deformation` | See below | `failed` or `needs_review` |
 | `intersections` | No face of one part crosses a face of another | `needs_review` |
-| `seams` | No part has open boundary edges (after welding by position) | `needs_review` |
+| `seams` | No part has open boundary edges (after welding by position), and none has more or fewer than when it was extracted | `needs_review`; the finding says where the edges come from |
 
 Three results from assembly are carried along and count too: `shared_skeleton`, `categories` and `pose_profiles` ([Assembly](ASSEMBLY.md)). A plan is `validated` only when all nine are `passed`. A plan assembled through the experimental pose override has `pose_profiles: not_run` and can never be validated.
 
@@ -34,6 +34,32 @@ Two tests, on the assembled file as imported:
 
 The check is `not_run` when the structure check failed.
 
+The worst edge decides the result, because one torn edge is real damage. To show how much of the mesh that edge speaks for, the pose that produced it is also described (`measurements.pose`):
+
+| Field | Meaning |
+|---|---|
+| `edge_changes.over_limit_count`, `over_limit_fraction` | Edges over the limit, and their share of all edges |
+| `edge_changes.percentiles` | The change factor that 50%, 90%, 99% and 99.9% of edges stay within |
+| `edge_changes.shortened_over_limit`, `lengthened_over_limit`, `collapsed_count` | Which way the edges over the limit went |
+| `edge_changes.over_limit_region` | Box around those edges, in the rest shape |
+| `edge_changes.over_limit_by_label` | The bones those edges are weighted to most, with counts |
+| `surface_area_ratio`, `volume_ratio` | Surface area and enclosed volume in that pose, relative to rest. The volume is meaningful only for a closed mesh |
+
+The finding quotes the share and the 99th percentile. None of these numbers changes a result; they are for review and for calibrating the limit.
+
+### Seams
+
+Open edges always need review. Assembly records how many each part had when it was extracted, and validation compares (`seam_origins`):
+
+| `origin` | Meaning |
+|---|---|
+| `none` | No open edges, as when extracted |
+| `source_mesh` | As many as when extracted, all already open in the source mesh |
+| `material_split` | As many as when extracted, all opened by splitting the source mesh by material |
+| `source_mesh_and_material_split` | Both |
+| `changed_after_extraction` | A different number than when extracted: assembly or a file round trip changed the mesh |
+| `unknown` | The plan does not record the part's count (assembled by an earlier version) |
+
 ### Intersections
 
 Each pair of parts is tested with a bounding-volume tree for crossing faces, at rest. A part lying entirely inside another, such as a body under a looser garment, does not cross it and passes. Clothing that cuts through a body does not.
@@ -44,6 +70,17 @@ Each pair of parts is tested with a bounding-volume tree for crossing faces, at 
 
 Assembling a plan again discards its validation. A validated plan can be exported ([Export](EXPORT.md)).
 
+## Looking at the result
+
+`tools/render_views.py` draws files from the front, side and back so that stages can be compared by eye:
+
+```powershell
+python tools\render_views.py --blender <blender.exe> --output views `
+    source=Hero.fbx assembled=assembly-1234.glb export=export\SK_Hero.fbx
+```
+
+Each file gets three pictures and one sheet with the three side by side, at one scale, textures on and unlit. The pictures show what Blender imports from each file. They judge nothing, they are not what Unreal will show, and nothing reads them back. Rendering needs a display driver; on a headless machine the tool fails instead of writing empty pictures.
+
 ## Configuration
 
 The `validation` section of the configuration file sets `weight_sum_tolerance`, `follow_tolerance`, `bend_degrees` and `max_pose_edge_stretch`.
@@ -53,6 +90,7 @@ The `validation` section of the configuration file sets `weight_sum_tolerance`, 
 - **The limits are not calibrated.** In particular the bend test's stretch limit is a guess; a real character may trip it at a legitimately tight joint or pass with a visibly broken one.
 - **Bending tests one bone at a time, about one axis, by one angle.** It does not pose a walk, a crouch or a raised arm, and does not look for self-intersection or volume loss.
 - **Intersections are tested at rest only**, between parts, not within a part.
+- **The distribution figures are recorded, not judged.** No limit is set on the share of edges or on area and volume change.
 - **`seams` counts open edges.** It does not measure whether the edge of one part meets the edge of its neighbour.
 - **The check reads the file through Blender's importer.** Unreal's import of the same file is not tested.
 - **The bend test's cost grows with bones times vertices.** It has not been timed on a production character.

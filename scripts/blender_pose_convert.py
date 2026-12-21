@@ -22,7 +22,16 @@ from mathutils import Matrix
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from modularcharacter.adapters.blender.scene import load_source  # noqa: E402
+from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    edge_bone_labels,
+    load_source,
+    triangles_of,
+)
+from modularcharacter.core.validation.deformation import (  # noqa: E402
+    area_and_volume,
+    ratio,
+    summarize_edge_changes,
+)
 
 
 def arguments():
@@ -55,9 +64,13 @@ def describe(obj) -> dict:
     }
 
 
-def edge_lengths(obj) -> list[float]:
+def world_points(obj) -> list:
     world = obj.matrix_world
-    points = [world @ vertex.co for vertex in obj.data.vertices]
+    return [world @ vertex.co for vertex in obj.data.vertices]
+
+
+def edge_lengths(obj, points=None) -> list[float]:
+    points = world_points(obj) if points is None else points
     return [(points[edge.vertices[0]] - points[edge.vertices[1]]).length
             for edge in obj.data.edges]
 
@@ -127,6 +140,7 @@ def main():
     bpy.context.view_layer.update()
 
     before = {obj.name: (describe(obj), edge_lengths(obj)) for obj in meshes}
+    points_before = {obj.name: world_points(obj) for obj in meshes}
     if any(obj.data.has_custom_normals for obj in meshes):
         warnings.append("Custom normals were kept as stored and may not suit the new shape.")
 
@@ -173,15 +187,30 @@ def main():
         kept["weights"] &= (was["vertex_groups"] == now["vertex_groups"]
                             and was["weights"] == now["weights"])
         stretch = 1.0
-        for old, new in zip(old_lengths, edge_lengths(obj), strict=True):
+        new_lengths = edge_lengths(obj)
+        for old, new in zip(old_lengths, new_lengths, strict=True):
             if old > 1e-9 and new > 1e-9:
                 stretch = max(stretch, new / old, old / new)
             elif old > 1e-9 or new > 1e-9:
                 stretch = math.inf
         worst = max(worst, stretch)
-        report.append({"name": obj.name, "vertex_count": now["vertex_count"],
-                       "edge_count": len(old_lengths),
-                       "max_edge_stretch": round(stretch, 6) if stretch != math.inf else 1e9})
+        # The worst edge decides; the distribution says how much of the mesh it speaks for.
+        old_points = points_before[obj.name]
+        triangles = triangles_of(obj)
+        area_before, volume_before = area_and_volume(old_points, triangles)
+        area_after, volume_after = area_and_volume(world_points(obj), triangles)
+        report.append({
+            "name": obj.name, "vertex_count": now["vertex_count"],
+            "edge_count": len(old_lengths),
+            "max_edge_stretch": round(stretch, 6) if stretch != math.inf else 1e9,
+            "edge_changes": summarize_edge_changes(
+                old_lengths, new_lengths, limit=job.get("edge_stretch_limit", 1.5),
+                midpoints=[(old_points[edge.vertices[0]] + old_points[edge.vertices[1]]) / 2
+                           for edge in obj.data.edges],
+                labels=edge_bone_labels(obj)),
+            "surface_area_ratio": ratio(area_after, area_before),
+            "volume_ratio": ratio(volume_after, volume_before),
+        })
 
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -171,3 +171,53 @@ def test_failed_export_keeps_nothing_and_reassembly_drops_the_export(
     assert main(["assemble", str(plan_path), "--output-root", str(setup.root),
                  "--blender", setup.blender]) == 0
     assert "export" not in read(plan_path) and not (plan_path.parent / "export").exists()
+
+
+def test_textures_are_written_as_files_the_fbx_can_read(
+    tmp_path: Path, blender: str, assets: Path
+) -> None:
+    """Images packed in the source reach `textures/`, and each FBX is checked against them."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(RULES + "  export_format: blend\n", encoding="utf-8")
+    source = assets / "humanoid_a_tex.blend"
+    common = ["--output-root", str(tmp_path), "--blender", blender, "--config", str(config)]
+    assert main(["extract", str(source), *common]) == 0
+    workspace = tmp_path / ("asset-" + sha256(source)[:16])
+    plan_path = tmp_path / "plan" / "assembly-plan.json"
+    assert main(["plan", str(workspace), "--target", str(workspace), "--config", str(config),
+                 "--output", str(plan_path)]) == 0
+    assert main(["assemble", str(plan_path), *common, "--format", "blend"]) == 0
+    assert main(["export", str(plan_path), "--blender", blender, "--config", str(config),
+                 "--allow-unvalidated", "--name", "Hero"]) == 0
+
+    export_dir = plan_path.parent / "export"
+    manifest = read(export_dir / "export.json")
+    assert errors("export-manifest.schema.json", manifest) == []
+    assert manifest["schema_version"] == "1.2"
+    textures = {texture["image"]: texture for texture in manifest["textures"]}
+    assert set(textures) == {"Skin Color", "SkinGloss"}
+    color = textures["Skin Color"]
+    assert color["file"] == "textures/T_Skin_Color.png"  # a name every importer accepts
+    assert color["used_by"] == [{"material": "Skin", "inputs": ["Base Color"]}]
+    assert (color["width"], color["height"]) == (4, 4)
+    for texture in textures.values():
+        written = export_dir / texture["file"]
+        assert written.read_bytes().startswith(b"\x89PNG")
+        assert sha256(written) == texture["sha256"]
+    assert sorted(path.name for path in (export_dir / "textures").iterdir()) == [
+        "T_SkinGloss.png", "T_Skin_Color.png"]
+
+    # The image behind an Invert node is exported but no FBX connects it; the manifest says so.
+    lost = [warning for warning in manifest["warnings"] if "T_SkinGloss.png" in warning]
+    assert len(lost) == 2 and all("Roughness" in warning for warning in lost)
+    assert not any("T_Skin_Color.png" in warning for warning in manifest["warnings"])
+    # The FBX refers to the file by a path relative to itself.
+    assert b"textures" in (export_dir / "SK_Hero.fbx").read_bytes()
+
+
+def test_export_without_textures_writes_no_texture_folder(setup: Setup) -> None:
+    plan_path = setup.plan("no-textures", "humanoid_a")
+    assert setup.export(plan_path) == 0
+    export_dir = plan_path.parent / "export"
+    assert read(export_dir / "export.json")["textures"] == []
+    assert not (export_dir / "textures").exists()

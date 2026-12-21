@@ -12,6 +12,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from modularcharacter.core.validation.deformation import describe_summary
+
 from modularcharacter.core.formats import COORDINATE_SYSTEM
 from modularcharacter.core.pose.classify import (
     ALGORITHM_VERSION,
@@ -206,6 +208,9 @@ def build_conversion_profile(
             f"An edge changed length by a factor of {stretch:.2f}; the limit is "
             f"{max_edge_stretch:.2f}."
         )
+        reasons += [f"{mesh['name']}: {describe_summary(mesh['edge_changes'])}"
+                    for mesh in conversion["meshes"]
+                    if mesh.get("edge_changes", {}).get("over_limit_count")]
     checks_passed = in_target and not lost and not distorted
     if checks_passed and not accept_converted:
         reasons.append(

@@ -116,7 +116,8 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
                    body_x: float = 0.0, morph: bool = False, band: bool = False,
-                   centimetres: bool = False) -> None:
+                   centimetres: bool = False, textured: bool = False,
+                   texture_dir: Path | None = None) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -175,6 +176,26 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     material = bpy.data.materials.new("Skin")
     material.use_nodes = True
     body.data.materials.append(material)
+    if textured:  # a packed image FBX can connect, and a generated one behind a node it cannot
+        tree = material.node_tree
+        for image_name, color, socket in (("Skin Color", (0.8, 0.5, 0.4, 1.0), "Base Color"),
+                                          ("SkinGloss", (0.3, 0.3, 0.3, 1.0), "Roughness")):
+            image = bpy.data.images.new(image_name, width=4, height=4)
+            image.generated_color = color
+            if socket == "Base Color":  # stored in the .blend, as an imported FBX texture is
+                image.filepath_raw = str(texture_dir / "skin_color.png")
+                image.file_format = "PNG"
+                image.save()
+                image.pack()
+                image.filepath_raw = "//missing/skin_color.png"
+            texture = tree.nodes.new("ShaderNodeTexImage")
+            texture.image = image
+            source = texture.outputs["Color"]
+            if socket == "Roughness":
+                invert = tree.nodes.new("ShaderNodeInvert")
+                tree.links.new(source, invert.inputs["Color"])
+                source = invert.outputs["Color"]
+            tree.links.new(source, principled(material).inputs[socket])
     vertex_indices = [vertex.index for vertex in body.data.vertices]
     for name in names:
         body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(names), "REPLACE")
@@ -280,6 +301,8 @@ def main() -> None:
     bpy.ops.export_scene.gltf(filepath=str(out_dir / "humanoid_a.glb"), export_format="GLB")
     build_humanoid(left_arm=45.0, sleeve=True, morph=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / "humanoid_a_morph.blend"))
+    build_humanoid(left_arm=45.0, textured=True, texture_dir=out_dir)
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / "humanoid_a_tex.blend"))
 
 
 if __name__ == "__main__":

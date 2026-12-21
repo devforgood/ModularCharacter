@@ -24,7 +24,8 @@
       "type": "string",
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "assembly_id": {
@@ -232,6 +233,62 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "textures": {
+      "description": "Since 1.2. Image files written to textures/ for the materials of the exported meshes, with the bytes the assembled file held. The FBX files refer to them by relative path; a link an FBX file did not carry is listed in warnings.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "sha256",
+          "image",
+          "used_by"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^textures/[^/\\\\]+$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "image": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "material",
+                "inputs"
+              ],
+              "properties": {
+                "material": {
+                  "type": "string"
+                },
+                "inputs": {
+                  "description": "Principled BSDF inputs the image reached in the assembled file.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "customization": {

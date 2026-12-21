@@ -116,5 +116,21 @@ def shape_key_details(obj) -> list[dict]:
     return details
 
 
+def edge_bone_labels(obj) -> list[str | None]:
+    """For each edge, the vertex group its first vertex is weighted to most."""
+    names = {group.index: group.name for group in obj.vertex_groups}
+    dominant = []
+    for vertex in obj.data.vertices:
+        strongest = max(vertex.groups, key=lambda g: g.weight, default=None)
+        dominant.append(names.get(strongest.group) if strongest else None)
+    return [dominant[edge.vertices[0]] for edge in obj.data.edges]
+
+
+def triangles_of(obj) -> list[tuple[int, int, int]]:
+    """Vertex indices of the mesh's faces, triangulated."""
+    obj.data.calc_loop_triangles()
+    return [tuple(triangle.vertices) for triangle in obj.data.loop_triangles]
+
+
 def world_matrix(obj) -> list[list[float]]:
     return [rounded(row) for row in obj.matrix_world]

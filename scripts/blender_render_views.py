@@ -1,0 +1,140 @@
+"""Blender background-mode renders of a character file from the front, side and back.
+
+Normally started by `python tools/render_views.py`; see docs/VALIDATION.md.
+
+Each file is imported into an empty scene and drawn with the Workbench engine
+and an orthographic camera fitted to its meshes, textures on and unlit. The pictures are for a person to compare stages by eye; nothing reads
+them back. Rendering needs a display driver, which a headless server may lack.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import bpy
+import numpy
+from mathutils import Vector
+
+# Blender's bundled Python does not have this repository installed.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    import_asset,
+    reset_to_empty_scene,
+)
+
+# name -> direction the camera looks from, for a character facing -Y with Z up
+VIEWS = (("front", Vector((0.0, -1.0, 0.0))), ("side", Vector((1.0, 0.0, 0.0))),
+         ("back", Vector((0.0, 1.0, 0.0))))
+
+
+def arguments():
+    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--job", type=Path, required=True)
+    parser.add_argument("--result", type=Path, required=True)
+    args, unknown = parser.parse_known_args(raw)
+    if unknown:
+        raise SystemExit("Unknown arguments: " + " ".join(unknown))
+    return args
+
+
+def bounds_of(meshes) -> tuple[Vector, Vector]:
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    points = []
+    for obj in meshes:
+        evaluated = obj.evaluated_get(depsgraph)
+        points += [evaluated.matrix_world @ vertex.co for vertex in evaluated.data.vertices]
+    low = Vector(min(point[axis] for point in points) for axis in range(3))
+    high = Vector(max(point[axis] for point in points) for axis in range(3))
+    return low, high
+
+
+def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int) -> dict:
+    if source.suffix.lower() == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=str(source))
+    else:
+        reset_to_empty_scene()
+        import_asset(source)
+    scene = bpy.context.scene
+    meshes = [obj for obj in scene.objects if obj.type == "MESH" and obj.data.polygons]
+    if not meshes:
+        raise RuntimeError(f"{source.name} has no meshes to draw.")
+    for obj in scene.objects:  # bones and helpers would hide the surface
+        obj.hide_render = obj not in meshes
+    low, high = bounds_of(meshes)
+    center, size = (low + high) / 2, high - low
+    distance = max(size) * 4 + 1.0
+
+    camera_data = bpy.data.cameras.new("ReviewCamera")
+    camera_data.type = "ORTHO"
+    camera_data.clip_end = distance * 4
+    camera = bpy.data.objects.new("ReviewCamera", camera_data)
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "FLAT"  # the texture as stored, no lighting to read into
+    scene.display.shading.color_type = "TEXTURE"
+    scene.render.film_transparent = False
+    scene.render.dither_intensity = 0.0  # keep the background one exact colour
+    scene.world = scene.world or bpy.data.worlds.new("ReviewWorld")
+    scene.world.use_nodes = False
+    scene.world.color = (0.35, 0.35, 0.35)
+    scene.view_settings.view_transform = "Standard"
+    scene.render.resolution_x, scene.render.resolution_y = width, height
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+
+    # One scale for all three views, so that they can be compared. ortho_scale spans
+    # the longer side of the picture; fit the widest extent and the height with a margin.
+    across = max(size.x, size.y)
+    camera_data.ortho_scale = 1.08 * (max(across, size.z * width / height) if width >= height
+                                      else max(size.z, across * height / width))
+    files, tiles = {}, []
+    for name, direction in VIEWS:
+        camera.location = center + direction * distance
+        camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+        path = out_dir / f"{stem}_{name}.png"
+        scene.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+        if not path.is_file():
+            raise RuntimeError(f"Blender did not write {path.name}.")
+        files[name] = path.name
+        image = bpy.data.images.load(str(path))
+        pixels = numpy.empty(width * height * 4, dtype=numpy.float32)
+        image.pixels.foreach_get(pixels)
+        tiles.append(pixels.reshape(height, width, 4))
+        bpy.data.images.remove(image)
+
+    sheet = bpy.data.images.new("Sheet", width=width * len(tiles), height=height, alpha=True)
+    sheet.pixels.foreach_set(numpy.concatenate(tiles, axis=1).ravel())
+    sheet.filepath_raw = str(out_dir / f"{stem}.png")
+    sheet.file_format = "PNG"
+    sheet.save()
+    covered = [float((tile[:, :, :3] != tile[0, 0, :3]).any(axis=2).mean()) for tile in tiles]
+    return {
+        "source": str(source), "sheet": f"{stem}.png", "views": files,
+        "meshes": sorted(obj.name for obj in meshes),
+        "bounds": {"min": [round(v, 6) for v in low], "max": [round(v, 6) for v in high]},
+        # Share of each picture that is not background: 0 means nothing was drawn.
+        "coverage": {name: round(value, 4)
+                     for (name, _), value in zip(VIEWS, covered, strict=True)},
+    }
+
+
+def main():
+    args = arguments()
+    job = json.loads(args.job.read_text(encoding="utf-8"))
+    out_dir = Path(job["output_dir"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rendered = [render_file(Path(entry["file"]), entry["stem"], out_dir,
+                            job["width"], job["height"]) for entry in job["files"]]
+    result = {"blender": {"version": bpy.app.version_string}, "files": rendered}
+    args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"Rendered {len(rendered)} files from {len(VIEWS)} directions.")
+
+
+if __name__ == "__main__":
+    main()
