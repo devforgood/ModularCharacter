@@ -29,9 +29,13 @@ Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessor
 Blender + Python for inspection and mesh processing; optional local AI adapters; JSON Schema contracts; Unreal Engine 5.9 for final import/runtime modular-character behavior. No AI model is mandatory until license, hardware, and measured quality are verified.
 
 ## Repository status
-Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures. It has not yet been validated on a real production character. Classification, segmentation, extraction, pose normalization, skeleton profiling, compatibility, assembly, and Unreal integration remain planned.
+Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures.
 
-See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
+Phase 2 deterministic extraction is implemented: `python -m modularcharacter extract` writes each mesh object, or each material region of a mesh, as a separate part file with a schema-validated part record, topology and weight diagnostics, and a job manifest. Extracted parts are marked `compatibility.class: unknown` and are not eligible for assembly until skeleton profiling exists.
+
+Neither phase has been validated on a real production character. Classification, segmentation of joined meshes, pose normalization, skeleton profiling, compatibility, assembly, and Unreal integration remain planned.
+
+See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
 
 ## Development
 ```powershell
@@ -39,7 +43,11 @@ python -m pip install -e ".[dev]"
 ruff check .
 pytest
 ```
-For Blender inspection, see [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md).
+To run the pipeline on an asset (needs Blender 4.5 LTS; set `BLENDER_BIN` or put `blender` on `PATH`):
+```powershell
+python -m modularcharacter extract "D:\Assets\character.fbx" --mode materials
+```
+Output goes to `data/output/asset-<id>/`. See [Extraction](docs/EXTRACTION.md) for options and [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md) for the report.
 
 ## License
 The repository license must be selected before public distribution of implementation code or acceptance of external contributions. Third-party assets, models, weights, and datasets retain their own licenses.

@@ -1,0 +1,349 @@
+"""End-to-end tests of `modularcharacter extract` against a real Blender."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from conftest import ALL_FORMATS
+from jsonschema import Draft202012Validator
+
+from modularcharacter.adapters.blender.runner import run_blender_script, script_path
+from modularcharacter.cli import main
+
+pytestmark = pytest.mark.blender
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+RIGGED_FORMATS = ["fbx", "glb", "blend"]
+# glTF stores triangles, so a quad counts twice there.
+QUADS_PER_FACE = {"fbx": 1, "obj": 1, "blend": 1, "glb": 2}
+
+
+def schema_errors(schema_name: str, document: dict) -> list[str]:
+    schema = json.loads((SCHEMAS / schema_name).read_text(encoding="utf-8"))
+    return [error.message for error in Draft202012Validator(schema).iter_errors(document)]
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class Workspace:
+    def __init__(self, root: Path) -> None:
+        workspaces = [path for path in root.iterdir() if path.is_dir()]
+        assert len(workspaces) == 1, workspaces
+        self.path = workspaces[0]
+        self.manifest = read(self.path / "manifest.json")
+        self.character = read(self.path / "character.json")
+        self.inspection = read(self.path / "inspection.json")
+        self.parts = [read(self.path / entry["record"]) for entry in self.character["parts"]]
+
+    def part(self, object_name: str, material_name: str | None = None) -> dict:
+        found = [
+            part for part in self.parts
+            if part["extraction"]["object_name"] == object_name
+            and material_name in (None, part["extraction"]["material_name"])
+        ]
+        assert len(found) == 1, [part["extraction"] for part in self.parts]
+        return found[0]
+
+
+def extract(blender: str, source: Path, root: Path, *extra: str) -> Workspace:
+    code = main(["extract", str(source), "--output-root", str(root), "--blender", blender, *extra])
+    assert code == 0
+    return Workspace(root)
+
+
+@pytest.fixture(scope="session")
+def by_material(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    root = tmp_path_factory.mktemp("by_material")
+    return {
+        extension: extract(
+            blender, assets / f"fixture.{extension}", root / extension, "--mode", "materials"
+        )
+        for extension in ALL_FORMATS
+    }
+
+
+@pytest.fixture(scope="session")
+def by_object(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) -> Workspace:
+    return extract(blender, assets / "fixture.fbx", tmp_path_factory.mktemp("by_object"))
+
+
+def reinspect(blender: str, part_file: Path, tmp_path: Path) -> dict:
+    """Import an extracted part file again and inspect what is really in it."""
+    output = tmp_path / (part_file.stem + ".json")
+    run_blender_script(
+        Path(blender), script_path("blender_inspect.py"),
+        ["--input", str(part_file), "--output", str(output)],
+    )
+    return read(output)
+
+
+def test_each_object_becomes_one_part(by_object: Workspace) -> None:
+    assert sorted(p["extraction"]["object_name"] for p in by_object.parts) == [
+        "Body", "Prop", "Suit",
+    ]
+    assert {p["extraction"]["method"] for p in by_object.parts} == {"object"}
+    suit = by_object.part("Suit")
+    assert suit["attributes"]["material_refs"] == ["Jacket", "Trim"]
+    assert suit["segmentation"]["mask_domain"] == "object"
+    assert suit["geometry"]["is_manifold"] is True
+    assert suit["warnings"] == []
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_multi_material_object_is_split(by_material: dict, extension: str) -> None:
+    workspace = by_material[extension]
+    assert len(workspace.parts) == 4
+    assert workspace.part("Body")["extraction"]["method"] == "object"
+    assert workspace.part("Prop")["extraction"]["method"] == "object"
+
+    per_face = QUADS_PER_FACE[extension]
+    jacket = workspace.part("Suit", "Jacket")
+    trim = workspace.part("Suit", "Trim")
+    assert jacket["extraction"]["method"] == trim["extraction"]["method"] == "material"
+    assert jacket["geometry"]["polygon_count"] == 4 * per_face
+    assert trim["geometry"]["polygon_count"] == 2 * per_face
+    assert jacket["attributes"]["material_refs"] == ["Jacket"]
+    assert trim["attributes"]["material_refs"] == ["Trim"]
+    assert trim["segmentation"]["mask_domain"] == "face"
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_no_polygons_are_lost(by_material: dict, extension: str) -> None:
+    workspace = by_material[extension]
+    stage = workspace.manifest["stages"]["extraction"]
+    source_polygons = sum(
+        obj["mesh"]["polygon_count"] for obj in workspace.inspection["objects"] if "mesh" in obj
+    )
+    assert stage["source_polygon_count"] == source_polygons
+    assert stage["part_polygon_count"] == source_polygons
+    assert sum(p["geometry"]["polygon_count"] for p in workspace.parts) == source_polygons
+    assert stage["skipped"] == []
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_cut_edges_are_reported(by_material: dict, extension: str) -> None:
+    """The Trim region's outline is six edges; both sides of the cut report them."""
+    workspace = by_material[extension]
+    for material in ("Jacket", "Trim"):
+        part = workspace.part("Suit", material)
+        geometry = part["geometry"]
+        assert geometry["cut_boundary_edge_count"] == 6
+        assert geometry["boundary_edge_count"] == 6
+        assert geometry["connected_component_count_welded"] == 1
+        assert geometry["is_manifold"] is False
+        assert part["warnings"] == [
+            "Splitting by material opened 6 boundary edges; the part is not closed there."
+        ]
+    body = workspace.part("Body")
+    assert body["geometry"]["cut_boundary_edge_count"] == 0
+    assert body["geometry"]["is_manifold"] is True
+    assert workspace.part("Prop")["warnings"] == [
+        "Part has 4 open boundary edges from the source mesh."
+    ]
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_placement_is_recorded(by_material: dict, extension: str) -> None:
+    prop = by_material[extension].part("Prop")
+    assert prop["geometry"]["bounds_world"]["min"] == pytest.approx([1.5, -0.5, 0.0], abs=1e-5)
+    assert prop["geometry"]["bounds_world"]["max"] == pytest.approx([2.5, 0.5, 0.0], abs=1e-5)
+    transform = prop["transform"]
+    assert transform["coordinate_system"] == "blender_z_up_neg_y_forward"
+    assert transform["unit_scale"] == 1.0
+    assert transform["scale"] == pytest.approx([1.0, 1.0, 1.0], abs=1e-5)
+    if extension != "obj":  # OBJ has no object transforms; the importer bakes them
+        assert transform["origin"] == pytest.approx([2.0, 0.0, 0.0], abs=1e-5)
+        assert prop["geometry"]["bounds_local"]["min"] == pytest.approx([-0.5, -0.5, 0.0], abs=1e-5)
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_records_match_their_schemas(by_material: dict, extension: str) -> None:
+    workspace = by_material[extension]
+    assert schema_errors("manifest.schema.json", workspace.manifest) == []
+    assert schema_errors("character.schema.json", workspace.character) == []
+    assert schema_errors("inspection-report.schema.json", workspace.inspection) == []
+    for part in workspace.parts:
+        assert schema_errors("part.schema.json", part) == []
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_provenance_is_recorded(by_material: dict, assets: Path, extension: str) -> None:
+    workspace = by_material[extension]
+    source_hash = sha256(assets / f"fixture.{extension}")
+    assert workspace.manifest["source"]["sha256"] == source_hash
+    assert workspace.path.name == workspace.manifest["asset_id"] == "asset-" + source_hash[:16]
+    assert workspace.manifest["stages"]["extraction"]["mode"] == "materials"
+    assert workspace.manifest["config"]["extraction"]["mode"] == "materials"
+    assert workspace.manifest["config"]["blender"]["executable"] is None
+
+    assert [entry["part_id"] for entry in workspace.character["parts"]] == [
+        part["part_id"] for part in workspace.parts
+    ]
+    for part in workspace.parts:
+        assert part["source_asset_id"] == workspace.manifest["asset_id"]
+        assert part["source_file_sha256"] == source_hash
+        assert part["category"] == "unknown"
+        assert part["segmentation"]["review_required"] is True
+        assert part["compatibility"]["class"] == "unknown"
+        assert part["compatibility"]["accepted_for_same_skeleton_mvp"] is False
+        assert part["export"]["status"] == "not_exported"
+        part_file = workspace.path / part["file"]["path"]
+        assert part["file"]["sha256"] == sha256(part_file)
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_manifest_hashes_every_file(by_material: dict, extension: str) -> None:
+    workspace = by_material[extension]
+    on_disk = {
+        path.relative_to(workspace.path).as_posix(): sha256(path)
+        for path in workspace.path.rglob("*")
+        if path.is_file() and path.name != "manifest.json"
+    }
+    assert workspace.manifest["files"] == on_disk
+    assert len(on_disk) == 2 + 2 * len(workspace.parts)
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_texture_reference_follows_the_part(by_material: dict, extension: str) -> None:
+    attributes = by_material[extension].part("Prop")["attributes"]
+    assert attributes["material_refs"] == ["Cloth"]
+    assert len(attributes["texture_refs"]) == 1
+    assert attributes["materials"][0]["textures"][0]["used_for"] == ["Base Color"]
+    assert attributes["materials"][0]["textures"][0]["image"] == attributes["texture_refs"][0]
+
+
+@pytest.mark.parametrize("extension", RIGGED_FORMATS)
+def test_rig_data_stays_on_the_part(by_material: dict, extension: str) -> None:
+    body = by_material[extension].part("Body")
+    assert body["rig"]["status"] == "skinned"
+    assert body["rig"]["weight_status"] == "valid"
+    assert body["rig"]["armature_id"]
+    assert {"Root", "Tip"} <= set(body["attributes"]["vertex_groups"])
+    assert body["attributes"]["shape_keys"] == ["Basis", "Smile"]
+    assert body["compatibility"]["reasons"] == [
+        "Skeleton profile and fingerprints have not been computed."
+    ]
+    prop = by_material[extension].part("Prop")
+    assert prop["rig"]["status"] == "unrigged"
+    assert prop["rig"]["weight_status"] == "missing"
+    assert prop["compatibility"]["reasons"] == ["Part is not rigged."]
+
+
+@pytest.mark.parametrize("extension", ["fbx", "glb"])
+def test_part_files_contain_what_the_records_say(
+    blender: str, by_material: dict, tmp_path: Path, extension: str
+) -> None:
+    """Import each extracted GLB again: geometry, UVs, materials, rig and placement survive."""
+    workspace = by_material[extension]
+    # Every part was written as GLB, where each quad is two triangles.
+    expected_polygons = {"Body": 12, "Prop": 2, "Jacket": 8, "Trim": 4}
+    for part in workspace.parts:
+        report = reinspect(blender, workspace.path / part["file"]["path"], tmp_path)
+        meshes = [obj for obj in report["objects"] if obj["type"] == "MESH"]
+        assert len(meshes) == 1
+        mesh = meshes[0]
+        key = part["extraction"]["material_name"] or part["extraction"]["object_name"]
+
+        assert mesh["mesh"]["polygon_count"] == expected_polygons[key]
+        assert mesh["mesh"]["uv_layers"]
+        assert [m["name"] for m in mesh["materials"]] == part["attributes"]["material_refs"]
+        assert mesh["mesh"]["welded"]["boundary_edge_count"] == (
+            part["geometry"]["boundary_edge_count"]
+        )
+        bounds = part["geometry"]["bounds_world"]
+        assert mesh["bounds_world"]["min"] == pytest.approx(bounds["min"], abs=1e-4)
+        assert mesh["bounds_world"]["max"] == pytest.approx(bounds["max"], abs=1e-4)
+
+        if key == "Body":
+            assert report["scene"]["armature_count"] == 1
+            assert {"Root", "Tip"} <= set(mesh["mesh"]["vertex_groups"])
+            assert mesh["mesh"]["shape_keys"] == ["Basis", "Smile"]
+            assert mesh["mesh"]["armature_modifiers"]
+        else:
+            assert report["scene"]["armature_count"] == 0
+        if key == "Prop":
+            assert len(report["images"]) == 1 and report["images"][0]["size"] == [4, 4]
+        assert report["actions"] == []  # animation is not carried into parts
+
+
+def test_source_file_is_not_modified(blender: str, assets: Path, tmp_path: Path) -> None:
+    source = assets / "fixture.blend"
+    before = sha256(source)
+    extract(blender, source, tmp_path, "--mode", "materials")
+    assert sha256(source) == before
+
+
+def test_rerun_replaces_parts_and_keeps_ids_stable(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    source = assets / "fixture.fbx"
+    first = extract(blender, source, tmp_path, "--mode", "materials")
+    again = extract(blender, source, tmp_path, "--mode", "materials")
+    assert [p["part_id"] for p in again.parts] == [p["part_id"] for p in first.parts]
+
+    by_object = extract(blender, source, tmp_path)
+    assert len(by_object.parts) == 3
+    remaining = sorted(path.name for path in (by_object.path / "parts").iterdir())
+    assert len(remaining) == 6, remaining  # the material parts of the earlier runs are gone
+    assert set(by_object.manifest["files"]) == {
+        "character.json", "inspection.json", *(f"parts/{name}" for name in remaining),
+    }
+
+
+def test_configuration_file_drives_the_run(blender: str, assets: Path, tmp_path: Path) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(
+        "extraction:\n"
+        "  mode: materials\n"
+        "  export_format: fbx\n"
+        "  category_rules:\n"
+        "    - {match: body, category: body, applies_to: object}\n"
+        "    - {match: 'jack*', category: clothing, subcategory: jacket,\n"
+        "       applies_to: material}\n",
+        encoding="utf-8",
+    )
+    workspace = extract(
+        blender, assets / "fixture.glb", tmp_path / "out", "--config", str(config)
+    )
+    assert workspace.part("Body")["category"] == "body"
+    assert workspace.part("Body")["category_source"] == {"method": "rule", "rule": "body"}
+    assert workspace.part("Body")["segmentation"]["review_required"] is False
+    assert workspace.part("Suit", "Jacket")["category"] == "clothing"
+    assert workspace.part("Suit", "Jacket")["subcategory"] == "jacket"
+    assert workspace.part("Suit", "Trim")["category"] == "unknown"
+    categories = {entry["part_id"]: entry["category"] for entry in workspace.character["parts"]}
+    assert categories[workspace.part("Body")["part_id"]] == "body"
+    for part in workspace.parts:
+        assert part["file"]["format"] == "fbx"
+        assert (workspace.path / part["file"]["path"]).suffix == ".fbx"
+        assert schema_errors("part.schema.json", part) == []
+
+
+def test_blend_export_format(blender: str, assets: Path, tmp_path: Path) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction: {export_format: blend}\n", encoding="utf-8")
+    workspace = extract(blender, assets / "fixture.fbx", tmp_path / "out", "--config", str(config))
+    for part in workspace.parts:
+        part_file = workspace.path / part["file"]["path"]
+        assert part_file.suffix == ".blend" and part_file.stat().st_size > 0
+
+
+def test_inspect_command_writes_report_and_character(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    code = main(["inspect", str(assets / "fixture.obj"), "--output-root", str(tmp_path),
+                 "--blender", blender])
+    assert code == 0
+    workspace = Workspace(tmp_path)
+    assert workspace.inspection["scene"]["mesh_count"] == 3
+    assert workspace.character["parts"] == []
+    assert set(workspace.manifest["stages"]) == {"inspection"}
+    assert schema_errors("manifest.schema.json", workspace.manifest) == []

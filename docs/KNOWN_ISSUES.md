@@ -18,19 +18,16 @@ Current tests use generated geometry and a two-bone armature. Real exports may c
 ### KI-7 — Only Blender 4.5.18 LTS is tested
 Other Blender 4.x releases and Blender 5.x are untested. Select a supported range and add a CI matrix.
 
-### KI-8 — Declared runtime dependencies are not used
-Review `pydantic` and `PyYAML`; remove until configuration/model code uses them or introduce them with Phase 2.
-
 ## Schema/design status
 
 ### KI-9 — Part taxonomy inconsistency (resolved by design)
 Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Labels such as face, armor, footwear, and gloves belong in `subcategory`. Existing records using the former flat enum may need migration.
 
 ### KI-10 — Part metadata contract expanded; runtime population pending
-The part schema now defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Extraction stages must populate these fields; optional fields are not proof that runtime data exists.
+The part schema defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Baseline extraction populates geometry, transform, attributes, rig status and weight coverage. It leaves `rig.skeleton_profile_id`, both fingerprints, and `pose` null, and writes `compatibility.class: unknown`, because skeleton profiling and pose classification are not implemented (KI-15, KI-18).
 
-### KI-11 — Data directories are planned
-Create config/data/model directories when their first implementation uses them. Keep local assets and weights ignored by git.
+### KI-11 — Data directories are created on demand
+`config/` holds the example configuration. `data/output/` is created by the first pipeline run; `models/` does not exist until a model is adopted. Local assets and weights stay ignored by git. `.gitignore` also ignores image files everywhere, so documentation images will need an exception.
 
 ### KI-12 — No LICENSE file
 The public repository has no selected license. Decide before accepting external contributions or redistributing fixtures.
@@ -48,3 +45,12 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 
 ### KI-18 — Pose normalization is a design contract only
 Rigged and unrigged A-pose normalization are planned, not implemented. No pose classifier, landmark estimator, mesh deformer, auto-rig/weight-generation adapter, pose validator, or manual-review UI is currently available. Validate the rigged and unrigged routes on licensed real character assets before claiming production support.
+
+## Extraction limitations
+
+### KI-19 — Baseline extraction only separates what the asset already separates
+- A single-material mesh containing several things (a body with painted-on clothes, a head joined to a torso) stays one part until Phase 3 segmentation.
+- Boundary edges opened by a material split are counted (`geometry.cut_boundary_edge_count`) but not closed.
+- Categories come only from user-written name rules; unmatched parts are `unknown` and flagged for review.
+- FBX and BLEND part files refer to the source's texture files by path; the files are not copied into the job workspace. GLB parts embed their textures.
+- `rig.weight_status: valid` means every vertex has a non-zero weight on a bone of its armature. It does not mean the weights are normalized or deform well.

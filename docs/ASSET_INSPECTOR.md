@@ -9,6 +9,8 @@
 
 ## Inspect FBX, OBJ, GLB or glTF
 
+`python -m modularcharacter inspect FILE` runs the inspector for you and files the report in a job workspace; see [Extraction](EXTRACTION.md). The rest of this page describes running the script directly, which needs nothing but Blender.
+
 Run from the repository root in PowerShell:
 
 ```powershell

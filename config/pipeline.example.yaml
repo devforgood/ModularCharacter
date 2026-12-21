@@ -1,0 +1,43 @@
+# ModularCharacter pipeline configuration.
+#
+# Copy this file, change what you need, and pass it with --config.
+# Every setting is optional; the values below are the defaults, except
+# category_rules, which is empty by default. Unknown settings are rejected.
+
+# Job workspaces are created here, one directory per source asset.
+output_root: data/output
+
+blender:
+  # Blender executable. When null: the BLENDER_BIN environment variable, then PATH.
+  executable: null
+  # Give up on a single Blender run after this many seconds.
+  timeout_seconds: 1800
+
+inspection:
+  # Vertices closer than this (scene units) count as one for welded topology.
+  weld_tolerance: 1.0e-5
+  # Record absolute paths of the source, its textures and Blender. Off because
+  # reports and manifests are meant to be shared.
+  include_absolute_paths: false
+
+extraction:
+  # objects:   every mesh object becomes one part.
+  # materials: a mesh object using several materials becomes one part per material.
+  mode: objects
+  # File format of the extracted parts: glb, fbx or blend.
+  export_format: glb
+  # Warn when a part has islands with fewer polygons than this.
+  tiny_island_polygons: 4
+  # Assign categories by name. The first matching rule wins; parts without a
+  # match get the category "unknown" and are flagged for review.
+  #   match:      case-insensitive glob
+  #   category:    head, hair, body, clothing, accessory, unknown
+  #   subcategory: optional refinement, e.g. face, armor, footwear, gloves
+  #   applies_to:  object, material or any (default)
+  category_rules:
+    - match: "*hair*"
+      category: hair
+    - match: "*boot*"
+      category: clothing
+      subcategory: footwear
+      applies_to: material

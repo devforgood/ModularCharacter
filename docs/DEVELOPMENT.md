@@ -23,7 +23,7 @@ python -m pip install -e ".[dev]"
 Run the same checks as CI before pushing:
 
 ```powershell
-python -m py_compile scripts/blender_inspect.py
+python -m py_compile scripts/blender_inspect.py scripts/blender_extract.py
 ruff check .
 pytest
 ```
@@ -32,7 +32,10 @@ CI (`.github/workflows/python-ci.yml`) runs these steps in the `quality` job on 
 
 ## Blender tests
 
-`tests/test_blender_inspector.py` generates a small rigged asset inside Blender (`tests/blender/make_fixture.py`), exports it as FBX, GLB, OBJ and `.blend`, runs the inspector on each, and checks the reports, including against `schemas/inspection-report.schema.json`. The asset has a skinned cube with a shape key, a rotated textured plane, a two-bone armature and an action, so each reported field has something to find.
+The Blender tests generate a small rigged asset inside Blender (`tests/blender/make_fixture.py`) and export it as FBX, GLB, OBJ and `.blend`. The asset has a skinned cube with a shape key, a rotated textured plane, a two-material cube, a two-bone armature and an action, so each reported field has something to find.
+
+- `tests/test_blender_inspector.py` runs the inspector on each format and checks the reports.
+- `tests/test_blender_extraction.py` runs `modularcharacter extract` on each format, checks the records against the schemas, and imports the extracted part files again to confirm they contain what the records say.
 
 These tests are skipped when Blender is not found. To run them, put `blender` on `PATH` or point `BLENDER_BIN` at the executable:
 
@@ -43,7 +46,7 @@ pytest -m blender
 
 Set `REQUIRE_BLENDER=1` to fail instead of skip when Blender is missing. The `blender` CI job does this with a pinned, checksum-verified Blender download.
 
-Always run them after changing `scripts/blender_inspect.py`. Pass `--python-exit-code 1` whenever you invoke a Blender script from automation; otherwise Blender exits with code 0 even when the script raised.
+Always run them after changing anything under `scripts/` or `src/modularcharacter/adapters/blender/`. Pass `--python-exit-code 1` whenever you invoke a Blender script from automation; otherwise Blender exits with code 0 even when the script raised.
 
 ## Two Python runtimes
 
@@ -52,9 +55,10 @@ The repository has code for two different interpreters:
 | Location | Runs in | May import |
 |---|---|---|
 | `src/modularcharacter/` | Your virtual environment | Declared dependencies only; never `bpy` |
+| `src/modularcharacter/core/`, `adapters/blender/scene.py` | Both: also imported by the Blender scripts | The standard library only (`scene.py` also `bpy`) |
 | `scripts/blender_*.py` | Blender's bundled Python | `bpy`, `mathutils`, and the standard library only |
 
-Blender's Python does not see the virtual environment, so Blender scripts cannot rely on `pydantic`, `PyYAML`, or the installed `modularcharacter` package. `scripts/blender_inspect.py` adds `src/` to `sys.path` and imports `modularcharacter.core.inspection` from there, which is why that package must stay standard-library only.
+Blender's Python does not see the virtual environment, so Blender scripts cannot rely on `pydantic`, `PyYAML`, or the installed `modularcharacter` package. The scripts add `src/` to `sys.path` and import `modularcharacter.core` and `modularcharacter.adapters.blender.scene` from there, which is why those must stay standard-library only. Configuration (`modularcharacter.config`) uses `pydantic` and `PyYAML`, so it is loaded outside Blender and its values are passed to the scripts as command-line arguments.
 
 Keep logic that does not need `bpy` in `src/` so it can be unit-tested without Blender. The Blender script should only read data out of `bpy` and hand plain lists and dictionaries to it.
 
@@ -73,6 +77,7 @@ Do not commit an asset, texture, or model weight unless its license clearly allo
 When behavior changes, update in the same change:
 
 - [Asset Inspector Quickstart](ASSET_INSPECTOR.md) if the command line or report contents changed.
+- [Extraction](EXTRACTION.md) and `config/pipeline.example.yaml` if the pipeline command, the workspace layout, part records or settings changed.
 - `schemas/inspection-report.schema.json` and `REPORT_SCHEMA_VERSION` in the script if the report layout changed.
 - [Roadmap](ROADMAP.md) checkboxes, using `[~]` with a note for partial work.
 - [Known Issues](KNOWN_ISSUES.md): remove fixed entries, add newly found ones.

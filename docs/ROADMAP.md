@@ -20,22 +20,25 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [ ] Expand Blender version matrix after selecting supported versions (KI-7).
 
 ## Phase 2 — Contracts and deterministic extraction
-- [ ] Finalize character, part, skeleton-profile, pose-profile, and assembly-plan schemas.
-- [ ] Canonicalize part taxonomy and subcategories.
-- [ ] Implement object-level extraction for already-separated meshes.
-- [ ] Implement material-assignment extraction for joined objects.
-- [ ] Preserve UV/material/transform/shape-key/weight/provenance data.
-- [ ] Add topology and attribute-preservation fixtures.
+- [~] Finalize character, part, skeleton-profile, pose-profile, and assembly-plan schemas. Extraction writes part records that validate against `part.schema.json`; a job manifest schema was added. Skeleton-profile, pose-profile and assembly-plan remain contracts without code.
+- [x] Canonicalize part taxonomy and subcategories. Code and configuration accept the six canonical categories only.
+- [x] Implement object-level extraction for already-separated meshes (`python -m modularcharacter extract`).
+- [x] Implement material-assignment extraction for joined objects (`--mode materials`).
+- [x] Preserve UV/material/transform/shape-key/weight/provenance data; checked by importing the extracted part files again.
+- [x] Add topology and attribute-preservation fixtures (`tests/blender/make_fixture.py`, `tests/test_blender_extraction.py`).
+- [x] Add validated pipeline configuration and a job workspace with manifest (`config/pipeline.example.yaml`).
+- [ ] Run extraction on real character assets (KI-14).
+- [ ] Copy external texture files into the workspace for part formats that do not embed them (KI-19).
 
 ## Phase 3 — Classification and segmentation
-- [ ] Deterministic object/material/vertex-group classifier.
+- [~] Deterministic object/material/vertex-group classifier. Only user-written name rules exist (`extraction.category_rules`); nothing is inferred.
 - [ ] Multi-view renders and projection of 2D masks to mesh surfaces.
 - [ ] Evaluate replaceable local AI candidates on licensed character fixtures.
 - [ ] Confidence thresholds, provenance, and review artifacts.
 - [ ] Test joined body/clothing, face/hair boundaries, and layered garments.
 
 ## Phase 4 — Pose normalization
-- [ ] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown.
+- [~] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. Extraction already measures per-part weight coverage (`rig.status`, `rig.weight_status`), using the part schema's vocabulary; it does not yet verify hierarchy or emit the pose-profile classes.
 - [ ] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform.
 - [ ] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates.
 - [ ] Unrigged route: landmark/region estimation adapter with per-joint confidence and provenance.

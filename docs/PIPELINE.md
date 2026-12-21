@@ -3,7 +3,9 @@
 Policy: **Hybrid Skeleton + Same-Skeleton First + Rigged/Unrigged Pose Normalization**. Preserve source rigs by default; the first assembler accepts exact structural and bind-pose matches only.
 
 ## Stage 0 — Ingestion
-Accept FBX, OBJ, GLB/glTF, and BLEND through explicit entry points. The current inspector imports FBX/OBJ/GLB/glTF or inspects a supplied BLEND startup file. Copy inputs to an immutable job workspace and compute SHA-256 in a future ingestion service; the current inspector reads source files in place. Never overwrite source assets.
+Accept FBX, OBJ, GLB/glTF, and BLEND through explicit entry points. The current inspector imports FBX/OBJ/GLB/glTF or inspects a supplied BLEND startup file. Never overwrite source assets.
+
+Status: implemented in `modularcharacter.cli`. Each source file gets a job workspace named after an asset ID derived from its SHA-256, with a manifest of the settings used and a hash of every output ([Extraction](EXTRACTION.md#job-workspace)). The source is read in place rather than copied: an asset usually depends on texture files beside it, and copying the one file would break those references.
 
 ## Stage 1 — Inspection
 Collect hierarchy, local/world transforms, mesh statistics, raw and position-welded topology, UVs, materials/textures, armatures, vertex groups, shape keys, actions, units, and Blender's coordinate frame. Output `inspection-report.json`, distinct from a character record.
@@ -18,6 +20,8 @@ Evidence order: object/collection boundaries; material/texture clues; topology; 
 
 ## Stage 4 — Extraction
 Create derived meshes and preserve transforms, UVs, material indices, normals/smoothing, shape keys where feasible, vertex groups/weights, and source correspondence. Report open boundaries, non-manifold edges, fragments, overlaps, and lost attributes. Begin with already-separated objects and material-assigned regions before AI-generated cuts.
+
+Status: implemented for object boundaries and material assignments ([Extraction](EXTRACTION.md)). Part files keep the armature that deforms them; records report raw and welded topology, the boundary edges a material split opens, and weight coverage. Opened boundaries are reported, not repaired. Parts are written with `compatibility.class: unknown`.
 
 ## Stage 5 — Geometric Normalization
 Normalize units, axes, pivot, naming, and material paths. Keep source transforms and original coordinate metadata in provenance. Do not confuse mesh transform changes with armature rest-pose changes.

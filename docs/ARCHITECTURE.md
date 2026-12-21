@@ -19,7 +19,9 @@ Ingest -> Inspect -> Classify -> Segment -> Extract -> Normalize
 Blender/Python owns inspection, geometry processing, pose normalization, skeleton profiling, compatibility decisions, and asset export. Unreal owns engine import, material/animation setup, runtime part swapping, and performance-specific assembly. The factory must remain usable without Unreal.
 
 ## 4. Module responsibilities
-Only `core.inspection` currently has working implementation: topology diagnostics, file hashing, report-to-record conversion, and Blender inspector integration. Other modules are planned.
+Implemented: `core.inspection` (topology diagnostics, file hashing, report-to-record conversion), `core.extraction` (material split planning, part IDs, part records, diagnostics), `adapters/blender` (headless runner, scene setup), `config` (validated YAML settings), and `cli` (job workspace and manifest). Code that touches Blender data lives in `scripts/blender_inspect.py` and `scripts/blender_extract.py`. Other modules are planned.
+
+`core` and `adapters/blender/scene.py` are also imported by the Blender scripts, so they use only the standard library.
 
 ### Core
 - `inspection`: normalized reports, hashes, source asset records.

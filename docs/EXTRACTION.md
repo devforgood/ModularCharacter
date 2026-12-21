@@ -1,0 +1,117 @@
+# Baseline Extraction
+
+Baseline extraction turns a source asset into separate part files using only structure the asset already has: its mesh objects and its material assignments. It does not recognise what a mesh is, and it does not cut a mesh that has a single material. Those need the AI-assisted segmentation planned for Phase 3.
+
+## Requirements
+
+- A checkout of this repository with the package installed: `python -m pip install -e ".[dev]"`.
+- Blender 4.5 LTS (the tested version). The pipeline finds it through `blender.executable` in the configuration, then the `BLENDER_BIN` environment variable, then `PATH`.
+
+## Run
+
+From the repository root in PowerShell:
+
+```powershell
+python -m modularcharacter extract "D:\Assets\character.fbx"
+```
+
+Supported inputs: `.fbx`, `.obj`, `.glb`, `.gltf`, `.blend`. The source file is read in place and never modified.
+
+| Option | Meaning |
+|---|---|
+| `--mode objects` | Every mesh object becomes one part. This is the default. |
+| `--mode materials` | A mesh object that uses several materials becomes one part per material. Objects with one material stay whole. |
+| `--config FILE` | YAML configuration; see below. |
+| `--output-root DIR` | Where job workspaces are created. Default `data/output`, which git ignores. |
+| `--blender FILE` | Blender executable to use. |
+
+`python -m modularcharacter inspect FILE` runs only the inspection stage into the same workspace.
+
+Exit codes: `0` success, `1` Blender failed or geometry was lost, `2` bad input, configuration, or Blender not found.
+
+## Job workspace
+
+Each source file gets one directory, named after an asset ID derived from the file's SHA-256. The same file always maps to the same workspace, whatever it is called and wherever it lies.
+
+```text
+data/output/asset-<16 hex digits>/
+  manifest.json      what was run, with which settings, and a SHA-256 of every file here
+  inspection.json    inspection report (schemas/inspection-report.schema.json)
+  character.json     character record, listing the parts (schemas/character.schema.json)
+  parts/
+    part-<asset>-<8 hex digits>.glb    the part
+    part-<asset>-<8 hex digits>.json   its part record (schemas/part.schema.json)
+```
+
+Part IDs are derived from the asset ID, the extraction method, and the object and material names, so extracting the same file the same way gives the same IDs. Names are hashed into the ID rather than embedded, which keeps IDs short and safe as file names for any object name.
+
+Running `extract` again replaces the parts of the previous run in that workspace. Only files the previous run recorded in the manifest are deleted.
+
+## What a part keeps
+
+- Geometry in its source position and pose: parts are not moved, rescaled or re-posed. Geometric and pose normalization are later stages ([Pose Normalization](POSE_NORMALIZATION.md)), and `transform.pose` and `rig.pose` stay null until a pose classifier exists. Bounds and `matrix_world` in the record are in Blender's frame (Z up, -Y forward).
+- UV layers, material assignment, vertex groups and shape keys.
+- The armature that deforms it, written into the same part file, so skin weights stay usable.
+- The names of its materials and the textures wired into them.
+
+What a part does not keep:
+
+- Animation. Actions belong to the source asset and are not written into part files.
+- External texture files. A GLB part embeds its textures. FBX and `.blend` parts refer to the texture files of the source by path; the files are not copied into the workspace.
+
+## Part records
+
+Each part record states where the part came from (`source_asset_id`, `source_file_sha256`, `source_objects`, `extraction`), where its file is and its hash (`file`), where it sits (`transform`), and what it contains (`geometry`, `attributes`, `rig`).
+
+### Categories
+
+Baseline extraction does not guess. Every part gets the category `unknown` and `segmentation.review_required: true`, unless a rule in the configuration names it:
+
+```yaml
+extraction:
+  category_rules:
+    - match: "*hair*"          # case-insensitive glob
+      category: hair
+    - match: "*boot*"
+      category: clothing
+      subcategory: footwear
+      applies_to: material     # object, material or any (default)
+```
+
+The first matching rule wins, and the record's `category_source` says which rule assigned the category. Object and material names are often meaningless, so treat rules as a manual labelling aid for assets you know, not as recognition.
+
+The canonical categories are `head`, `hair`, `body`, `clothing`, `accessory` and `unknown`. Refinements such as face, armor, footwear or gloves go into the free-form `subcategory`, which a rule can set. A part can be nested under another with `parent_part_id`; baseline extraction leaves it empty.
+
+### Topology diagnostics
+
+`geometry` reports islands both as extracted (`connected_component_count_raw`) and after merging vertices that share a position (`connected_component_count_welded`); see [Asset Inspector](ASSET_INSPECTOR.md#raw-and-welded-topology). `boundary_edge_count` and `non_manifold_edge_count` are the welded counts, so vertices a format duplicated at UV seams do not read as holes; the as-extracted counts are kept as `boundary_edge_count_raw` and `non_manifold_edge_count_raw`. `is_manifold` is true when the welded part has no boundary and no non-manifold edges.
+
+Splitting by material cuts the mesh open along the border between materials. `cut_boundary_edge_count` is the number of edges that became open this way, so that damage done by the extraction can be told apart from holes the source already had. The cut is not repaired.
+
+Warnings are written for cut edges, open edges from the source, non-manifold edges, islands smaller than `tiny_island_polygons`, missing UVs, missing materials, and vertices without bone weights.
+
+### Rig and assembly eligibility
+
+`rig.status` is `skinned` when an armature deforms the part and at least one vertex is weighted to one of its bones, `rigid_attached` when the object is parented to a bone, `unrigged` otherwise, and `invalid` when an armature modifier exists but no vertex is weighted. `rig.weight_status` is `valid` when every vertex has a non-zero bone weight, `partial` when some do, `missing` when none do. This measures that weights exist, not that they deform well.
+
+The project's assembly policy accepts only parts whose skeleton fingerprints match exactly. Skeleton profiling is not implemented yet, so every extracted part has null fingerprints and `compatibility.class: unknown` with `accepted_for_same_skeleton_mvp: false`. Extraction never marks a part as eligible.
+
+### Nothing is dropped silently
+
+The manifest records the polygon count of the source meshes and of the parts. If they differ the run fails. Mesh objects that could not be extracted, such as those outside the active view layer or without polygons, are listed under `stages.extraction.skipped` with the reason.
+
+## Configuration
+
+Copy `config/pipeline.example.yaml` and pass it with `--config`. Every setting is optional and the example lists the defaults. Unknown settings and invalid values are rejected with the name of the offending setting before Blender starts.
+
+The manifest stores the settings each run used. Machine-specific paths (the Blender executable, an absolute output root) are left out unless `inspection.include_absolute_paths` is set.
+
+## Limitations
+
+- A mesh that joins several things under one material, such as a body and its clothes in a single skin, is extracted as one part.
+- Cut edges from a material split are reported, not closed or capped.
+- Parts that share an armature each carry their own copy of it.
+- `.blend` part files contain the part as library data that must be appended or linked; it is not placed in a scene.
+- Verified only on a generated test asset and Blender 4.5.18.
+
+See [Known Issues](KNOWN_ISSUES.md): KI-19 for extraction, KI-14 and KI-7 for validation coverage, KI-15 for skeleton fingerprints, KI-18 for pose normalization.

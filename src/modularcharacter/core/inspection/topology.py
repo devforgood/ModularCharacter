@@ -24,14 +24,8 @@ def polygon_edges(polygon: Polygon) -> Iterator[Edge]:
             yield (first, second) if first < second else (second, first)
 
 
-def topology_stats(polygons: Iterable[Polygon]) -> dict[str, int]:
-    """Count polygon islands, boundary edges and non-manifold edges.
-
-    Two polygons belong to the same island when they share an edge. Sharing
-    only a vertex does not connect them. A boundary edge is used by exactly one
-    polygon, a non-manifold edge by more than two.
-    """
-    polygon_list = list(polygons)
+def _islands(polygon_list: list[Polygon]) -> tuple[list[int], dict[Edge, int]]:
+    """Return each polygon's island root and how many polygons use each edge."""
     parent = list(range(len(polygon_list)))
 
     def find(index: int) -> int:
@@ -52,12 +46,31 @@ def topology_stats(polygons: Iterable[Polygon]) -> dict[str, int]:
                 root_a, root_b = find(owner), find(index)
                 if root_a != root_b:
                     parent[root_b] = root_a
+    return [find(index) for index in range(len(polygon_list))], edge_uses
 
+
+def topology_stats(polygons: Iterable[Polygon]) -> dict[str, int]:
+    """Count polygon islands, boundary edges and non-manifold edges.
+
+    Two polygons belong to the same island when they share an edge. Sharing
+    only a vertex does not connect them. A boundary edge is used by exactly one
+    polygon, a non-manifold edge by more than two.
+    """
+    roots, edge_uses = _islands(list(polygons))
     return {
-        "connected_component_count": len({find(index) for index in range(len(polygon_list))}),
+        "connected_component_count": len(set(roots)),
         "boundary_edge_count": sum(1 for uses in edge_uses.values() if uses == 1),
         "non_manifold_edge_count": sum(1 for uses in edge_uses.values() if uses > 2),
     }
+
+
+def island_polygon_counts(polygons: Iterable[Polygon]) -> list[int]:
+    """Number of polygons in each island, largest first."""
+    roots, _ = _islands(list(polygons))
+    sizes: dict[int, int] = {}
+    for root in roots:
+        sizes[root] = sizes.get(root, 0) + 1
+    return sorted(sizes.values(), reverse=True)
 
 
 def weld_by_position(

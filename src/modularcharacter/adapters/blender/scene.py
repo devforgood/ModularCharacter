@@ -1,0 +1,55 @@
+"""Scene setup shared by the Blender scripts. Importable only inside Blender."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import bpy
+
+from modularcharacter.core.formats import IMPORT_EXTENSIONS
+
+
+def reset_to_empty_scene() -> None:
+    """Discard the startup scene so its objects cannot leak into the results.
+
+    Background mode loads the user's startup file, which by default contains a
+    cube, a camera, a light and a material. Factory settings are used instead
+    of the user's home file so the result does not depend on local preferences.
+    """
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def import_asset(path: Path) -> None:
+    """Import an FBX, OBJ, GLB or glTF file into the current scene."""
+    ext = path.suffix.lower()
+    if ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=str(path), use_anim=True)
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=str(path))
+        else:
+            bpy.ops.import_scene.obj(filepath=str(path))
+    elif ext in {".glb", ".gltf"}:
+        options = {}
+        # Newer importers add an "Icosphere" helper mesh to draw bones with. It is
+        # not part of the asset, so turn it off where the option exists.
+        if "disable_bone_shape" in bpy.ops.import_scene.gltf.get_rna_type().properties:
+            options["disable_bone_shape"] = True
+        bpy.ops.import_scene.gltf(filepath=str(path), **options)
+    else:
+        raise ValueError("Unsupported input: " + ext)
+
+
+def load_source(source: Path | None) -> None:
+    """Reset and import `source`; with None, keep the scene Blender already opened."""
+    if source is None:
+        return
+    if not source.is_file():
+        raise SystemExit("Input file not found: " + str(source))
+    if source.suffix.lower() not in IMPORT_EXTENSIONS:
+        raise SystemExit("Unsupported input format: " + source.suffix)
+    reset_to_empty_scene()
+    import_asset(source)
+
+
+def rounded(values, digits: int = 6) -> list[float]:
+    return [round(float(value), digits) for value in values]

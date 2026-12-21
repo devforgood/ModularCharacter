@@ -8,12 +8,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import ALL_FORMATS, run_blender
 from jsonschema import Draft202012Validator
 
 from modularcharacter.core.inspection.record import character_record_from_report
@@ -22,23 +21,11 @@ pytestmark = pytest.mark.blender
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSPECTOR = REPO_ROOT / "scripts" / "blender_inspect.py"
-MAKE_FIXTURE = REPO_ROOT / "tests" / "blender" / "make_fixture.py"
 REPORT_SCHEMA = REPO_ROOT / "schemas" / "inspection-report.schema.json"
 CHARACTER_SCHEMA = REPO_ROOT / "schemas" / "character.schema.json"
 
 IMPORTED_FORMATS = ["fbx", "glb", "obj"]
-ALL_FORMATS = [*IMPORTED_FORMATS, "blend"]
 RIGGED_FORMATS = ["fbx", "glb", "blend"]
-
-
-def run_blender(blender: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [blender, "--background", *args],
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
 
 
 def run_inspector(
@@ -51,30 +38,6 @@ def run_inspector(
     return run_blender(
         blender, *script, "--input", str(source), "--output", str(output), *extra
     )
-
-
-@pytest.fixture(scope="session")
-def blender() -> str:
-    candidate = os.environ.get("BLENDER_BIN") or shutil.which("blender")
-    if candidate and Path(candidate).is_file():
-        return str(candidate)
-    message = "Blender not found; set BLENDER_BIN or put blender on PATH."
-    if os.environ.get("REQUIRE_BLENDER") == "1":
-        pytest.fail(message)
-    pytest.skip(message)
-
-
-@pytest.fixture(scope="session")
-def assets(blender: str, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    out_dir = tmp_path_factory.mktemp("assets")
-    result = run_blender(
-        blender, "--factory-startup", "--python-exit-code", "1",
-        "--python", str(MAKE_FIXTURE), "--", str(out_dir),
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    for extension in ALL_FORMATS:
-        assert (out_dir / f"fixture.{extension}").is_file(), result.stdout + result.stderr
-    return out_dir
 
 
 @pytest.fixture(scope="session")
@@ -110,7 +73,7 @@ def test_report_converts_to_character_record(reports: dict, extension: str) -> N
     record = character_record_from_report(reports[extension])
     assert schema_errors(CHARACTER_SCHEMA, record) == []
     assert record["source"]["format"] == extension
-    assert record["inspection"]["mesh_count"] == 2
+    assert record["inspection"]["mesh_count"] == 3
     assert record["inspection"]["up_axis"] == "Z"
 
 
@@ -121,8 +84,8 @@ def test_startup_scene_does_not_leak(reports: dict, extension: str) -> None:
     assert not [o["name"] for o in report["objects"] if o["type"] in {"CAMERA", "LIGHT"}]
     assert "Cube" not in [o["name"] for o in report["objects"]]
     mesh_names = sorted(o["name"] for o in report["objects"] if o["type"] == "MESH")
-    assert mesh_names == ["Body", "Prop"]
-    assert report["scene"]["mesh_count"] == 2
+    assert mesh_names == ["Body", "Prop", "Suit"]
+    assert report["scene"]["mesh_count"] == 3
     assert report["scene"]["object_count"] == len(report["objects"])
 
 
@@ -212,9 +175,10 @@ def test_world_matrix_places_the_rotated_plane(reports: dict, extension: str) ->
 @pytest.mark.parametrize("extension", ALL_FORMATS)
 def test_materials_are_reported(reports: dict, extension: str) -> None:
     report = reports[extension]
-    assert report["scene"]["material_count"] == 2
+    assert report["scene"]["material_count"] == 4
     assert [m["name"] for m in mesh_object(report, "Body")["materials"]] == ["Skin"]
     assert [m["name"] for m in mesh_object(report, "Prop")["materials"]] == ["Cloth"]
+    assert [m["name"] for m in mesh_object(report, "Suit")["materials"]] == ["Jacket", "Trim"]
 
 
 @pytest.mark.parametrize("extension", ALL_FORMATS)

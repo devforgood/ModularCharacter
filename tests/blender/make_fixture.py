@@ -9,6 +9,7 @@ Contents:
     Rig   armature with bones Root > Tip and an object-level action named "Walk"
     Body  closed unit cube, material "Skin", skinned to Rig, shape key "Smile"
     Prop  open unit plane rotated 90 degrees about Z, material "Cloth" with a 4x4 texture
+    Suit  closed unit cube with two materials: "Jacket" on four faces, "Trim" on two
 """
 from __future__ import annotations
 
@@ -53,6 +54,20 @@ def build_scene(out_dir: Path) -> None:
     texture.image = image
     cloth.node_tree.links.new(texture.outputs["Color"], principled(cloth).inputs["Base Color"])
     prop.data.materials.append(cloth)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-2.0, 0.0, 0.5))
+    suit = bpy.context.active_object
+    suit.name = "Suit"
+    suit.data.name = "SuitMesh"
+    for name in ("Jacket", "Trim"):
+        material = bpy.data.materials.new(name)
+        material.use_nodes = True
+        suit.data.materials.append(material)
+    # Trim covers the top face and one side face, which share an edge.
+    top = max(suit.data.polygons, key=lambda polygon: polygon.normal.z)
+    side = max(suit.data.polygons, key=lambda polygon: polygon.normal.x)
+    top.material_index = 1
+    side.material_index = 1
 
     armature = bpy.data.armatures.new("Rig")
     rig = bpy.data.objects.new("Rig", armature)

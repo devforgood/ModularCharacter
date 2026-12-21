@@ -1,0 +1,52 @@
+"""Shared fixtures for tests that need a real Blender.
+
+Point BLENDER_BIN at the executable, or put `blender` on PATH. Without Blender the
+tests that need it are skipped; set REQUIRE_BLENDER=1 to fail instead (used in CI).
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MAKE_FIXTURE = REPO_ROOT / "tests" / "blender" / "make_fixture.py"
+ALL_FORMATS = ["fbx", "glb", "obj", "blend"]
+
+
+def run_blender(blender: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [blender, "--background", *args],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+
+
+@pytest.fixture(scope="session")
+def blender() -> str:
+    candidate = os.environ.get("BLENDER_BIN") or shutil.which("blender")
+    if candidate and Path(candidate).is_file():
+        return str(candidate)
+    message = "Blender not found; set BLENDER_BIN or put blender on PATH."
+    if os.environ.get("REQUIRE_BLENDER") == "1":
+        pytest.fail(message)
+    pytest.skip(message)
+
+
+@pytest.fixture(scope="session")
+def assets(blender: str, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The generated test asset in every supported format; see make_fixture.py."""
+    out_dir = tmp_path_factory.mktemp("assets")
+    result = run_blender(
+        blender, "--factory-startup", "--python-exit-code", "1",
+        "--python", str(MAKE_FIXTURE), "--", str(out_dir),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for extension in ALL_FORMATS:
+        assert (out_dir / f"fixture.{extension}").is_file(), result.stdout + result.stderr
+    return out_dir

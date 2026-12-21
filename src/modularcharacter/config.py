@@ -1,0 +1,84 @@
+"""Pipeline configuration: a YAML file validated into typed settings."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+PartCategory = Literal["head", "hair", "body", "clothing", "accessory", "unknown"]
+
+
+class ConfigError(ValueError):
+    """The configuration file is missing, unreadable or invalid."""
+
+
+class _Section(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class BlenderConfig(_Section):
+    executable: Path | None = Field(
+        default=None, description="Blender executable; falls back to BLENDER_BIN, then PATH."
+    )
+    timeout_seconds: int = Field(default=1800, gt=0)
+
+
+class InspectionConfig(_Section):
+    weld_tolerance: float = Field(default=1e-5, ge=0)
+    include_absolute_paths: bool = False
+
+
+class CategoryRule(_Section):
+    match: str = Field(min_length=1, description="Case-insensitive glob, e.g. 'hair*'.")
+    category: PartCategory
+    subcategory: str | None = Field(
+        default=None, min_length=1, description="Refinement such as 'footwear' or 'face'."
+    )
+    applies_to: Literal["object", "material", "any"] = "any"
+
+
+class ExtractionConfig(_Section):
+    mode: Literal["objects", "materials"] = "objects"
+    export_format: Literal["glb", "fbx", "blend"] = "glb"
+    tiny_island_polygons: int = Field(default=4, ge=1)
+    category_rules: list[CategoryRule] = Field(default_factory=list)
+
+
+class PipelineConfig(_Section):
+    output_root: Path = Path("data/output")
+    blender: BlenderConfig = Field(default_factory=BlenderConfig)
+    inspection: InspectionConfig = Field(default_factory=InspectionConfig)
+    extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
+
+
+def parse_config(data: object) -> PipelineConfig:
+    """Validate already-loaded configuration data. None means all defaults."""
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ConfigError("Configuration must be a mapping of settings.")
+    try:
+        return PipelineConfig.model_validate(data)
+    except ValidationError as error:
+        problems = "; ".join(
+            ".".join(str(part) for part in item["loc"]) + ": " + item["msg"]
+            for item in error.errors()
+        )
+        raise ConfigError("Invalid configuration: " + problems) from error
+
+
+def load_config(path: Path | None) -> PipelineConfig:
+    """Load a YAML configuration file. Without a path, return the defaults."""
+    if path is None:
+        return PipelineConfig()
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as error:
+        raise ConfigError(f"Cannot read configuration file {path}: {error}") from error
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ConfigError(f"Configuration file {path} is not valid YAML: {error}") from error
+    return parse_config(data)

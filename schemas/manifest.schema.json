@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/manifest.schema.json",
+  "title": "ModularCharacter Job Manifest",
+  "description": "Record of what was run for one source asset, with which settings, and a hash of every file in the job workspace.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "asset_id",
+    "source",
+    "tool",
+    "updated_at",
+    "config",
+    "stages",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "asset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file_name",
+        "format",
+        "sha256"
+      ],
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": true
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "updated_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "config": {
+      "description": "Resolved settings of the latest run. Machine-specific paths are null unless inspection.include_absolute_paths is set.",
+      "type": "object"
+    },
+    "stages": {
+      "type": "object",
+      "properties": {
+        "inspection": {
+          "type": "object",
+          "required": [
+            "status",
+            "completed_at",
+            "blender_version",
+            "report",
+            "character_record"
+          ],
+          "properties": {
+            "status": {
+              "type": "string"
+            },
+            "completed_at": {
+              "type": "string"
+            },
+            "blender_version": {
+              "type": "string"
+            },
+            "report": {
+              "type": "string"
+            },
+            "character_record": {
+              "type": "string"
+            },
+            "warning_count": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": true
+        },
+        "extraction": {
+          "type": "object",
+          "required": [
+            "status",
+            "completed_at",
+            "blender_version",
+            "mode",
+            "export_format",
+            "part_count",
+            "source_polygon_count",
+            "part_polygon_count",
+            "skipped",
+            "files"
+          ],
+          "properties": {
+            "status": {
+              "type": "string"
+            },
+            "completed_at": {
+              "type": "string"
+            },
+            "blender_version": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "objects",
+                "materials"
+              ]
+            },
+            "export_format": {
+              "type": "string",
+              "enum": [
+                "glb",
+                "fbx",
+                "blend"
+              ]
+            },
+            "part_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "source_polygon_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "part_polygon_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "object_name",
+                  "reason"
+                ],
+                "properties": {
+                  "object_name": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "files": {
+      "description": "Workspace-relative path to SHA-256, for every file except the manifest itself.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "additionalProperties": true
+}

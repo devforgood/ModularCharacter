@@ -19,6 +19,8 @@ from mathutils import Vector
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from modularcharacter.adapters.blender.scene import load_source, rounded  # noqa: E402
+from modularcharacter.core.formats import COORDINATE_FRAME  # noqa: E402
 from modularcharacter.core.inspection.files import sha256_file  # noqa: E402
 from modularcharacter.core.inspection.topology import (  # noqa: E402
     topology_stats,
@@ -26,12 +28,7 @@ from modularcharacter.core.inspection.topology import (  # noqa: E402
 )
 
 REPORT_SCHEMA_VERSION = "1.1"
-SUPPORTED = {".fbx", ".obj", ".glb", ".gltf"}
 DEFAULT_WELD_TOLERANCE = 1e-5
-
-# Importers convert every source file into Blender's own convention, so this is
-# the frame all reported coordinates are in, not a property of the source file.
-COORDINATE_FRAME = {"up_axis": "Z", "forward_axis": "-Y", "handedness": "right"}
 
 
 def arguments():
@@ -51,40 +48,6 @@ def arguments():
     if unknown:
         raise SystemExit("Unknown arguments: " + " ".join(unknown))
     return args
-
-
-def rounded(values, digits: int = 6) -> list[float]:
-    return [round(float(value), digits) for value in values]
-
-
-def reset_to_empty_scene():
-    """Discard the startup scene so its objects cannot leak into the report.
-
-    Background mode loads the user's startup file, which by default contains a
-    cube, a camera, a light and a material. Factory settings are used instead
-    of the user's home file so the result does not depend on local preferences.
-    """
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-
-
-def import_asset(path: Path):
-    ext = path.suffix.lower()
-    if ext == ".fbx":
-        bpy.ops.import_scene.fbx(filepath=str(path), use_anim=True)
-    elif ext == ".obj":
-        if hasattr(bpy.ops.wm, "obj_import"):
-            bpy.ops.wm.obj_import(filepath=str(path))
-        else:
-            bpy.ops.import_scene.obj(filepath=str(path))
-    elif ext in {".glb", ".gltf"}:
-        options = {}
-        # Newer importers add an "Icosphere" helper mesh to draw bones with. It is
-        # not part of the asset, so turn it off where the option exists.
-        if "disable_bone_shape" in bpy.ops.import_scene.gltf.get_rna_type().properties:
-            options["disable_bone_shape"] = True
-        bpy.ops.import_scene.gltf(filepath=str(path), **options)
-    else:
-        raise ValueError("Unsupported input: " + ext)
 
 
 def bounds(obj):
@@ -274,13 +237,7 @@ def source_info(source: Path | None, include_paths: bool) -> dict[str, Any]:
 def main():
     args = arguments()
     source = args.input.expanduser().resolve() if args.input else None
-    if source:
-        if not source.is_file():
-            raise SystemExit("Input file not found: " + str(source))
-        if source.suffix.lower() not in SUPPORTED:
-            raise SystemExit("Unsupported input format: " + source.suffix)
-        reset_to_empty_scene()
-        import_asset(source)
+    load_source(source)
     scene = bpy.context.scene
     scene_objects = list(scene.objects)
     meshes = [o for o in scene_objects if o.type == "MESH"]

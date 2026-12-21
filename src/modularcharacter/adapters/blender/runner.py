@@ -1,0 +1,88 @@
+"""Find Blender and run this repository's scripts in it, headless."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[4] / "scripts"
+_OUTPUT_TAIL_LINES = 25
+
+
+class BlenderNotFoundError(RuntimeError):
+    """No Blender executable could be located."""
+
+
+class BlenderRunError(RuntimeError):
+    """Blender exited with an error."""
+
+
+def find_blender(configured: Path | None = None) -> Path:
+    """Locate Blender: the configured path, then BLENDER_BIN, then PATH."""
+    if configured is not None:
+        if not Path(configured).is_file():
+            raise BlenderNotFoundError(f"Configured Blender executable not found: {configured}")
+        return Path(configured)
+    from_environment = os.environ.get("BLENDER_BIN")
+    if from_environment:
+        if not Path(from_environment).is_file():
+            raise BlenderNotFoundError(f"BLENDER_BIN does not point to a file: {from_environment}")
+        return Path(from_environment)
+    on_path = shutil.which("blender")
+    if on_path:
+        return Path(on_path)
+    raise BlenderNotFoundError(
+        "Blender not found. Set blender.executable in the configuration, "
+        "set BLENDER_BIN, or put blender on PATH."
+    )
+
+
+def script_path(name: str) -> Path:
+    """Path of a script in this repository's scripts/ directory."""
+    path = SCRIPTS_DIR / name
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} not found. The pipeline must run from a checkout of the repository."
+        )
+    return path
+
+
+def build_command(
+    blender: Path, script: Path, script_args: Sequence[str], startup_file: Path | None = None
+) -> list[str]:
+    command = [str(blender), "--background"]
+    if startup_file is not None:
+        command.append(str(startup_file))
+    # Without --python-exit-code Blender exits 0 even when the script raised.
+    command += ["--python-exit-code", "1", "--python", str(script), "--", *script_args]
+    return command
+
+
+def run_blender_script(
+    blender: Path,
+    script: Path,
+    script_args: Sequence[str],
+    *,
+    startup_file: Path | None = None,
+    timeout_seconds: int = 1800,
+) -> subprocess.CompletedProcess[str]:
+    """Run a script in background-mode Blender; raise BlenderRunError on failure."""
+    command = build_command(blender, script, script_args, startup_file)
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, text=True, errors="replace",
+            timeout=timeout_seconds, check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise BlenderRunError(
+            f"{script.name} did not finish within {timeout_seconds} seconds."
+        ) from error
+    if completed.returncode != 0:
+        lines = (completed.stdout + completed.stderr).strip().splitlines()
+        tail = "\n".join(lines[-_OUTPUT_TAIL_LINES:])
+        raise BlenderRunError(
+            f"{script.name} failed with exit code {completed.returncode}:\n{tail}"
+        )
+    return completed

@@ -25,7 +25,9 @@ def test_expected_schemas_exist() -> None:
         "assembly-plan.schema.json",
         "character.schema.json",
         "inspection-report.schema.json",
+        "manifest.schema.json",
         "part.schema.json",
+        "pose-profile.schema.json",
         "skeleton-profile.schema.json",
     }
 
@@ -128,6 +130,18 @@ def test_unknown_part_category_is_rejected() -> None:
     assert errors("part.schema.json", {**PART, "category": "wings"})
 
 
+def test_refinements_are_subcategories_not_categories() -> None:
+    assert errors("part.schema.json", {**PART, "category": "footwear"})
+    refined = {**PART, "category": "clothing", "subcategory": "footwear",
+               "parent_part_id": "part-0000"}
+    assert errors("part.schema.json", refined) == []
+
+
+def test_part_requires_a_rig_entry() -> None:
+    without_rig = {key: value for key, value in PART.items() if key != "rig"}
+    assert any("rig" in message for message in errors("part.schema.json", without_rig))
+
+
 def test_report_is_not_a_character_record() -> None:
     """KI-2: an inspection report and a character record are different documents."""
     assert errors("character.schema.json", REPORT)
@@ -170,3 +184,22 @@ def test_skeleton_profile_requires_bone_hierarchy() -> None:
 def test_assembly_plan_requires_target_skeleton() -> None:
     broken = {key: value for key, value in ASSEMBLY.items() if key != "target_skeleton_profile_id"}
     assert errors("assembly-plan.schema.json", broken)
+
+
+POSE = {
+    "schema_version": "1.0", "pose_profile_id": "pose-001",
+    "source_asset_id": "asset-0001", "source_asset_sha256": "0" * 64,
+    "rig_status": "rigged", "source_pose": "t_pose", "target_pose": "a_pose",
+    "normalization_method": "bone_transform", "status": "planned",
+    "algorithm_version": "v1",
+}
+
+
+def test_pose_profile_contract_accepts_a_minimal_document() -> None:
+    assert errors("pose-profile.schema.json", POSE) == []
+
+
+def test_pose_profile_targets_a_pose_only() -> None:
+    assert errors("pose-profile.schema.json", {**POSE, "target_pose": "t_pose"})
+    assert errors("pose-profile.schema.json", {**POSE, "rig_status": "skinned"})
+
