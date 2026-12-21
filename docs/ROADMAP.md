@@ -85,5 +85,13 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Add proportion-aware deformation and garment fitting.
 - [ ] Improve seam repair, occlusion, and automated review.
 
+## Phase 9 — Numeric customization (proposal)
+Design only; see [Numeric Customization](CUSTOMIZATION.md). Not scheduled until the open questions there are decided.
+- [ ] Test that shape keys survive extraction, assembly and export unchanged.
+- [ ] Deformation profile schema and mapping of existing shape keys to parameters.
+- [ ] Bone-driven body parameters.
+- [ ] Generated and transferred morph targets with checks and review.
+- [ ] Baking a customized character as a derived copy.
+
 ## Definition of done
 Every phase requires reproducible inputs/configuration, automated tests or documented validation, structured diagnostics, sample outputs, known limitations, and license review. Syntax checks alone are not end-to-end validation.
