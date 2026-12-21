@@ -47,6 +47,8 @@ def mesh_attributes(objects: list) -> dict:
     """Fingerprints for UVs, split normals, per-face materials and skin weights."""
     uv_triangles, normal_triangles, material_triangles = [], [], []
     weighted_vertices = []
+    bone_names = {bone.name for armature in bpy.data.objects if armature.type == "ARMATURE"
+                  for bone in armature.data.bones}
     uv_layer_names = set()
     triangle_count = 0
 
@@ -63,7 +65,8 @@ def mesh_attributes(objects: list) -> dict:
             influences = sorted(
                 (group_names[item.group], round(float(item.weight), PRECISION))
                 for item in vertex.groups
-                if item.group in group_names and item.weight > 0
+                if item.group in group_names and group_names[item.group] in bone_names
+                and item.weight > 0
             )
             if influences:
                 weighted_vertices.append((
