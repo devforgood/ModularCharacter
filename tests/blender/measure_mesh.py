@@ -46,7 +46,7 @@ def canonical_triangle(corners: list) -> tuple:
 def mesh_attributes(objects: list) -> dict:
     """Fingerprints for UVs, split normals, per-face materials and skin weights."""
     uv_triangles, normal_triangles, material_triangles = [], [], []
-    weighted_vertices = []
+    weighted_vertices = set()
     bone_names = {bone.name for armature in bpy.data.objects if armature.type == "ARMATURE"
                   for bone in armature.data.bones}
     uv_layer_names = set()
