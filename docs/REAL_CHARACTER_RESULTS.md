@@ -56,11 +56,13 @@ Every sample except B was assembled only with `--allow-unknown-pose`, and all we
 | H | 1 | ok (override) | `needs_review` | 8.88, shoulder | 13 of 28,590 | 2,374, all in the source mesh |
 
 - In seven of eight samples the bend test is tripped by a handful of edges out of thousands, while 99% of edges change by a factor of 1.26 or less, except in the one mesh of sample E that holds its worst edge (1.65). Whether those few edges are damage or tight joints has not been judged by eye.
-- No open edge came from a material split, and 26 of 27 assembled meshes have exactly as many open edges as their part had when extracted. The exception is sample E's shoes: 6 open edges when extracted, 10 in the assembled file, and 2 non-manifold edges that were not there. The part went from 3,642 polygons to 6,492 triangles on the way through GLB, so the file round trip changed the mesh. Why triangulation opens edges there has not been investigated.
+- No open edge came from a material split, and 26 of 27 assembled meshes have exactly as many open edges as their part had when extracted. The exception is sample E's shoes: 6 open edges when extracted, 10 in the assembled file, and 2 non-manifold edges that were not there. Its 2,852 quads and 790 triangles should make 6,494 triangles; the GLB part file holds 6,492. Two triangles were lost on the way through GLB, most likely zero-area triangles from quads with three corners in a line, which leaves four more open edges and two non-manifold ones. The part formats `fbx` and `blend` do not triangulate; this was not tried with them.
 - Parts intersect in samples B (9,422 face pairs: a joint mesh inside a surface mesh), D (363: body and eyelashes) and F (227 in two pairs).
 - Export read-back passed for every file. Base colour and normal textures are connected in the FBX files. Specular, glossiness and emission textures are written to `textures/`; those the FBX files do not connect are listed in the manifest.
 
 Front, side and back pictures of the source, the A-pose asset, the assembled file and the exported FBX were made with `tools/render_views.py` and compared by eye: same proportions, textures present, arms lowered in the A-pose files. That is a spot check by one reader, not a quality verdict.
+
+The review file of sample A's conversion, drawn with its colours, shows the edges over the limit in both armpits and nowhere else. The single edge over the bend limit in sample A does not show in a picture: it lies under the shoulder armour.
 
 ## Skeleton identity
 

@@ -15,7 +15,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [x] Generate schema-validated inspection reports and character records.
 - [x] Report world transforms/quaternion mode, materials/textures, shape keys, actions, raw and welded topology.
 - [x] Run Blender 4.5.18 fixture tests in CI.
-- [~] Validate real rigged character assets; current fixtures are synthetic (KI-14).
+- [~] Validate real rigged character assets. Eight were inspected by hand ([results](REAL_CHARACTER_RESULTS.md)); the automated fixtures are still synthetic (KI-14).
 - [ ] Add format-specific source-axis/unit recovery where needed (KI-4).
 - [ ] Expand Blender version matrix after selecting supported versions (KI-7).
 
@@ -27,7 +27,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [x] Preserve UV/material/transform/shape-key/weight/provenance data; checked by importing the extracted part files again.
 - [x] Add topology and attribute-preservation fixtures (`tests/blender/make_fixture.py`, `tests/test_blender_extraction.py`).
 - [x] Add validated pipeline configuration and a job workspace with manifest (`config/pipeline.example.yaml`).
-- [ ] Run extraction on real character assets (KI-14).
+- [x] Run extraction on real character assets: eight third-party samples, measurements in [Results on Real Characters](REAL_CHARACTER_RESULTS.md). Partial pass, nothing approved (KI-23).
 - [ ] Copy external texture files into the workspace for part formats that do not embed them (KI-19).
 
 ## Phase 3 — Classification and segmentation
@@ -44,7 +44,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [x] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)); recorded as `stages.extraction.rig_status` in the manifest. Based on weight coverage only.
 - [x] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. The inspector counts weighted vertices per mesh and the pose stage derives the asset's class from the report. Hierarchy is not verified.
 - [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names ([Pose Classification](POSE_CLASSIFICATION.md)); a T-pose asset is converted in a derived copy ([Pose Conversion](POSE_CONVERSION.md)). Other poses are not converted.
-- [ ] Calibrate the pose thresholds and confidence rule on licensed real characters.
+- [ ] Calibrate the pose thresholds and confidence rule on licensed real characters. Distributions and review files are recorded for this; the limits are unchanged (issue #8, KI-23).
 - [x] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates: the pose is baked into meshes, shape keys and the rest pose of a derived `.blend` with its own asset ID and a new skeleton profile; animation is dropped.
 - [ ] Unrigged route: landmark/region estimation adapter with per-joint confidence and provenance.
 - [ ] Implement joint-aware mesh deformation and attribute-preservation tests.
@@ -57,7 +57,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [x] Specify and implement fingerprint algorithm v1: deform hierarchy + quantized world-space rest transforms ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)).
 - [x] Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, and missing bones (`tests/test_fingerprint.py`, `tests/test_blender_skeleton.py`).
 - [x] Preserve source skeleton and weights as the default path. Every armature gets a source profile; part files keep their armature and weights unchanged.
-- [ ] Check fingerprints of real rigs across export formats and Blender versions (KI-20).
+- [ ] Check fingerprints of real rigs across export formats and Blender versions (KI-20). Checked for one real rig across FBX and GLB in Blender 4.5: the GLB copy is rejected (KI-24); fingerprint v2 is issue #7.
 - [ ] Define versioned canonical skeleton profile and explicit mapping format.
 - [ ] Implement opt-in mapping, transform conversion, weight transfer, and deformation tests.
 - [ ] Keep converted rigs out of MVP assembly until independently validated.

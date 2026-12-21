@@ -47,6 +47,8 @@ The worst edge decides the result, because one torn edge is real damage. To show
 
 The finding quotes the share and the 99th percentile. None of these numbers changes a result; they are for review and for calibrating the limit.
 
+When the bend test is over the limit, `validate` also writes `review/pose_deformation.blend` beside the plan and prints its path: the mesh with the worst edge, frozen in the pose that produced it, with a colour attribute `edge_change` (white where edges kept their length, yellow towards the limit, red over it). The plan lists it under `validation.review_files` with its hash. The file is for a person; nothing reads it back. Validating or assembling again deletes it.
+
 ### Seams
 
 Open edges always need review. Assembly records how many each part had when it was extracted, and validation compares (`seam_origins`):
@@ -79,7 +81,17 @@ python tools\render_views.py --blender <blender.exe> --output views `
     source=Hero.fbx assembled=assembly-1234.glb export=export\SK_Hero.fbx
 ```
 
-Each file gets three pictures and one sheet with the three side by side, at one scale, textures on and unlit. The pictures show what Blender imports from each file. They judge nothing, they are not what Unreal will show, and nothing reads them back. Rendering needs a display driver; on a headless machine the tool fails instead of writing empty pictures.
+Each file gets three pictures and one sheet with the three side by side, at one scale, textures on and unlit.
+
+With `--color-attribute edge_change` a review file is drawn in its colours instead, lit so that the shape shows, and gets a second sheet `<label>_detail.png` close on the vertices marked red:
+
+```powershell
+python tools\render_views.py --blender <blender.exe> --output views --color-attribute edge_change `
+    bend=review\pose_deformation.blend
+```
+
+An edge that lies under another surface does not show in a picture; open the `.blend` for those.
+ The pictures show what Blender imports from each file. They judge nothing, they are not what Unreal will show, and nothing reads them back. Rendering needs a display driver; on a headless machine the tool fails instead of writing empty pictures.
 
 ## Configuration
 

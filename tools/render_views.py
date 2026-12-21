@@ -8,6 +8,10 @@ pictures. For every file DIR gets `<label>_front.png`, `<label>_side.png`,
 `<label>_back.png` and `<label>.png` with the three side by side, and
 `views.json` lists them with the bounds that were drawn.
 
+A review file written by `pose`, `extract` or `validate` (`review/*.blend`) is drawn
+with `--color-attribute edge_change`: white where edges kept their length, yellow
+towards the limit, red over it, plus `<label>_detail.png` close on the red part.
+
 The pictures show what Blender imports from each file: shape, proportions and
 whether textures are connected. They do not judge anything, and they are not
 what Unreal will show. Rendering needs a display driver; on a headless server
@@ -44,7 +48,8 @@ def labelled(argument: str) -> tuple[str, Path]:
 
 
 def render(blender: str, files: list[tuple[str, Path]], output: Path, *,
-           width: int = 512, height: int = 768, timeout_seconds: int = 600) -> dict:
+           width: int = 512, height: int = 768, color_attribute: str | None = None,
+           timeout_seconds: int = 600) -> dict:
     """Render `files` ((label, path) pairs) into `output` and return what views.json holds."""
     stems = [stem for stem, _ in files]
     if len(set(stems)) != len(stems):
@@ -59,6 +64,7 @@ def render(blender: str, files: list[tuple[str, Path]], output: Path, *,
         job, result = Path(scratch) / "job.json", Path(scratch) / "result.json"
         job.write_text(json.dumps({
             "output_dir": str(output), "width": width, "height": height,
+            "color_attribute": color_attribute,
             "files": [{"stem": stem, "file": str(file)} for stem, file in files],
         }), encoding="utf-8")
         run_blender_script(blender, REPO_ROOT / "scripts" / "blender_render_views.py",
@@ -81,10 +87,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True, help="directory for the pictures")
     parser.add_argument("--width", type=int, default=512)
     parser.add_argument("--height", type=int, default=768)
+    parser.add_argument("--color-attribute", metavar="NAME",
+                        help="draw meshes that have this colour attribute with it instead of "
+                             "their textures, and add a close-up of what it marks in red; "
+                             "review files use edge_change")
     args = parser.parse_args(argv)
     try:
         done = render(find_blender(args.blender), [labelled(item) for item in args.files],
-                      args.output.expanduser().resolve(), width=args.width, height=args.height)
+                      args.output.expanduser().resolve(), width=args.width, height=args.height,
+                      color_attribute=args.color_attribute)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -93,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for entry in done["files"]:
         print(f"{entry['sheet']}: {', '.join(entry['meshes'])}")
+        if entry.get("detail"):
+            print(f"{entry['detail']['sheet']}: close-up of the vertices marked in red")
     print(f"Pictures: {args.output.expanduser().resolve()}")
     return 0
 

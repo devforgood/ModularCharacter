@@ -207,3 +207,25 @@ def test_failed_conversion_falls_back_to_the_source_and_says_so(
     parts = failed.parts(failed.source)
     assert {part["transform"]["pose"] for part in parts.values()} == {"t_pose"}
     assert not list((failed.source / "derived").glob("*"))
+
+
+def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
+    run: Run, blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    # Within the limit there is nothing to review.
+    assert run.profile["parameters"]["review_file"] is None
+    assert not (run.source / "review").exists()
+
+    tight = Run(tmp_path, blender, assets, "pose: {max_edge_stretch: 1.0001}\n")
+    assert tight.profile["status"] == "needs_review"
+    assert tight.profile["parameters"]["review_file"] == "review/pose_conversion.blend"
+    review = tight.source / "review" / "pose_conversion.blend"
+    assert review.read_bytes()[:7] == b"BLENDER"
+    stage = read(tight.source / "manifest.json")["stages"]["pose_normalization"]
+    assert stage["derived_file"].startswith("derived/")  # still the converted asset
+    assert "review/pose_conversion.blend" in stage["files"]
+    assert str(review) in capsys.readouterr().out
+    # The body bent and is in the file; the sleeve turned rigidly and is not.
+    over = {mesh["name"] for mesh in tight.profile["parameters"]["meshes"]
+            if mesh["max_edge_stretch"] > 1.0001}
+    assert over == {"Body"}

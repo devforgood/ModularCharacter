@@ -22,6 +22,11 @@ from mathutils import Matrix
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from modularcharacter.adapters.blender.review import (  # noqa: E402
+    review_object,
+    vertex_factors,
+    write_review_file,
+)
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     edge_bone_labels,
     load_source,
@@ -29,6 +34,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 )
 from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
+    change_factor,
     ratio,
     summarize_edge_changes,
 )
@@ -41,6 +47,8 @@ def arguments():
     parser.add_argument("--job", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--result", type=Path, required=True)
+    parser.add_argument("--review-file", type=Path,
+                        help="where to write the meshes that are over the limit")
     args, unknown = parser.parse_known_args(raw)
     if unknown:
         raise SystemExit("Unknown arguments: " + " ".join(unknown))
@@ -173,6 +181,8 @@ def main():
     bpy.context.view_layer.update()
 
     report = []
+    review = []
+    limit = job.get("edge_stretch_limit", 1.5)
     kept = {key: True for key in ("uvs", "materials", "shape_keys", "weights", "topology")}
     worst = 1.0
     for obj in meshes:
@@ -196,15 +206,23 @@ def main():
         worst = max(worst, stretch)
         # The worst edge decides; the distribution says how much of the mesh it speaks for.
         old_points = points_before[obj.name]
+        new_points = world_points(obj)
         triangles = triangles_of(obj)
         area_before, volume_before = area_and_volume(old_points, triangles)
-        area_after, volume_after = area_and_volume(world_points(obj), triangles)
+        area_after, volume_after = area_and_volume(new_points, triangles)
+        if args.review_file is not None and stretch > limit:
+            factors = [change_factor(old, new)
+                       for old, new in zip(old_lengths, new_lengths, strict=True)]
+            edges = [tuple(edge.vertices) for edge in obj.data.edges]
+            review.append(review_object(
+                f"{obj.name}_converted", obj, new_points,
+                vertex_factors(edges, factors, len(new_points)), limit))
         report.append({
             "name": obj.name, "vertex_count": now["vertex_count"],
             "edge_count": len(old_lengths),
             "max_edge_stretch": round(stretch, 6) if stretch != math.inf else 1e9,
             "edge_changes": summarize_edge_changes(
-                old_lengths, new_lengths, limit=job.get("edge_stretch_limit", 1.5),
+                old_lengths, new_lengths, limit=limit,
                 midpoints=[(old_points[edge.vertices[0]] + old_points[edge.vertices[1]]) / 2
                            for edge in obj.data.edges],
                 labels=edge_bone_labels(obj)),
@@ -222,8 +240,14 @@ def main():
     if not output.is_file():
         raise RuntimeError(f"Blender did not write {output.name}.")
 
+    review_name = None
+    if review:
+        write_review_file(args.review_file, review)
+        review_name = args.review_file.name
+
     result = {
         "blender": {"version": bpy.app.version_string},
+        "review_file": review_name,
         "armature": armature.name,
         "rotations": job["rotations"],
         "meshes": report,

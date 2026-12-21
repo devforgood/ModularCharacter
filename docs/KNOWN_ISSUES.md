@@ -10,8 +10,8 @@ Defects, inconsistencies, and open decisions. Numbers are stable identifiers; ga
 - Actions are listed by name/frame range; animated bones/properties are not identified.
 - Only image textures wired into material node trees are discovered.
 
-### KI-14 — Not validated on real character assets
-Current tests use generated geometry and a two-bone armature. Real exports may contain deep hierarchies, multiple UV sets, many materials, namespaces, non-uniform scale, and importer quirks. Run the documented first validation checklist against redistributable real characters.
+### KI-14 — Automated tests use generated assets only
+The tests use generated geometry and small generated rigs. Eight third-party characters were run by hand once ([Results on Real Characters](REAL_CHARACTER_RESULTS.md), KI-23); they cannot be redistributed, so nothing in the repository or in CI repeats those runs. All eight are humanoids on one family of rig at armature scale 0.01, without shape keys. Deep custom hierarchies, several UV sets, non-uniform scale, other rig families and non-humanoids are untried.
 
 ## Testing and CI gaps
 
@@ -83,7 +83,7 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 ### KI-22 — Bone-driven parameters are defined but never applied in an engine
 `parameters --bone-parameters` writes bone translations for shoulder and hip width and measures them in Blender ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). The amounts are uncalibrated, the look is unjudged, and nothing has shown that Unreal can apply the definition as written.
 
-### KI-23 — Real characters run, none approved; limits are uncalibrated
+### KI-23 — Real characters run, none approved; limits are uncalibrated (issue #8)
 Eight real rigged characters were run through every command ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The result is a partial pass: the commands work on them, one character's pose conversion passes its checks (and the default gate, with `pose.accept_converted` on), and every one ends `needs_review` in validation. None is an approved automatic assembly. Decisions (issue #6):
 - **Limits are not raised from these samples.** `pose.max_edge_stretch` (1.5) and `validation.max_pose_edge_stretch` (4) stay. They are tripped by a few edges out of tens of thousands; whether those are skinning folds or damage has not been judged. Limits change only after calibration on several characters.
 - **The worst edge still decides.** Conversion and validation now also record how many edges are over the limit, percentiles, where they are, which bones they belong to, and the change in surface area and volume. These are for review and calibration and do not soften any result.
@@ -91,7 +91,8 @@ Eight real rigged characters were run through every command ([Results on Real Ch
 - **A single-mesh character becomes one part.** Splitting it needs segmentation (Phase 3, not implemented); nothing here verified it.
 - A rest pose between T-pose and A-pose is classified `other` and is not converted.
 - FBX files older than 7.1, and ASCII FBX files, are read with Blender's newer FBX importer (Blender 4.5 and later), because the standard one refuses them. The two importers agreed on the four files both can read, to within 0.000001 in bone position. That is the only evidence that results from the two are comparable, and such a difference can still change a fingerprint (KI-24). With an older Blender these files fail with the reason.
-- One part of one character came back from GLB with more open and non-manifold edges than it had when extracted (6 to 10 open, 0 to 2 non-manifold, after triangulation). Validation reports it; the cause is not investigated.
+- One part of one character came back from GLB with more open and non-manifold edges than it had when extracted (6 to 10 open, 0 to 2 non-manifold): two triangles were lost when the part was triangulated for GLB. Validation reports it. GLB is the default part format; whether parts should default to a format that keeps polygons is undecided.
+- Conversion and validation write a coloured review file when a limit is exceeded ([Validation](VALIDATION.md#pose-deformation)). Nobody has yet gone through the samples with them to say which exceedances are damage; that is issue #8.
 
-### KI-24 — The compatibility gate rejects the same rig saved through GLB
+### KI-24 — The compatibility gate rejects the same rig saved through GLB (issue #7)
 The gate requires equal fingerprints. One real rig saved again as GLB came back with bone positions up to 0.000007 away, which changed 2 of 780 quantized values and got it rejected as `bind_pose_mismatch`; two different characters on the same bone names differ by 0.07 or more ([Results on Real Characters](REAL_CHARACTER_RESULTS.md#skeleton-identity)). Saved again as FBX, the same rig was accepted. Decision (issue #6): the exact policy stays for now. A fingerprint v2 is to be considered separately, with coordinates and scale normalized so that a rig is recognized across files and armature scales, and with rotation not hashed at an absolute quantum (KI-20).

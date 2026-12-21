@@ -86,6 +86,7 @@ EXPORT_DIR = "export"
 EXPORT_MANIFEST_NAME = "export.json"
 DEFORMATION_PROFILE_NAME = "deformation-profile.json"
 CUSTOMIZED_DIR = "customized"
+REVIEW_DIR = "review"
 
 
 class UsageError(Exception):
@@ -337,10 +338,13 @@ class Job:
                  "degrees": -(settings.target_arm_angle - angles["right"])},
             ],
         })
+        review_relative = f"{REVIEW_DIR}/pose_conversion.blend"
+        review_file = self.workspace / review_relative
+        review_file.unlink(missing_ok=True)
         try:
             self.run_script("blender_pose_convert.py", [
                 "--job", str(job_path), "--output", str(derived_file),
-                "--result", str(result_path),
+                "--result", str(result_path), "--review-file", str(review_file),
             ])
             conversion = read_json(result_path)
             derived = Job(
@@ -353,6 +357,7 @@ class Job:
                 derived.inspect(), new_id).values()}.values())
         except (BlenderRunError, OSError, ValueError, KeyError) as error:
             derived_file.unlink(missing_ok=True)
+            review_file.unlink(missing_ok=True)
             failed = {**profile, "status": "needs_review", "review_required": True}
             failed["warnings"] = [*profile["warnings"], f"Conversion to A-pose failed: {error}"]
             failed["validation"] = {**profile["validation"], "reasons": failed["warnings"]}
@@ -371,7 +376,9 @@ class Job:
             max_edge_stretch=settings.max_edge_stretch,
             accept_converted=settings.accept_converted,
         )
-        self.record_pose(converted, [relative])
+        reviewed = bool(conversion.get("review_file")) and review_file.is_file()
+        converted["parameters"]["review_file"] = review_relative if reviewed else None
+        self.record_pose(converted, [relative, *([review_relative] if reviewed else [])])
         derived.pose_profile = converted
         derived.classify_pose()
         return derived, converted
@@ -755,6 +762,7 @@ def assemble(
         old.unlink()  # an earlier result does not describe this run
     shutil.rmtree(directory / EXPORT_DIR, ignore_errors=True)
     shutil.rmtree(directory / CUSTOMIZED_DIR, ignore_errors=True)
+    shutil.rmtree(directory / REVIEW_DIR, ignore_errors=True)
     result.pop("export", None)
     write_json(job_path, {
         "skeleton_name": "Skeleton",
@@ -846,7 +854,11 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
 
     limits = config.validation.model_dump()
     result_path = plan_path.parent / ".validation-result.json"
+    review_dir = plan_path.parent / REVIEW_DIR
+    shutil.rmtree(review_dir, ignore_errors=True)  # an earlier run's files are not this one's
+    review_file = review_dir / "pose_deformation.blend"
     script_args = ["--result", str(result_path), "--bend-degrees", repr(limits["bend_degrees"]),
+                   "--review-file", str(review_file),
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
     is_blend = output.suffix.lower() == ".blend"
@@ -886,6 +898,12 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         **verdict["results"],
         "findings": verdict["findings"],
         "seam_origins": verdict["seam_origins"],
+        "review_files": [
+            {"file": f"{REVIEW_DIR}/{review_file.name}", "sha256": sha256_file(review_file),
+             "check": "pose_deformation",
+             "description": "The mesh with the worst edge, in the pose that produced it, "
+                            "coloured by edge change (attribute edge_change)."}
+        ] if review_file.is_file() else [],
         "limits": verdict["limits"],
         "result": "passed" if all_passed else (
             "failed" if verdict["overall"] == "failed" else "needs_review"),
@@ -1394,6 +1412,9 @@ def main(argv: list[str] | None = None) -> int:
             for check in ("categories", "pose_profiles"):
                 if checks.get(check) != "passed":
                     print(f"  {checks.get(check, 'not_run')} {check}")
+            for review in checks.get("review_files", []):
+                print(f"  to look at ({review['check']}): "
+                      f"{args.plan.expanduser().resolve().parent / review['file']}")
             return 0 if result["status"] == "validated" else 1
         job = Job(args.input, config)
         source_job = job
@@ -1417,6 +1438,9 @@ def main(argv: list[str] | None = None) -> int:
                       f"extracted from the derived asset.")
             print(f"Asset {job.asset_id}: {len(records)} parts, {warned} with warnings.")
             print(f"Pose: {job.pose['label']}, profile {job.pose['status']}.")
+        conversion_review = source_job.workspace / REVIEW_DIR / "pose_conversion.blend"
+        if args.command != "inspect" and conversion_review.is_file():
+            print(f"  to look at (pose conversion): {conversion_review}")
         print(f"Workspace: {job.workspace}")
     except (ConfigError, UsageError, BlenderNotFoundError, FileNotFoundError,
             json.JSONDecodeError) as error:

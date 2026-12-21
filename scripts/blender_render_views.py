@@ -52,7 +52,26 @@ def bounds_of(meshes) -> tuple[Vector, Vector]:
     return low, high
 
 
-def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int) -> dict:
+def marked_bounds(meshes, attribute: str):
+    """Box around the vertices a review file marks as over the limit (pure red), or None."""
+    points = []
+    for obj in meshes:
+        colours = obj.data.color_attributes.get(attribute)
+        if colours is None or colours.domain != "POINT":
+            continue
+        flat = numpy.empty(len(obj.data.vertices) * 4, dtype=numpy.float32)
+        colours.data.foreach_get("color", flat)
+        flat = flat.reshape(-1, 4)
+        for index in numpy.nonzero((flat[:, 1] < 0.01) & (flat[:, 2] < 0.01))[0]:
+            points.append(obj.matrix_world @ obj.data.vertices[int(index)].co)
+    if not points:
+        return None
+    return (Vector(min(point[axis] for point in points) for axis in range(3)),
+            Vector(max(point[axis] for point in points) for axis in range(3)))
+
+
+def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int,
+                attribute: str | None = None) -> dict:
     if source.suffix.lower() == ".blend":
         bpy.ops.wm.open_mainfile(filepath=str(source))
     else:
@@ -76,7 +95,14 @@ def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int)
     scene.camera = camera
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "FLAT"  # the texture as stored, no lighting to read into
-    scene.display.shading.color_type = "TEXTURE"
+    coloured = [obj for obj in meshes
+                if attribute and obj.data.color_attributes.get(attribute) is not None]
+    for obj in coloured:
+        obj.data.color_attributes.active_color = obj.data.color_attributes[attribute]
+    scene.display.shading.color_type = "VERTEX" if coloured else "TEXTURE"
+    if coloured:  # a mostly white mesh needs light to show its shape
+        scene.display.shading.light = "STUDIO"
+        scene.display.shading.show_cavity = True
     scene.render.film_transparent = False
     scene.render.dither_intensity = 0.0  # keep the background one exact colour
     scene.world = scene.world or bpy.data.worlds.new("ReviewWorld")
@@ -87,35 +113,51 @@ def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int)
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
 
-    # One scale for all three views, so that they can be compared. ortho_scale spans
-    # the longer side of the picture; fit the widest extent and the height with a margin.
-    across = max(size.x, size.y)
-    camera_data.ortho_scale = 1.08 * (max(across, size.z * width / height) if width >= height
-                                      else max(size.z, across * height / width))
-    files, tiles = {}, []
-    for name, direction in VIEWS:
-        camera.location = center + direction * distance
-        camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
-        path = out_dir / f"{stem}_{name}.png"
-        scene.render.filepath = str(path)
-        bpy.ops.render.render(write_still=True)
-        if not path.is_file():
-            raise RuntimeError(f"Blender did not write {path.name}.")
-        files[name] = path.name
-        image = bpy.data.images.load(str(path))
-        pixels = numpy.empty(width * height * 4, dtype=numpy.float32)
-        image.pixels.foreach_get(pixels)
-        tiles.append(pixels.reshape(height, width, 4))
-        bpy.data.images.remove(image)
+    def draw(label: str, middle: Vector, extent: Vector) -> tuple[dict, list]:
+        # One scale for all three views, so that they can be compared. ortho_scale spans
+        # the longer side of the picture; fit the widest extent and the height with a margin.
+        across = max(extent.x, extent.y)
+        camera_data.ortho_scale = 1.08 * (
+            max(across, extent.z * width / height) if width >= height
+            else max(extent.z, across * height / width))
+        names, shots = {}, []
+        for name, direction in VIEWS:
+            camera.location = middle + direction * distance
+            camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+            path = out_dir / f"{label}_{name}.png"
+            scene.render.filepath = str(path)
+            bpy.ops.render.render(write_still=True)
+            if not path.is_file():
+                raise RuntimeError(f"Blender did not write {path.name}.")
+            names[name] = path.name
+            image = bpy.data.images.load(str(path))
+            pixels = numpy.empty(width * height * 4, dtype=numpy.float32)
+            image.pixels.foreach_get(pixels)
+            shots.append(pixels.reshape(height, width, 4))
+            bpy.data.images.remove(image)
+        sheet = bpy.data.images.new("Sheet", width=width * len(shots), height=height, alpha=True)
+        sheet.pixels.foreach_set(numpy.concatenate(shots, axis=1).ravel())
+        sheet.filepath_raw = str(out_dir / f"{label}.png")
+        sheet.file_format = "PNG"
+        sheet.save()
+        bpy.data.images.remove(sheet)
+        return names, shots
 
-    sheet = bpy.data.images.new("Sheet", width=width * len(tiles), height=height, alpha=True)
-    sheet.pixels.foreach_set(numpy.concatenate(tiles, axis=1).ravel())
-    sheet.filepath_raw = str(out_dir / f"{stem}.png")
-    sheet.file_format = "PNG"
-    sheet.save()
+    files, tiles = draw(stem, center, size)
+    detail = None
+    marked = marked_bounds(coloured, attribute) if coloured else None
+    if marked is not None:  # a second sheet, close on what the file marks as over the limit
+        near = max(max(marked[1] - marked[0]) * 1.5, max(size) * 0.08)
+        detail_files, _ = draw(f"{stem}_detail", (marked[0] + marked[1]) / 2,
+                               Vector((near, near, near * height / width)))
+        detail = {"sheet": f"{stem}_detail.png", "views": detail_files,
+                  "bounds": {"min": [round(v, 6) for v in marked[0]],
+                             "max": [round(v, 6) for v in marked[1]]}}
     covered = [float((tile[:, :, :3] != tile[0, 0, :3]).any(axis=2).mean()) for tile in tiles]
     return {
         "source": str(source), "sheet": f"{stem}.png", "views": files,
+        "color_attribute": attribute if coloured else None,
+        "detail": detail,
         "meshes": sorted(obj.name for obj in meshes),
         "bounds": {"min": [round(v, 6) for v in low], "max": [round(v, 6) for v in high]},
         # Share of each picture that is not background: 0 means nothing was drawn.
@@ -130,7 +172,8 @@ def main():
     out_dir = Path(job["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     rendered = [render_file(Path(entry["file"]), entry["stem"], out_dir,
-                            job["width"], job["height"]) for entry in job["files"]]
+                            job["width"], job["height"], job.get("color_attribute"))
+                for entry in job["files"]]
     result = {"blender": {"version": bpy.app.version_string}, "files": rendered}
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Rendered {len(rendered)} files from {len(VIEWS)} directions.")

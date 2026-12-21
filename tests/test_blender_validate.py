@@ -3,12 +3,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
+from conftest import REPO_ROOT
 from jsonschema import Draft202012Validator
 
+from modularcharacter.adapters.blender.runner import BlenderRunError
 from modularcharacter.cli import main
+
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+import render_views  # noqa: E402
 
 pytestmark = pytest.mark.blender
 
@@ -146,3 +152,40 @@ def test_other_output_formats(setup: Setup, export_format: str) -> None:
     assert plan["validation"]["structure"] == "passed", plan["validation"]["findings"]
     assert plan["validation"]["pose_deformation"] == "passed"
     assert code == 0
+
+
+def test_a_bend_over_the_limit_leaves_a_file_to_look_at(
+    setup: Setup, blender: str, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    plan_path = setup.assembled("review", "humanoid_a")
+    tight = tmp_path / "tight.yaml"
+    tight.write_text(RULES + "validation:\n  max_pose_edge_stretch: 1.0001\n", encoding="utf-8")
+    assert main(["validate", str(plan_path), "--blender", blender, "--config", str(tight)]) == 1
+    plan = read(plan_path)
+    assert schema_errors(plan) == []
+    assert plan["validation"]["pose_deformation"] == "needs_review"
+    [review] = plan["validation"]["review_files"]
+    assert review["file"] == "review/pose_deformation.blend"
+    assert review["check"] == "pose_deformation"
+    written = plan_path.parent / review["file"]
+    assert written.read_bytes()[:7] == b"BLENDER"
+    assert hashlib.sha256(written.read_bytes()).hexdigest() == review["sha256"]
+    assert str(written) in capsys.readouterr().out
+
+    # The picture tool draws it with its colours and adds a close-up of the red part.
+    try:
+        done = render_views.render(blender, [("bend", written)], tmp_path / "views",
+                                   width=64, height=96, color_attribute="edge_change")
+    except BlenderRunError as error:
+        done = None
+        print(f"not rendered: {str(error)[-200:]}")
+    if done is not None:
+        [entry] = done["files"]
+        assert entry["color_attribute"] == "edge_change"
+        assert entry["detail"]["sheet"] == "bend_detail.png"
+        assert (tmp_path / "views" / "bend_detail.png").is_file()
+
+    # Validating within the limit again removes the file: it described another run.
+    code, plan = setup.validate(plan_path)
+    assert code == 0 and plan["validation"]["review_files"] == []
+    assert not (plan_path.parent / "review").exists()

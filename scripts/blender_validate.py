@@ -20,6 +20,11 @@ from mathutils.bvhtree import BVHTree
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from modularcharacter.adapters.blender.review import (  # noqa: E402
+    review_object,
+    vertex_factors,
+    write_review_file,
+)
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     edge_bone_labels,
@@ -49,6 +54,8 @@ def arguments():
     parser.add_argument("--result", type=Path, required=True)
     parser.add_argument("--bend-degrees", type=float, default=30.0)
     parser.add_argument("--edge-stretch-limit", type=float, default=4.0)
+    parser.add_argument("--review-file", type=Path,
+                        help="where to write the worst pose when it is over the limit")
     parser.add_argument("--weld-tolerance", type=float, default=1e-5)
     args, unknown = parser.parse_known_args(raw)
     if unknown:
@@ -117,7 +124,8 @@ def bvh_of(obj) -> BVHTree:
     return BVHTree.FromPolygons(points, [tuple(p.vertices) for p in obj.data.polygons])
 
 
-def pose_tests(armature, meshes, bend_degrees: float, limit: float) -> dict:
+def pose_tests(armature, meshes, bend_degrees: float, limit: float,
+               review_file: Path | None = None) -> dict:
     """Move the whole skeleton, then turn each bone, and watch the meshes."""
     rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
     edges = {obj.name: edges_of(obj) for obj in meshes}
@@ -183,6 +191,16 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float) -> dict:
             labels=edge_bone_labels(obj))
         worst["surface_area_ratio"] = ratio(area_after, area_before)
         worst["volume_ratio"] = ratio(volume_after, volume_before)
+        if review_file is not None and worst["max_edge_stretch"] > limit:
+            before = rest_lengths[obj.name]
+            both = (before > 1e-9) & (after > 1e-9)
+            factors = numpy.where(both, numpy.maximum(
+                after / numpy.where(both, before, 1.0), before / numpy.where(both, after, 1.0)),
+                numpy.where((before > 1e-9) | (after > 1e-9), 1e9, 1.0))
+            per_vertex = vertex_factors(pairs.tolist(), factors.tolist(), len(points))
+            write_review_file(review_file, [
+                review_object(f"{obj.name}_bent", obj, bent.tolist(), per_vertex, limit)])
+            worst["review_file"] = review_file.name
     return {"finite": bool(finite), "follow_error": follow, "bones_tested": len(bones), **worst}
 
 
@@ -220,7 +238,7 @@ def main():
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
         if bound:
             result["pose"] = pose_tests(armature, bound, args.bend_degrees,
-                                        args.edge_stretch_limit)
+                                        args.edge_stretch_limit, args.review_file)
 
     solid = [obj for obj in meshes if obj.data.polygons]
     trees = {obj.name: bvh_of(obj) for obj in solid}
