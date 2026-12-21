@@ -82,9 +82,12 @@ def by_object(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFacto
 def reinspect(blender: str, part_file: Path, tmp_path: Path) -> dict:
     """Import an extracted part file again and inspect what is really in it."""
     output = tmp_path / (part_file.stem + ".json")
+    is_blend = part_file.suffix == ".blend"
     run_blender_script(
         Path(blender), script_path("blender_inspect.py"),
-        ["--input", str(part_file), "--output", str(output)],
+        ["--output", str(output)] if is_blend
+        else ["--input", str(part_file), "--output", str(output)],
+        startup_file=part_file if is_blend else None,
     )
     return read(output)
 
@@ -259,10 +262,12 @@ def test_rig_data_stays_on_the_part(by_material: dict, extension: str) -> None:
 def test_part_files_contain_what_the_records_say(
     blender: str, by_material: dict, tmp_path: Path, extension: str
 ) -> None:
-    """Import each extracted GLB again: geometry, UVs, materials, rig and placement survive."""
+    """Read each part file again: geometry, UVs, materials, rig and placement survive."""
     workspace = by_material[extension]
-    # Every part was written as GLB, where each quad is two triangles.
-    expected_polygons = {"Body": 12, "Prop": 2, "Jacket": 8, "Trim": 4}
+    # Parts are .blend files, which keep the polygons the source was read with:
+    # quads from FBX, two triangles for each of them from GLB.
+    expected_polygons = {key: count * QUADS_PER_FACE[extension]
+                         for key, count in {"Body": 6, "Prop": 1, "Jacket": 4, "Trim": 2}.items()}
     for part in workspace.parts:
         report = reinspect(blender, workspace.path / part["file"]["path"], tmp_path)
         meshes = [obj for obj in report["objects"] if obj["type"] == "MESH"]
@@ -408,7 +413,7 @@ def test_unusual_source_file_name(blender: str, assets: Path, tmp_path: Path) ->
     assert workspace.manifest["source"]["file_name"] == source.name
     assert len(workspace.parts) == 4
     for part in workspace.parts:
-        assert re.fullmatch(r"parts/part-[0-9a-f]{16}-[0-9a-f]{8}\.glb", part["file"]["path"])
+        assert re.fullmatch(r"parts/part-[0-9a-f]{16}-[0-9a-f]{8}\.blend", part["file"]["path"])
         assert part["source"]["file_name"] == source.name
     # The same bytes under another name are the same asset.
     assert workspace.path.name == by_name(assets / "fixture.fbx")
@@ -450,7 +455,7 @@ def test_failed_extraction_is_not_published_as_success(
             return real(blender_path, script, script_args, **options)
         staging = Path(script_args[script_args.index("--output-dir") + 1])
         staging.mkdir(parents=True, exist_ok=True)
-        (staging / "part-half-written.glb").write_bytes(b"partial")
+        (staging / "part-half-written.blend").write_bytes(b"partial")
         raise BlenderRunError("blender_extract.py failed with exit code 1:\nsimulated crash")
 
     monkeypatch.setattr(cli, "run_blender_script", crash_midway)
@@ -482,7 +487,7 @@ def tamper(monkeypatch: pytest.MonkeyPatch, change) -> None:
 def test_missing_part_file_fails_the_run(
     blender: str, assets: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tamper(monkeypatch, lambda staging, result: next(staging.glob("*.glb")).unlink())
+    tamper(monkeypatch, lambda staging, result: next(staging.glob("*.blend")).unlink())
     assert run_extract(blender, assets / "fixture.fbx", tmp_path) == 1
     assert_failed_cleanly(tmp_path, "part file was not written")
 

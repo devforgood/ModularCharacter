@@ -638,7 +638,7 @@ def generate_bone_parameters(
     write_json(job_path, {
         "parameters": bindings,
         "parts": [{"part_id": part["part_id"], "file": str(workspace / part["file"]["path"])}
-                  for part in parts if part["file"]["format"] in ("glb", "fbx")],
+                  for part in parts],
     })
     try:
         run_blender_script(

@@ -17,7 +17,8 @@ extra non-deform bone, also saved as .blend), moved_bone (Tip shifted 0.1 in X),
 Humanoid rigs, FBX (humanoid_a also GLB): a spine, two arms and two legs with a box
 skinned to them, with arms 45 degrees down (humanoid_a, humanoid_a_outfit with a larger
 box, humanoid_a_shifted with the box moved sideways so that it cuts into the others, humanoid_a_plain without clavicles), horizontal (humanoid_t), 85 degrees down
-(humanoid_down) and one of each (humanoid_uneven). humanoid_t_sleeve adds a box skinned
+(humanoid_down) and one of each (humanoid_uneven). humanoid_a_folded has one more
+face: a triangle on three corners of one of the box's quads. humanoid_t_sleeve adds a box skinned
 to the left upper arm, with a shape key, and an action on the rig.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 
 
@@ -117,7 +119,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
                    body_x: float = 0.0, morph: bool = False, band: bool = False,
                    centimetres: bool = False, textured: bool = False,
-                   texture_dir: Path | None = None) -> None:
+                   texture_dir: Path | None = None, folded: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -196,6 +198,19 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                 tree.links.new(source, invert.inputs["Color"])
                 source = invert.outputs["Color"]
             tree.links.new(source, principled(material).inputs[socket])
+    if folded:  # a triangle lying on three corners of a quad, as real characters have
+        mesh = bmesh.new()
+        mesh.from_mesh(body.data)
+        mesh.faces.ensure_lookup_table()
+        quad = mesh.faces[0]
+        fold = mesh.faces.new(quad.verts[:3])
+        fold.normal_update()
+        uv = mesh.loops.layers.uv.active
+        for loop, corner in zip(fold.loops, quad.loops, strict=False):  # the same corners
+            assert loop.vert == corner.vert
+            loop[uv].uv = corner[uv].uv
+        mesh.to_mesh(body.data)
+        mesh.free()
     vertex_indices = [vertex.index for vertex in body.data.vertices]
     for name in names:
         body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(names), "REPLACE")
@@ -288,6 +303,7 @@ def main() -> None:
         "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
         "humanoid_a_band": {"left_arm": 45.0, "band": True},
         "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},
+        "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_down": {"left_arm": 85.0},

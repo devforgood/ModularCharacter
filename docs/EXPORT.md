@@ -17,7 +17,7 @@ Written to `export/` beside the plan:
 ```text
 assemblies/assembly-<id>/
   assembly-plan.json
-  assembly-<id>.glb            the assembled file
+  assembly-<id>.blend          the assembled file
   export/
     SK_Hero.fbx                every part on the skeleton
     SK_Hero_Body01.fbx         one part on the whole skeleton

@@ -33,6 +33,8 @@ def test_which_files_the_standard_importer_cannot_read(tmp_path: Path) -> None:
     assert old_fbx_reason(binary(tmp_path / "old.fbx", 6100)) == "it is FBX version 6.1 (6100)"
     text = tmp_path / "ascii.fbx"
     text.write_text("FBXVersion: 7400\n")
+    assert old_fbx_reason(text) == "it is an ASCII FBX file (version 7.4)"
+    text.write_text("; no version stated\n")
     assert old_fbx_reason(text) == "it is an ASCII FBX file"
 
 

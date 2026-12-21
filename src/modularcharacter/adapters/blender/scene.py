@@ -87,6 +87,22 @@ def export_glb(path: Path, *, use_selection: bool = False) -> None:
     )
 
 
+def load_part_file(path: Path) -> list:
+    """Bring one part file into the scene and return the objects it added."""
+    before = set(bpy.data.objects)
+    if path.suffix.lower() == ".blend":
+        with bpy.data.libraries.load(str(path)) as (source, target):
+            target.objects = list(source.objects)
+        for obj in target.objects:
+            bpy.context.scene.collection.objects.link(obj)
+        # Until this, a linked object's matrix_world is the identity whatever its
+        # location and parent say, and code that keeps a mesh in place would move it.
+        bpy.context.view_layer.update()
+    else:
+        import_asset(path)
+    return [obj for obj in bpy.data.objects if obj not in before]
+
+
 def load_source(source: Path | None) -> str | None:
     """Reset and import `source`; with None, keep the scene Blender already opened.
 

@@ -78,7 +78,7 @@ Assembling a plan again discards its validation. A validated plan can be exporte
 
 ```powershell
 python tools\render_views.py --blender <blender.exe> --output views `
-    source=Hero.fbx assembled=assembly-1234.glb export=export\SK_Hero.fbx
+    source=Hero.fbx assembled=assembly-1234.blend export=export\SK_Hero.fbx
 ```
 
 Each file gets three pictures and one sheet with the three side by side, at one scale, textures on and unlit.

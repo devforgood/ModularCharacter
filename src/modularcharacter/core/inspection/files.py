@@ -44,9 +44,10 @@ def old_fbx_reason(path: Path) -> str | None:
     """
     with Path(path).open("rb") as stream:
         binary = stream.read(len(_FBX_BINARY_MAGIC)) == _FBX_BINARY_MAGIC
-    if not binary:
-        return "it is an ASCII FBX file"
     version = fbx_version(path)
+    if not binary:
+        return "it is an ASCII FBX file" + (
+            f" (version {version // 1000}.{version % 1000 // 100})" if version else "")
     if version is not None and version < MIN_FBX_VERSION:
         return f"it is FBX version {version // 1000}.{version % 1000 // 100} ({version})"
     return None

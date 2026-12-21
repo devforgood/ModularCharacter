@@ -1,0 +1,126 @@
+; FBX 6.1.0 project file
+; Written by hand for ModularCharacter tests: a box skinned to two bones.
+; It exists so that the path FBX 6.1 files take is tested without a third-party asset.
+; ----------------------------------------------------
+
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 6100
+	Creator: "ModularCharacter test fixture"
+}
+
+Definitions:  {
+	Version: 100
+	Count: 7
+	ObjectType: "Model" {
+		Count: 4
+	}
+	ObjectType: "Deformer" {
+		Count: 3
+	}
+}
+
+Objects:  {
+	Model: "Model::Rig", "Null" {
+		Version: 232
+		Properties60:  {
+			Property: "Lcl Translation", "Lcl Translation", "A+",0,0,0
+			Property: "Lcl Rotation", "Lcl Rotation", "A+",0,0,0
+			Property: "Lcl Scaling", "Lcl Scaling", "A+",1,1,1
+		}
+		MultiLayer: 0
+		MultiTake: 1
+		Shading: Y
+		Culling: "CullingOff"
+		TypeFlags: "Null"
+	}
+	Model: "Model::Root", "Limb" {
+		Version: 232
+		Properties60:  {
+			Property: "Lcl Translation", "Lcl Translation", "A+",0,0,0
+			Property: "Lcl Rotation", "Lcl Rotation", "A+",0,0,0
+			Property: "Lcl Scaling", "Lcl Scaling", "A+",1,1,1
+			Property: "Size", "double", "",1
+			Property: "LimbLength", "double", "",1
+		}
+		MultiLayer: 0
+		MultiTake: 1
+		Shading: Y
+		Culling: "CullingOff"
+		TypeFlags: "Skeleton"
+	}
+	Model: "Model::Tip", "Limb" {
+		Version: 232
+		Properties60:  {
+			Property: "Lcl Translation", "Lcl Translation", "A+",0,1,0
+			Property: "Lcl Rotation", "Lcl Rotation", "A+",0,0,0
+			Property: "Lcl Scaling", "Lcl Scaling", "A+",1,1,1
+			Property: "Size", "double", "",1
+			Property: "LimbLength", "double", "",1
+		}
+		MultiLayer: 0
+		MultiTake: 1
+		Shading: Y
+		Culling: "CullingOff"
+		TypeFlags: "Skeleton"
+	}
+	Model: "Model::Box", "Mesh" {
+		Version: 232
+		Properties60:  {
+			Property: "Lcl Translation", "Lcl Translation", "A+",0,0,0
+			Property: "Lcl Rotation", "Lcl Rotation", "A+",0,0,0
+			Property: "Lcl Scaling", "Lcl Scaling", "A+",1,1,1
+		}
+		MultiLayer: 0
+		MultiTake: 1
+		Shading: Y
+		Culling: "CullingOff"
+		Vertices: -0.5,0,-0.5,0.5,0,-0.5,0.5,0,0.5,-0.5,0,0.5,-0.5,2,-0.5,0.5,2,-0.5,0.5,2,0.5,-0.5,2,0.5
+		PolygonVertexIndex: 0,1,2,-4,7,6,5,-5,0,4,5,-2,1,5,6,-3,2,6,7,-4,3,7,4,-1
+		GeometryVersion: 124
+	}
+	Deformer: "Deformer::Skin Box", "Skin" {
+		Version: 100
+		MultiLayer: 0
+		Type: "Skin"
+		Properties60:  {
+		}
+		Link_DeformAcuracy: 50
+	}
+	Deformer: "SubDeformer::Cluster Root", "Cluster" {
+		Version: 100
+		MultiLayer: 0
+		Type: "Cluster"
+		Properties60:  {
+		}
+		UserData: "", ""
+		Indexes: 0,1,2,3
+		Weights: 1,1,1,1
+		Transform: 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+		TransformLink: 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+	}
+	Deformer: "SubDeformer::Cluster Tip", "Cluster" {
+		Version: 100
+		MultiLayer: 0
+		Type: "Cluster"
+		Properties60:  {
+		}
+		UserData: "", ""
+		Indexes: 4,5,6,7
+		Weights: 1,1,1,1
+		Transform: 1,0,0,0,0,1,0,0,0,0,1,0,0,-1,0,1
+		TransformLink: 1,0,0,0,0,1,0,0,0,0,1,0,0,1,0,1
+	}
+}
+
+Connections:  {
+	Connect: "OO", "Model::Rig", "Model::Scene"
+	Connect: "OO", "Model::Box", "Model::Scene"
+	Connect: "OO", "Model::Root", "Model::Rig"
+	Connect: "OO", "Model::Tip", "Model::Root"
+	Connect: "OO", "Deformer::Skin Box", "Model::Box"
+	Connect: "OO", "SubDeformer::Cluster Root", "Deformer::Skin Box"
+	Connect: "OO", "SubDeformer::Cluster Tip", "Deformer::Skin Box"
+	Connect: "OO", "Model::Root", "SubDeformer::Cluster Root"
+	Connect: "OO", "Model::Tip", "SubDeformer::Cluster Tip"
+}

@@ -144,7 +144,7 @@ def test_bad_input_is_refused(blender: str, assets: Path, tmp_path: Path,
     # An asset with no shape keys gets a profile that says so.
     assert main(["parameters", str(workspace)]) == 0
     assert read(workspace / "deformation-profile.json")["status"] == "not_applicable"
-    part_file = next((workspace / "parts").glob("*.glb"))
+    part_file = next((workspace / "parts").glob("*.blend"))
     part_file.write_bytes(part_file.read_bytes() + b" ")
     assert main(["parameters", str(workspace)]) == 2
     assert "missing or changed" in capsys.readouterr().err

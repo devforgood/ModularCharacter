@@ -13,7 +13,7 @@ python -m modularcharacter assemble data\output\assemblies\assembly-<id>\assembl
 
 - Only a plan with status `planned` is assembled ([Compatibility Gate](COMPATIBILITY.md)). A rejected plan is refused before Blender starts.
 - Part files are looked up in `<output_root>/<source asset ID>/`. Pass `--workspace <dir>` for workspaces that live elsewhere.
-- The output is written beside the plan as `<assembly_id>.glb`. `--format fbx|blend` or `assembly.export_format` changes the format.
+- The output is written beside the plan as `<assembly_id>.blend`. `--format fbx|glb` or `assembly.export_format` changes the format. This file is what `validate` and `export` read. A `.blend` stores the meshes as they are; GLB stores triangles only ([Extraction](EXTRACTION.md#part-file-format)). The files for delivery are written by [`export`](EXPORT.md).
 
 Exit codes: `0` assembled, `1` the assembly failed, `2` bad input (no such plan, plan not planned, part file missing or changed, Blender not found).
 

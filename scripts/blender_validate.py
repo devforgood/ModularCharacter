@@ -120,8 +120,10 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
 
 
 def bvh_of(obj) -> BVHTree:
+    # Triangles, whatever polygons the file stores: the answer must not depend on
+    # whether a format triangulated the mesh.
     points = [Vector(point) for point in world_positions(obj, evaluated=False)]
-    return BVHTree.FromPolygons(points, [tuple(p.vertices) for p in obj.data.polygons])
+    return BVHTree.FromPolygons(points, triangles_of(obj), all_triangles=True)
 
 
 def pose_tests(armature, meshes, bend_degrees: float, limit: float,

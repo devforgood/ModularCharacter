@@ -41,7 +41,8 @@ class CategoryRule(_Section):
 
 class ExtractionConfig(_Section):
     mode: Literal["objects", "materials"] = "objects"
-    export_format: Literal["glb", "fbx", "blend"] = "glb"
+    # blend keeps polygons as they are; glb triangulates and fbx drops the deform flag.
+    export_format: Literal["glb", "fbx", "blend"] = "blend"
     tiny_island_polygons: int = Field(default=4, ge=1)
     category_rules: list[CategoryRule] = Field(default_factory=list)
 
@@ -75,7 +76,7 @@ class PoseConfig(_Section):
 
 
 class AssemblyConfig(_Section):
-    export_format: Literal["glb", "fbx", "blend"] = "glb"
+    export_format: Literal["glb", "fbx", "blend"] = "blend"
 
 
 class ValidationConfig(_Section):

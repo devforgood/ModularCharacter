@@ -62,9 +62,9 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 - GLB part and assembly files are written with every bone influence. Until this was fixed the exporter's default kept only the four strongest weights per vertex, silently changing the skinning of any vertex with more. FBX and `.blend` output never had the limit. A consumer that supports only four influences will reduce them itself.
 - Boundary edges opened by a material split are counted (`geometry.cut_boundary_edge_count`) but not closed.
 - A material split drops loose vertices and edges, and does not verify that custom normals match the source. Shape-key shapes are compared in tests on a generated asset only; the pipeline itself records key names and does not measure shapes.
-- The only loss check that runs on every extraction is the polygon count. Part files are re-imported and compared in the test suite, not in the pipeline.
+- Every extraction compares the polygon count with the source and reads each part file again to compare its triangles and its open and non-manifold edges. Positions, weights, UVs and normals of part files are compared in the test suite, not in the pipeline.
 - Categories come only from user-written name rules; unmatched parts are `unknown` and flagged for review.
-- FBX and BLEND part files refer to the source's texture files by path; the files are not copied into the job workspace. GLB parts embed their textures.
+- FBX part files refer to the source's texture files by path; the files are not copied into the job workspace. `.blend` and GLB parts carry their textures.
 - `rig.weight_status: valid` means every vertex has a non-zero weight on a bone of its armature. It does not mean the weights are normalized or deform well.
 
 ### KI-20 — Skeleton fingerprints are only proven on a generated rig
@@ -91,7 +91,9 @@ Eight real rigged characters were run through every command ([Results on Real Ch
 - **A single-mesh character becomes one part.** Splitting it needs segmentation (Phase 3, not implemented); nothing here verified it.
 - A rest pose between T-pose and A-pose is classified `other` and is not converted.
 - FBX files older than 7.1, and ASCII FBX files, are read with Blender's newer FBX importer (Blender 4.5 and later), because the standard one refuses them. The two importers agreed on the four files both can read, to within 0.000001 in bone position. That is the only evidence that results from the two are comparable, and such a difference can still change a fingerprint (KI-24). With an older Blender these files fail with the reason.
-- One part of one character came back from GLB with more open and non-manifold edges than it had when extracted (6 to 10 open, 0 to 2 non-manifold): two triangles were lost when the part was triangulated for GLB. Validation reports it. GLB is the default part format; whether parts should default to a format that keeps polygons is undecided.
+- One part of one character came back from GLB with more open and non-manifold edges than it had when extracted (6 to 10 open, 0 to 2 non-manifold). Fixed: the mesh has faces lying on part of another face, such as a triangle on three corners of a quad; as triangles they are the same triangle twice, and Blender's glTF importer removes one. The GLB file itself holds all of them. Part and assembly files are now `.blend` by default, which stores meshes as they are, and every part file is read again when it is extracted ([Extraction](EXTRACTION.md#part-file-format)). With the new default all eight samples keep their triangles, edges, positions, weights and joints through extraction, assembly and FBX export.
+- The review GLB that `export` writes still holds every triangle, but a program that removes repeated triangles when reading it, as Blender does, will show such a mesh without them. The FBX files are not affected.
+- The assembled file is not compared with the part files triangle by triangle when it is written; that is covered by tests, and by validation's count of open edges.
 - Conversion and validation write a coloured review file when a limit is exceeded ([Validation](VALIDATION.md#pose-deformation)). Nobody has yet gone through the samples with them to say which exceedances are damage; that is issue #8.
 
 ### KI-24 — The compatibility gate rejects the same rig saved through GLB (issue #7)

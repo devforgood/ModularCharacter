@@ -42,7 +42,7 @@ data/output/asset-<16 hex digits>/
   character.json     character record, listing the parts (schemas/character.schema.json)
   deformation-profile.json   only after `parameters` (schemas/deformation-profile.schema.json)
   parts/
-    part-<asset>-<8 hex digits>.glb    the part
+    part-<asset>-<8 hex digits>.blend  the part
     part-<asset>-<8 hex digits>.json   its part record (schemas/part.schema.json)
 ```
 
@@ -60,7 +60,15 @@ Running `extract` again replaces the parts of the previous run in that workspace
 What a part does not keep:
 
 - Animation. Actions belong to the source asset and are not written into part files.
-- External texture files. A GLB part embeds its textures. FBX and `.blend` parts refer to the texture files of the source by path; the files are not copied into the workspace.
+- External texture files, in FBX parts. `.blend` and GLB parts carry their textures inside the file. FBX parts refer to the texture files of the source by path; the files are not copied into the workspace.
+
+## Part file format
+
+`extraction.export_format` is `blend` (the default), `fbx` or `glb`.
+
+A `.blend` part stores the mesh as Blender holds it: the same vertices, the same polygons. FBX also keeps polygons. GLB stores triangles only and splits vertices at seams, and Blender's glTF importer removes triangles that use the same three vertices as another one. A real character had faces lying on part of another face, which as triangles are the same triangle twice, and its GLB part came back two triangles short, with four more open edges ([Real character results](REAL_CHARACTER_RESULTS.md)).
+
+So every part file is read again before the run is accepted. The part must hold as many triangles as the extracted mesh makes, and the triangles must have as many open and non-manifold edges after welding vertices by position. These three numbers do not depend on how a format stores the mesh. If one differs the run fails and names the part and the numbers; with `glb` the message says to use `blend`.
 
 ## Part records
 
@@ -113,6 +121,7 @@ Blender writes into a staging directory. The parts are moved into `parts/` only 
 
 - Blender finished without an error
 - the parts hold exactly as many polygons as the source meshes
+- every part file, read again, holds the triangles of the mesh that was extracted ([Part file format](#part-file-format))
 - every part file exists and is not empty
 - no two parts were given the same ID
 - the source file still has the hash it had when the run started
@@ -140,9 +149,10 @@ The manifest stores the settings each run used. Machine-specific paths (the Blen
 - Cut edges from a material split are reported, not closed or capped.
 - GLB parts keep every bone influence of a vertex, not only the four strongest. A consumer limited to four will drop the rest itself.
 - A material split keeps faces. Loose vertices and edges that belong to no face are dropped, and the polygon count check does not see them.
+- The read-back check of each run compares triangles and edges, not positions, weights, UVs or normals. Those are compared in tests: `tests/test_blender_mesh_preservation.py` measures them at every stage on generated assets and, when a folder is given, on real ones.
 - Re-importing the parts is tested for polygon counts, UV layers, material assignment, bounds, open edges, skin groups and shape keys. Shape-key shapes are compared with the source for object parts and for material regions (`tests/test_blender_shape_keys.py`): each region keeps every key of its mesh, including keys that move none of its vertices. Custom split normals are not compared with the source.
 - Parts that share an armature each carry their own copy of it.
-- `.blend` part files contain the part as library data that must be appended or linked; it is not placed in a scene.
+- `.blend` part files hold the part in a scene named `Part`, so the file can be opened as it is. Images are packed into the file; an image Blender cannot pack is reported in the run's output and stays a path.
 - Verified only on a generated test asset and Blender 4.5.18.
 
 See [Known Issues](KNOWN_ISSUES.md): KI-19 for extraction, KI-14 and KI-7 for validation coverage, KI-20 for skeleton fingerprints, KI-16 for the compatibility gate, KI-18 for pose normalization.

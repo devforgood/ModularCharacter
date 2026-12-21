@@ -26,7 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     export_glb,
+    load_part_file,
     load_source,
+    reset_to_empty_scene,
     rounded,
     shape_key_details,
 )
@@ -140,7 +142,46 @@ def export_part(obj, path: Path, export_format: str) -> None:
             filepath=str(path), use_selection=True, bake_anim=False, add_leaf_bones=False
         )
     else:
-        bpy.data.libraries.write(str(path), set(targets))
+        # A .blend takes along whatever the objects refer to, so their animation is
+        # let go first. Values stay as they are; this session never saves the source.
+        for target in targets:
+            for owner in (target, target.data, getattr(target.data, "shape_keys", None)):
+                if owner is not None:
+                    owner.animation_data_clear()
+        # Inside a scene of their own, so that opening the file shows the part.
+        scene = bpy.data.scenes.new("Part")
+        for target in targets:
+            scene.collection.objects.link(target)
+        bpy.data.libraries.write(str(path), {scene})
+        bpy.data.scenes.remove(scene)
+
+
+def triangulated(obj, weld_tolerance: float) -> dict[str, int]:
+    """What a file format cannot change about a mesh without changing the mesh.
+
+    Formats split vertices at seams and turn polygons into triangles. The number
+    of triangles, and the open and non-manifold edges of those triangles after
+    welding vertices by position, stay the same through both.
+    """
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    mapping = weld_by_position(world_positions(obj), weld_tolerance)
+    welded = topology_stats([tuple(mapping[index] for index in triangle.vertices)
+                             for triangle in mesh.loop_triangles])
+    return {"triangles": len(mesh.loop_triangles),
+            "open boundary edges": welded["boundary_edge_count"],
+            "non-manifold edges": welded["non_manifold_edge_count"]}
+
+
+def read_back_problems(path: Path, expected: dict[str, int], weld_tolerance: float) -> list[str]:
+    """How the mesh in a written part file differs from the mesh that was extracted."""
+    reset_to_empty_scene()
+    meshes = [obj for obj in load_part_file(path) if obj.type == "MESH" and obj.data.polygons]
+    if len(meshes) != 1:
+        return [f"it holds {len(meshes)} meshes with polygons instead of one"]
+    found = triangulated(meshes[0], weld_tolerance)
+    return [f"{found[key]} {key} instead of {expected[key]}"
+            for key in expected if found[key] != expected[key]]
 
 
 def describe_geometry(obj, weld_tolerance: float, tiny_threshold: int, cut_edges: int) -> dict:
@@ -154,6 +195,7 @@ def describe_geometry(obj, weld_tolerance: float, tiny_threshold: int, cut_edges
         "vertex_count": len(mesh.vertices),
         "edge_count": len(mesh.edges),
         "polygon_count": len(polygons),
+        "triangulated": triangulated(obj, weld_tolerance),
         **topology_stats(polygons),
         "welded": {
             "tolerance": weld_tolerance,
@@ -240,6 +282,11 @@ def main():
     load_source(source)
     output_dir = args.output_dir.expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    if args.export_format == "blend":
+        try:  # a .blend part must not depend on where the source's textures lie
+            bpy.ops.file.pack_all()
+        except RuntimeError as error:
+            print(f"Some textures could not be packed into the part files: {error}")
 
     view_layer = bpy.context.view_layer
     parts, objects, skipped = [], [], []
@@ -292,6 +339,22 @@ def main():
             "polygon_count": len(obj.data.polygons),
             "part_ids": part_ids,
         })
+
+    # Every part file is read again: a format that cannot hold the mesh must not pass
+    # silently. This discards the scene, so it comes after everything was described.
+    changed = []
+    for part in parts:
+        problems = read_back_problems(output_dir / part["file"]["name"], part["geometry"]["triangulated"],
+                                      args.weld_tolerance)
+        if problems:
+            changed.append(f"{part['file']['name']} ({part['extraction']['object_name']}): "
+                           + ", ".join(problems))
+    if changed:
+        raise RuntimeError(
+            "A part file does not hold the mesh that was extracted: " + "; ".join(changed)
+            + ". " + ("GLB stores triangles only, and Blender drops triangles that coincide "
+                      "when it reads them back. " if args.export_format == "glb" else "")
+            + "Set extraction.export_format to blend, which stores the mesh as it is.")
 
     result = {
         "asset_id": args.asset_id,

@@ -24,8 +24,10 @@ extraction:
   # objects:   every mesh object becomes one part.
   # materials: a mesh object using several materials becomes one part per material.
   mode: objects
-  # File format of the extracted parts: glb, fbx or blend.
-  export_format: glb
+  # File format of the extracted parts: blend, fbx or glb. blend stores each mesh
+  # as it is. glb stores triangles only, and a part that does not read back as it
+  # was extracted stops the run.
+  export_format: blend
   # Warn when a part has islands with fewer polygons than this.
   tiny_island_polygons: 4
   # Assign categories by name. The first matching rule wins; parts without a
@@ -70,8 +72,9 @@ compatibility:
   require_pose_profile: true
 
 assembly:
-  # File format of the assembled character: glb, fbx or blend.
-  export_format: glb
+  # File format of the assembled character: blend, fbx or glb. This is the file
+  # that validation and export read; export writes the FBX and GLB for delivery.
+  export_format: blend
 
 validation:
   # Limits for `validate`. Not calibrated on real characters.

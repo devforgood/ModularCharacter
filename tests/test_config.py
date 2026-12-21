@@ -14,7 +14,8 @@ def test_defaults_without_a_file() -> None:
     assert config == PipelineConfig()
     assert config.output_root == Path("data/output")
     assert config.extraction.mode == "objects"
-    assert config.extraction.export_format == "glb"
+    assert config.extraction.export_format == "blend"
+    assert config.assembly.export_format == "blend"
     assert config.inspection.weld_tolerance == 1e-5
     assert config.blender.executable is None
 

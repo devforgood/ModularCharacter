@@ -34,6 +34,8 @@ venv/
 *.abc
 *.usd
 *.usdz
+# Small files written by hand for tests, not third-party assets.
+!/tests/fixtures/*.fbx
 *.exr
 *.tif
 *.tiff

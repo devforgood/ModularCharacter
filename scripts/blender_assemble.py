@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     export_glb,
-    import_asset,
+    load_part_file,
     reset_to_empty_scene,
     world_matrix,
 )
@@ -43,19 +43,6 @@ def arguments():
     if unknown:
         raise SystemExit("Unknown arguments: " + " ".join(unknown))
     return args
-
-
-def load_part(path: Path) -> list:
-    """Bring one part file into the scene and return the objects it added."""
-    before = set(bpy.data.objects)
-    if path.suffix.lower() == ".blend":
-        with bpy.data.libraries.load(str(path)) as (source, target):
-            target.objects = list(source.objects)
-        for obj in target.objects:
-            bpy.context.scene.collection.objects.link(obj)
-    else:
-        import_asset(path)
-    return [obj for obj in bpy.data.objects if obj not in before]
 
 
 def skeleton_of(armature) -> dict:
@@ -103,7 +90,7 @@ def main():
     assembled = []
     for part in job["parts"]:
         part_id = part["part_id"]
-        added = load_part(Path(part["file"]))
+        added = load_part_file(Path(part["file"]))
         meshes = [obj for obj in added if obj.type == "MESH"]
         armatures = [obj for obj in added if obj.type == "ARMATURE"]
         others = [obj.name for obj in added if obj.type not in ("MESH", "ARMATURE")]

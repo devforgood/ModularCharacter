@@ -18,7 +18,10 @@ from mathutils import Matrix, Vector
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from modularcharacter.adapters.blender.scene import load_source  # noqa: E402
+from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    load_part_file,
+    reset_to_empty_scene,
+)
 
 
 def arguments():
@@ -98,7 +101,8 @@ def main():
     job = json.loads(args.job.read_text(encoding="utf-8"))
     result = {"blender": {"version": bpy.app.version_string}, "parts": {}, "skipped": {}}
     for part in job["parts"]:
-        load_source(Path(part["file"]))
+        reset_to_empty_scene()
+        load_part_file(Path(part["file"]))
         armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE"]
         meshes = [obj for obj in bpy.data.objects if obj.type == "MESH" and obj.data.polygons
                   and any(m.type == "ARMATURE" and armatures and m.object == armatures[0]

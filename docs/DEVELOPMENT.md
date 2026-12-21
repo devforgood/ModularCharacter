@@ -47,8 +47,11 @@ The Blender tests generate a small rigged asset inside Blender (`tests/blender/m
 - `tests/test_blender_unreal_sample.py` builds the sample for the manual Unreal check (`tools/build_unreal_sample.py`) and checks the numbers it promises.
 - `tests/test_export_naming.py` covers export names; `tests/test_blender_export.py` exports a validated assembly, inspects a part FBX, and covers the refusal of unvalidated plans and failed runs.
 - `tests/test_blender_shape_keys.py` compares shape-key shapes (moved positions and offsets, measured by `tests/blender/measure_shape_keys.py`) between a source asset and its parts, its converted copy, the assembled file and every exported file.
+- `tests/test_blender_mesh_preservation.py` measures the mesh and the skeleton (`tests/blender/measure_mesh.py`: triangles, positions, area, bounds, open and non-manifold edges, weight per bone, joints) in the source, the converted copy, the parts, the assembled file and the exported FBX, and requires them to agree. It covers a triangle folded onto a quad, which GLB parts lose and `.blend` parts keep, pose conversion, and `tests/fixtures/rigged61.fbx`, an FBX 6.1 file written by hand that the standard importer refuses.
 - `tests/test_blender_skeleton.py` profiles the skeletons of rig variants (same rig, moved bone, renamed bone, helper bone) and checks which fingerprints change.
 - `tests/test_blender_extraction.py` runs `modularcharacter extract` on each format, checks the records against the schemas, and imports the extracted part files again to confirm they contain what the records say.
+
+Real characters are third-party files and are not in the repository, so CI does not run them. To run the preservation checks over a folder of your own FBX files, set `MODULARCHARACTER_SAMPLES` to the folder before `pytest -m blender`; each file is extracted, assembled and exported (with `--allow-unknown-pose` and `--allow-unvalidated`, since only the data is under test) and measured at every stage.
 
 These tests are skipped when Blender is not found. To run them, put `blender` on `PATH` or point `BLENDER_BIN` at the executable:
 
@@ -80,7 +83,7 @@ Keep logic that does not need `bpy` in `src/` so it can be unit-tested without B
 Source assets, reports, and model weights stay out of git:
 
 - `data/input/`, `data/processed/`, `data/output/` and `models/` are ignored. Create them locally as needed.
-- 3D and image file types (`*.fbx`, `*.glb`, `*.png`, ...) are ignored everywhere in the repository.
+- 3D and image file types (`*.fbx`, `*.glb`, `*.png`, ...) are ignored everywhere in the repository, except FBX files in `tests/fixtures/`, which are small files written by hand for tests.
 - Any other path under `data/` is **not** ignored. Write inspection reports under `data/output/`.
 
 Do not commit an asset, texture, or model weight unless its license clearly allows redistribution; see [AI model policy](AI_MODELS.md).

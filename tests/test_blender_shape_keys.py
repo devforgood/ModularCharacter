@@ -108,8 +108,8 @@ def test_shapes_survive_extraction_assembly_and_export(
     export = plan_path.parent / "export"
     files = {
         "source": source,
-        "body part": workspace / "parts" / (records["Body"]["part_id"] + ".glb"),
-        "sleeve part": workspace / "parts" / (records["Sleeve"]["part_id"] + ".glb"),
+        "body part": workspace / "parts" / (records["Body"]["part_id"] + ".blend"),
+        "sleeve part": workspace / "parts" / (records["Sleeve"]["part_id"] + ".blend"),
         "assembled": plan_path.parent / plan["output"]["path"],
         "combined fbx": export / "SK_Hero.fbx",
         "body fbx": export / "SK_Hero_Body01.fbx",
@@ -142,7 +142,7 @@ def test_shapes_survive_a_split_by_material(blender: str, assets: Path, tmp_path
     assert sorted(records) == ["Body.Skin", "Body.Trim", "Sleeve"]
     for name in ("Body.Skin", "Body.Trim"):  # every region keeps every key of its mesh
         assert records[name]["attributes"]["shape_keys"] == ["Basis", "Wide", "Tall"]
-    paths = {name: workspace / "parts" / (record["part_id"] + ".glb")
+    paths = {name: workspace / "parts" / (record["part_id"] + ".blend")
              for name, record in records.items()}
     whole, skin, trim = measure(blender, tmp_path / "shapes.json", source,
                                 paths["Body.Skin"], paths["Body.Trim"])
@@ -171,7 +171,7 @@ def test_pose_conversion_turns_shape_key_offsets_with_the_arm(
     assert sleeve["attributes"]["shape_keys"] == ["Basis", "Bulge", "Long"]
     before, after, extracted = measure(
         blender, tmp_path / "shapes.json", source, derived,
-        workspace / "parts" / (sleeve["part_id"] + ".glb"))
+        workspace / "parts" / (sleeve["part_id"] + ".blend"))
     assert_same_shapes(after, extracted, "part from the converted copy")
 
     # The arm was level and now points 45 degrees down; it turned about the Y axis.

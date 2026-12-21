@@ -81,7 +81,7 @@ def test_parts_of_two_assets_are_assembled_on_one_skeleton(
     assert schema_errors(plan) == []
     assert plan["status"] == "assembled"
     output = plan_path.parent / plan["output"]["path"]
-    assert output.name == plan["assembly_id"] + ".glb"
+    assert output.name == plan["assembly_id"] + ".blend"
     assert hashlib.sha256(output.read_bytes()).hexdigest() == plan["output"]["sha256"]
     bodies = sorted([setup.body("fixture.fbx"), setup.body("same_rig.fbx")])
     assert plan["assembly"]["order"] == bodies
