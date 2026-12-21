@@ -1,0 +1,94 @@
+# Export
+
+`export` writes an assembled, validated character as files for Unreal Engine and for review, with a manifest that says what they contain.
+
+```powershell
+python -m modularcharacter export data\output\assemblies\assembly-<id>\assembly-plan.json --name Hero
+```
+
+Exit codes: `0` exported, `1` the export failed, `2` bad input (no such plan, plan not validated, assembled file missing or changed, invalid name, Blender not found).
+
+**Import into Unreal Engine has not been tested.** The files are written with the settings below and read back in Blender; nothing here has been opened in Unreal. The Unreal notes at the end are the intended workflow, not a verified one.
+
+## Output
+
+Written to `export/` beside the plan:
+
+```text
+assemblies/assembly-<id>/
+  assembly-plan.json
+  assembly-<id>.glb            the assembled file
+  export/
+    SK_Hero.fbx                every part on the skeleton
+    SK_Hero_Body01.fbx         one part on the whole skeleton
+    SK_Hero_Clothing01.fbx
+    Hero_review.glb            every part, for viewing
+    export.json                export manifest (schemas/export-manifest.schema.json)
+```
+
+Running `export` again replaces the directory. Assembling the plan again deletes it.
+
+## Names
+
+- `--name` is the character name: letters, digits and underscores, starting with a letter, at most 48 characters. Without it the name is `Character_<last 8 characters of the assembly ID>`.
+- Skeletal meshes are `SK_<Name>_<Category><NN>`, numbered per category in [assembly order](ASSEMBLY.md#what-it-does), so the names depend only on the plan. The file and the mesh object inside it have the same name.
+- The armature object is named `Armature` in every file.
+- Material names are not changed.
+
+## FBX settings
+
+| Setting | Value |
+|---|---|
+| Objects | the armature and meshes only |
+| Animation | none |
+| Leaf bones | not added |
+| Bones | deform bones only (`export.deform_bones_only`) |
+| Smoothing | face (`export.mesh_smooth_type`) |
+| Axes, scale, units | Blender's FBX exporter defaults |
+
+Every bone influence of a vertex is written; FBX has no limit of four.
+
+## Checks
+
+Files are written to a staging directory. Each FBX is imported again into an empty scene, and the export is kept only when every file:
+
+- holds exactly one armature named `Armature` and exactly the expected meshes;
+- has weight on every vertex and no fewer vertices than were exported;
+- has a skeleton whose structural and bind-pose fingerprints equal the plan's target.
+
+If any check fails, or Blender fails, nothing is kept and an earlier export is not left in place.
+
+## Validation requirement
+
+Only a plan with status `validated` is exported ([Validation](VALIDATION.md)). A plan whose validation needs review, failed or was never run is refused.
+
+`--allow-unvalidated` (or `export.require_validated: false`) exports such a plan anyway. The command prints `NOT VALIDATED`, the manifest records `validated: false` with the validation result and a warning, and the plan records the same. Use it to look at a result in a viewer or an engine while its review is open, not to ship it.
+
+## Manifest
+
+`export.json` records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names.
+
+## Unreal Engine (untested)
+
+Intended use with a shared skeleton and Leader Pose:
+
+1. Import one part FBX, normally the body, as a Skeletal Mesh and let it create the Skeleton asset.
+2. Import the other part FBX files choosing that Skeleton.
+3. On the character, make the body the leader and set the other skeletal mesh components to follow it with Leader Pose.
+
+`SK_<Name>.fbx` is there for cases where one combined skeletal mesh is wanted instead.
+
+What is not known until this is tried in Unreal 5.9:
+
+- whether size and orientation come out right with Blender's default FBX axis and scale settings, and whether the root needs correcting;
+- whether the `Armature` name keeps an extra root bone from appearing, which is the reason for the name;
+- whether each part FBX is accepted against the Skeleton created from another;
+- how materials with equal names in different part files are merged.
+
+## Limits
+
+- Not tested in Unreal Engine.
+- No animation, no LODs, no collision or physics assets, no material conversion.
+- Textures are referenced or embedded as Blender's exporters do by default; nothing is copied or renamed.
+- A character whose parts have vertices weighted to more than four bones may have influences reduced by the engine on import, depending on its settings.
+- Tested on generated fixtures and Blender 4.5.18 only.

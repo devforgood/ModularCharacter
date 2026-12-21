@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/export-manifest.schema.json",
+  "title": "ModularCharacter Export Manifest",
+  "description": "What `modularcharacter export` wrote for one assembled character: the FBX and GLB files with their hashes, the parts and skeleton they contain, and whether the assembly was validated. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "assembly_id",
+    "name",
+    "exported_at",
+    "tool",
+    "validated",
+    "validation_result",
+    "compatibility_policy_version",
+    "skeleton",
+    "combined",
+    "review",
+    "parts",
+    "fbx_settings"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "assembly_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+    },
+    "exported_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "blender_version": {
+      "type": "string"
+    },
+    "validated": {
+      "description": "True only when the plan's status was validated at export time.",
+      "type": "boolean"
+    },
+    "validation_result": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "needs_review",
+        "failed",
+        "not_run"
+      ]
+    },
+    "compatibility_policy_version": {
+      "type": "string"
+    },
+    "experimental_override": {
+      "type": "boolean"
+    },
+    "skeleton": {
+      "type": "object",
+      "required": [
+        "skeleton_profile_id",
+        "skeleton_fingerprint",
+        "bind_pose_fingerprint",
+        "armature_name"
+      ],
+      "properties": {
+        "skeleton_profile_id": {
+          "type": "string"
+        },
+        "fingerprint_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skeleton_fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bind_pose_fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "armature_name": {
+          "type": "string"
+        },
+        "bone_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "combined": {
+      "type": "object",
+      "required": [
+        "file",
+        "sha256"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": [
+        "file",
+        "sha256"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "part_id",
+          "category",
+          "mesh_name",
+          "file",
+          "sha256"
+        ],
+        "properties": {
+          "part_id": {
+            "type": "string"
+          },
+          "source_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "head",
+              "hair",
+              "body",
+              "clothing",
+              "accessory",
+              "unknown"
+            ]
+          },
+          "subcategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pose_profile_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mesh_name": {
+            "type": "string",
+            "pattern": "^SK_[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "file": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "vertex_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "polygon_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "fbx_settings": {
+      "type": "object"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "validated": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "validation_result": {
+            "const": "passed"
+          }
+        }
+      }
+    }
+  ],
+  "additionalProperties": true
+}

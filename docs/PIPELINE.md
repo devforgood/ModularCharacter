@@ -68,3 +68,5 @@ Status: implemented for assembled characters as `modularcharacter validate` ([Va
 
 ## Stage 11 — Export
 Export FBX for Unreal skeletal mesh workflows, GLB for interchange/review, and BLEND as editable intermediate. Include source part IDs, skeleton profile/version, bind-pose fingerprint, compatibility policy version, pose profile, and validation status. UE 5.9 import/animation tests are a separate acceptance gate.
+
+Status: implemented as `modularcharacter export` ([Export](EXPORT.md)) for validated plans: one FBX per part on the whole skeleton, a combined FBX, a review GLB and an export manifest. Every FBX is read back in Blender and compared with the target skeleton. Nothing has been imported into Unreal Engine; axis, scale and root-bone behaviour there are unverified.

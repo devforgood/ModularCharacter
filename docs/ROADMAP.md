@@ -73,7 +73,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Publish reproducible sample output and automated tests.
 
 ## Phase 7 — Unreal Engine 5.9
-- [ ] FBX export/import presets and naming conventions.
+- [~] FBX export/import presets and naming conventions. `modularcharacter export` writes part and combined FBX files with fixed settings and `SK_<Name>_<Category><NN>` names ([Export](EXPORT.md)). No Unreal import preset exists and nothing has been imported into Unreal.
 - [ ] Validate shared Skeleton + Leader Pose first.
 - [ ] Use Copy Pose only for independent animation/physics requirements.
 - [ ] Evaluate Skeletal Mesh Merge as a later optimization.

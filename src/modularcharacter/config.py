@@ -87,6 +87,16 @@ class ValidationConfig(_Section):
     max_pose_edge_stretch: float = Field(default=4.0, ge=1)
 
 
+class ExportConfig(_Section):
+    require_validated: bool = Field(
+        default=True, description="Export only plans whose validation passed."
+    )
+    deform_bones_only: bool = Field(
+        default=True, description="Leave control and helper bones out of the FBX files."
+    )
+    mesh_smooth_type: Literal["OFF", "FACE", "EDGE"] = "FACE"
+
+
 class PipelineConfig(_Section):
     output_root: Path = Path("data/output")
     blender: BlenderConfig = Field(default_factory=BlenderConfig)
@@ -96,6 +106,7 @@ class PipelineConfig(_Section):
     compatibility: CompatibilityConfig = Field(default_factory=CompatibilityConfig)
     assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
     validation: ValidationConfig = Field(default_factory=ValidationConfig)
+    export: ExportConfig = Field(default_factory=ExportConfig)
 
 
 def parse_config(data: object) -> PipelineConfig:

@@ -31,6 +31,7 @@ from modularcharacter.adapters.blender.runner import (
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.assembly.order import assembly_order, category_findings
 from modularcharacter.core.compatibility.gate import build_plan
+from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import sha256_file
@@ -62,6 +63,8 @@ ASSEMBLIES_DIR = "assemblies"
 PLAN_NAME = "assembly-plan.json"
 POSE_PROFILE_NAME = "pose-profile.json"
 DERIVED_DIR = "derived"
+EXPORT_DIR = "export"
+EXPORT_MANIFEST_NAME = "export.json"
 
 
 class UsageError(Exception):
@@ -621,6 +624,8 @@ def assemble(
     job_path, result_path = directory / ".assembly-job.json", directory / ".assembly-result.json"
     for old in directory.glob(f"{result['assembly_id']}.*"):
         old.unlink()  # an earlier result does not describe this run
+    shutil.rmtree(directory / EXPORT_DIR, ignore_errors=True)
+    result.pop("export", None)
     write_json(job_path, {
         "skeleton_name": "Skeleton",
         "target_skeleton_fingerprint": result["target_skeleton_fingerprint"],
@@ -752,6 +757,132 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     return result
 
 
+def export(
+    plan_path: Path, config: PipelineConfig, name: str | None
+) -> tuple[dict[str, Any], Path]:
+    """Export an assembled character as FBX files and a review GLB, with a manifest.
+
+    Files are written to a staging directory, checked, and only then moved to
+    `export/` beside the plan. A plan that is not validated is refused unless
+    export.require_validated is off, and the manifest says which it was.
+    """
+    plan_path = plan_path.expanduser().resolve()
+    if not plan_path.is_file():
+        raise UsageError(f"Plan not found: {plan_path}")
+    result = read_json(plan_path)
+    status = result.get("status") if isinstance(result, dict) else None
+    if status not in ("assembled", "validated"):
+        raise UsageError(f"Only an assembled plan can be exported: {plan_path}")
+    validated = status == "validated"
+    if not validated and config.export.require_validated:
+        raise UsageError(
+            f"Plan {result['assembly_id']} is not validated (validation "
+            f"{result['validation'].get('result', 'not run')}). Run `validate`, or pass "
+            "--allow-unvalidated to export it marked as not validated."
+        )
+    assembled = plan_path.parent / result["output"]["path"]
+    if not assembled.is_file() or sha256_file(assembled) != result["output"]["sha256"]:
+        raise UsageError(f"Assembled file is missing or changed: {assembled}")
+    try:
+        names = export_plan(name or "Character_" + result["assembly_id"][-8:], result["parts"])
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    blender = find_blender(config.blender.executable)
+
+    directory = plan_path.parent
+    staging = directory / ".export-staging"
+    target = directory / EXPORT_DIR
+    shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(target, ignore_errors=True)  # an earlier export does not describe this run
+    result.pop("export", None)
+    settings = {"deform_bones_only": config.export.deform_bones_only,
+                "mesh_smooth_type": config.export.mesh_smooth_type}
+    job_path, result_path = directory / ".export-job.json", directory / ".export-result.json"
+    write_json(job_path, {**names, "output_dir": str(staging), "fbx": settings})
+    script_args = ["--job", str(job_path), "--result", str(result_path)]
+    is_blend = assembled.suffix.lower() == ".blend"
+    try:
+        run_blender_script(
+            blender, script_path("blender_export.py"),
+            script_args if is_blend else ["--input", str(assembled), *script_args],
+            startup_file=assembled if is_blend else None,
+            timeout_seconds=config.blender.timeout_seconds,
+        )
+        done = read_json(result_path)
+        wanted = (result.get("target_skeleton_fingerprint"),
+                  result.get("target_bind_pose_fingerprint"))
+        for file_name, found in done["files"].items():
+            problems = list(found["problems"])
+            if (found.get("skeleton_fingerprint"), found.get("bind_pose_fingerprint")) != wanted:
+                problems.append("the skeleton read back differs from the target skeleton")
+            if problems:
+                raise ValueError(f"{file_name}: " + "; ".join(problems))
+        produced = sorted(path.name for path in staging.iterdir())
+        if produced != sorted([*done["files"], names["review"]]):
+            raise ValueError(f"unexpected export files: {produced}")
+    except (BlenderRunError, OSError, ValueError, KeyError) as error:
+        shutil.rmtree(staging, ignore_errors=True)
+        write_json(plan_path, result)
+        raise BlenderRunError(f"Export failed, nothing was kept: {error}") from error
+    finally:
+        job_path.unlink(missing_ok=True)
+        result_path.unlink(missing_ok=True)
+    staging.replace(target)
+
+    by_id = {entry["part_id"]: entry for entry in result["parts"]}
+    manifest = {
+        "schema_version": EXPORT_SCHEMA_VERSION,
+        "assembly_id": result["assembly_id"],
+        "name": names["name"],
+        "exported_at": now(),
+        "tool": {"name": "modularcharacter", "version": __version__},
+        "blender_version": done["blender"]["version"],
+        "validated": validated,
+        "validation_result": result["validation"].get("result", "not_run"),
+        "compatibility_policy_version": result["compatibility_policy_version"],
+        "experimental_override": bool(result.get("policy", {}).get("experimental_override")),
+        "skeleton": {
+            "skeleton_profile_id": result["target_skeleton_profile_id"],
+            "fingerprint_version": result.get("target_fingerprint_version"),
+            "skeleton_fingerprint": result.get("target_skeleton_fingerprint"),
+            "bind_pose_fingerprint": result.get("target_bind_pose_fingerprint"),
+            "armature_name": names["armature"],
+            "bone_count": done["files"][names["combined"]]["bone_count"],
+        },
+        "source": {"path": f"../{assembled.name}", "sha256": result["output"]["sha256"]},
+        "combined": {"file": names["combined"],
+                     "sha256": sha256_file(target / names["combined"])},
+        "review": {"file": names["review"], "sha256": sha256_file(target / names["review"])},
+        "parts": [
+            {
+                "part_id": part["part_id"],
+                "source_asset_id": by_id[part["part_id"]].get("source_asset_id"),
+                "category": by_id[part["part_id"]]["category"],
+                "subcategory": by_id[part["part_id"]].get("subcategory"),
+                "pose_profile_id": by_id[part["part_id"]].get("pose_profile_id"),
+                "mesh_name": part["mesh_name"],
+                "file": part["file"],
+                "sha256": sha256_file(target / part["file"]),
+                **{key: done["files"][part["file"]]["meshes"][part["mesh_name"]][key]
+                   for key in ("vertex_count", "polygon_count", "materials")},
+            }
+            for part in names["parts"]
+        ],
+        "fbx_settings": {**settings, "add_leaf_bones": False, "bake_anim": False,
+                         "object_types": ["ARMATURE", "MESH"]},
+        "warnings": [] if validated else [
+            "Exported from a plan that is not validated. Not a production export."],
+    }
+    write_json(target / EXPORT_MANIFEST_NAME, manifest)
+    result["export"] = {
+        "manifest": f"{EXPORT_DIR}/{EXPORT_MANIFEST_NAME}",
+        "sha256": sha256_file(target / EXPORT_MANIFEST_NAME),
+        "validated": validated,
+    }
+    write_json(plan_path, result)
+    return manifest, target
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="modularcharacter", description="Character part extraction pipeline."
@@ -808,6 +939,17 @@ def build_parser() -> argparse.ArgumentParser:
     validator.add_argument("--config", type=Path, help="YAML configuration file")
     validator.add_argument("--output-root", type=Path, help="override output_root")
     validator.add_argument("--blender", type=Path, help="override blender.executable")
+
+    exporter = commands.add_parser(
+        "export", help="export a validated assembly as FBX files for Unreal and a review GLB"
+    )
+    exporter.add_argument("plan", type=Path, help="assembly-plan.json of a validated plan")
+    exporter.add_argument("--name", help="character name used in file and mesh names")
+    exporter.add_argument("--allow-unvalidated", action="store_true",
+                          help="export a plan whose validation did not pass, marked as such")
+    exporter.add_argument("--config", type=Path, help="YAML configuration file")
+    exporter.add_argument("--output-root", type=Path, help="override output_root")
+    exporter.add_argument("--blender", type=Path, help="override blender.executable")
     return parser
 
 
@@ -849,6 +991,17 @@ def main(argv: list[str] | None = None) -> int:
             for finding in result["validation"]["category_findings"]:
                 print(f"  review: {finding}")
             print(f"Output: {path}")
+            return 0
+        if args.command == "export":
+            if args.allow_unvalidated:
+                config.export.require_validated = False
+            manifest, path = export(args.plan, config, args.name)
+            if not manifest["validated"]:
+                print("NOT VALIDATED: exported from a plan whose validation did not pass. "
+                      "Not a production export.")
+            print(f"Exported {manifest['name']}: {len(manifest['parts'])} part files, "
+                  f"{manifest['combined']['file']}, {manifest['review']['file']}.")
+            print(f"Export: {path}")
             return 0
         if args.command == "validate":
             result = validate(args.plan, config)

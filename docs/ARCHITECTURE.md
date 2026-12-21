@@ -20,7 +20,7 @@ Pose normalization is an asset-level stage: it needs the whole body to estimate 
 Blender/Python owns inspection, geometry processing, pose normalization, skeleton profiling, compatibility decisions, and asset export. Unreal owns engine import, material/animation setup, runtime part swapping, and performance-specific assembly. The factory must remain usable without Unreal.
 
 ## 4. Module responsibilities
-Implemented: `core.inspection` (topology diagnostics, file hashing, report-to-record conversion), `core.extraction` (material split planning, part IDs, part records, diagnostics), `core.rigging` (source skeleton profiles, fingerprint algorithm v1, asset-level rig class), `core.pose` (rig class, rest-pose classification, pose and conversion profiles; the conversion itself is `scripts/blender_pose_convert.py`), `core.compatibility` (same-skeleton gate and assembly plan), `core.assembly` (assembly order and category checks; the assembly itself is `scripts/blender_assemble.py`), `core.validation` (verdicts on measurements taken by `scripts/blender_validate.py`), `adapters/blender` (headless runner, scene setup), `config` (validated YAML settings), and `cli` (job workspace and manifest). Code that touches Blender data lives in `scripts/blender_inspect.py` and `scripts/blender_extract.py`. Other modules are planned.
+Implemented: `core.inspection` (topology diagnostics, file hashing, report-to-record conversion), `core.extraction` (material split planning, part IDs, part records, diagnostics), `core.rigging` (source skeleton profiles, fingerprint algorithm v1, asset-level rig class), `core.pose` (rig class, rest-pose classification, pose and conversion profiles; the conversion itself is `scripts/blender_pose_convert.py`), `core.compatibility` (same-skeleton gate and assembly plan), `core.assembly` (assembly order and category checks; the assembly itself is `scripts/blender_assemble.py`), `core.validation` (verdicts on measurements taken by `scripts/blender_validate.py`), `core.export` (export names; the export itself is `scripts/blender_export.py`), `adapters/blender` (headless runner, scene setup), `config` (validated YAML settings), and `cli` (job workspace and manifest). Code that touches Blender data lives in `scripts/blender_inspect.py` and `scripts/blender_extract.py`. Other modules are planned.
 
 `core` and `adapters/blender/scene.py` are also imported by the Blender scripts, so they use only the standard library.
 
@@ -103,7 +103,8 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `manifest` | 1.1 (1.0 still accepted) | `modularcharacter inspect` / `extract` |
 | `skeleton-profile` | 1.0 | `modularcharacter inspect` / `extract` (source profiles) |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
-| `assembly-plan` | 1.0 | `modularcharacter plan` / `assemble` / `validate` |
+| `assembly-plan` | 1.0 | `modularcharacter plan` / `assemble` / `validate` / `export` |
+| `export-manifest` | 1.0 | `modularcharacter export` |
 
 A schema that code writes is versioned `MAJOR.MINOR`: adding an optional field raises the minor number, anything that can make an existing record invalid raises the major number, and the writer's version constant changes in the same commit. The schema's `schema_version` lists every version it still accepts. A contract-only schema may still change freely at 1.0, because no records of it exist; it comes under the rule when the first code writes it.
 

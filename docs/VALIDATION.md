@@ -42,7 +42,7 @@ Each pair of parts is tested with a bounding-volume tree for crossing faces, at 
 
 `validation` gains a result for each check, `findings` (the sentences behind every result that is not `passed`), `limits` (the settings used), `result` (`passed`, `needs_review` or `failed`), and `measurements` with the raw numbers: per mesh the weight, boundary and material figures, the follow error of each mesh, the worst edge stretch with its bone and mesh, and the crossing face pairs of each pair of parts.
 
-Assembling a plan again discards its validation.
+Assembling a plan again discards its validation. A validated plan can be exported ([Export](EXPORT.md)).
 
 ## Configuration
 

@@ -83,3 +83,12 @@ validation:
   # max_pose_edge_stretch marks the assembly for review.
   bend_degrees: 30.0
   max_pose_edge_stretch: 4.0
+
+export:
+  # Export only plans that `validate` marked validated. Keep this on; turning it
+  # off (or --allow-unvalidated) marks the export as not validated.
+  require_validated: true
+  # Leave control and helper bones out of the FBX files.
+  deform_bones_only: true
+  # Smoothing information written to FBX: OFF, FACE or EDGE.
+  mesh_smooth_type: FACE

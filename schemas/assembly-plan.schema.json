@@ -131,6 +131,12 @@
               "null"
             ],
             "additionalProperties": true
+          },
+          "pose_profile_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": true
@@ -358,6 +364,22 @@
       "description": "What the assembler did: order, shared skeleton, and the mesh object each part became.",
       "type": "object",
       "additionalProperties": true
+    },
+    "export": {
+      "description": "Set by `modularcharacter export`: where the export manifest is and whether the plan was validated at that time.",
+      "type": "object",
+      "properties": {
+        "manifest": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "validated": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "additionalProperties": true,

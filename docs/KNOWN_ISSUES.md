@@ -75,3 +75,6 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 - A fingerprint is only comparable with another computed from identically rounded input. The inspector rounds matrices to six decimals first; the assembler once skipped that step and rejected a T-pose rig against its own profile because one value sat on a rounding boundary. Both now read bones through one function (`adapters/blender/scene.py`).
 - Bone orientation is part of the bind pose. Two skeletons whose joints coincide but whose bones are rolled differently get different fingerprints; this is what separates a converted T-pose rig from the same rig authored in A-pose (KI-18). Whether assembly should compare joint positions only is undecided.
 - The bind pose is measured in world space, so an off-origin character differs from the same character at the origin until pivots are normalized (Stage 6, not implemented).
+
+### KI-21 — Exported files have not been imported into Unreal Engine
+[Export](EXPORT.md) writes FBX files with Blender's default axis and scale settings and reads them back in Blender. Whether they import into Unreal 5.9 at the right size and orientation, without an extra root bone, and whether part files are accepted against a shared Skeleton, is unverified. There is no Unreal project, import preset or smoke test in the repository.
