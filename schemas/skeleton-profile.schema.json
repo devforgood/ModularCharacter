@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/skeleton-profile.schema.json",
+  "title": "ModularCharacter Skeleton Profile",
+  "type": "object",
+  "required": ["schema_version", "skeleton_profile_id", "profile_kind", "fingerprint_version", "bones", "skeleton_fingerprint", "bind_pose_fingerprint", "coordinate_system", "unit_scale"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "skeleton_profile_id": { "type": "string", "minLength": 1 },
+    "profile_kind": { "type": "string", "enum": ["source", "canonical", "converted"] },
+    "source_asset_id": { "type": ["string", "null"] },
+    "source_armature_name": { "type": ["string", "null"] },
+    "fingerprint_version": { "type": "string", "minLength": 1 },
+    "skeleton_fingerprint": { "type": "string", "minLength": 1 },
+    "bind_pose_fingerprint": { "type": "string", "minLength": 1 },
+    "pose_label": { "type": ["string", "null"] },
+    "coordinate_system": { "type": "string", "minLength": 1 },
+    "unit_scale": { "type": "number", "exclusiveMinimum": 0 },
+    "bones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "parent_name", "use_deform", "rest_matrix"],
+        "properties": {
+          "name": { "type": "string" },
+          "parent_name": { "type": ["string", "null"] },
+          "use_deform": { "type": "boolean" },
+          "rest_matrix": { "type": "array", "items": { "type": "number" }, "minItems": 16, "maxItems": 16 }
+        },
+        "additionalProperties": true
+      }
+    },
+    "canonical_mapping": {
+      "type": ["object", "null"],
+      "properties": {
+        "target_profile_id": { "type": "string" },
+        "mapping_version": { "type": "string" },
+        "bone_map": { "type": "object", "additionalProperties": { "type": ["string", "null"] } },
+        "weight_transfer_method": { "type": ["string", "null"] },
+        "validation_status": { "type": "string", "enum": ["not_run", "passed", "failed", "needs_review"] }
+      },
+      "required": ["target_profile_id", "mapping_version", "bone_map", "validation_status"],
+      "additionalProperties": true
+    },
+    "provenance": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": true
+}
