@@ -59,6 +59,8 @@ Status: implemented as `modularcharacter plan` ([Compatibility Gate](COMPATIBILI
 ## Stage 9 — Assembly
 Create a plan from eligible parts only. Apply deterministic anchors/transforms and category ordering. Check missing/duplicate categories, alignment, coverage, seams, and intersections. Keep meshes separate; no destructive weld/Boolean in MVP.
 
+Status: implemented for skinned parts on one skeleton as `modularcharacter assemble` ([Assembly](ASSEMBLY.md)). Parts are ordered by category, imported, re-bound to one copy of the skeleton and exported; each part file's armature is fingerprinted again before it is used. Missing and duplicate categories are reported for review. Anchors for unskinned parts, alignment, coverage, seam and intersection checks are not implemented.
+
 ## Stage 10 — Validation
 Validate geometry, UV/material refs, transforms, skeleton/weights, representative-pose deformation, seams/intersections, and export round trip. Structural and deformation validation are both required.
 

@@ -123,6 +123,14 @@
               "string",
               "null"
             ]
+          },
+          "file": {
+            "description": "The part file as recorded when the plan was made, relative to the workspace of source_asset_id.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
           }
         },
         "additionalProperties": true
@@ -137,13 +145,75 @@
         "validated",
         "failed"
       ],
-      "description": "planned: every listed part was accepted. rejected: at least one part was not, or no parts were given. assembled, validated and failed are set by later stages."
+      "description": "planned: every listed part was accepted. rejected: at least one part was not, or no parts were given. assembled: `modularcharacter assemble` wrote the output. failed: assembly was attempted and `error` says why; no output is kept. validated is reserved for the validation stage."
     },
     "validation": {
       "type": [
         "object",
         "null"
       ],
+      "properties": {
+        "shared_skeleton": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "weight_integrity": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "categories": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "seams": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "intersections": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "pose_deformation": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        }
+      },
       "additionalProperties": true
     },
     "warnings": {
@@ -197,7 +267,84 @@
         }
       },
       "additionalProperties": true
+    },
+    "error": {
+      "type": "string"
+    },
+    "output": {
+      "description": "The assembled file, beside the plan. Null unless status is assembled.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "path",
+        "format",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "glb",
+            "fbx",
+            "blend"
+          ]
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "assembly": {
+      "description": "What the assembler did: order, shared skeleton, and the mesh object each part became.",
+      "type": "object",
+      "additionalProperties": true
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "assembled"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "output",
+          "assembly",
+          "validation"
+        ],
+        "properties": {
+          "output": {
+            "type": "object"
+          },
+          "validation": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "error"
+        ]
+      }
+    }
+  ]
 }

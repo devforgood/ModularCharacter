@@ -34,8 +34,10 @@ The public repository has no selected license. Decide before accepting external 
 
 ## Skeleton and assembly implementation gaps
 
-### KI-16 — The compatibility gate accepts nothing by default, and nothing is assembled
-The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans, but no assembler reads them.
+### KI-16 — The compatibility gate accepts nothing by default; assembly does no fitting
+The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans and the assembler ([Assembly](ASSEMBLY.md)) builds them.
+- The assembler places parts where they were authored. It does not fit a part to another body and does not check seams, intersections or deformation, so `assembled` does not mean the result looks right.
+- Materials with the same name from different assets are kept separately, not merged.
 - Every part lacks a pose profile (KI-18), so the default policy rejects every part. `--allow-unknown-pose` accepts skinned parts on equal bind-pose fingerprints alone and marks the plan as such.
 - Unrigged and rigidly attached parts are always rejected; anchors for them are not defined.
 - The gate trusts part records. It does not re-open part files to confirm they contain what the record says.

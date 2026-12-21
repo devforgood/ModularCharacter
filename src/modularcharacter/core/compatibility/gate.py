@@ -135,6 +135,7 @@ def evaluate_part(
     return {
         "part_id": part["part_id"],
         "source_asset_id": part.get("source_asset_id"),
+        "file": dict(part["file"]) if part.get("file") else None,
         "category": part.get("category") or "unknown",
         "subcategory": part.get("subcategory"),
         "accepted": accepted,

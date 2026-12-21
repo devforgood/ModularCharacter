@@ -47,3 +47,7 @@ compatibility:
   # so with this on no part is accepted yet. Turning it off accepts parts on equal
   # bind-pose fingerprints alone; the plan records that this was done.
   require_pose_profile: true
+
+assembly:
+  # File format of the assembled character: glb, fbx or blend.
+  export_format: glb

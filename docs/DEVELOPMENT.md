@@ -37,6 +37,7 @@ The Blender tests generate a small rigged asset inside Blender (`tests/blender/m
 - `tests/test_blender_inspector.py` runs the inspector on each format and checks the reports.
 - `tests/test_blender_extraction.py` also covers failures (Blender crash, missing part file, lost geometry, duplicate ID, source changed during the run) by intercepting the Blender call, and unusual source file names.
 - `tests/test_compatibility.py` covers every class and reason code of the compatibility gate without Blender; `tests/test_blender_plan.py` runs `modularcharacter plan` on parts extracted from the rig variants.
+- `tests/test_blender_assembly.py` assembles parts of two assets, inspects the result as if it were a source asset, and covers refused, tampered and failed runs.
 - `tests/test_blender_skeleton.py` profiles the skeletons of rig variants (same rig, moved bone, renamed bone, helper bone) and checks which fingerprints change.
 - `tests/test_blender_extraction.py` runs `modularcharacter extract` on each format, checks the records against the schemas, and imports the extracted part files again to confirm they contain what the records say.
 

@@ -1,6 +1,6 @@
 # Compatibility Gate
 
-The gate decides which extracted parts may be assembled on one target skeleton. It compares records only; it does not open part files in Blender and does not assemble anything. Its output is an assembly plan (`schemas/assembly-plan.schema.json`) that the assembler will consume.
+The gate decides which extracted parts may be assembled on one target skeleton. It compares records only; it does not open part files in Blender and does not assemble anything. Its output is an assembly plan (`schemas/assembly-plan.schema.json`) that [`assemble`](ASSEMBLY.md) consumes.
 
 Policy version: `same-skeleton-v1`. Implemented in `src/modularcharacter/core/compatibility/gate.py`.
 
@@ -76,9 +76,9 @@ The same parts, target and policy give the same plan, byte for byte apart from t
 
 ## Limits
 
-- The gate trusts the part records and the target profile. It checks that part files match their recorded hash, not that a file's content matches its record.
+- The gate trusts the part records and the target profile. It checks that part files match their recorded hash, not that a file's content matches its record; the assembler fingerprints each part file's armature again.
 - Part records keep `compatibility.class: unknown`. Compatibility is relative to a target, so the verdict lives in the plan.
 - Missing or duplicate categories (two bodies, no head) are not checked. That belongs to assembly.
 - Unrigged and rigidly attached parts are always rejected.
-- Nothing is assembled. The assembler, anchors for unskinned parts, and seam and intersection checks are not implemented.
+- The gate assembles nothing; [`assemble`](ASSEMBLY.md) builds a planned plan. Anchors for unskinned parts, and seam and intersection checks, are not implemented.
 - Tested on generated fixtures only. Whether real rigs exported through different tools produce equal fingerprints is unverified (KI-20).

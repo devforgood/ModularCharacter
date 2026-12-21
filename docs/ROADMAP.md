@@ -64,9 +64,9 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [x] Implement fail-closed compatibility report and rejection reasons (`modularcharacter plan`, [Compatibility Gate](COMPATIBILITY.md)).
 - [x] Accept exact fingerprint matches only.
 - [ ] Decide whether skinned parts need a pose profile when their bind-pose fingerprints already match (default: required, so nothing is accepted yet).
-- [ ] Define attachment anchors and deterministic assembly order.
-- [ ] Assemble head/hair/body/clothing from separate source assets.
-- [ ] Preserve separate meshes and shared skeleton binding.
+- [~] Define attachment anchors and deterministic assembly order. Order is defined; the only anchor is the shared skeleton, so unskinned parts cannot be placed.
+- [~] Assemble head/hair/body/clothing from separate source assets (`modularcharacter assemble`, [Assembly](ASSEMBLY.md)). Works for skinned parts of separate assets on generated fixtures; not tried on real characters.
+- [x] Preserve separate meshes and shared skeleton binding.
 - [ ] Validate categories, transforms, seams, intersections, materials, and pose deformation.
 - [ ] Publish reproducible sample output and automated tests.
 

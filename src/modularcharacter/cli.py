@@ -29,6 +29,7 @@ from modularcharacter.adapters.blender.runner import (
     script_path,
 )
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
+from modularcharacter.core.assembly.order import assembly_order, category_findings
 from modularcharacter.core.compatibility.gate import build_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
@@ -422,6 +423,114 @@ def plan(
     return result, output
 
 
+def find_part_file(entry: dict[str, Any], roots: list[Path]) -> Path:
+    """Locate a planned part's file in the workspace of the asset it came from."""
+    recorded = entry.get("file") or {}
+    if not recorded.get("path") or not recorded.get("sha256"):
+        raise UsageError(f"The plan does not record a file for {entry['part_id']}.")
+    for root in roots:
+        candidate = root / recorded["path"]
+        if root.name == entry.get("source_asset_id") and candidate.is_file():
+            if sha256_file(candidate) != recorded["sha256"]:
+                raise UsageError(f"Part file changed since the plan was made: {candidate}")
+            return candidate
+    raise UsageError(
+        f"Part file of {entry['part_id']} not found; pass the workspace of "
+        f"{entry.get('source_asset_id')} with --workspace."
+    )
+
+
+def assemble(
+    plan_path: Path, config: PipelineConfig, workspaces: list[Path]
+) -> tuple[dict[str, Any], Path]:
+    """Assemble the parts of a planned assembly plan on their shared skeleton.
+
+    The result is written beside the plan, and the plan is updated with what
+    happened. Only a plan the gate marked "planned" is assembled.
+    """
+    plan_path = plan_path.expanduser().resolve()
+    if not plan_path.is_file():
+        raise UsageError(f"Plan not found: {plan_path}")
+    result = read_json(plan_path)
+    if not isinstance(result, dict) or "assembly_id" not in result:
+        raise UsageError(f"Not an assembly plan: {plan_path}")
+    if result.get("status") not in ("planned", "assembled", "failed"):
+        raise UsageError(
+            f"Plan {result['assembly_id']} is {result.get('status')}; only a planned "
+            "assembly can be assembled."
+        )
+    entries = result.get("parts", [])
+    if not entries or not all(entry.get("accepted") for entry in entries):
+        raise UsageError(f"Plan {result['assembly_id']} lists parts that were not accepted.")
+    roots = [path.expanduser().resolve() for path in workspaces]
+    roots += [(config.output_root / str(entry.get("source_asset_id"))).resolve()
+              for entry in entries]
+    ordered = assembly_order(entries)
+    files = {entry["part_id"]: find_part_file(entry, roots) for entry in ordered}
+    blender = find_blender(config.blender.executable)
+
+    export_format = config.assembly.export_format
+    directory = plan_path.parent
+    output = directory / f"{result['assembly_id']}.{export_format}"
+    job_path, result_path = directory / ".assembly-job.json", directory / ".assembly-result.json"
+    for old in directory.glob(f"{result['assembly_id']}.*"):
+        old.unlink()  # an earlier result does not describe this run
+    write_json(job_path, {
+        "skeleton_name": "Skeleton",
+        "target_skeleton_fingerprint": result["target_skeleton_fingerprint"],
+        "target_bind_pose_fingerprint": result["target_bind_pose_fingerprint"],
+        "export_format": export_format,
+        "output": str(output),
+        "parts": [{"part_id": entry["part_id"], "file": str(files[entry["part_id"]])}
+                  for entry in ordered],
+    })
+    try:
+        run_blender_script(
+            blender, script_path("blender_assemble.py"),
+            ["--job", str(job_path), "--result", str(result_path)],
+            timeout_seconds=config.blender.timeout_seconds,
+        )
+        done = read_json(result_path)
+        if not output.is_file() or output.stat().st_size == 0:
+            raise ValueError("the assembled file was not written")
+        if [part["part_id"] for part in done["parts"]] != [e["part_id"] for e in ordered]:
+            raise ValueError("the assembled parts are not the planned parts")
+    except (BlenderRunError, OSError, ValueError, KeyError) as error:
+        output.unlink(missing_ok=True)
+        result.update(status="failed", error=str(error) or type(error).__name__, output=None)
+        write_json(plan_path, result)
+        raise BlenderRunError(f"Assembly failed, nothing was kept: {error}") from error
+    finally:
+        job_path.unlink(missing_ok=True)
+        result_path.unlink(missing_ok=True)
+
+    findings = category_findings(entries)
+    result.pop("error", None)
+    result.update(
+        status="assembled",
+        output={"path": output.name, "format": export_format, "sha256": sha256_file(output)},
+        assembly={
+            "completed_at": now(),
+            "blender_version": done["blender"]["version"],
+            "order": [entry["part_id"] for entry in ordered],
+            "skeleton": done["skeleton"],
+            "parts": done["parts"],
+        },
+        validation={
+            "shared_skeleton": "passed",
+            "weight_integrity": "passed",
+            "categories": "needs_review" if findings else "passed",
+            "category_findings": findings,
+            "seams": "not_run",
+            "intersections": "not_run",
+            "pose_deformation": "not_run",
+        },
+    )
+    result["tool"] = {"name": "modularcharacter", "version": __version__}
+    write_json(plan_path, result)
+    return result, output
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="modularcharacter", description="Character part extraction pipeline."
@@ -454,6 +563,18 @@ def build_parser() -> argparse.ArgumentParser:
                          help="check only this part; may be given several times")
     planner.add_argument("--allow-unknown-pose", action="store_true",
                          help="do not reject parts for lacking a pose profile")
+
+    assembler = commands.add_parser(
+        "assemble", help="assemble the parts of a planned assembly plan on their skeleton"
+    )
+    assembler.add_argument("plan", type=Path, help="assembly-plan.json written by `plan`")
+    assembler.add_argument("--workspace", type=Path, action="append", default=[],
+                           help="job workspace holding planned parts, if not under output_root")
+    assembler.add_argument("--config", type=Path, help="YAML configuration file")
+    assembler.add_argument("--output-root", type=Path, help="override output_root")
+    assembler.add_argument("--blender", type=Path, help="override blender.executable")
+    assembler.add_argument("--format", choices=["glb", "fbx", "blend"],
+                           help="override assembly.export_format")
     return parser
 
 
@@ -480,6 +601,16 @@ def main(argv: list[str] | None = None) -> int:
                           + ", ".join(entry["reason_codes"]))
             print(f"Plan: {path}")
             return 0 if result["status"] == "planned" else 1
+        if args.command == "assemble":
+            if args.format:
+                config.assembly.export_format = args.format
+            result, path = assemble(args.plan, config, args.workspace)
+            print(f"Assembly {result['assembly_id']}: {len(result['parts'])} parts on one "
+                  f"skeleton, categories {result['validation']['categories']}.")
+            for finding in result["validation"]["category_findings"]:
+                print(f"  review: {finding}")
+            print(f"Output: {path}")
+            return 0
         job = Job(args.input, config)
         if args.command == "inspect":
             report = job.inspect()

@@ -52,12 +52,17 @@ class CompatibilityConfig(_Section):
     )
 
 
+class AssemblyConfig(_Section):
+    export_format: Literal["glb", "fbx", "blend"] = "glb"
+
+
 class PipelineConfig(_Section):
     output_root: Path = Path("data/output")
     blender: BlenderConfig = Field(default_factory=BlenderConfig)
     inspection: InspectionConfig = Field(default_factory=InspectionConfig)
     extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
     compatibility: CompatibilityConfig = Field(default_factory=CompatibilityConfig)
+    assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
 
 
 def parse_config(data: object) -> PipelineConfig:
