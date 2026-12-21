@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import bpy
+from mathutils import Vector
 
 
 def _parse_output_path() -> Path:
@@ -30,7 +31,7 @@ def _parse_output_path() -> Path:
 def _object_bounds(obj: bpy.types.Object) -> dict[str, list[float]] | None:
     if obj.type != "MESH":
         return None
-    corners = [obj.matrix_world @ bpy.mathutils.Vector(corner) for corner in obj.bound_box]
+    corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
     return {
         "min": [min(v[i] for v in corners) for i in range(3)],
         "max": [max(v[i] for v in corners) for i in range(3)],
