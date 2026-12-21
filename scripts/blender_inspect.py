@@ -58,7 +58,12 @@ def import_asset(path: Path):
         else:
             bpy.ops.import_scene.obj(filepath=str(path))
     elif ext in {".glb", ".gltf"}:
-        bpy.ops.import_scene.gltf(filepath=str(path))
+        options = {}
+        # Newer importers add an "Icosphere" helper mesh to draw bones with. It is
+        # not part of the asset, so turn it off where the option exists.
+        if "disable_bone_shape" in bpy.ops.import_scene.gltf.get_rna_type().properties:
+            options["disable_bone_shape"] = True
+        bpy.ops.import_scene.gltf(filepath=str(path), **options)
     else:
         raise ValueError("Unsupported input: " + ext)
 

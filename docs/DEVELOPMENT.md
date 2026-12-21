@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Python 3.10 or newer for the package, tests, and lint. CI runs Python 3.11.
-- Blender 4.x for running `scripts/blender_inspect.py`. Blender is not needed for the unit tests. The exact supported versions are not pinned yet (see [Roadmap](ROADMAP.md), Phase 1).
+- Blender for running `scripts/blender_inspect.py` and the Blender tests. Blender 4.5.18 LTS is the version CI uses. The other tests run without it.
 
 ## Setup
 
@@ -16,7 +16,7 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-`pyproject.toml` is what CI installs from. `requirements.txt` lists the same packages and is kept only for convenience; if the two disagree, `pyproject.toml` wins.
+`pyproject.toml` is the single source of truth for dependencies. `requirements.txt` only contains `-e .[dev]`.
 
 ## Checks
 
@@ -28,9 +28,22 @@ ruff check .
 pytest
 ```
 
-CI (`.github/workflows/python-ci.yml`) runs these three steps on every push and pull request to `main`.
+CI (`.github/workflows/python-ci.yml`) runs these steps in the `quality` job on every push and pull request to `main`.
 
-What the checks do not cover: nothing runs the Blender script. A change to `scripts/blender_inspect.py` must be verified by hand with the commands in the [Asset Inspector Quickstart](ASSET_INSPECTOR.md) until a Blender smoke test exists.
+## Blender tests
+
+`tests/test_blender_inspector.py` generates a small rigged asset inside Blender (`tests/blender/make_fixture.py`), exports it as FBX, GLB, OBJ and `.blend`, runs the inspector on each, and checks the reports, including against `schemas/inspection-report.schema.json`.
+
+These tests are skipped when Blender is not found. To run them, put `blender` on `PATH` or point `BLENDER_BIN` at the executable:
+
+```powershell
+$env:BLENDER_BIN = "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
+pytest -m blender
+```
+
+Set `REQUIRE_BLENDER=1` to fail instead of skip when Blender is missing. The `blender` CI job does this with a pinned, checksum-verified Blender download.
+
+Always run them after changing `scripts/blender_inspect.py`. Pass `--python-exit-code 1` whenever you invoke a Blender script from automation; otherwise Blender exits with code 0 even when the script raised.
 
 ## Two Python runtimes
 

@@ -2,23 +2,15 @@
 
 Defects, inconsistencies, and open decisions found by reviewing the repository on 2026-12-21. Each entry states what is wrong, why it matters, and the suggested fix. Remove an entry when the fix is merged.
 
-Blender was not available where this review was done, so the Blender-behavior entries (KI-1, KI-3) come from reading the code and are not yet reproduced. Reproduce KI-3 before and after fixing it; KI-1 has a fix that still needs to be confirmed in Blender.
+KI-3 comes from reading the code and has not been reproduced in Blender yet. Reproduce it before and after fixing it.
 
 ## Inspector defects
 
-### KI-1 — Startup scene objects leak into the report (fix applied, not yet verified)
+### KI-2 — No defined path from an inspection report to a character record
 
-`scripts/blender_inspect.py` used to import the asset into whatever scene Blender started with. With `blender --background --python ...` that is the default startup scene, which normally contains a cube, a camera, a light, and a default material. The report counted and listed these as if they belonged to the asset.
+The report now has its own schema, `schemas/inspection-report.schema.json`, and the Blender tests validate real reports against it. What is still missing is the step that turns a report into a character record (`schemas/character.schema.json`): nothing assigns `asset_id`, and the mapping from the report's `scene` and `objects` into the record's `inspection` object is not defined or implemented. Both documents also use the version string `"1.0"` although they are versioned independently.
 
-Fix: when `--input` is given, the script now resets Blender to an empty factory-settings scene before importing, and `material_count` counts only materials assigned to scene objects instead of every entry in `bpy.data.materials`.
-
-Remaining work: the fix has not been run in Blender. Inspect a file with a known object count, confirm the report lists no `Cube`, `Camera`, or `Light`, and confirm FBX and glTF import still work after the factory reset. Then remove this entry.
-
-### KI-2 — The report does not match any schema
-
-The report declares `"schema_version": "1.0"`, the same version string as `schemas/character.schema.json`, but it is a different shape. The character schema requires `asset_id` and an `inspection` object; the report has neither and puts its counts under `scene`. Nothing in the repository validates a report.
-
-Suggested fix: add `schemas/inspection-report.schema.json` describing what the script actually writes, validate a sample report in tests, and document how a report becomes a character record (who assigns `asset_id`, which report fields map into `inspection`).
+Suggested fix: define the mapping in `src/modularcharacter/core/inspection`, decide how `asset_id` is derived (for example from the source SHA-256), and test it with a report produced by the Blender tests.
 
 ### KI-3 — Rotation is wrong for objects not in Euler mode
 
@@ -48,19 +40,23 @@ Suggested fix: store the path relative to the job workspace, or make the absolut
 - Every unrigged mesh gets its own "has no armature modifier" warning in addition to the scene-level one, which is noisy for static assets.
 - `_edge_polygon_counts` runs twice per mesh; on large meshes this doubles the cost of the topology diagnostics.
 
+### KI-13 — Topology counts are misleading for glTF
+
+glTF stores a separate vertex wherever UVs or normals are discontinuous, and Blender imports those vertices unmerged. A closed cube exported to GLB comes back as six unconnected quads: the inspector reports `connected_component_count` 6 instead of 1 and counts every edge as a boundary edge. The same asset as FBX or OBJ reports 1 component and no boundary edges. The numbers are a correct description of the imported mesh but not of the surface, so they cannot be compared across formats or used as-is for the Stage 3 connected-component heuristics.
+
+Suggested fix: report a second set of counts computed after welding vertices by position (with a tolerance), next to the raw counts.
+
 ## Testing and CI gaps
 
-### KI-7 — The inspector is never executed by tests or CI
+### KI-7 — Inspection logic cannot be unit-tested without Blender
 
-The only test asserts the package version. CI byte-compiles the Blender script, which catches syntax errors only. KI-1 and KI-3 are the kind of defect this leaves undetected.
+`tests/test_blender_inspector.py` now runs the inspector in a real Blender against a generated rigged asset in FBX, GLB, OBJ and `.blend` form, locally and in the `blender` CI job. All logic still lives in the Blender script, so every test needs Blender, and only one Blender version (4.5.18 LTS) is exercised. The `blender` CI job was written without being run on GitHub; confirm its first run.
 
-Suggested fix: add a CI job that downloads a pinned Blender release and runs the inspector on a generated primitive scene, then asserts on the report. Move logic that does not need `bpy` (hashing, component counting over plain index data, report assembly) into `src/modularcharacter/core/inspection` so it can be unit-tested without Blender.
+Suggested fix: move logic that does not need `bpy` (hashing, component counting over plain index data, report assembly) into `src/modularcharacter/core/inspection`, and add a second Blender version to the CI matrix once the supported range is decided.
 
-### KI-8 — Dependencies are declared twice and not used
+### KI-8 — Declared runtime dependencies are not used
 
-`pyproject.toml` and `requirements.txt` both list the same packages and can drift apart. `pydantic` and `PyYAML` are runtime dependencies, but no code imports them yet.
-
-Suggested fix: keep `pyproject.toml` as the source of truth and either delete `requirements.txt` or reduce it to `-e .[dev]`.
+`pydantic` and `PyYAML` are runtime dependencies, but no code imports them yet. Remove them or start using them when the first models and configuration land.
 
 ## Documentation and schema inconsistencies
 

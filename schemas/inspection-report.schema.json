@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/inspection-report.schema.json",
+  "title": "ModularCharacter Inspection Report",
+  "description": "Output of scripts/blender_inspect.py. This is a raw inspection result, not a character record; see character.schema.json for that.",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "source", "blender", "scene", "objects", "warnings"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "generated_at": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "object",
+      "required": ["file_name", "path", "format", "sha256"],
+      "properties": {
+        "file_name": { "type": ["string", "null"] },
+        "path": { "type": ["string", "null"] },
+        "format": { "type": "string", "enum": ["fbx", "obj", "glb", "gltf", "blend"] },
+        "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" }
+      },
+      "additionalProperties": true
+    },
+    "blender": {
+      "type": "object",
+      "required": ["version"],
+      "properties": { "version": { "type": "string", "minLength": 1 } },
+      "additionalProperties": true
+    },
+    "scene": {
+      "type": "object",
+      "required": [
+        "name", "unit_system", "scale_length",
+        "object_count", "mesh_count", "armature_count", "material_count"
+      ],
+      "properties": {
+        "name": { "type": "string" },
+        "unit_system": { "type": "string" },
+        "scale_length": { "type": "number", "exclusiveMinimum": 0 },
+        "object_count": { "type": "integer", "minimum": 0 },
+        "mesh_count": { "type": "integer", "minimum": 0 },
+        "armature_count": { "type": "integer", "minimum": 0 },
+        "material_count": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "objects": { "type": "array", "items": { "$ref": "#/$defs/object" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "vector3": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "named_item": {
+      "type": "object",
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "material": {
+      "type": ["object", "null"],
+      "required": ["name", "use_nodes", "diffuse_color"],
+      "properties": {
+        "name": { "type": "string" },
+        "use_nodes": { "type": "boolean" },
+        "diffuse_color": {
+          "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4
+        },
+        "principled": {
+          "type": "object",
+          "required": ["base_color", "roughness", "metallic"],
+          "properties": {
+            "base_color": {
+              "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4
+            },
+            "roughness": { "type": "number" },
+            "metallic": { "type": "number" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "mesh": {
+      "type": "object",
+      "required": [
+        "data_name", "vertex_count", "edge_count", "polygon_count",
+        "connected_component_count", "uv_layers", "color_attributes", "vertex_groups",
+        "material_slot_count", "armature_modifiers",
+        "boundary_edge_count", "non_manifold_edge_count"
+      ],
+      "properties": {
+        "data_name": { "type": "string" },
+        "vertex_count": { "type": "integer", "minimum": 0 },
+        "edge_count": { "type": "integer", "minimum": 0 },
+        "polygon_count": { "type": "integer", "minimum": 0 },
+        "connected_component_count": { "type": "integer", "minimum": 0 },
+        "uv_layers": { "type": "array", "items": { "type": "string" } },
+        "color_attributes": { "type": "array", "items": { "type": "string" } },
+        "vertex_groups": { "type": "array", "items": { "type": "string" } },
+        "material_slot_count": { "type": "integer", "minimum": 0 },
+        "armature_modifiers": { "type": "array", "items": { "type": ["string", "null"] } },
+        "boundary_edge_count": { "type": "integer", "minimum": 0 },
+        "non_manifold_edge_count": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "armature": {
+      "type": "object",
+      "required": ["bone_count", "bones"],
+      "properties": {
+        "bone_count": { "type": "integer", "minimum": 0 },
+        "bones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "parent", "use_deform"],
+            "properties": {
+              "name": { "type": "string" },
+              "parent": { "type": ["string", "null"] },
+              "use_deform": { "type": "boolean" }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "object": {
+      "type": "object",
+      "required": [
+        "name", "type", "parent", "location_local", "rotation_euler", "scale",
+        "dimensions_world", "bounds_world", "materials", "modifiers", "constraints"
+      ],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "parent": { "type": ["string", "null"] },
+        "location_local": { "$ref": "#/$defs/vector3" },
+        "rotation_euler": { "$ref": "#/$defs/vector3" },
+        "scale": { "$ref": "#/$defs/vector3" },
+        "dimensions_world": { "$ref": "#/$defs/vector3" },
+        "bounds_world": {
+          "type": ["object", "null"],
+          "required": ["min", "max"],
+          "properties": {
+            "min": { "$ref": "#/$defs/vector3" },
+            "max": { "$ref": "#/$defs/vector3" }
+          }
+        },
+        "materials": { "type": "array", "items": { "$ref": "#/$defs/material" } },
+        "modifiers": { "type": "array", "items": { "$ref": "#/$defs/named_item" } },
+        "constraints": { "type": "array", "items": { "$ref": "#/$defs/named_item" } },
+        "mesh": { "$ref": "#/$defs/mesh" },
+        "armature": { "$ref": "#/$defs/armature" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "MESH" } } },
+          "then": { "required": ["mesh"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ARMATURE" } } },
+          "then": { "required": ["armature"] }
+        }
+      ],
+      "additionalProperties": true
+    }
+  }
+}
