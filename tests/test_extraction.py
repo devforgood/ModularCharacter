@@ -296,7 +296,8 @@ def test_skinned_part_keeps_its_rig_but_is_not_yet_eligible_for_assembly() -> No
         "class": "unknown",
         "policy_version": None,
         "accepted_for_same_skeleton_mvp": False,
-        "reasons": ["Skeleton profile and fingerprints have not been computed."],
+        "reasons": ["Skeleton profile and fingerprints have not been computed.",
+                    "Pose has not been classified or normalized."],
     }
 
 
@@ -309,6 +310,7 @@ def test_unrigged_part() -> None:
     assert record["rig"]["status"] == "unrigged"
     assert record["rig"]["weight_status"] == "missing"
     assert record["compatibility"]["accepted_for_same_skeleton_mvp"] is False
-    assert record["compatibility"]["reasons"] == ["Part is not rigged."]
+    assert record["compatibility"]["reasons"] == [
+        "Part is not rigged.", "Pose has not been classified or normalized."]
     assert record["segmentation"]["mask_domain"] == "object"
     assert schema_errors(record) == []

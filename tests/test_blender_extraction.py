@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -10,6 +12,8 @@ from conftest import ALL_FORMATS
 from jsonschema import Draft202012Validator
 
 from modularcharacter.adapters.blender.runner import run_blender_script, script_path
+from modularcharacter import cli
+from modularcharacter.adapters.blender.runner import BlenderRunError
 from modularcharacter.cli import main
 
 pytestmark = pytest.mark.blender
@@ -208,7 +212,9 @@ def test_manifest_hashes_every_file(by_material: dict, extension: str) -> None:
         if path.is_file() and path.name != "manifest.json"
     }
     assert workspace.manifest["files"] == on_disk
-    assert len(on_disk) == 2 + 2 * len(workspace.parts)
+    skeletons = len(workspace.character["skeleton_profiles"])
+    assert skeletons == (0 if extension == "obj" else 1)
+    assert len(on_disk) == 2 + 2 * len(workspace.parts) + skeletons
 
 
 @pytest.mark.parametrize("extension", ALL_FORMATS)
@@ -229,12 +235,23 @@ def test_rig_data_stays_on_the_part(by_material: dict, extension: str) -> None:
     assert {"Root", "Tip"} <= set(body["attributes"]["vertex_groups"])
     assert body["attributes"]["shape_keys"] == ["Basis", "Smile"]
     assert body["compatibility"]["reasons"] == [
-        "Skeleton profile and fingerprints have not been computed."
+        "Not yet compared with a target skeleton; the compatibility gate decides.",
+        "Pose has not been classified or normalized.",
     ]
+    assert body["compatibility"]["accepted_for_same_skeleton_mvp"] is False
+    profiles = by_material[extension].character["skeleton_profiles"]
+    assert len(profiles) == 1
+    assert body["rig"]["skeleton_profile_id"] == profiles[0]["skeleton_profile_id"]
+    assert body["rig"]["skeleton_fingerprint"] == profiles[0]["skeleton_fingerprint"]
+    assert body["rig"]["bind_pose_fingerprint"] == profiles[0]["bind_pose_fingerprint"]
+    assert body["rig"]["fingerprint_version"] == "v1"
     prop = by_material[extension].part("Prop")
     assert prop["rig"]["status"] == "unrigged"
     assert prop["rig"]["weight_status"] == "missing"
-    assert prop["compatibility"]["reasons"] == ["Part is not rigged."]
+    assert prop["compatibility"]["reasons"][0] == "Part is not rigged."
+    assert prop["rig"]["skeleton_profile_id"] is None
+    # One skinned mesh among unrigged ones: the asset as a whole is only partly rigged.
+    assert by_material[extension].manifest["stages"]["extraction"]["rig_status"] == "partial"
 
 
 @pytest.mark.parametrize("extension", ["fbx", "glb"])
@@ -293,8 +310,10 @@ def test_rerun_replaces_parts_and_keeps_ids_stable(
     assert len(by_object.parts) == 3
     remaining = sorted(path.name for path in (by_object.path / "parts").iterdir())
     assert len(remaining) == 6, remaining  # the material parts of the earlier runs are gone
+    skeleton = by_object.character["skeleton_profiles"][0]["record"]
     assert set(by_object.manifest["files"]) == {
-        "character.json", "inspection.json", *(f"parts/{name}" for name in remaining),
+        "character.json", "inspection.json", skeleton,
+        *(f"parts/{name}" for name in remaining),
     }
 
 
@@ -345,5 +364,167 @@ def test_inspect_command_writes_report_and_character(
     workspace = Workspace(tmp_path)
     assert workspace.inspection["scene"]["mesh_count"] == 3
     assert workspace.character["parts"] == []
-    assert set(workspace.manifest["stages"]) == {"inspection"}
+    assert workspace.character["skeleton_profiles"] == []  # OBJ carries no skeleton
+    # Inspecting alone says nothing about pose normalization or extraction.
+    assert set(workspace.manifest["stages"]) == {"inspection", "skeleton_profiling"}
+    assert workspace.manifest["stages"]["skeleton_profiling"]["profile_count"] == 0
     assert schema_errors("manifest.schema.json", workspace.manifest) == []
+
+
+# -- pose linkage ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("extension", ALL_FORMATS)
+def test_pose_normalization_is_recorded_as_not_run(by_material: dict, extension: str) -> None:
+    """No pose stage exists yet: the manifest says so and no part passes as posed."""
+    workspace = by_material[extension]
+    stage = workspace.manifest["stages"]["pose_normalization"]
+    assert stage["status"] == "not_run" and "not implemented" in stage["reason"]
+    assert not list(workspace.path.glob("pose*"))
+    for part in workspace.parts:
+        assert part["pose_profile_id"] is None
+        assert part["transform"]["pose"] is None and part["rig"]["pose"] is None
+        assert part["compatibility"]["class"] == "unknown"
+        assert part["compatibility"]["accepted_for_same_skeleton_mvp"] is False
+        assert "Pose has not been classified or normalized." in part["compatibility"]["reasons"]
+
+
+# -- unusual names and failures ---------------------------------------------------
+
+
+def test_unusual_source_file_name(blender: str, assets: Path, tmp_path: Path) -> None:
+    source = tmp_path / "in" / "캐릭터 모델 (v2) #1 & co.fbx"
+    source.parent.mkdir()
+    shutil.copyfile(assets / "fixture.fbx", source)
+    workspace = extract(blender, source, tmp_path / "out", "--mode", "materials")
+    assert re.fullmatch(r"asset-[0-9a-f]{16}", workspace.path.name)
+    assert workspace.manifest["source"]["file_name"] == source.name
+    assert len(workspace.parts) == 4
+    for part in workspace.parts:
+        assert re.fullmatch(r"parts/part-[0-9a-f]{16}-[0-9a-f]{8}\.glb", part["file"]["path"])
+        assert part["source"]["file_name"] == source.name
+    # The same bytes under another name are the same asset.
+    assert workspace.path.name == by_name(assets / "fixture.fbx")
+
+
+def by_name(source: Path) -> str:
+    return "asset-" + sha256(source)[:16]
+
+
+def assert_failed_cleanly(root: Path, message: str) -> None:
+    workspace = Workspace(root)
+    stage = workspace.manifest["stages"]["extraction"]
+    assert stage["status"] == "failed" and stage["files"] == [] and stage["part_count"] == 0
+    assert message in stage["error"]
+    assert workspace.character["parts"] == []
+    assert not list((workspace.path / "parts").glob("*"))
+    assert not (workspace.path / ".extraction-staging").exists()
+    assert not [name for name in workspace.manifest["files"] if name.startswith("parts/")]
+    assert schema_errors("manifest.schema.json", workspace.manifest) == []
+    assert schema_errors("character.schema.json", workspace.character) == []
+
+
+def run_extract(blender: str, source: Path, root: Path) -> int:
+    return main(["extract", str(source), "--output-root", str(root), "--blender", blender,
+                 "--mode", "materials"])
+
+
+def test_failed_extraction_is_not_published_as_success(
+    blender: str, assets: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """Blender dies after writing some parts: an earlier good result must not remain."""
+    source = assets / "fixture.fbx"
+    assert run_extract(blender, source, tmp_path) == 0
+    real = cli.run_blender_script
+
+    def crash_midway(blender_path, script, script_args, **options):
+        if script.name != "blender_extract.py":
+            return real(blender_path, script, script_args, **options)
+        staging = Path(script_args[script_args.index("--output-dir") + 1])
+        staging.mkdir(parents=True, exist_ok=True)
+        (staging / "part-half-written.glb").write_bytes(b"partial")
+        raise BlenderRunError("blender_extract.py failed with exit code 1:\nsimulated crash")
+
+    monkeypatch.setattr(cli, "run_blender_script", crash_midway)
+    assert run_extract(blender, source, tmp_path) == 1
+    assert "simulated crash" in capsys.readouterr().err
+    assert_failed_cleanly(tmp_path, "simulated crash")
+
+    monkeypatch.setattr(cli, "run_blender_script", real)
+    assert run_extract(blender, source, tmp_path) == 0  # and it recovers on the next run
+    recovered = Workspace(tmp_path)
+    assert recovered.manifest["stages"]["extraction"]["status"] == "completed"
+    assert len(recovered.parts) == 4
+
+
+def tamper(monkeypatch: pytest.MonkeyPatch, change) -> None:
+    """Let the real extraction run, then change its output before it is checked."""
+    real = cli.run_blender_script
+
+    def run(blender_path, script, script_args, **options):
+        completed = real(blender_path, script, script_args, **options)
+        if script.name == "blender_extract.py":
+            staging = Path(script_args[script_args.index("--output-dir") + 1])
+            change(staging, staging / "extraction-result.json")
+        return completed
+
+    monkeypatch.setattr(cli, "run_blender_script", run)
+
+
+def test_missing_part_file_fails_the_run(
+    blender: str, assets: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tamper(monkeypatch, lambda staging, result: next(staging.glob("*.glb")).unlink())
+    assert run_extract(blender, assets / "fixture.fbx", tmp_path) == 1
+    assert_failed_cleanly(tmp_path, "part file was not written")
+
+
+def test_lost_geometry_fails_the_run(
+    blender: str, assets: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def drop_a_part(staging: Path, result: Path) -> None:
+        data = read(result)
+        data["parts"].pop()
+        result.write_text(json.dumps(data), encoding="utf-8")
+
+    tamper(monkeypatch, drop_a_part)
+    assert run_extract(blender, assets / "fixture.fbx", tmp_path) == 1
+    assert_failed_cleanly(tmp_path, "geometry was lost")
+
+
+def test_duplicate_part_id_fails_the_run(
+    blender: str, assets: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def duplicate(staging: Path, result: Path) -> None:
+        data = read(result)
+        data["parts"][1]["part_id"] = data["parts"][0]["part_id"]
+        result.write_text(json.dumps(data), encoding="utf-8")
+
+    tamper(monkeypatch, duplicate)
+    assert run_extract(blender, assets / "fixture.fbx", tmp_path) == 1
+    assert_failed_cleanly(tmp_path, "same part ID")
+
+
+def test_source_changed_during_the_run_is_an_error(
+    blender: str, assets: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    source = tmp_path / "in" / "fixture.fbx"
+    source.parent.mkdir()
+    shutil.copyfile(assets / "fixture.fbx", source)
+    real = cli.run_blender_script
+
+    def overwrite_source(blender_path, script, script_args, **options):
+        completed = real(blender_path, script, script_args, **options)
+        with source.open("ab") as handle:
+            handle.write(b"\0")
+        return completed
+
+    monkeypatch.setattr(cli, "run_blender_script", overwrite_source)
+    code = main(["inspect", str(source), "--output-root", str(tmp_path / "out"),
+                 "--blender", blender])
+    assert code == 1
+    assert "source file changed" in capsys.readouterr().err
+    workspace = next((tmp_path / "out").iterdir())
+    assert not (workspace / "manifest.json").exists()  # nothing was published

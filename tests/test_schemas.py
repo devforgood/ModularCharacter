@@ -270,3 +270,53 @@ def test_categories_in_code_match_the_contracts() -> None:
     plan_enum = load("assembly-plan.schema.json")["properties"]["parts"]["items"][
         "properties"]["category"]["enum"]
     assert list(PART_CATEGORIES) == part_enum == plan_enum
+
+
+# -- manifest: a stage that failed must not look like one that completed --------
+
+MANIFEST = {
+    "schema_version": "1.1",
+    "asset_id": "asset-0001",
+    "source": {"file_name": "hero.fbx", "format": "fbx", "sha256": "0" * 64},
+    "tool": {"name": "modularcharacter", "version": "0.1.0"},
+    "updated_at": "2026-12-21T00:00:00+00:00",
+    "config": {},
+    "stages": {},
+    "files": {},
+}
+FAILED = {"status": "failed", "completed_at": "2026-12-21T00:00:00+00:00", "mode": "objects",
+          "export_format": "glb", "error": "Blender crashed", "part_count": 0, "files": []}
+COMPLETED = {**FAILED, "status": "completed", "blender_version": "4.5.18 LTS", "part_count": 1,
+             "source_polygon_count": 6, "part_polygon_count": 6, "skipped": [],
+             "files": ["parts/part-a.glb", "parts/part-a.json"]}
+
+
+def manifest_with(**stages: dict) -> dict:
+    return {**MANIFEST, "stages": stages}
+
+
+def test_manifest_accepts_completed_failed_and_not_run_stages() -> None:
+    for stages in (
+        {"extraction": COMPLETED},
+        {"extraction": FAILED},
+        {"pose_normalization": {"status": "not_run", "reason": "not implemented"}},
+    ):
+        assert errors("manifest.schema.json", manifest_with(**stages)) == []
+
+
+def test_failed_extraction_cannot_list_outputs_or_omit_the_error() -> None:
+    with_files = {**FAILED, "files": ["parts/part-a.glb"]}
+    assert errors("manifest.schema.json", manifest_with(extraction=with_files))
+    without_error = {key: value for key, value in FAILED.items() if key != "error"}
+    assert errors("manifest.schema.json", manifest_with(extraction=without_error))
+
+
+def test_completed_extraction_must_account_for_its_polygons() -> None:
+    partial = {key: value for key, value in COMPLETED.items() if key != "part_polygon_count"}
+    assert errors("manifest.schema.json", manifest_with(extraction=partial))
+
+
+def test_stage_status_has_one_vocabulary() -> None:
+    assert errors("manifest.schema.json", manifest_with(extraction={**COMPLETED, "status": "ok"}))
+    assert errors("manifest.schema.json",
+                  manifest_with(pose_normalization={"status": "skipped"}))

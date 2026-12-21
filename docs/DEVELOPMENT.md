@@ -35,6 +35,8 @@ CI (`.github/workflows/python-ci.yml`) runs these steps in the `quality` job on 
 The Blender tests generate a small rigged asset inside Blender (`tests/blender/make_fixture.py`) and export it as FBX, GLB, OBJ and `.blend`. The asset has a skinned cube with a shape key, a rotated textured plane, a two-material cube, a two-bone armature and an action, so each reported field has something to find.
 
 - `tests/test_blender_inspector.py` runs the inspector on each format and checks the reports.
+- `tests/test_blender_extraction.py` also covers failures (Blender crash, missing part file, lost geometry, duplicate ID, source changed during the run) by intercepting the Blender call, and unusual source file names.
+- `tests/test_blender_skeleton.py` profiles the skeletons of rig variants (same rig, moved bone, renamed bone, helper bone) and checks which fingerprints change.
 - `tests/test_blender_extraction.py` runs `modularcharacter extract` on each format, checks the records against the schemas, and imports the extracted part files again to confirm they contain what the records say.
 
 These tests are skipped when Blender is not found. To run them, put `blender` on `PATH` or point `BLENDER_BIN` at the executable:

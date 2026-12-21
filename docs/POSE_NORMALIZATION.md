@@ -35,7 +35,7 @@ These classes describe a whole asset. Part records describe single meshes with a
 | `invalid` | any | `invalid` |
 | `unknown` | any | `unknown` |
 
-The asset's class is then: `invalid` if any mesh is invalid; otherwise `unknown` if any is unknown; `rigged` if all are rigged; `unrigged` if all are unrigged; `partial` for every other mix. Extraction measures weight coverage per part today. Hierarchy checks and this aggregation are not implemented.
+The asset's class is then: `invalid` if any mesh is invalid; otherwise `unknown` if any is unknown; `rigged` if all are rigged; `unrigged` if all are unrigged; `partial` for every other mix. Extraction measures weight coverage per part and records the aggregated class in the manifest (`stages.extraction.rig_status`). Hierarchy checks are not implemented, so the class reflects weight coverage only.
 
 ## 3. Processing stages
 
@@ -117,4 +117,4 @@ Pose normalization is an asset-preparation operation, not a retargeting or compa
 
 ## 10. Current implementation status
 
-This is a design contract and roadmap addition. Pose estimation, normalization, mesh deformation, auto-rigging, weight generation, and review UI are not implemented. The repository implements inspection and baseline extraction; extraction therefore runs on the source asset as imported, and writes parts with `pose_profile_id: null`, a null pose, and `compatibility.class: unknown`.
+This is a design contract and roadmap addition. Pose estimation, normalization, mesh deformation, auto-rigging, weight generation, and review UI are not implemented. The repository implements inspection, baseline extraction and source skeleton profiling; extraction therefore runs on the source asset as imported, and writes parts with `pose_profile_id: null`, a null pose, and `compatibility.class: unknown`.

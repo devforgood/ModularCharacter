@@ -122,6 +122,7 @@ def build_part_record(
     unit_scale: float | None,
     category_rules: Sequence[Mapping[str, Any]] = (),
     material_textures: Mapping[str, list] | None = None,
+    skeleton_profiles: Mapping[str, Mapping[str, Any]] | None = None,
     file_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Build a part record (schemas/part.schema.json) from one raw extraction result."""
@@ -141,6 +142,15 @@ def build_part_record(
     rig = raw.get("rig", {})
     rig_status, weight_status = rig_state(rig)
     rigged = rig_status in ("skinned", "rigid_attached")
+    profile = (skeleton_profiles or {}).get(rig.get("armature") or "", {})
+    if not rigged:
+        reason = "Part is not rigged."
+    elif profile:
+        reason = "Not yet compared with a target skeleton; the compatibility gate decides."
+    else:
+        reason = "Skeleton profile and fingerprints have not been computed."
+    # The pose is not known either, and an unknown pose is never treated as a match.
+    reasons = [reason, "Pose has not been classified or normalized."]
 
     return {
         "schema_version": PART_SCHEMA_VERSION,
@@ -203,9 +213,10 @@ def build_part_record(
             "status": rig_status,
             "armature_id": rig.get("armature"),
             "parent_bone": rig.get("parent_bone"),
-            "skeleton_profile_id": None,
-            "skeleton_fingerprint": None,
-            "bind_pose_fingerprint": None,
+            "skeleton_profile_id": profile.get("skeleton_profile_id"),
+            "fingerprint_version": profile.get("fingerprint_version"),
+            "skeleton_fingerprint": profile.get("skeleton_fingerprint"),
+            "bind_pose_fingerprint": profile.get("bind_pose_fingerprint"),
             "pose": None,
             "weight_status": weight_status,
             "weighted_vertex_count": rig.get("weighted_vertex_count", 0),
@@ -218,16 +229,13 @@ def build_part_record(
             "review_required": category == "unknown",
             "mask_domain": "face" if extraction["method"] == "material" else "object",
         },
-        # Fail closed: nothing is eligible for assembly until its skeleton has
-        # been profiled and fingerprinted.
+        # Fail closed: compatibility is relative to a target skeleton, so a part
+        # is not eligible for assembly until the gate has compared it with one.
         "compatibility": {
             "class": "unknown",
             "policy_version": None,
             "accepted_for_same_skeleton_mvp": False,
-            "reasons": [
-                "Skeleton profile and fingerprints have not been computed."
-                if rigged else "Part is not rigged."
-            ],
+            "reasons": reasons,
         },
         "export": {"status": "not_exported", "format": None, "path": None},
         "warnings": diagnose(raw),

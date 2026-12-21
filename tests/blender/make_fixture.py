@@ -10,6 +10,9 @@ Contents:
     Body  closed unit cube, material "Skin", skinned to Rig, shape key "Smile"
     Prop  open unit plane rotated 90 degrees about Z, material "Cloth" with a 4x4 texture
     Suit  closed unit cube with two materials: "Jacket" on four faces, "Trim" on two
+
+Rig variants, FBX only: same_rig (a smaller Body on the same rig), helper_bone (an
+extra non-deform bone, also saved as .blend), moved_bone (Tip shifted 0.1 in X), renamed_bone (Tip called Head).
 """
 from __future__ import annotations
 
@@ -24,10 +27,11 @@ def principled(material):
     return next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
 
 
-def build_scene(out_dir: Path) -> None:
+def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0.0,
+                body_size: float = 1.0, helper_bone: bool = False) -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.5))
+    bpy.ops.mesh.primitive_cube_add(size=body_size, location=(0.0, 0.0, 0.5))
     body = bpy.context.active_object
     body.name = "Body"
     body.data.name = "BodyMesh"
@@ -77,15 +81,21 @@ def build_scene(out_dir: Path) -> None:
     root = armature.edit_bones.new("Root")
     root.head = (0.0, 0.0, 0.0)
     root.tail = (0.0, 0.0, 0.5)
-    tip = armature.edit_bones.new("Tip")
-    tip.head = (0.0, 0.0, 0.5)
-    tip.tail = (0.0, 0.0, 1.0)
+    tip = armature.edit_bones.new(tip_name)
+    tip.head = (tip_offset_x, 0.0, 0.5)
+    tip.tail = (tip_offset_x, 0.0, 1.0)
     tip.parent = root
+    if helper_bone:
+        helper = armature.edit_bones.new("IK_Target")
+        helper.head = (0.5, 0.0, 0.0)
+        helper.tail = (0.5, 0.0, 0.3)
     bpy.ops.object.mode_set(mode="OBJECT")
+    if helper_bone:
+        armature.bones["IK_Target"].use_deform = False
 
     vertex_indices = [vertex.index for vertex in body.data.vertices]
     body.vertex_groups.new(name="Root").add(vertex_indices, 0.5, "REPLACE")
-    body.vertex_groups.new(name="Tip").add(vertex_indices, 0.5, "REPLACE")
+    body.vertex_groups.new(name=tip_name).add(vertex_indices, 0.5, "REPLACE")
     modifier = body.modifiers.new("Armature", "ARMATURE")
     modifier.object = rig
     body.parent = rig
@@ -105,6 +115,19 @@ def main() -> None:
     bpy.ops.export_scene.fbx(filepath=str(out_dir / "fixture.fbx"), add_leaf_bones=False)
     bpy.ops.export_scene.gltf(filepath=str(out_dir / "fixture.glb"), export_format="GLB")
     bpy.ops.wm.obj_export(filepath=str(out_dir / "fixture.obj"))
+
+    # The same character with one thing changed about its rig, for skeleton fingerprints.
+    variants = {
+        "same_rig": {"body_size": 0.8},
+        "helper_bone": {"helper_bone": True},
+        "moved_bone": {"tip_offset_x": 0.1},
+        "renamed_bone": {"tip_name": "Head"},
+    }
+    for name, options in variants.items():
+        build_scene(out_dir, **options)
+        bpy.ops.export_scene.fbx(filepath=str(out_dir / f"{name}.fbx"), add_leaf_bones=False)
+        if name == "helper_bone":  # FBX cannot carry the deform flag; a .blend can
+            bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / f"{name}.blend"))
 
 
 if __name__ == "__main__":

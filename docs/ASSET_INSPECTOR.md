@@ -42,7 +42,7 @@ Write reports under `data\output\`, which git ignores. Other paths under `data\`
 
 ## Report contents
 
-The layout is defined by `schemas/inspection-report.schema.json` (report schema version 1.1).
+The layout is defined by `schemas/inspection-report.schema.json` (report schema version 1.2).
 
 | Key | Contents |
 |---|---|
@@ -56,7 +56,7 @@ The layout is defined by `schemas/inspection-report.schema.json` (report schema 
 
 Each object has its name, type, parent, transform, world-space bounds (meshes only), materials, modifiers, constraints and assigned action. The transform is given as local location and scale, `rotation_mode`, local rotation as both XYZ Euler angles and a quaternion derived from the transform, and `matrix_world`.
 
-Mesh objects add vertex, edge and polygon counts, UV layers, color attributes, vertex groups, shape keys, armature modifiers, and topology counts. Armature objects add the bone hierarchy. Materials list their viewport color, Principled BSDF base color, roughness and metallic defaults, and the image textures wired into them with the input each one feeds.
+Mesh objects add vertex, edge and polygon counts, UV layers, color attributes, vertex groups, shape keys, armature modifiers, and topology counts. Armature objects add the bone hierarchy, with each bone's deform flag and its rest transform in armature space (`matrix_local`), from which [skeleton fingerprints](SKELETON_FINGERPRINT.md) are computed. Materials list their viewport color, Principled BSDF base color, roughness and metallic defaults, and the image textures wired into them with the input each one feeds.
 
 `material_count` counts materials assigned to scene objects only.
 

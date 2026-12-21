@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,12 +36,21 @@ from modularcharacter.core.inspection.record import (
     asset_id_from_sha256,
     character_record_from_report,
 )
+from modularcharacter.core.rigging.fingerprint import FINGERPRINT_VERSION, profiles_from_report
+from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 
-MANIFEST_SCHEMA_VERSION = "1.0"
+MANIFEST_SCHEMA_VERSION = "1.1"
+REPORT_SCHEMA_VERSION = "1.2"
 MANIFEST_NAME = "manifest.json"
 INSPECTION_NAME = "inspection.json"
 CHARACTER_NAME = "character.json"
 PARTS_DIR = "parts"
+SKELETONS_DIR = "skeletons"
+STAGING_DIR = ".extraction-staging"
+POSE_NOT_RUN = (
+    "Pose normalization is not implemented. Parts are cut from the source asset as "
+    "imported and carry no pose profile."
+)
 
 
 class UsageError(Exception):
@@ -86,13 +96,19 @@ class Job:
             startup_file=self.source if self.is_blend else None,
             timeout_seconds=self.config.blender.timeout_seconds,
         )
+        if sha256_file(self.source) != self.sha256:
+            raise BlenderRunError(
+                f"The source file changed while {name} was running: {self.source}"
+            )
 
     # -- manifest ---------------------------------------------------------
 
     def load_manifest(self) -> dict[str, Any]:
         path = self.workspace / MANIFEST_NAME
         if path.is_file():
-            return read_json(path)
+            manifest = read_json(path)
+            manifest["schema_version"] = MANIFEST_SCHEMA_VERSION
+            return manifest
         return {
             "schema_version": MANIFEST_SCHEMA_VERSION,
             "asset_id": self.asset_id,
@@ -144,9 +160,36 @@ class Job:
             previous = read_json(character_path)
             record["parts"] = previous.get("parts", [])
             record["source"]["license"] = previous.get("source", {}).get("license")
-        write_json(character_path, record)
 
         manifest = self.load_manifest()
+        profiles = profiles_from_report(report, self.asset_id)
+        self.remove_recorded_files(manifest, "skeleton_profiling", SKELETONS_DIR)
+        skeleton_files = []
+        for profile in {p["skeleton_profile_id"]: p for p in profiles.values()}.values():
+            name = f"{SKELETONS_DIR}/{profile['skeleton_profile_id']}.json"
+            write_json(self.workspace / name, profile)
+            skeleton_files.append(name)
+        record["skeleton_profiles"] = [
+            {
+                "skeleton_profile_id": profile["skeleton_profile_id"],
+                "profile_kind": profile["profile_kind"],
+                "fingerprint_version": profile["fingerprint_version"],
+                "skeleton_fingerprint": profile["skeleton_fingerprint"],
+                "bind_pose_fingerprint": profile["bind_pose_fingerprint"],
+                "source_armature_name": armature_name,
+                "record": f"{SKELETONS_DIR}/{profile['skeleton_profile_id']}.json",
+            }
+            for armature_name, profile in profiles.items()
+        ]
+        write_json(character_path, record)
+
+        manifest["stages"]["skeleton_profiling"] = {
+            "status": "completed",
+            "completed_at": now(),
+            "fingerprint_version": FINGERPRINT_VERSION,
+            "profile_count": len(skeleton_files),
+            "files": skeleton_files,
+        }
         manifest["stages"]["inspection"] = {
             "status": "completed",
             "completed_at": now(),
@@ -158,28 +201,74 @@ class Job:
         self.save_manifest(manifest)
         return report
 
-    def remove_previous_parts(self, manifest: dict[str, Any]) -> None:
-        """Delete the part files the previous extraction recorded, and nothing else."""
-        parts_dir = (self.workspace / PARTS_DIR).resolve()
-        for relative in manifest["stages"].get("extraction", {}).get("files", []):
+    def remove_recorded_files(self, manifest: dict[str, Any], stage: str, directory: str) -> None:
+        """Delete the files a previous run of a stage recorded, and nothing else."""
+        target = (self.workspace / directory).resolve()
+        for relative in manifest["stages"].get(stage, {}).get("files", []):
             path = (self.workspace / relative).resolve()
-            if path.parent == parts_dir and path.is_file():
+            if path.parent == target and path.is_file():
                 path.unlink()
 
     def extract(self) -> list[dict[str, Any]]:
         report_path = self.workspace / INSPECTION_NAME
         report = read_json(report_path) if report_path.is_file() else self.inspect()
-        if report["source"].get("sha256") != self.sha256:
+        if (report["source"].get("sha256") != self.sha256
+                or report.get("schema_version") != REPORT_SCHEMA_VERSION):
             report = self.inspect()
+        profiles = profiles_from_report(report, self.asset_id)
 
         settings = self.config.extraction
         manifest = self.load_manifest()
-        self.remove_previous_parts(manifest)
+        # Results of an earlier run do not describe this one, whether or not it succeeds.
+        self.remove_recorded_files(manifest, "extraction", PARTS_DIR)
+        character_path = self.workspace / CHARACTER_NAME
+        character = read_json(character_path)
+        character["parts"] = []
+        write_json(character_path, character)
+        manifest["stages"]["pose_normalization"] = {"status": "not_run", "reason": POSE_NOT_RUN}
 
+        staging = self.workspace / STAGING_DIR
+        shutil.rmtree(staging, ignore_errors=True)
+        try:
+            records, stage = self.extract_parts(report, profiles, staging)
+        except (BlenderRunError, OSError, ValueError, KeyError) as error:
+            shutil.rmtree(staging, ignore_errors=True)
+            manifest["stages"]["extraction"] = {
+                "status": "failed",
+                "completed_at": now(),
+                "mode": settings.mode,
+                "export_format": settings.export_format,
+                "error": str(error) or type(error).__name__,
+                "part_count": 0,
+                "files": [],
+            }
+            self.save_manifest(manifest)
+            raise BlenderRunError(f"Extraction failed, no parts were kept: {error}") from error
+
+        character["parts"] = [
+            {
+                "part_id": record["part_id"],
+                "category": record["category"],
+                "subcategory": record["subcategory"],
+                "record": f"{PARTS_DIR}/{record['part_id']}.json",
+                "file": record["file"]["path"],
+            }
+            for record in records
+        ]
+        write_json(character_path, character)
+        manifest["stages"]["extraction"] = stage
+        self.save_manifest(manifest)
+        return records
+
+    def extract_parts(
+        self, report: dict[str, Any], profiles: dict[str, Any], staging: Path
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Extract into a staging directory and move the parts in only if all is well."""
+        settings = self.config.extraction
         parts_dir = self.workspace / PARTS_DIR
-        result_path = parts_dir / "extraction-result.json"
+        result_path = staging / "extraction-result.json"
         self.run_script("blender_extract.py", [
-            "--output-dir", str(parts_dir),
+            "--output-dir", str(staging),
             "--result", str(result_path),
             "--asset-id", self.asset_id,
             "--mode", settings.mode,
@@ -188,7 +277,21 @@ class Job:
             "--tiny-island-polygons", str(settings.tiny_island_polygons),
         ])
         result = read_json(result_path)
-        result_path.unlink()
+
+        source_polygons = sum(obj["polygon_count"] for obj in result["objects"])
+        part_polygons = sum(raw["geometry"]["polygon_count"] for raw in result["parts"])
+        if part_polygons != source_polygons:
+            raise ValueError(
+                f"geometry was lost: the source has {source_polygons} polygons, "
+                f"the parts have {part_polygons}"
+            )
+        part_ids = [raw["part_id"] for raw in result["parts"]]
+        if len(set(part_ids)) != len(part_ids):
+            raise ValueError("two parts were given the same part ID")
+        for raw in result["parts"]:
+            part_file = staging / raw["file"]["name"]
+            if not part_file.is_file() or part_file.stat().st_size == 0:
+                raise ValueError(f"part file was not written: {raw['file']['name']}")
 
         textures = {
             material["name"]: material.get("textures", [])
@@ -208,30 +311,19 @@ class Job:
                 unit_scale=report["scene"].get("scale_length"),
                 category_rules=rules,
                 material_textures=textures,
-                file_sha256=sha256_file(parts_dir / file_name),
+                skeleton_profiles=profiles,
+                file_sha256=sha256_file(staging / file_name),
             )
-            record_name = f"{PARTS_DIR}/{raw['part_id']}.json"
-            write_json(self.workspace / record_name, record)
+            write_json(staging / f"{raw['part_id']}.json", record)
             records.append(record)
-            written += [record["file"]["path"], record_name]
+            written += [record["file"]["path"], f"{PARTS_DIR}/{raw['part_id']}.json"]
 
-        character_path = self.workspace / CHARACTER_NAME
-        character = read_json(character_path)
-        character["parts"] = [
-            {
-                "part_id": record["part_id"],
-                "category": record["category"],
-                "subcategory": record["subcategory"],
-                "record": f"{PARTS_DIR}/{record['part_id']}.json",
-                "file": record["file"]["path"],
-            }
-            for record in records
-        ]
-        write_json(character_path, character)
+        parts_dir.mkdir(parents=True, exist_ok=True)
+        for name in written:
+            (staging / Path(name).name).replace(self.workspace / name)
+        shutil.rmtree(staging)
 
-        source_polygons = sum(obj["polygon_count"] for obj in result["objects"])
-        part_polygons = sum(record["geometry"]["polygon_count"] for record in records)
-        manifest["stages"]["extraction"] = {
+        stage = {
             "status": "completed",
             "completed_at": now(),
             "blender_version": result["blender"]["version"],
@@ -241,15 +333,13 @@ class Job:
             "source_polygon_count": source_polygons,
             "part_polygon_count": part_polygons,
             "skipped": result["skipped"],
+            "rig_status": asset_rig_class(
+                part_rig_class(record["rig"]["status"], record["rig"]["weight_status"])
+                for record in records
+            ),
             "files": written,
         }
-        self.save_manifest(manifest)
-        if part_polygons != source_polygons:
-            raise BlenderRunError(
-                f"Extraction lost geometry: the source has {source_polygons} polygons, "
-                f"the parts have {part_polygons}."
-            )
-        return records
+        return records, stage
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -291,6 +381,8 @@ def main(argv: list[str] | None = None) -> int:
             records = job.extract()
             warned = sum(1 for record in records if record["warnings"])
             print(f"Asset {job.asset_id}: {len(records)} parts, {warned} with warnings.")
+            print("Pose normalization: not run (not implemented); no part is eligible "
+                  "for assembly.")
         print(f"Workspace: {job.workspace}")
     except (ConfigError, UsageError, BlenderNotFoundError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)

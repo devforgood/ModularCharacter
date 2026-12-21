@@ -24,7 +24,7 @@ Other Blender 4.x releases and Blender 5.x are untested. Select a supported rang
 Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Labels such as face, armor, footwear, and gloves belong in `subcategory`. Existing records using the former flat enum may need migration.
 
 ### KI-10 — Part metadata contract expanded; runtime population pending
-The part schema defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Baseline extraction populates geometry, transform, attributes, rig status and weight coverage. It leaves `rig.skeleton_profile_id`, both fingerprints, and `pose` null, and writes `compatibility.class: unknown`, because skeleton profiling and pose classification are not implemented (KI-15, KI-18).
+The part schema defines source hash, geometry bounds/topology, transforms, coordinate system/unit scale, UV/material/texture refs, rig profile/fingerprints, compatibility, and export status. Baseline extraction populates geometry, transform, attributes, rig status and weight coverage. It fills `rig.skeleton_profile_id` and both fingerprints for skinned parts, leaves `pose` and `pose_profile_id` null because there is no pose classifier (KI-18), and writes `compatibility.class: unknown` because there is no compatibility gate (KI-16).
 
 ### KI-11 — Data directories are created on demand
 `config/` holds the example configuration. `data/output/` is created by the first pipeline run; `models/` does not exist until a model is adopted. Local assets and weights stay ignored by git. `.gitignore` also ignores image files everywhere, so documentation images will need an exception.
@@ -34,11 +34,8 @@ The public repository has no selected license. Decide before accepting external 
 
 ## Skeleton and assembly implementation gaps
 
-### KI-15 — Skeleton fingerprint algorithm is specified but not implemented
-The fingerprint's format (`sha256:` plus 64 hex digits), the matrix layout and the coordinate system are fixed by the schemas. Still to do: implement deterministic versioned serialization and float quantization. Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, missing bones, and algorithm-version mismatch before relying on the fingerprints.
-
 ### KI-16 — Compatibility and assembly are contracts only
-Skeleton-profile and assembly-plan schemas are data contracts, not working rig profiling or assembly code. The MVP must fail closed and accept exact matches only after implementation; cross-skeleton retargeting is not available yet.
+Source skeleton profiles and fingerprints are implemented; the assembly-plan schema is still a data contract with no code. Nothing compares a part's fingerprints with a target skeleton, so no part is ever accepted. The MVP must fail closed and accept exact matches only after implementation; cross-skeleton retargeting is not available yet.
 
 ### KI-17 — Canonical skeleton conversion is not implemented
 The hybrid policy preserves source rigs by default. Canonical conversion still needs explicit mapping, rest-transform conversion, weight transfer, unmapped-bone policy, and representative-pose deformation validation.
@@ -53,6 +50,15 @@ Rigged and unrigged A-pose normalization are planned, not implemented. No pose c
 ### KI-19 — Baseline extraction only separates what the asset already separates
 - A single-material mesh containing several things (a body with painted-on clothes, a head joined to a torso) stays one part until Phase 3 segmentation.
 - Boundary edges opened by a material split are counted (`geometry.cut_boundary_edge_count`) but not closed.
+- A material split drops loose vertices and edges, and does not verify that custom normals and shape-key shapes match the source.
+- The only loss check that runs on every extraction is the polygon count. Part files are re-imported and compared in the test suite, not in the pipeline.
 - Categories come only from user-written name rules; unmatched parts are `unknown` and flagged for review.
 - FBX and BLEND part files refer to the source's texture files by path; the files are not copied into the job workspace. GLB parts embed their textures.
 - `rig.weight_status: valid` means every vertex has a non-zero weight on a bone of its armature. It does not mean the weights are normalized or deform well.
+
+### KI-20 — Skeleton fingerprints are only proven on a generated rig
+Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is tested on a two-bone rig whose bones point straight up.
+- Importers choose bone orientation, so the same real rig exported to FBX and to glTF may get different bind-pose fingerprints. Unverified.
+- FBX has no deform flag; Blender imports every FBX bone as a deform bone, so helper and control bones count as part of an FBX skeleton.
+- Values within 0.0001 of each other can still land on different sides of a rounding boundary and produce different fingerprints.
+- The bind pose is measured in world space, so an off-origin character differs from the same character at the origin until pivots are normalized (Stage 6, not implemented).

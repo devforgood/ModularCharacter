@@ -27,7 +27,7 @@ Supported inputs: `.fbx`, `.obj`, `.glb`, `.gltf`, `.blend`. The source file is 
 
 `python -m modularcharacter inspect FILE` runs only the inspection stage into the same workspace.
 
-Exit codes: `0` success, `1` Blender failed or geometry was lost, `2` bad input, configuration, or Blender not found.
+Exit codes: `0` success, `1` the run failed (Blender error, lost geometry, missing part file, source file changed), `2` bad input, configuration, or Blender not found.
 
 ## Job workspace
 
@@ -37,6 +37,7 @@ Each source file gets one directory, named after an asset ID derived from the fi
 data/output/asset-<16 hex digits>/
   manifest.json      what was run, with which settings, and a SHA-256 of every file here
   inspection.json    inspection report (schemas/inspection-report.schema.json)
+  skeletons/         one skeleton profile per distinct armature (schemas/skeleton-profile.schema.json)
   character.json     character record, listing the parts (schemas/character.schema.json)
   parts/
     part-<asset>-<8 hex digits>.glb    the part
@@ -94,11 +95,29 @@ Warnings are written for cut edges, open edges from the source, non-manifold edg
 
 `rig.status` is `skinned` when an armature deforms the part and at least one vertex is weighted to one of its bones, `rigid_attached` when the object is parented to a bone, `unrigged` otherwise, and `invalid` when an armature modifier exists but no vertex is weighted. `rig.weight_status` is `valid` when every vertex has a non-zero bone weight, `partial` when some do, `missing` when none do. This measures that weights exist, not that they deform well.
 
-The project's assembly policy accepts only parts whose skeleton fingerprints match exactly. Skeleton profiling is not implemented yet, so every extracted part has null fingerprints and `compatibility.class: unknown` with `accepted_for_same_skeleton_mvp: false`. Extraction never marks a part as eligible.
+Every armature in the asset gets a skeleton profile with a structural and a bind-pose fingerprint ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)). A skinned part records the profile ID and both fingerprints of its armature under `rig`. Parts from different assets that show the same `rig.skeleton_profile_id` are on the same skeleton.
+
+The project's assembly policy accepts only parts whose fingerprints match a target skeleton exactly. The compatibility gate that makes this comparison is not implemented, so every part is written with `compatibility.class: unknown` and `accepted_for_same_skeleton_mvp: false`. Extraction never marks a part as eligible.
+
+The manifest records the asset-level rig class under `stages.extraction.rig_status` (`rigged`, `unrigged`, `partial`, `invalid` or `unknown`), derived from the parts as described in [Pose Normalization](POSE_NORMALIZATION.md#2-input-classes).
 
 ### Nothing is dropped silently
 
 The manifest records the polygon count of the source meshes and of the parts. If they differ the run fails. Mesh objects that could not be extracted, such as those outside the active view layer or without polygons, are listed under `stages.extraction.skipped` with the reason.
+
+### A failed run publishes nothing
+
+Blender writes into a staging directory. The parts are moved into `parts/` only after every check has passed:
+
+- Blender finished without an error
+- the parts hold exactly as many polygons as the source meshes
+- every part file exists and is not empty
+- no two parts were given the same ID
+- the source file still has the hash it had when the run started
+
+If any check fails, the staging directory is deleted, the parts of earlier runs are removed, `character.json` lists no parts, and the manifest records `stages.extraction.status: failed` with the reason under `error` and an empty `files` list. The command prints the reason and exits with `1`. Run it again once the cause is fixed.
+
+A stage's `status` is `completed`, `failed` or `not_run`. Pose normalization is not implemented, so every extraction records `stages.pose_normalization.status: not_run`.
 
 ## Configuration
 
@@ -109,9 +128,12 @@ The manifest stores the settings each run used. Machine-specific paths (the Blen
 ## Limitations
 
 - A mesh that joins several things under one material, such as a body and its clothes in a single skin, is extracted as one part.
+- Splitting by material is not semantic segmentation. It follows material assignments and knows nothing about faces, hair or clothing; two materials on one garment become two parts.
 - Cut edges from a material split are reported, not closed or capped.
+- A material split keeps faces. Loose vertices and edges that belong to no face are dropped, and the polygon count check does not see them.
+- Re-importing the parts is tested for polygon counts, UV layers, material assignment, bounds, open edges, skin groups and shape keys. Custom split normals and shape-key shapes after a material split are not compared with the source.
 - Parts that share an armature each carry their own copy of it.
 - `.blend` part files contain the part as library data that must be appended or linked; it is not placed in a scene.
 - Verified only on a generated test asset and Blender 4.5.18.
 
-See [Known Issues](KNOWN_ISSUES.md): KI-19 for extraction, KI-14 and KI-7 for validation coverage, KI-15 for skeleton fingerprints, KI-18 for pose normalization.
+See [Known Issues](KNOWN_ISSUES.md): KI-19 for extraction, KI-14 and KI-7 for validation coverage, KI-20 for skeleton fingerprints, KI-16 for the compatibility gate, KI-18 for pose normalization.

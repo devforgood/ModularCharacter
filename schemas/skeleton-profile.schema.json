@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/skeleton-profile.schema.json",
   "title": "ModularCharacter Skeleton Profile",
-  "description": "Contract only; no code produces it yet. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "description": "A skeleton and its fingerprints, as specified in docs/SKELETON_FINGERPRINT.md. Written by the inspection stage for every armature. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
   "required": ["schema_version", "skeleton_profile_id", "profile_kind", "fingerprint_version", "bones", "skeleton_fingerprint", "bind_pose_fingerprint", "coordinate_system", "unit_scale"],
   "properties": {
@@ -27,7 +27,7 @@
           "name": { "type": "string" },
           "parent_name": { "type": ["string", "null"] },
           "use_deform": { "type": "boolean" },
-          "rest_matrix": { "description": "Rest transform in armature space as a row-major 4x4; translation is the last element of the first three rows.", "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 } }
+          "rest_matrix": { "description": "Rest transform in the declared coordinate system (armature world transform applied) as a row-major 4x4; translation is the last element of the first three rows.", "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 } }
         },
         "additionalProperties": true
       }

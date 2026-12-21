@@ -18,7 +18,10 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.1"
+      "enum": [
+        "1.1",
+        "1.2"
+      ]
     },
     "generated_at": {
       "type": "string",
@@ -396,6 +399,10 @@
               },
               "use_deform": {
                 "type": "boolean"
+              },
+              "matrix_local": {
+                "description": "Rest transform in armature space. Added in report version 1.2.",
+                "$ref": "#/$defs/matrix4"
               }
             },
             "additionalProperties": true

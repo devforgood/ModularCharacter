@@ -12,7 +12,7 @@ ModularCharacter turns existing FBX/OBJ/GLB/glTF character assets into reusable 
 - **Runtime target: Unreal Engine 5.9.** Blender/Python owns asset preparation. Unreal owns engine import, animation setup, runtime part swapping, and performance-specific assembly.
 
 ## Pipeline
-`Ingest → Inspect → Pose Normalize → Classify → Segment → Extract → Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
+`Ingest → Inspect → Classify → Pose Normalize → Segment → Extract → Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
 
 Pose normalization works on the whole character before it is cut into parts. Until it is implemented, extraction runs directly on the source asset.
 
@@ -33,11 +33,11 @@ Blender + Python for inspection and mesh processing; optional local AI adapters;
 ## Repository status
 Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures.
 
-Phase 2 deterministic extraction is implemented: `python -m modularcharacter extract` writes each mesh object, or each material region of a mesh, as a separate part file with a schema-validated part record, topology and weight diagnostics, and a job manifest. Extracted parts are marked `compatibility.class: unknown` and are not eligible for assembly until skeleton profiling exists.
+Phase 2 deterministic extraction is implemented: `python -m modularcharacter extract` writes each mesh object, or each material region of a mesh, as a separate part file with a schema-validated part record, topology and weight diagnostics, and a job manifest. Skeleton profiling is implemented for source rigs: every armature gets a profile with versioned structural and bind-pose fingerprints ([Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md)), and skinned parts record the fingerprints of their skeleton. Parts stay `compatibility.class: unknown` because the compatibility gate that compares them with a target skeleton does not exist yet.
 
-Neither phase has been validated on a real production character. Classification, segmentation of joined meshes, pose normalization, skeleton profiling, compatibility, assembly, and Unreal integration remain planned.
+None of this has been validated on a real production character. Classification, segmentation of joined meshes, pose normalization, canonical skeleton conversion, the compatibility gate, assembly, and Unreal integration remain planned.
 
-See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
+See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
 
 ## Development
 ```powershell

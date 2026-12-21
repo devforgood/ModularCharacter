@@ -20,7 +20,7 @@ Pose normalization is an asset-level stage: it needs the whole body to estimate 
 Blender/Python owns inspection, geometry processing, pose normalization, skeleton profiling, compatibility decisions, and asset export. Unreal owns engine import, material/animation setup, runtime part swapping, and performance-specific assembly. The factory must remain usable without Unreal.
 
 ## 4. Module responsibilities
-Implemented: `core.inspection` (topology diagnostics, file hashing, report-to-record conversion), `core.extraction` (material split planning, part IDs, part records, diagnostics), `adapters/blender` (headless runner, scene setup), `config` (validated YAML settings), and `cli` (job workspace and manifest). Code that touches Blender data lives in `scripts/blender_inspect.py` and `scripts/blender_extract.py`. Other modules are planned.
+Implemented: `core.inspection` (topology diagnostics, file hashing, report-to-record conversion), `core.extraction` (material split planning, part IDs, part records, diagnostics), `core.rigging` (source skeleton profiles, fingerprint algorithm v1, asset-level rig class), `adapters/blender` (headless runner, scene setup), `config` (validated YAML settings), and `cli` (job workspace and manifest). Code that touches Blender data lives in `scripts/blender_inspect.py` and `scripts/blender_extract.py`. Other modules are planned.
 
 `core` and `adapters/blender/scene.py` are also imported by the Blender scripts, so they use only the standard library.
 
@@ -53,7 +53,7 @@ Compute two deterministic fingerprints:
 1. **Structural fingerprint:** normalized deform-bone hierarchy and relevant attributes.
 2. **Bind-pose fingerprint:** normalized rest/bind transforms in the declared coordinate frame.
 
-Canonicalize serialization order and quantize floating-point values with a documented tolerance before hashing. Names alone never establish compatibility. Fingerprint algorithm version is part of the profile and comparison key.
+Canonicalize serialization order and quantize floating-point values with a documented tolerance before hashing; algorithm v1 is specified in [Skeleton Fingerprint](SKELETON_FINGERPRINT.md) and implemented for source profiles. Names alone never establish compatibility. Fingerprint algorithm version is part of the profile and comparison key.
 
 ### 5.3 Compatibility classes
 - `exact`: structural and bind-pose fingerprints match.
@@ -97,15 +97,15 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 ### 7.2 Schema versions
 | Schema | Version | Written by |
 |---|---|---|
-| `inspection-report` | 1.1 | `scripts/blender_inspect.py` |
+| `inspection-report` | 1.2 (1.1 still accepted) | `scripts/blender_inspect.py` |
 | `character` | 1.0 | `modularcharacter inspect` / `extract` |
 | `part` | 1.0 | `modularcharacter extract` |
-| `manifest` | 1.0 | `modularcharacter inspect` / `extract` |
-| `skeleton-profile` | 1.0 | contract only |
+| `manifest` | 1.1 (1.0 still accepted) | `modularcharacter inspect` / `extract` |
+| `skeleton-profile` | 1.0 | `modularcharacter inspect` / `extract` (source profiles) |
 | `pose-profile` | 1.0 | contract only |
 | `assembly-plan` | 1.0 | contract only |
 
-A schema that code writes is versioned `MAJOR.MINOR`: adding an optional field raises the minor number, anything that can make an existing record invalid raises the major number, and the writer's version constant changes in the same commit. A contract-only schema may still change freely at 1.0, because no records of it exist; it comes under the rule when the first code writes it.
+A schema that code writes is versioned `MAJOR.MINOR`: adding an optional field raises the minor number, anything that can make an existing record invalid raises the major number, and the writer's version constant changes in the same commit. The schema's `schema_version` lists every version it still accepts. A contract-only schema may still change freely at 1.0, because no records of it exist; it comes under the rule when the first code writes it.
 
 ## 8. AI and geometry constraints
 Do not assume object names are meaningful or one mesh object equals one semantic part. A semantic mask is not automatically a valid topological cut or watertight mesh. Prefer object/material/vertex-group evidence before AI inference. Preserve UVs, material indices, normals, transforms, shape keys, and weights where possible. Low-confidence or destructive cuts require review artifacts.

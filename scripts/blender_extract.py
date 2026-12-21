@@ -251,8 +251,12 @@ def main():
         for plan in plan_parts(obj, args.mode, args.weld_tolerance):
             part_object = plan["object"]
             part_id = make_part_id(args.asset_id, plan["method"], obj.name, plan["material"])
+            if any(part["part_id"] == part_id for part in parts):
+                raise RuntimeError(f"Part ID {part_id} was derived twice; refusing to overwrite.")
             file_name = part_id + "." + args.export_format
             export_part(part_object, output_dir / file_name, args.export_format)
+            if not (output_dir / file_name).is_file():
+                raise RuntimeError(f"Exporter did not write {file_name} for {obj.name!r}.")
             parts.append({
                 "part_id": part_id,
                 "extraction": {

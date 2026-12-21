@@ -40,7 +40,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 ## Phase 4 — Pose normalization
 Pose normalization is an asset-level stage that runs before extraction in the pipeline, although it is implemented after it. When it lands, extraction takes the derived A-pose asset as input.
 - [ ] Run extraction on the derived asset and record `pose_profile_id` on parts.
-- [ ] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)).
+- [x] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)); recorded as `stages.extraction.rig_status` in the manifest. Based on weight coverage only.
 - [~] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. Extraction already measures per-part weight coverage (`rig.status`, `rig.weight_status`), using the part schema's vocabulary; it does not yet verify hierarchy or emit the pose-profile classes.
 - [ ] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform.
 - [ ] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates.
@@ -52,9 +52,10 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Validate both routes on licensed real character fixtures.
 
 ## Phase 5 — Hybrid skeleton profiling
-- [~] Specify fingerprint algorithm v1: deform hierarchy + normalized rest/bind transforms. The output format, matrix layout and coordinate system are fixed ([Architecture §7.1](ARCHITECTURE.md#71-shared-conventions)); canonical serialization and float quantization are not.
-- [ ] Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, and missing bones.
-- [ ] Preserve source skeleton and weights as the default path.
+- [x] Specify and implement fingerprint algorithm v1: deform hierarchy + quantized world-space rest transforms ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)).
+- [x] Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, and missing bones (`tests/test_fingerprint.py`, `tests/test_blender_skeleton.py`).
+- [x] Preserve source skeleton and weights as the default path. Every armature gets a source profile; part files keep their armature and weights unchanged.
+- [ ] Check fingerprints of real rigs across export formats and Blender versions (KI-20).
 - [ ] Define versioned canonical skeleton profile and explicit mapping format.
 - [ ] Implement opt-in mapping, transform conversion, weight transfer, and deformation tests.
 - [ ] Keep converted rigs out of MVP assembly until independently validated.

@@ -27,7 +27,7 @@ from modularcharacter.core.inspection.topology import (  # noqa: E402
     welded_topology_stats,
 )
 
-REPORT_SCHEMA_VERSION = "1.1"
+REPORT_SCHEMA_VERSION = "1.2"
 DEFAULT_WELD_TOLERANCE = 1e-5
 
 
@@ -190,7 +190,9 @@ def inspect_object(obj, weld_tolerance: float) -> dict[str, Any]:
             "bone_count": len(obj.data.bones),
             "bones": [
                 {"name": b.name, "parent": b.parent.name if b.parent else None,
-                 "use_deform": b.use_deform}
+                 "use_deform": b.use_deform,
+                 # Rest transform in armature space; skeleton fingerprints are built from it.
+                 "matrix_local": [rounded(row) for row in b.matrix_local]}
                 for b in obj.data.bones
             ],
         }

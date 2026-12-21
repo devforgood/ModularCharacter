@@ -17,7 +17,10 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "asset_id": {
       "type": "string",
@@ -81,7 +84,13 @@
           ],
           "properties": {
             "status": {
-              "type": "string"
+              "description": "completed: the stage ran and its outputs are listed. failed: it ran, its outputs were discarded and `error` says why. not_run: the stage did not run.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "not_run"
+              ]
             },
             "completed_at": {
               "type": "string"
@@ -107,18 +116,19 @@
           "required": [
             "status",
             "completed_at",
-            "blender_version",
             "mode",
             "export_format",
-            "part_count",
-            "source_polygon_count",
-            "part_polygon_count",
-            "skipped",
             "files"
           ],
           "properties": {
             "status": {
-              "type": "string"
+              "description": "completed: the stage ran and its outputs are listed. failed: it ran, its outputs were discarded and `error` says why. not_run: the stage did not run.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "not_run"
+              ]
             },
             "completed_at": {
               "type": "string"
@@ -176,6 +186,114 @@
               "items": {
                 "type": "string"
               }
+            },
+            "rig_status": {
+              "description": "Asset-level rig class derived from the parts; see docs/POSE_NORMALIZATION.md section 2. Added in manifest version 1.1.",
+              "type": "string",
+              "enum": [
+                "rigged",
+                "unrigged",
+                "partial",
+                "invalid",
+                "unknown"
+              ]
+            },
+            "error": {
+              "description": "Why the stage failed. Present when status is failed.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": true,
+          "if": {
+            "properties": {
+              "status": {
+                "const": "completed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "blender_version",
+              "part_count",
+              "source_polygon_count",
+              "part_polygon_count",
+              "skipped"
+            ]
+          },
+          "else": {
+            "required": [
+              "error"
+            ],
+            "properties": {
+              "files": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        "skeleton_profiling": {
+          "description": "Added in manifest version 1.1.",
+          "type": "object",
+          "required": [
+            "status",
+            "completed_at",
+            "fingerprint_version",
+            "profile_count",
+            "files"
+          ],
+          "properties": {
+            "status": {
+              "description": "completed: the stage ran and its outputs are listed. failed: it ran, its outputs were discarded and `error` says why. not_run: the stage did not run.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "not_run"
+              ]
+            },
+            "completed_at": {
+              "type": "string"
+            },
+            "fingerprint_version": {
+              "type": "string"
+            },
+            "profile_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        },
+        "pose_normalization": {
+          "description": "Added in manifest version 1.1. Pose normalization is not implemented, so the status is always not_run.",
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "description": "completed: the stage ran and its outputs are listed. failed: it ran, its outputs were discarded and `error` says why. not_run: the stage did not run.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "not_run"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "pose_profile_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "additionalProperties": true

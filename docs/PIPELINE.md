@@ -14,7 +14,14 @@ Collect hierarchy, local/world transforms, mesh statistics, raw and position-wel
 
 Status: implemented in `scripts/blender_inspect.py`; Blender-independent topology, hashing, and report-to-record conversion live in `src/modularcharacter/core/inspection`. Blender 4.5.18 LTS generated fixtures run in CI. Real production character validation remains outstanding. Blender importers normalize source axes before inspection, so the report describes Blender's frame rather than recovering each file's original axis convention.
 
-## Stage 2 — Pose Normalization (Rigged + Unrigged)
+## Stage 2 — Classification
+Canonical top-level categories: `head`, `hair`, `body`, `clothing`, `accessory`, `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, etc. Preserve unknown regions and record multi-label confidence/evidence.
+
+Classification comes before pose normalization because it reads names, materials and hierarchy, which do not depend on the pose, and because pose estimation needs to know which meshes are the body. It labels the meshes of the whole asset; the labels are carried onto the parts cut later.
+
+Status: only user-written name rules, applied to parts at extraction time ([Extraction](EXTRACTION.md#categories)). Everything unmatched is `unknown` and flagged for review.
+
+## Stage 3 — Pose Normalization (Rigged + Unrigged)
 Target pose for the first implementation is A-pose. See [Pose Normalization](POSE_NORMALIZATION.md).
 
 This stage works on the whole asset, before it is cut into parts: estimating landmarks needs the complete body, and a rig is posed as one unit. Its output is a derived asset with its own asset ID, and the later stages run on that derived asset. Each part records the `pose_profile_id` of the asset it came from.
@@ -26,10 +33,7 @@ This stage works on the whole asset, before it is cut into parts: estimating lan
 - Validate symmetry, joint placement, distortion, self-intersections, UV/material/shape-key preservation, weights, and representative-pose deformation.
 - A-pose success is not skeleton compatibility. Source assets remain immutable; all normalized outputs are derived artifacts.
 
-Status: design only; no pose classifier, estimator, deformer, auto-rig, or pose validator is implemented yet. Until it exists, the later stages run on the source asset as imported, and parts carry `pose_profile_id: null` and a null pose, which keeps them out of automated assembly.
-
-## Stage 3 — Classification
-Canonical top-level categories: `head`, `hair`, `body`, `clothing`, `accessory`, `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, etc. Preserve unknown regions and record multi-label confidence/evidence.
+Status: design only; no pose classifier, estimator, deformer, auto-rig, or pose validator is implemented yet. Until it exists, the later stages run on the source asset as imported. `modularcharacter extract` records `stages.pose_normalization.status: not_run` in the manifest and says so on the console; parts carry `pose_profile_id: null`, a null pose, and the reason "Pose has not been classified or normalized." under `compatibility`, which keeps them out of automated assembly.
 
 ## Stage 4 — Segmentation
 Evidence order: object/collection boundaries; material/texture clues; topology; armature/vertex groups; optional local AI; review. Each mask records source mesh, domain (object/face/vertex/point), coordinate frame, method, confidence, and model provenance. A semantic mask is not automatically a valid independent mesh.
@@ -45,8 +49,12 @@ Normalize units, axes, pivot, naming, and material paths. Keep source transforms
 ## Stage 7 — Skeleton profiling (Hybrid)
 Extract ordered deform-bone hierarchy and rest/bind transforms from the rig as it will be exported, that is after pose normalization if a bind pose was baked. Compute versioned structural and bind-pose fingerprints. Preserve source rig by default. Canonical conversion is opt-in and requires explicit bone mapping, transform conversion, weight transfer, and representative-pose deformation tests.
 
+Status: source profiles and fingerprint algorithm v1 are implemented ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)). The inspection stage writes a profile for every armature and extraction copies its fingerprints into skinned parts. Canonical profiles, bone mapping and conversion are not implemented.
+
 ## Stage 8 — Compatibility gate
 Compare fingerprint algorithm version, structural fingerprint, bind-pose fingerprint, required deform bones, hierarchy, weights, coordinate system, unit scale, pose, and attachment anchors. MVP accepts `exact` only; reject `compatible`, `convertible`, `incompatible`, and `unknown` with machine-readable reasons.
+
+Status: not implemented. Parts carry fingerprints but are all written as `unknown`.
 
 ## Stage 9 — Assembly
 Create a plan from eligible parts only. Apply deterministic anchors/transforms and category ordering. Check missing/duplicate categories, alignment, coverage, seams, and intersections. Keep meshes separate; no destructive weld/Boolean in MVP.
