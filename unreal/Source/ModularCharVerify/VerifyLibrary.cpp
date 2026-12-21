@@ -17,7 +17,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, ModularCharacterVerify)
+IMPLEMENT_MODULE(FDefaultModuleImpl, ModularCharVerify)
 
 namespace
 {

@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
 
-PROJECT = REPO_ROOT / "unreal" / "ModularCharacterVerify.uproject"
+PROJECT = REPO_ROOT / "unreal" / "ModularCharVerify.uproject"
 BLENDER_SCRIPT = REPO_ROOT / "scripts" / "blender_unreal_check.py"
 UNREAL_SCRIPT = REPO_ROOT / "unreal" / "Scripts" / "import_and_measure.py"
 DISTANCE_CM = 0.01
@@ -143,7 +143,7 @@ def build_project(engine: Path) -> str | None:
     """Build the project's C++ module; return what went wrong, if anything."""
     built = subprocess.run(
         [str(engine / "Engine" / "Build" / "BatchFiles" / "Build.bat"),
-         "ModularCharacterVerifyEditor", "Win64", "Development", f"-Project={PROJECT}",
+         "ModularCharVerifyEditor", "Win64", "Development", f"-Project={PROJECT}",
          "-WaitMutex"], capture_output=True, text=True, errors="replace", check=False)
     return None if built.returncode == 0 else (
         "error: the Unreal project does not build:\n" + built.stdout[-3000:])

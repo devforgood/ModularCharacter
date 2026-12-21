@@ -1,8 +1,8 @@
 using UnrealBuildTool;
 
-public class ModularCharacterVerify : ModuleRules
+public class ModularCharVerify : ModuleRules
 {
-	public ModularCharacterVerify(ReadOnlyTargetRules Target) : base(Target)
+	public ModularCharVerify(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
