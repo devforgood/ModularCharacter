@@ -50,7 +50,8 @@ PART = {
     "part_id": "part-0001",
     "category": "hair",
     "source_asset_id": "asset-0001",
-    "geometry": {"vertex_count": 8, "polygon_count": 6},
+    "geometry": {"vertex_count": 8, "edge_count": 12, "polygon_count": 6},
+    "rig": None,
 }
 
 REPORT = {
