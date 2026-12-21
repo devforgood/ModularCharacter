@@ -140,7 +140,21 @@ Damage made on purpose, forearm weight given to vertices beside the hip of these
 
 The share is limited to 0.5% because long hair on the swordswoman reaches 0.30%.
 
-With these limits, through the commands: g1 to g3 convert and pass with repaired weights, g1 without the repair is refused, and the bend test passes Eleanor and the swordswoman. It still holds g1 to g3 for review, rightly: when the spine bends, the upper cape follows the back and the lower cape the hips and legs, and the cloth between them tears by 0.15 to 0.17. That needs bones or cloth simulation for the cape. The witch was measured, not run through the commands: she has an unskinned part.
+With these limits, through the commands: g1 to g3 convert and pass with repaired weights, g1 without the repair is refused, and the bend test passes Eleanor and the swordswoman. It still holds g1 to g3 for review, rightly: when the spine bends, the upper cape follows the back and the lower cape the hips and legs, and the cloth between them tears by 0.15 to 0.17. That needs bones for the cape; see the next section. The witch was measured, not run through the commands: she has an unskinned part.
+
+## Cape bones on g1 to g3
+
+With `pose.cape_bones` on as well, 20 bones are added under the upper spine and 13,505 vertices follow them (13,901 on g3). Largest change of length when a bone turns 30 degrees, on g1:
+
+| Bone | Without cape bones | With |
+|---|---|---|
+| Upper spine | 0.151, torn | 0.018, passed |
+| Middle spine | 0.136, torn | 0.014, passed |
+| All chains together at the top | — | 0.044, torn at the crease under the shoulders |
+
+In pictures of a step with the back bent, the cape stays one sheet. No cape was found on Eleanor, the witch or the swordswoman, who have none.
+
+The three still end `needs_review`. What tears now is the armoured skirt when a thigh turns (0.09 to 0.11), the armpits when an arm turns another 30 degrees (0.05 to 0.06), and the crease above. The skirt would need bones of its own.
 
 ## Not checked
 

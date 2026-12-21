@@ -33,6 +33,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     world_matrix,
 )
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
+from modularcharacter.core.rigging.cape import cape_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
     deform_rest_matrices,
@@ -170,9 +171,22 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
                  for name in rest}
     worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None, "tears": None}
     worst_key, worst_shape, torn_poses = None, None, []
+    # The chains of a cape swing together: the bones of one row are turned at once,
+    # backwards, away from the body.
+    turns: dict[str, list] = {}
     for bone in bones:
-        joint = numpy.array(armature.matrix_world @ bone.bone.head_local)
-        bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
+        turns.setdefault(cape_row(bone.name) or bone.name, []).append(bone)
+    world = armature.matrix_world
+    for label, turned in turns.items():
+        joints = numpy.array([world @ bone.bone.head_local for bone in turned])
+        for bone in turned:
+            if cape_row(bone.name):
+                pivot = Matrix.Translation(world @ bone.bone.head_local)
+                swing = pivot @ Matrix.Rotation(math.radians(bend_degrees), 4, "X")
+                bone.matrix = (world.inverted() @ swing @ pivot.inverted() @ world
+                               @ bone.bone.matrix_local)
+            else:
+                bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
         bpy.context.view_layer.update()
         for obj in meshes:
             bent = world_positions(obj, evaluated=True)
@@ -187,17 +201,19 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
             over &= numpy.maximum(before, after) > limit * numpy.minimum(before, after)
             tears = find_tears(
                 before[over].tolist(), after[over].tolist(),
-                numpy.linalg.norm(midpoints[obj.name][over] - joint, axis=1).tolist(),
+                numpy.linalg.norm(midpoints[obj.name][over][:, None] - joints, axis=2)
+                .min(axis=1).tolist(),
                 size=size, edge_count=len(before), stretch_limit=limit, limits=tear_limits)
             if tears["torn"]:
-                torn_poses.append({"bone": bone.name, "mesh": obj.name, **tears})
+                torn_poses.append({"bone": label, "mesh": obj.name, **tears})
             key = (tears["torn"], tears["largest_change"], stretch)
             if stretch > 1.0 and (worst_key is None or key > worst_key):
                 worst_key = key
-                worst = {"max_edge_stretch": round(stretch, 6), "worst_bone": bone.name,
+                worst = {"max_edge_stretch": round(stretch, 6), "worst_bone": label,
                          "worst_mesh": obj.name, "tears": tears}
                 worst_shape = (obj, bent, after)
-        bone.matrix_basis.identity()
+        for bone in turned:
+            bone.matrix_basis.identity()
     reset()
     if worst_shape is not None:  # how much of the mesh the worst edge speaks for
         obj, bent, after = worst_shape

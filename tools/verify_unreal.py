@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -55,7 +56,7 @@ def renamed(expected: dict) -> dict[str, dict[str, str]]:
 
 
 def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_CM,
-          posed_limit: float = POSED_DISTANCE_CM) -> dict:
+          posed_limit: float = POSED_DISTANCE_CM, warnings: Sequence[str] = ()) -> dict:
     """Every check with the problems it found; an empty list is a pass.
 
     Names are compared as Unreal writes them; see `renamed` for the difference.
@@ -63,6 +64,7 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
     checks: dict[str, list[str]] = {name: [] for name in (
         "bones", "bone_positions", "shared_skeleton", "triangles", "bone_influences",
         "materials", "morph_targets", "rest", "poses", "morph_shapes", "combined")}
+    checks["import_warnings"] = list(warnings)
 
     def bones(label: str, found: dict) -> None:
         wanted = {unreal_name(name, bone=True): {
@@ -119,6 +121,13 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
         if combined["morph_targets"] != morphs:
             checks["combined"].append(f"morph targets {combined['morph_targets']}")
     return checks
+
+
+def import_warnings(log: str, export: Path) -> list[str]:
+    """What Interchange warned about the files of one export, such as a discarded bind pose."""
+    start = "LogInterchangeEngine: Warning: "
+    found = {line.partition(start)[2].strip() for line in log.splitlines() if start in line}
+    return sorted(line for line in found if export.as_posix() + "/" in line)
 
 
 def blender_step(blender: Path, *arguments: str) -> str | None:
@@ -202,7 +211,8 @@ def main() -> int:
             print(f"{work.name}: NOT CHECKED; see {error if error.is_file() else log}")
             continue
         unreal, compared = read(work / "unreal.json"), read(work / "compared.json")
-        checks = judge(read(work / "expected.json"), unreal, compared)
+        checks = judge(read(work / "expected.json"), unreal, compared, warnings=import_warnings(
+            log.read_text(encoding="utf-8", errors="replace"), works[work]))
         result = {"name": work.name, "engine": unreal["engine"],
                   "export_directory": str(works[work]),
                   "high_precision_weights": args.high_precision_weights,

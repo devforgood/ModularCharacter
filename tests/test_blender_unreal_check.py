@@ -13,7 +13,7 @@ from modularcharacter.cli import main
 from conftest import REPO_ROOT, run_blender
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from verify_unreal import judge, renamed  # noqa: E402
+from verify_unreal import import_warnings, judge, renamed  # noqa: E402
 
 EXPECTED = {
     "bones": {"rig:Root": {"parent": None, "head": [0, 0, 1]},
@@ -54,6 +54,17 @@ def test_verdicts() -> None:
         "bones", "bone_positions", "bone_influences", "combined"}
     assert renamed(EXPECTED) == {"bones": {"rig:Root": "Root", "rig:Tip": "Tip"},
                                  "materials": {"Skin.001": "Skin_001"}, "morph_targets": {}}
+
+
+def test_a_warning_on_import_is_a_problem() -> None:
+    log = ("LogInterchangeEngine: Warning: [D:/out/a/export/SK_A.fbx : 'Skeleton'] bind pose\n"
+           "LogInit: Display: LogInterchangeEngine: Warning: [D:/out/a/export/SK_A.fbx : "
+           "'Skeleton'] bind pose\nLogTemp: Warning: something else\n")
+    found = import_warnings(log, Path("D:/out/a/export"))
+    assert found == ["[D:/out/a/export/SK_A.fbx : 'Skeleton'] bind pose"]
+    assert import_warnings(log, Path("D:/out/ab/export")) == []
+    checks = judge(EXPECTED, UNREAL, distances(), warnings=found)
+    assert {name for name, problems in checks.items() if problems} == {"import_warnings"}
 
 
 @pytest.mark.blender

@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -33,7 +33,9 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     triangles_of,
 )
 from modularcharacter.core.inspection.topology import weld_by_position  # noqa: E402
+from modularcharacter.core.rigging.cape import build_cape, find_cape  # noqa: E402
 from modularcharacter.core.rigging.stray import (  # noqa: E402
+    distance_to_segments,
     find_stray_patches,
     limb_bones,
     limb_segments,
@@ -125,6 +127,92 @@ def posed_shapes(obj) -> dict:
     return shapes
 
 
+def joined_vertices(obj, positions) -> list[set[int]]:
+    """For each vertex, those it shares an edge or its position with."""
+    neighbours = [set() for _ in positions]
+    for edge in obj.data.edges:
+        first, second = edge.vertices
+        neighbours[first].add(second)
+        neighbours[second].add(first)
+    at_place: dict[int, int] = {}  # vertices split at seams are one place
+    for index, place in enumerate(weld_by_position(positions, 1e-5)):
+        other = at_place.setdefault(place, index)
+        if other != index:
+            neighbours[index].add(other)
+            neighbours[other].add(index)
+    return neighbours
+
+
+def bone_weights(obj, bones) -> list[dict[str, float]]:
+    groups = {group.index: group.name for group in obj.vertex_groups if group.name in bones}
+    return [{groups[g.group]: g.weight for g in vertex.groups
+             if g.group in groups and g.weight > 0} for vertex in obj.data.vertices]
+
+
+def set_bone_weights(obj, old: list[dict], new: dict[int, dict]) -> None:
+    for index, weights in new.items():
+        for name in old[index].keys() - weights.keys():
+            obj.vertex_groups[name].remove([index])
+        for name, value in weights.items():
+            group = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
+            group.add([index], value, "REPLACE")
+
+
+def add_cape(armature, meshes, limbs: list[dict]) -> dict:
+    """Give the largest cape found chains of bones, in the pose the armature rests in."""
+    parents = {bone.name: bone.parent.name if bone.parent else None
+               for bone in armature.data.bones}
+    heads = {bone.name: tuple(armature.matrix_world @ bone.head_local)
+             for bone in armature.data.bones}
+    deform = {bone.name for bone in armature.data.bones if bone.use_deform}
+    segments = limb_segments(deform, parents, heads)
+    size = skeleton_size([heads[name] for name in deform])
+    legs = [heads[limb["bone"]] for limb in limbs if limb["limb"].endswith("leg")]
+    if not legs:
+        return {"parent": None, "mesh": None, "changed_vertices": 0, "bones": []}
+    axis_y = sum(head[1] for head in legs) / len(legs)
+    best = None
+    for obj in meshes:
+        positions = [tuple(point) for point in world_points(obj)]
+        neighbours = joined_vertices(obj, positions)
+        distances = [distance_to_segments(point, segments) for point in positions]
+        sheet = find_cape(positions, neighbours, distances, size=size, axis_y=axis_y)
+        if sheet and (best is None or len(sheet) > len(best[1])):
+            best = (obj, sheet, positions, neighbours)
+    if best is None:
+        return {"parent": None, "mesh": None, "changed_vertices": 0, "bones": []}
+    obj, sheet, positions, neighbours = best
+    weights = bone_weights(obj, parents)
+    limb_names = set().union(*(limb_bones(limb["bone"], parents) for limb in limbs))
+    cape = build_cape(sheet, positions, neighbours, weights, size=size, axis_y=axis_y,
+                      limb_bones=limb_names, taken=parents)
+
+    to_armature = armature.matrix_world.inverted()
+    bpy.context.view_layer.objects.active = armature
+    bpy.ops.object.mode_set(mode="EDIT")
+    # Every bone points straight up from its joint, with X to the character's side to
+    # swing about. A bone laid along the cape would point down, which in a Y-up
+    # armature is where Blender computes bone matrices least exactly; the error, 1e-5,
+    # made Unreal discard the bind pose of the whole mesh. Only the joints matter there.
+    turned = to_armature.to_3x3()
+    up = turned @ Vector((0.0, 0.0, 1.0))
+    # align_roll does nothing, silently, for a vector that is not of unit length.
+    back = (turned @ Vector((0.0, 1.0, 0.0))).normalized()
+    for bone in cape["bones"]:
+        made = armature.data.edit_bones.new(bone["name"])
+        made.head = to_armature @ Vector(bone["head"])
+        made.tail = made.head + up * math.dist(bone["head"], bone["tail"])
+        made.parent = armature.data.edit_bones[bone["parent"]]
+        made.align_roll(back)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    set_bone_weights(obj, weights, cape["weights"])
+    bpy.context.view_layer.update()
+    return {"parent": cape["parent"], "mesh": obj.name,
+            "changed_vertices": len(cape["weights"]),
+            "bones": [{**bone, "head": [round(v, 6) for v in bone["head"]],
+                       "tail": [round(v, 6) for v in bone["tail"]]} for bone in cape["bones"]]}
+
+
 def stray_weights(armature, meshes, limbs: list[dict], repair: bool) -> dict:
     """Find limb weights on parts of the meshes far from the limb, and take them off."""
     parents = {bone.name: bone.parent.name if bone.parent else None
@@ -138,20 +226,8 @@ def stray_weights(armature, meshes, limbs: list[dict], repair: bool) -> dict:
     found, changed = [], 0
     for obj in meshes:
         positions = [tuple(point) for point in world_points(obj)]
-        groups = {group.index: group.name for group in obj.vertex_groups if group.name in parents}
-        weights = [{groups[g.group]: g.weight for g in vertex.groups
-                    if g.group in groups and g.weight > 0} for vertex in obj.data.vertices]
-        neighbours = [set() for _ in positions]
-        for edge in obj.data.edges:
-            first, second = edge.vertices
-            neighbours[first].add(second)
-            neighbours[second].add(first)
-        at_place: dict[int, int] = {}  # vertices split at seams are one place
-        for index, place in enumerate(weld_by_position(positions, 1e-5)):
-            other = at_place.setdefault(place, index)
-            if other != index:
-                neighbours[index].add(other)
-                neighbours[other].add(index)
+        weights = bone_weights(obj, parents)
+        neighbours = joined_vertices(obj, positions)
         remove: dict[int, set[str]] = {}
         by_limb = [(limb, bones, find_stray_patches(positions, neighbours, weights, bones,
                                                     segments, limb["reach"]))
@@ -172,11 +248,7 @@ def stray_weights(armature, meshes, limbs: list[dict], repair: bool) -> dict:
                     remove.setdefault(index, set()).update(bones)
         if repair and remove:
             repaired = without_limbs(remove, neighbours, weights)
-            for index, new in repaired.items():
-                for name in weights[index].keys() - new.keys():
-                    obj.vertex_groups[name].remove([index])
-                for name, value in new.items():
-                    obj.vertex_groups[name].add([index], value, "REPLACE")
+            set_bone_weights(obj, weights, repaired)
             changed += len(repaired)
     return {"repaired": repair, "changed_vertices": changed, "patches": found}
 
@@ -309,6 +381,9 @@ def main():
             "volume_ratio": ratio(volume_after, volume_before),
         })
 
+    # Last: it moves nothing, and the comparison above is about what turning did.
+    cape = add_cape(armature, meshes, job.get("limbs", [])) if job.get("cape_bones") else None
+
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     try:  # make the copy independent of where the source's textures lie
@@ -330,6 +405,7 @@ def main():
         "armature": armature.name,
         "rotations": job["rotations"],
         "stray_weights": stray,
+        "cape": cape,
         "meshes": report,
         "max_edge_stretch": round(worst, 6) if worst != math.inf else 1e9,
         "preservation": {key: "preserved" if value else "changed" for key, value in kept.items()},

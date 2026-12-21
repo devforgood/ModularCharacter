@@ -15,7 +15,7 @@ An export dir is the `export/` directory `modularcharacter export` wrote. The to
 3. has Unreal import the part files on one shared Skeleton and the combined file on its own, using Interchange's default settings, and skin the parts in the same poses, following the first part by Leader Pose;
 4. compares the two vertex by vertex, both ways.
 
-It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores.
+It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores.
 
 The vertices are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets. Nothing is rendered.
 
@@ -35,6 +35,8 @@ At rest every vertex is within 0.0001 cm in all five. None of the four real char
 - **Leader Pose:** followers move with the leader's bones. A morph target set on a leader component also acts on a follower that has one of that name.
 - **Bone-driven parameters:** `shoulder_width` and `hip_width`, applied as component-space bone offsets, land within 0.0001 cm of Blender's preview.
 - **Names:** the part of a name before its last `:` is dropped, spaces in bone names become `-`, and other characters an object name cannot hold become `_`. `renamed` in `result.json` lists them.
+- **Bind pose:** Unreal compares each bone's stored bind matrix with its place in the hierarchy and, when one is off by about 0.0001, discards the bind pose of the whole mesh with a warning. Cape bones laid along the cape did that, through a matrix error of 1e-5, and the mesh came in lying on its back. Pointing the bones up cured it. An asset with bones pointing down in a Y-up armature could meet the same; the check reports the warning.
+- g1 to g3 with [cape bones](POSE_CONVERSION.md#cape-bones) (85 bones): passed, 0.0014 cm with 16-bit weights.
 - g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".
 
 Not checked: rendering, materials and textures by eye, animation (check 18 below), packaged builds, and the older FBX importer.

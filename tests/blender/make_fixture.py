@@ -128,7 +128,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
-                   body_x: float = 0.0, morph: bool = False, band: bool = False, cape: bool = False,
+                   body_x: float = 0.0, morph: bool = False, band: bool = False, cape: bool | str = False,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
@@ -270,15 +270,24 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         cloth = bpy.data.materials.new("CapeCloth")
         cloth.use_nodes = True
         sheet.data.materials.append(cloth)
-        back = sheet.vertex_groups.new(name=chest_name)
+        if cape == "wide":  # hangs clear of the body: above the hips it follows the chest,
+            back = sheet.vertex_groups.new(name=chest_name)  # below them the hips
+            low = sheet.vertex_groups.new(name="Bone01")
+            for vertex in sheet.data.vertices:
+                vertex.co.y += 0.15
+                (back if vertex.co.z > 1.0 else low).add([vertex.index], 1.0, "REPLACE")
+        else:
+            back = sheet.vertex_groups.new(name=chest_name)
         wrong = sheet.vertex_groups.new(name=left_forearm)
-        for vertex in sheet.data.vertices:
+        for vertex in sheet.data.vertices if cape != "wide" else ():
             caught = vertex.co.x > 0.2 and vertex.co.z < 0.7
             back.add([vertex.index], 0.4 if caught else 1.0, "REPLACE")
             if caught:
                 wrong.add([vertex.index], 0.6, "REPLACE")
         sheet.modifiers.new("Armature", "ARMATURE").object = rig
         sheet.parent = rig
+        bpy.context.view_layer.update()
+        sheet.matrix_parent_inverse = rig.matrix_world.inverted()
 
     if sleeve:  # a box that follows the left upper arm only, with shape keys and animation
         bpy.ops.mesh.primitive_cube_add(size=0.1, location=sleeve_center)
@@ -339,6 +348,7 @@ def main() -> None:
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
+        "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True},
         "humanoid_down": {"left_arm": 85.0},
         "humanoid_uneven": {"left_arm": 45.0, "right_arm": 0.0},
         "humanoid_a_plain": {"left_arm": 45.0, "clavicles": False},

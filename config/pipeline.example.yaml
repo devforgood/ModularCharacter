@@ -65,6 +65,10 @@ pose:
   # copy that are nowhere near the limb, such as the sides of an automatically
   # rigged cape. Off: only report them.
   repair_stray_weights: false
+  # On: give a cape hanging behind the converted character chains of bones of its
+  # own, so that it no longer tears when the body bends. This changes the skeleton:
+  # the parts then assemble only with parts of the same converted asset.
+  cape_bones: false
   # Off: a converted asset always needs review, so its parts are not accepted for
   # assembly. On: a converted asset whose checks pass counts as passed.
   accept_converted: false

@@ -282,3 +282,50 @@ def test_a_cape_that_follows_the_arm(
         assert profile["preservation"]["weights"] == "preserved"
         assert any("pose.repair_stray_weights" in reason
                    for reason in profile["validation"]["reasons"])
+
+
+def test_a_cape_gets_bones_of_its_own(blender: str, assets: Path, tmp_path: Path) -> None:
+    """Without them the sheet tears between chest and hips when the back bends."""
+    source = assets / "humanoid_t_cape_wide.fbx"
+    results = {}
+    for bones in (False, True):
+        root = tmp_path / str(bones)
+        root.mkdir()
+        config = root / "pipeline.yaml"
+        config.write_text("extraction:\n  category_rules:\n"
+                          "    - {match: body, category: body, applies_to: object}\n"
+                          "    - {match: cape, category: clothing, applies_to: object}\n"
+                          f"pose: {{accept_converted: true, cape_bones: {str(bones).lower()}}}\n",
+                          encoding="utf-8")
+        rooted = ["--output-root", str(root), "--blender", blender, "--config", str(config)]
+        assert main(["extract", str(source), *rooted]) == 0
+        profile = read(root / asset_id(source) / "pose-profile.json")
+        assert errors("pose-profile.schema.json", profile) == []
+        assert profile["status"] == "passed", profile["validation"]["reasons"]
+        workspace = root / profile["derived_asset_id"]
+        plan = root / "plan" / "assembly-plan.json"
+        assert main(["plan", str(workspace), "--target", str(workspace),
+                     "--output", str(plan)]) == 0
+        assert main(["assemble", str(plan), *rooted]) == 0
+        main(["validate", str(plan), *rooted[2:]])
+        results[bones] = profile, read(plan)["validation"]["measurements"]["pose"]
+
+    plain, chained = results[False][0], results[True][0]
+    assert plain["parameters"]["cape"] is None
+    cape = chained["parameters"]["cape"]
+    assert cape["mesh"] == "Cape" and len(cape["bones"]) == 20
+    assert chained["preservation"]["weights"] == "changed"
+    # Every bone swings about the character's sideways axis, also under a scaled armature.
+    skeleton = next(profile for profile in (
+        read(path) for path in (tmp_path / "True" / chained["derived_asset_id"]
+                                / "skeletons").glob("*.json")))
+    for bone in skeleton["bones"]:
+        if bone["name"].startswith("cape_"):
+            sideways = [row[0] for row in bone["rest_matrix"][:3]]
+            length = math.hypot(*sideways)
+            assert abs(sideways[0] / length) == pytest.approx(1.0, abs=1e-4), bone["name"]
+    assert any("20 cape bones" in warning for warning in chained["warnings"])
+    assert plain["derived_asset_id"] != chained["derived_asset_id"]
+    assert plain["parameters"]["arm_bones"] == chained["parameters"]["arm_bones"]
+    assert any(entry["mesh"].startswith("part-") for entry in results[False][1]["torn_poses"])
+    assert results[True][1]["torn_poses"] == []
