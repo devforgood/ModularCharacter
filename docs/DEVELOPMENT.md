@@ -79,5 +79,6 @@ When behavior changes, update in the same change:
 - [Asset Inspector Quickstart](ASSET_INSPECTOR.md) if the command line or report contents changed.
 - [Extraction](EXTRACTION.md) and `config/pipeline.example.yaml` if the pipeline command, the workspace layout, part records or settings changed.
 - `schemas/inspection-report.schema.json` and `REPORT_SCHEMA_VERSION` in the script if the report layout changed.
+- Any schema change follows the conventions and version rule in [Architecture §7](ARCHITECTURE.md#7-metadata-and-provenance); `tests/test_schemas.py` checks that all contracts agree on them.
 - [Roadmap](ROADMAP.md) checkboxes, using `[~]` with a note for partial work.
 - [Known Issues](KNOWN_ISSUES.md): remove fixed entries, add newly found ones.

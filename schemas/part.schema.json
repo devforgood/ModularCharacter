@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/part.schema.json",
   "title": "ModularCharacter Part",
+  "description": "Metadata for one extracted part. Shared conventions (matrices, coordinate system, pose labels, fingerprints) are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
   "required": ["schema_version", "part_id", "category", "source_asset_id", "geometry", "rig"],
   "properties": {
@@ -13,6 +14,10 @@
     "source_asset_id": { "type": "string", "minLength": 1 },
     "source_objects": { "type": "array", "items": { "type": "string" } },
     "source_file_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "pose_profile_id": {
+      "description": "Pose profile of the asset this part was extracted from; null when the asset has not been through pose normalization.",
+      "type": ["string", "null"]
+    },
     "geometry": {
       "type": "object",
       "required": ["vertex_count", "edge_count", "polygon_count"],
@@ -33,12 +38,12 @@
     "transform": {
       "type": "object",
       "properties": {
-        "coordinate_system": { "type": ["string", "null"] },
+        "coordinate_system": { "$ref": "#/$defs/coordinate_system" },
         "unit_scale": { "type": ["number", "null"], "exclusiveMinimum": 0 },
         "origin": { "$ref": "#/$defs/vector3" },
         "rotation_quaternion": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
         "scale": { "$ref": "#/$defs/vector3" },
-        "pose": { "type": ["string", "null"] }
+        "pose": { "$ref": "#/$defs/pose_label" }
       },
       "additionalProperties": true
     },
@@ -56,12 +61,15 @@
     "rig": {
       "type": ["object", "null"],
       "properties": {
-        "status": { "type": "string", "enum": ["skinned", "rigid_attached", "unrigged", "invalid", "unknown"] },
+        "status": {
+          "description": "Part-level rig state. skinned: deformed by an armature with at least one bone-weighted vertex. rigid_attached: parented to a bone. invalid: armature modifier without usable weights. The asset-level class in a pose profile (rig_status) is derived from these; see docs/POSE_NORMALIZATION.md section 2.",
+          "type": "string", "enum": ["skinned", "rigid_attached", "unrigged", "invalid", "unknown"]
+        },
         "armature_id": { "type": ["string", "null"] },
         "skeleton_profile_id": { "type": ["string", "null"] },
-        "skeleton_fingerprint": { "type": ["string", "null"] },
-        "bind_pose_fingerprint": { "type": ["string", "null"] },
-        "pose": { "type": ["string", "null"] },
+        "skeleton_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
+        "bind_pose_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
+        "pose": { "$ref": "#/$defs/pose_label" },
         "weight_status": { "type": ["string", "null"], "enum": ["valid", "partial", "missing", "invalid", "unknown", null] },
         "conversion": { "type": ["object", "null"] }
       },
@@ -101,6 +109,8 @@
     "warnings": { "type": "array", "items": { "type": "string" } }
   },
   "$defs": {
+    "coordinate_system": { "type": ["string", "null"], "enum": ["blender_z_up_neg_y_forward", null] },
+    "pose_label": { "type": ["string", "null"], "enum": ["a_pose", "t_pose", "other", "unknown", null] },
     "vector3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
     "bounds3": {
       "type": "object", "required": ["min", "max"],

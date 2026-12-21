@@ -9,6 +9,7 @@ Pose normalization converts imported character assets to a project-defined targe
 - Rigged assets: preserve the source skeleton hierarchy and skin weights. Prefer controlled bone-transform operations. If the target pose must become the exported reference/bind pose, bake the pose only in a derived copy and update bind data consistently.
 - Unrigged assets: estimate joints and body regions, deform the mesh toward the target pose, then optionally generate a rig and skin weights.
 - Partial/invalid rigs: attempt a separately diagnosed repair path only when evidence is sufficient; otherwise require manual review.
+- Asset-level: normalization works on the whole character before it is cut into parts. Landmark estimation needs the complete body and a rig is posed as one unit, so the stage sits directly after inspection. Its output is a derived asset with its own asset ID; classification, segmentation and extraction then run on that asset, and each part records the `pose_profile_id` it came from.
 - A-pose normalization does **not** imply skeleton compatibility. The existing Same-Skeleton gate remains independent and accepts exact, versioned structural and bind-pose fingerprints only.
 
 ## 2. Input classes
@@ -22,6 +23,19 @@ Pose normalization converts imported character assets to a project-defined targe
 | `unknown` | Insufficient evidence | Fail closed; manual review |
 
 A mesh object, an armature object, and vertex groups alone are not proof of a valid skinned character. Inspection must verify actual deform-bone assignments and usable weights.
+
+These classes describe a whole asset. Part records describe single meshes with a different vocabulary (`rig.status` and `rig.weight_status` in `part.schema.json`). Each mesh maps to a class:
+
+| Part `rig.status` | Part `rig.weight_status` | Counts as |
+|---|---|---|
+| `skinned` | `valid` | `rigged` |
+| `skinned` | `partial` | `partial` |
+| `rigid_attached` | any | `rigged` (it follows the bone it is parented to) |
+| `unrigged` | any | `unrigged` |
+| `invalid` | any | `invalid` |
+| `unknown` | any | `unknown` |
+
+The asset's class is then: `invalid` if any mesh is invalid; otherwise `unknown` if any is unknown; `rigged` if all are rigged; `unrigged` if all are unrigged; `partial` for every other mix. Extraction measures weight coverage per part today. Hierarchy checks and this aggregation are not implemented.
 
 ## 3. Processing stages
 
@@ -73,12 +87,14 @@ Each result records:
 - source asset ID and SHA-256;
 - derived asset ID and output hash;
 - source and target pose labels;
-- rig status and normalization method (`bone_transform`, `mesh_deformation`, or `manual`);
-- joint landmarks, coordinate frame, per-joint confidence, and evidence;
+- rig status and normalization method (`bone_transform`, `mesh_deformation`, `manual`, or `none` when the asset is already in the target pose);
+- joint landmarks, their `coordinate_system`, per-joint confidence, and evidence;
 - model/checkpoint/tool versions and parameters;
 - whether rigging and weight generation were performed;
 - attribute-preservation and geometry-validation results;
-- review status, warnings, and algorithm/schema versions.
+- run status (`planned`, `processing`, `passed`, `needs_review`, `failed`), per-check results, warnings, and algorithm/schema versions.
+
+Pose labels, check results, the coordinate system identifier and matrices follow the shared conventions in [Architecture §7.1](ARCHITECTURE.md#71-shared-conventions).
 
 See [pose-profile.schema.json](../schemas/pose-profile.schema.json).
 
@@ -101,4 +117,4 @@ Pose normalization is an asset-preparation operation, not a retargeting or compa
 
 ## 10. Current implementation status
 
-This is a design contract and roadmap addition. Pose estimation, normalization, mesh deformation, auto-rigging, weight generation, and review UI are not implemented by this document. The current repository implementation remains centered on asset inspection.
+This is a design contract and roadmap addition. Pose estimation, normalization, mesh deformation, auto-rigging, weight generation, and review UI are not implemented. The repository implements inspection and baseline extraction; extraction therefore runs on the source asset as imported, and writes parts with `pose_profile_id: null`, a null pose, and `compatibility.class: unknown`.

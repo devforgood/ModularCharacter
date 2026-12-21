@@ -12,7 +12,9 @@ ModularCharacter turns existing FBX/OBJ/GLB/glTF character assets into reusable 
 - **Runtime target: Unreal Engine 5.9.** Blender/Python owns asset preparation. Unreal owns engine import, animation setup, runtime part swapping, and performance-specific assembly.
 
 ## Pipeline
-`Ingest → Inspect → Classify → Segment → Extract → Normalize → Pose Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
+`Ingest → Inspect → Pose Normalize → Classify → Segment → Extract → Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
+
+Pose normalization works on the whole character before it is cut into parts. Until it is implemented, extraction runs directly on the source asset.
 
 ## Part taxonomy
 Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, and similar refinements. See `schemas/part.schema.json`.

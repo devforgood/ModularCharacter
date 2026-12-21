@@ -152,6 +152,8 @@ def build_part_record(
         "source_asset_id": asset_id,
         "source_objects": [extraction["object_name"]],
         "source_file_sha256": source.get("sha256"),
+        # Extraction currently runs on the source asset; there is no pose profile yet.
+        "pose_profile_id": None,
         "source": {"file_name": source.get("file_name") or "", "format": source["format"]},
         "extraction": dict(extraction),
         "file": {**raw["file"], "sha256": file_sha256},

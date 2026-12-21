@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from modularcharacter.core.formats import COORDINATE_SYSTEM, PART_CATEGORIES
+
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schemas"
 SCHEMA_FILES = sorted(SCHEMA_DIR.glob("*.schema.json"))
 
@@ -152,40 +154,27 @@ def test_report_rejects_malformed_hash() -> None:
     assert errors("inspection-report.schema.json", broken)
 
 
+IDENTITY = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+STRUCTURAL = "sha256:" + "a" * 64
+BIND = "sha256:" + "b" * 64
+
 SKELETON = {
     "schema_version": "1.0", "skeleton_profile_id": "skeleton-001",
     "profile_kind": "source", "fingerprint_version": "v1",
-    "skeleton_fingerprint": "sha256:structural", "bind_pose_fingerprint": "sha256:bind",
-    "coordinate_system": "Blender_Z_UP_Y_FORWARD", "unit_scale": 1.0,
+    "skeleton_fingerprint": STRUCTURAL, "bind_pose_fingerprint": BIND,
+    "coordinate_system": "blender_z_up_neg_y_forward", "unit_scale": 1.0,
     "bones": [{"name": "root", "parent_name": None, "use_deform": True,
-               "rest_matrix": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}],
+               "rest_matrix": IDENTITY}],
 }
 ASSEMBLY = {
     "schema_version": "1.0", "assembly_id": "assembly-001",
     "compatibility_policy_version": "same-skeleton-v1",
     "target_skeleton_profile_id": "skeleton-001",
-    "target_bind_pose_fingerprint": "sha256:bind",
+    "target_bind_pose_fingerprint": BIND,
     "parts": [{"part_id": "part-0001", "category": "hair", "accepted": True,
-               "compatibility_class": "exact", "reasons": []}],
+               "compatibility_class": "exact", "local_transform": IDENTITY, "reasons": []}],
     "status": "planned",
 }
-
-@pytest.mark.parametrize(("schema", "document"), [
-    ("skeleton-profile.schema.json", SKELETON),
-    ("assembly-plan.schema.json", ASSEMBLY),
-])
-def test_skeleton_and_assembly_contracts_accept_minimal_documents(schema: str, document: dict) -> None:
-    assert errors(schema, document) == []
-
-def test_skeleton_profile_requires_bone_hierarchy() -> None:
-    broken = {key: value for key, value in SKELETON.items() if key != "bones"}
-    assert errors("skeleton-profile.schema.json", broken)
-
-def test_assembly_plan_requires_target_skeleton() -> None:
-    broken = {key: value for key, value in ASSEMBLY.items() if key != "target_skeleton_profile_id"}
-    assert errors("assembly-plan.schema.json", broken)
-
-
 POSE = {
     "schema_version": "1.0", "pose_profile_id": "pose-001",
     "source_asset_id": "asset-0001", "source_asset_sha256": "0" * 64,
@@ -195,11 +184,89 @@ POSE = {
 }
 
 
-def test_pose_profile_contract_accepts_a_minimal_document() -> None:
-    assert errors("pose-profile.schema.json", POSE) == []
+@pytest.mark.parametrize(("schema", "document"), [
+    ("skeleton-profile.schema.json", SKELETON),
+    ("assembly-plan.schema.json", ASSEMBLY),
+    ("pose-profile.schema.json", POSE),
+])
+def test_contracts_without_code_accept_minimal_documents(schema: str, document: dict) -> None:
+    assert errors(schema, document) == []
+
+
+def test_skeleton_profile_requires_bone_hierarchy() -> None:
+    broken = {key: value for key, value in SKELETON.items() if key != "bones"}
+    assert errors("skeleton-profile.schema.json", broken)
+
+
+def test_assembly_plan_requires_target_skeleton() -> None:
+    broken = {key: value for key, value in ASSEMBLY.items() if key != "target_skeleton_profile_id"}
+    assert errors("assembly-plan.schema.json", broken)
 
 
 def test_pose_profile_targets_a_pose_only() -> None:
     assert errors("pose-profile.schema.json", {**POSE, "target_pose": "t_pose"})
     assert errors("pose-profile.schema.json", {**POSE, "rig_status": "skinned"})
 
+
+# -- conventions shared by every contract (docs/ARCHITECTURE.md section 7) ------
+
+
+def test_matrices_are_row_major_4x4_everywhere() -> None:
+    flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    bone = {**SKELETON["bones"][0], "rest_matrix": flat}
+    assert errors("skeleton-profile.schema.json", {**SKELETON, "bones": [bone]})
+    part = {**ASSEMBLY["parts"][0], "local_transform": flat}
+    assert errors("assembly-plan.schema.json", {**ASSEMBLY, "parts": [part]})
+    assert errors("part.schema.json", {**PART, "transform": {"matrix_world": IDENTITY}}) == []
+
+
+@pytest.mark.parametrize("fingerprint", ["sha256:structural", "a" * 64, "sha256:" + "A" * 64])
+def test_fingerprints_have_one_format(fingerprint: str) -> None:
+    assert errors("skeleton-profile.schema.json", {**SKELETON, "skeleton_fingerprint": fingerprint})
+    assert errors("skeleton-profile.schema.json", {**SKELETON, "bind_pose_fingerprint": fingerprint})
+    assert errors("assembly-plan.schema.json",
+                  {**ASSEMBLY, "target_bind_pose_fingerprint": fingerprint})
+    rig = {"status": "skinned", "skeleton_fingerprint": fingerprint}
+    assert errors("part.schema.json", {**PART, "rig": rig})
+    profile = {"skeleton_profile_id": "s", "profile_kind": "source",
+               "bind_pose_fingerprint": fingerprint}
+    assert errors("character.schema.json", {**CHARACTER, "skeleton_profiles": [profile]})
+
+
+def test_coordinate_system_has_one_name() -> None:
+    assert COORDINATE_SYSTEM == "blender_z_up_neg_y_forward"
+    wrong = "Blender_Z_UP_Y_FORWARD"
+    assert errors("skeleton-profile.schema.json", {**SKELETON, "coordinate_system": wrong})
+    assert errors("pose-profile.schema.json", {**POSE, "coordinate_system": wrong})
+    assert errors("part.schema.json", {**PART, "transform": {"coordinate_system": wrong}})
+    for schema, document in [
+        ("skeleton-profile.schema.json", {**SKELETON, "coordinate_system": COORDINATE_SYSTEM}),
+        ("pose-profile.schema.json", {**POSE, "coordinate_system": COORDINATE_SYSTEM}),
+        ("part.schema.json", {**PART, "transform": {"coordinate_system": COORDINATE_SYSTEM}}),
+    ]:
+        assert errors(schema, document) == []
+
+
+def test_pose_labels_are_shared() -> None:
+    assert errors("pose-profile.schema.json", {**POSE, "source_pose": "T-Pose"})
+    assert errors("skeleton-profile.schema.json", {**SKELETON, "pose_label": "T-Pose"})
+    assert errors("part.schema.json", {**PART, "transform": {"pose": "T-Pose"}})
+    assert errors("part.schema.json", {**PART, "rig": {"status": "skinned", "pose": "T-Pose"}})
+    assert errors("part.schema.json", {**PART, "transform": {"pose": "a_pose"}}) == []
+    assert errors("skeleton-profile.schema.json", {**SKELETON, "pose_label": "unknown"}) == []
+
+
+def test_check_results_use_one_vocabulary() -> None:
+    assert errors("pose-profile.schema.json", {**POSE, "status": "pass"})
+    assert errors("pose-profile.schema.json", {**POSE, "validation": {"symmetry": "fail"}})
+    done = {**POSE, "status": "needs_review",
+            "validation": {"symmetry": "passed", "distortion": "needs_review",
+                           "self_intersection": "not_run", "weight_integrity": "not_applicable"}}
+    assert errors("pose-profile.schema.json", done) == []
+
+
+def test_categories_in_code_match_the_contracts() -> None:
+    part_enum = load("part.schema.json")["properties"]["category"]["enum"]
+    plan_enum = load("assembly-plan.schema.json")["properties"]["parts"]["items"][
+        "properties"]["category"]["enum"]
+    assert list(PART_CATEGORIES) == part_enum == plan_enum

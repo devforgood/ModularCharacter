@@ -38,6 +38,9 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [ ] Test joined body/clothing, face/hair boundaries, and layered garments.
 
 ## Phase 4 — Pose normalization
+Pose normalization is an asset-level stage that runs before extraction in the pipeline, although it is implemented after it. When it lands, extraction takes the derived A-pose asset as input.
+- [ ] Run extraction on the derived asset and record `pose_profile_id` on parts.
+- [ ] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)).
 - [~] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. Extraction already measures per-part weight coverage (`rig.status`, `rig.weight_status`), using the part schema's vocabulary; it does not yet verify hierarchy or emit the pose-profile classes.
 - [ ] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform.
 - [ ] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates.
@@ -49,7 +52,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [ ] Validate both routes on licensed real character fixtures.
 
 ## Phase 5 — Hybrid skeleton profiling
-- [ ] Specify fingerprint algorithm v1: deform hierarchy + normalized rest/bind transforms.
+- [~] Specify fingerprint algorithm v1: deform hierarchy + normalized rest/bind transforms. The output format, matrix layout and coordinate system are fixed ([Architecture §7.1](ARCHITECTURE.md#71-shared-conventions)); canonical serialization and float quantization are not.
 - [ ] Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, and missing bones.
 - [ ] Preserve source skeleton and weights as the default path.
 - [ ] Define versioned canonical skeleton profile and explicit mapping format.

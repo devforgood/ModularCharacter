@@ -12,10 +12,11 @@ Convert heterogeneous source character assets into reusable modular parts, then 
 
 ## 3. System boundaries and data flow
 ```text
-Ingest -> Inspect -> Classify -> Segment -> Extract -> Normalize
-      -> Pose Normalization -> Skeleton Profile -> Compatibility Gate
+Ingest -> Inspect -> Pose Normalization -> Classify -> Segment -> Extract
+      -> Normalize -> Skeleton Profile -> Compatibility Gate
       -> Assemble -> Validate -> FBX/GLB/BLEND -> Unreal Engine 5.9
 ```
+Pose normalization is an asset-level stage: it needs the whole body to estimate landmarks and poses a rig as one unit, so it runs before the character is cut into parts and produces a derived asset that the later stages consume. Skeleton profiling runs after it because baking a pose changes the bind pose and therefore the fingerprint.
 Blender/Python owns inspection, geometry processing, pose normalization, skeleton profiling, compatibility decisions, and asset export. Unreal owns engine import, material/animation setup, runtime part swapping, and performance-specific assembly. The factory must remain usable without Unreal.
 
 ## 4. Module responsibilities
@@ -75,6 +76,36 @@ Assemble body/base first, then head, hair, clothing, and accessories using expli
 Every derived artifact records source asset ID/hash, source object IDs, schema/pipeline versions, operation parameters, tool/model/checkpoint versions, coordinate frame, skeleton profile, compatibility decision, warnings, confidence, and validation status. Portable paths are workspace-relative; absolute paths are opt-in.
 
 Inspection reports are raw inspector output; character records are stable asset metadata; part, skeleton-profile, pose-profile, and assembly-plan documents are separate contracts.
+
+### 7.1 Shared conventions
+Every contract uses the same representation for the same thing. `tests/test_schemas.py` enforces these.
+
+| Thing | Convention |
+|---|---|
+| Matrix | Row-major 4x4 as four arrays of four numbers, column-vector convention: translation is the last element of the first three rows. Never a flat list of 16. |
+| Coordinate system | The identifier `blender_z_up_neg_y_forward` (right-handed, Z up, -Y forward) in a field named `coordinate_system`. It is the only value until another frame is produced. Inspection reports additionally spell the same frame out as `scene.coordinate_frame`. |
+| Pose label | `a_pose`, `t_pose`, `other`, or `unknown`. Null means not yet classified. |
+| Fingerprint | `sha256:` followed by 64 lowercase hex digits. The prefix marks a hash of a canonical serialization, compared only under the same `fingerprint_version`. |
+| File hash | 64 lowercase hex digits of the file's SHA-256, without a prefix. |
+| Check result | `not_run`, `passed`, `needs_review`, `failed`, plus `not_applicable` where a check can be irrelevant. |
+| Asset ID | `asset-` plus the first 16 hex digits of the source file's SHA-256. |
+| Part ID | `part-`, the asset's 16 digits, and 8 hex digits derived from extraction method, object name and material name. |
+| Path | Relative to the job workspace, with forward slashes. Absolute paths are opt-in. |
+
+Rig state has two levels with different vocabularies. A part's `rig.status` (`skinned`, `rigid_attached`, `unrigged`, `invalid`, `unknown`) describes one mesh. An asset's `rig_status` in a pose profile (`rigged`, `unrigged`, `partial`, `invalid`, `unknown`) is derived from its parts; the mapping is in [Pose Normalization §2](POSE_NORMALIZATION.md#2-input-classes).
+
+### 7.2 Schema versions
+| Schema | Version | Written by |
+|---|---|---|
+| `inspection-report` | 1.1 | `scripts/blender_inspect.py` |
+| `character` | 1.0 | `modularcharacter inspect` / `extract` |
+| `part` | 1.0 | `modularcharacter extract` |
+| `manifest` | 1.0 | `modularcharacter inspect` / `extract` |
+| `skeleton-profile` | 1.0 | contract only |
+| `pose-profile` | 1.0 | contract only |
+| `assembly-plan` | 1.0 | contract only |
+
+A schema that code writes is versioned `MAJOR.MINOR`: adding an optional field raises the minor number, anything that can make an existing record invalid raises the major number, and the writer's version constant changes in the same commit. A contract-only schema may still change freely at 1.0, because no records of it exist; it comes under the rule when the first code writes it.
 
 ## 8. AI and geometry constraints
 Do not assume object names are meaningful or one mesh object equals one semantic part. A semantic mask is not automatically a valid topological cut or watertight mesh. Prefer object/material/vertex-group evidence before AI inference. Preserve UVs, material indices, normals, transforms, shape keys, and weights where possible. Low-confidence or destructive cuts require review artifacts.

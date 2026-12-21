@@ -49,7 +49,7 @@ Running `extract` again replaces the parts of the previous run in that workspace
 
 ## What a part keeps
 
-- Geometry in its source position and pose: parts are not moved, rescaled or re-posed. Geometric and pose normalization are later stages ([Pose Normalization](POSE_NORMALIZATION.md)), and `transform.pose` and `rig.pose` stay null until a pose classifier exists. Bounds and `matrix_world` in the record are in Blender's frame (Z up, -Y forward).
+- Geometry in its source position and pose: parts are not moved, rescaled or re-posed. Pose normalization is designed to run on the whole asset before extraction ([Pose Normalization](POSE_NORMALIZATION.md)) but is not implemented, so extraction works on the source asset as imported. `pose_profile_id`, `transform.pose` and `rig.pose` are null. Bounds and `matrix_world` in the record are in Blender's frame (Z up, -Y forward).
 - UV layers, material assignment, vertex groups and shape keys.
 - The armature that deforms it, written into the same part file, so skin weights stay usable.
 - The names of its materials and the textures wired into them.

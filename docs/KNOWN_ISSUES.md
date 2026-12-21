@@ -35,7 +35,7 @@ The public repository has no selected license. Decide before accepting external 
 ## Skeleton and assembly implementation gaps
 
 ### KI-15 — Skeleton fingerprint algorithm is specified but not implemented
-Implement deterministic versioned serialization and float quantization. Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, missing bones, and algorithm-version mismatch before relying on the fingerprints.
+The fingerprint's format (`sha256:` plus 64 hex digits), the matrix layout and the coordinate system are fixed by the schemas. Still to do: implement deterministic versioned serialization and float quantization. Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, missing bones, and algorithm-version mismatch before relying on the fingerprints.
 
 ### KI-16 — Compatibility and assembly are contracts only
 Skeleton-profile and assembly-plan schemas are data contracts, not working rig profiling or assembly code. The MVP must fail closed and accept exact matches only after implementation; cross-skeleton retargeting is not available yet.
@@ -44,6 +44,8 @@ Skeleton-profile and assembly-plan schemas are data contracts, not working rig p
 The hybrid policy preserves source rigs by default. Canonical conversion still needs explicit mapping, rest-transform conversion, weight transfer, unmapped-bone policy, and representative-pose deformation validation.
 
 ### KI-18 — Pose normalization is a design contract only
+Pose normalization is defined as an asset-level stage before extraction, but it does not exist, so extraction runs on the source asset as imported and parts have no pose profile and no pose label.
+
 Rigged and unrigged A-pose normalization are planned, not implemented. No pose classifier, landmark estimator, mesh deformer, auto-rig/weight-generation adapter, pose validator, or manual-review UI is currently available. Validate the rigged and unrigged routes on licensed real character assets before claiming production support.
 
 ## Extraction limitations

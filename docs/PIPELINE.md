@@ -2,6 +2,8 @@
 
 Policy: **Hybrid Skeleton + Same-Skeleton First + Rigged/Unrigged Pose Normalization**. Preserve source rigs by default; the first assembler accepts exact structural and bind-pose matches only.
 
+Stages are listed in the order data flows. Matrices, coordinate system, pose labels, fingerprints and check results follow the shared conventions in [Architecture §7](ARCHITECTURE.md#7-metadata-and-provenance).
+
 ## Stage 0 — Ingestion
 Accept FBX, OBJ, GLB/glTF, and BLEND through explicit entry points. The current inspector imports FBX/OBJ/GLB/glTF or inspects a supplied BLEND startup file. Never overwrite source assets.
 
@@ -12,22 +14,10 @@ Collect hierarchy, local/world transforms, mesh statistics, raw and position-wel
 
 Status: implemented in `scripts/blender_inspect.py`; Blender-independent topology, hashing, and report-to-record conversion live in `src/modularcharacter/core/inspection`. Blender 4.5.18 LTS generated fixtures run in CI. Real production character validation remains outstanding. Blender importers normalize source axes before inspection, so the report describes Blender's frame rather than recovering each file's original axis convention.
 
-## Stage 2 — Classification
-Canonical top-level categories: `head`, `hair`, `body`, `clothing`, `accessory`, `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, etc. Preserve unknown regions and record multi-label confidence/evidence.
-
-## Stage 3 — Segmentation
-Evidence order: object/collection boundaries; material/texture clues; topology; armature/vertex groups; optional local AI; review. Each mask records source mesh, domain (object/face/vertex/point), coordinate frame, method, confidence, and model provenance. A semantic mask is not automatically a valid independent mesh.
-
-## Stage 4 — Extraction
-Create derived meshes and preserve transforms, UVs, material indices, normals/smoothing, shape keys where feasible, vertex groups/weights, and source correspondence. Report open boundaries, non-manifold edges, fragments, overlaps, and lost attributes. Begin with already-separated objects and material-assigned regions before AI-generated cuts.
-
-Status: implemented for object boundaries and material assignments ([Extraction](EXTRACTION.md)). Part files keep the armature that deforms them; records report raw and welded topology, the boundary edges a material split opens, and weight coverage. Opened boundaries are reported, not repaired. Parts are written with `compatibility.class: unknown`.
-
-## Stage 5 — Geometric Normalization
-Normalize units, axes, pivot, naming, and material paths. Keep source transforms and original coordinate metadata in provenance. Do not confuse mesh transform changes with armature rest-pose changes.
-
-## Stage 6 — Pose Normalization (Rigged + Unrigged)
+## Stage 2 — Pose Normalization (Rigged + Unrigged)
 Target pose for the first implementation is A-pose. See [Pose Normalization](POSE_NORMALIZATION.md).
+
+This stage works on the whole asset, before it is cut into parts: estimating landmarks needs the complete body, and a rig is posed as one unit. Its output is a derived asset with its own asset ID, and the later stages run on that derived asset. Each part records the `pose_profile_id` of the asset it came from.
 
 - **Rigged:** verify armature hierarchy and usable skin weights; estimate current pose; apply bone transforms to a derived copy. Preserve source rig/weights. If baking a new reference/bind pose, update bind data consistently and create a new skeleton profile/fingerprint.
 - **Unrigged:** estimate body landmarks and regions using deterministic geometry first, then optional local AI; deform the mesh with joint-aware falloff. Auto-rigging and weight generation are separate optional downstream operations.
@@ -36,10 +26,24 @@ Target pose for the first implementation is A-pose. See [Pose Normalization](POS
 - Validate symmetry, joint placement, distortion, self-intersections, UV/material/shape-key preservation, weights, and representative-pose deformation.
 - A-pose success is not skeleton compatibility. Source assets remain immutable; all normalized outputs are derived artifacts.
 
-Status: design only; no pose classifier, estimator, deformer, auto-rig, or pose validator is implemented yet.
+Status: design only; no pose classifier, estimator, deformer, auto-rig, or pose validator is implemented yet. Until it exists, the later stages run on the source asset as imported, and parts carry `pose_profile_id: null` and a null pose, which keeps them out of automated assembly.
+
+## Stage 3 — Classification
+Canonical top-level categories: `head`, `hair`, `body`, `clothing`, `accessory`, `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, etc. Preserve unknown regions and record multi-label confidence/evidence.
+
+## Stage 4 — Segmentation
+Evidence order: object/collection boundaries; material/texture clues; topology; armature/vertex groups; optional local AI; review. Each mask records source mesh, domain (object/face/vertex/point), coordinate frame, method, confidence, and model provenance. A semantic mask is not automatically a valid independent mesh.
+
+## Stage 5 — Extraction
+Create derived meshes and preserve transforms, UVs, material indices, normals/smoothing, shape keys where feasible, vertex groups/weights, and source correspondence. Report open boundaries, non-manifold edges, fragments, overlaps, and lost attributes. Begin with already-separated objects and material-assigned regions before AI-generated cuts.
+
+Status: implemented for object boundaries and material assignments ([Extraction](EXTRACTION.md)). Part files keep the armature that deforms them; records report raw and welded topology, the boundary edges a material split opens, and weight coverage. Opened boundaries are reported, not repaired. Parts are written with `compatibility.class: unknown`.
+
+## Stage 6 — Geometric Normalization
+Normalize units, axes, pivot, naming, and material paths. Keep source transforms and original coordinate metadata in provenance. Do not confuse mesh transform changes with armature rest-pose changes.
 
 ## Stage 7 — Skeleton profiling (Hybrid)
-Extract ordered deform-bone hierarchy and rest/bind transforms. Compute versioned structural and bind-pose fingerprints. Preserve source rig by default. Canonical conversion is opt-in and requires explicit bone mapping, transform conversion, weight transfer, and representative-pose deformation tests.
+Extract ordered deform-bone hierarchy and rest/bind transforms from the rig as it will be exported, that is after pose normalization if a bind pose was baked. Compute versioned structural and bind-pose fingerprints. Preserve source rig by default. Canonical conversion is opt-in and requires explicit bone mapping, transform conversion, weight transfer, and representative-pose deformation tests.
 
 ## Stage 8 — Compatibility gate
 Compare fingerprint algorithm version, structural fingerprint, bind-pose fingerprint, required deform bones, hierarchy, weights, coordinate system, unit scale, pose, and attachment anchors. MVP accepts `exact` only; reject `compatible`, `convertible`, `incompatible`, and `unknown` with machine-readable reasons.

@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/assembly-plan.schema.json",
   "title": "ModularCharacter Assembly Plan",
+  "description": "Contract only; no code produces it yet. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
   "required": ["schema_version", "assembly_id", "compatibility_policy_version", "target_skeleton_profile_id", "parts", "status"],
   "properties": {
@@ -9,7 +10,7 @@
     "assembly_id": { "type": "string", "minLength": 1 },
     "compatibility_policy_version": { "type": "string", "minLength": 1 },
     "target_skeleton_profile_id": { "type": "string", "minLength": 1 },
-    "target_bind_pose_fingerprint": { "type": ["string", "null"] },
+    "target_bind_pose_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
     "parts": {
       "type": "array",
       "items": {
@@ -17,12 +18,12 @@
         "required": ["part_id", "category", "accepted", "compatibility_class"],
         "properties": {
           "part_id": { "type": "string" },
-          "category": { "type": "string" },
+          "category": { "type": "string", "enum": ["head", "hair", "body", "clothing", "accessory", "unknown"] },
           "subcategory": { "type": ["string", "null"] },
           "accepted": { "type": "boolean" },
           "compatibility_class": { "type": "string", "enum": ["exact", "compatible", "convertible", "incompatible", "unknown"] },
           "attachment_anchor": { "type": ["string", "null"] },
-          "local_transform": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 16, "maxItems": 16 },
+          "local_transform": { "description": "Row-major 4x4; translation is the last element of the first three rows.", "type": ["array", "null"], "minItems": 4, "maxItems": 4, "items": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 } },
           "reasons": { "type": "array", "items": { "type": "string" } }
         },
         "additionalProperties": true
