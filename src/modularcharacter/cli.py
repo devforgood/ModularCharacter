@@ -49,7 +49,7 @@ from modularcharacter.core.customization.profile import build_deformation_profil
 from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
-from modularcharacter.core.inspection.files import sha256_file, unreadable_fbx_reason
+from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.inspection.record import (
     asset_id_from_sha256,
     character_record_from_report,
@@ -125,8 +125,6 @@ class Job:
         extension = source.suffix.lower()
         if extension != ".blend" and extension not in IMPORT_EXTENSIONS:
             raise UsageError(f"Unsupported input format: {source.suffix}")
-        if extension == ".fbx" and (reason := unreadable_fbx_reason(source)):
-            raise UsageError(f"{source.name} cannot be read: {reason}")
         self.source = source
         self.config = config
         self.is_blend = extension == ".blend"

@@ -21,6 +21,8 @@ blender --background --python-exit-code 1 --python scripts/blender_inspect.py --
 
 Supported imported formats: `.fbx`, `.obj`, `.glb`, `.gltf`.
 
+Blender's standard FBX importer reads binary FBX 7.1 (2011) and newer. An older or ASCII FBX file is read with the newer importer that Blender 4.5 added, and the report's first warning says so: `Read with Blender's newer FBX importer because it is FBX version 6.1 (6100).` With a Blender that has only the standard importer, such a file fails with that reason. The standard importer stays the default for the files it can read, because skeleton fingerprints depend on the bone orientations an importer produces.
+
 With `--input`, the script first resets Blender to an empty factory-settings scene, so the report contains only what the file imports. For glTF it also turns off the importer's bone-shape helper mesh (`Icosphere`). Your startup file and preferences are not used, and a `.blend` passed on the same command line is discarded.
 
 For a Blender project, pass it as Blender's startup file:

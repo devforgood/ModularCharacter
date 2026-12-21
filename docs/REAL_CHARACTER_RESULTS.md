@@ -1,12 +1,12 @@
 # Results on Real Characters
 
-**Status: measurements from eight sample files, run once on 2026-12-21 with Blender 4.5.18. Partial pass. No sample is an approved automatic assembly, and no limit was changed because of them.** The sample files are not in the repository; they are third-party characters. What Unreal does with any of the output is untested ([KI-21](KNOWN_ISSUES.md)).
+**Status: measurements from eight sample files, run on 2026-12-21 with Blender 4.5.18. Partial pass. No sample is an approved automatic assembly, and no limit was changed because of them.** The sample files are not in the repository; they are third-party characters. What Unreal does with any of the output is untested ([KI-21](KNOWN_ISSUES.md)).
 
 The purpose of this page is to hold the numbers that limits will later be calibrated against. Decisions taken from them are in [Known Issues](KNOWN_ISSUES.md) KI-20, KI-23 and KI-24.
 
 ## Samples
 
-All are FBX. Every readable one has a 65-bone humanoid rig stored at armature scale 0.01 and no shape keys.
+All are FBX with a humanoid rig of 65 to 69 bones stored at armature scale 0.01, and none has shape keys.
 
 | Sample | Meshes | Vertices | Rest pose | Read |
 |---|---|---|---|---|
@@ -14,9 +14,12 @@ All are FBX. Every readable one has a 65-bone humanoid rig stored at armature sc
 | B | 2 | 24,746 | T-pose | yes |
 | C | 1 | 16,211 | arms 17.8° below horizontal | yes |
 | D | 6 (body, hair, eyelashes, shirt, pants, shoes) | 31,440 | T-pose | yes |
-| E, F, G, H | — | — | — | no: FBX 6.1 |
+| E | 7 (body, eyes, eyelashes, hair, top, bottom, shoes) | 19,404 | T-pose | yes, FBX 6.1 |
+| F | 4 | 10,754 | T-pose | yes, FBX 6.1 |
+| G | 1 | 2,654 | T-pose | yes, FBX 6.1 |
+| H | 1 | 10,273 | one arm 16.6° down, one level | yes, FBX 6.1 |
 
-Blender imports FBX 7.1 and newer. The four FBX 6.1 files used to fail inside Blender with a traceback; `inspect`, `pose` and `extract` now refuse them before Blender starts and say why (exit code 2).
+Blender's standard FBX importer reads binary FBX 7.1 and newer, and the four FBX 6.1 files failed in it. They are now read with the newer importer that Blender 4.5 added, and the inspection report says so in its first warning ([Asset Inspector](ASSET_INSPECTOR.md)). On the four files both importers can read, they gave the same bones and vertices, with bone positions 0.000001 apart; for one of the four that was still enough to change the bind-pose fingerprint (KI-24).
 
 ## Pose
 
@@ -26,15 +29,20 @@ Blender imports FBX 7.1 and newer. The four FBX 6.1 files used to fail inside Bl
 | B | `t_pose`, 1.0 | checks passed | 1.05 | 0 of 49,898 | 1.05 | — |
 | C | `other`, 0.64 | not attempted | — | — | — | — |
 | D | `t_pose`, 1.0 | `needs_review` | 11.44 | 55 of 59,073 (0.09%) | 1.38 (shirt) | shirt sleeves (53); hair (2) |
+| E | `t_pose`, 1.0 | `needs_review` | 3.00 | 34 of 38,125 (0.09%) | 1.44 (top) | top: upper arms and chest |
+| F | `t_pose`, 1.0 | `needs_review` | 1.90 | 21 of 21,363 (0.10%) | 1.28 | upper arms and chest |
+| G | `t_pose`, 1.0 | `needs_review` | 1.71 | 5 of 5,330 (0.09%) | 1.08 | shoulders |
+| H | `other`, 0.17 | not attempted | — | — | — | — |
 
 - Sample B is the first real character whose conversion passes every check. The runs had `pose.accept_converted: true`, so its profile became `passed` and the default gate accepted it without `--allow-unknown-pose`. With the setting at its default (off) a converted asset stays `needs_review` until someone has looked at it.
 - Sample D's worst edge is in the hair: 2 of its 13,736 edges, one weighted to an arm bone. The shirt is the mesh that actually folds, with a worst edge of 1.88. The worst edge alone does not tell these apart, which is why the distribution is now recorded.
-- Sample C rests between the T-pose and A-pose ranges. Conversion from such a pose is not implemented, so it can only be assembled with the diagnostic override.
+- Sample C rests between the T-pose and A-pose ranges, and sample H has its arms at different angles. Conversion from such poses is not implemented, so they can only be assembled with the diagnostic override.
+- Of the six T-pose characters, one converts within the limit of 1.5. In the other five the edges over the limit are 0.09% to 0.24% of all edges and sit where an arm meets the torso.
 - Surface area changed by less than 1% in every mesh. Enclosed volume changed by up to 21% (sample D's body), but that mesh is open, so the figure is not a measure of volume loss.
 
 ## Assembly, validation, export
 
-Samples A, C and D were assembled only with `--allow-unknown-pose`, and A, B, C and D were exported only with `--allow-unvalidated`. Every part was given the category `body` by one catch-all rule, so `categories` needs review wherever there is more than one part.
+Every sample except B was assembled only with `--allow-unknown-pose`, and all were exported only with `--allow-unvalidated`. Every part was given the category `body` by one catch-all rule, so `categories` needs review wherever there is more than one part.
 
 | Sample | Parts | `assemble` | `validate` | Bend test: worst edge | Edges over 4 | Open boundary edges |
 |---|---|---|---|---|---|---|
@@ -42,11 +50,15 @@ Samples A, C and D were assembled only with `--allow-unknown-pose`, and A, B, C 
 | B | 2 | ok | `needs_review` | 6.28, shoulder | 5 of 44,085 | 0 |
 | C | 1 | ok (override) | `needs_review` | 8.20, finger | 6 of 50,192 | 276, all in the source mesh |
 | D | 6 | ok (override) | `needs_review` | 17.51, head | 6 of 29,348 | 7,413 in four parts, all in the source mesh |
+| E | 7 | ok (override) | `needs_review` | 7.58, thigh | 16 of 7,263 | 3,266 in four parts from the source mesh; one part changed (below) |
+| F | 4 | ok (override) | `needs_review` | 13.36, finger | 34 of 19,709 | 858 in three parts, all in the source mesh |
+| G | 1 | ok (override) | `needs_review` (seams only) | 3.21, finger | 0 of 8,296 | 222, all in the source mesh |
+| H | 1 | ok (override) | `needs_review` | 8.88, shoulder | 13 of 28,590 | 2,374, all in the source mesh |
 
-- In every sample the bend test is tripped by a handful of edges out of tens of thousands, while 99% of edges change by a factor of 1.24 or less. Whether those few edges are damage or tight joints has not been judged by eye.
-- No open edge was created by the pipeline: every assembled mesh has exactly as many as its part had when extracted, and none came from a material split.
-- Parts intersect in samples B (9,422 face pairs: a joint mesh inside a surface mesh) and D (363: body and eyelashes).
-- Export read-back passed for every file. Base colour and normal textures are connected in the FBX files. Specular and glossiness textures are written to `textures/` but not connected, and the manifest lists each one.
+- In seven of eight samples the bend test is tripped by a handful of edges out of thousands, while 99% of edges change by a factor of 1.26 or less, except in the one mesh of sample E that holds its worst edge (1.65). Whether those few edges are damage or tight joints has not been judged by eye.
+- No open edge came from a material split, and 26 of 27 assembled meshes have exactly as many open edges as their part had when extracted. The exception is sample E's shoes: 6 open edges when extracted, 10 in the assembled file, and 2 non-manifold edges that were not there. The part went from 3,642 polygons to 6,492 triangles on the way through GLB, so the file round trip changed the mesh. Why triangulation opens edges there has not been investigated.
+- Parts intersect in samples B (9,422 face pairs: a joint mesh inside a surface mesh), D (363: body and eyelashes) and F (227 in two pairs).
+- Export read-back passed for every file. Base colour and normal textures are connected in the FBX files. Specular, glossiness and emission textures are written to `textures/`; those the FBX files do not connect are listed in the manifest.
 
 Front, side and back pictures of the source, the A-pose asset, the assembled file and the exported FBX were made with `tools/render_views.py` and compared by eye: same proportions, textures present, arms lowered in the A-pose files. That is a spot check by one reader, not a quality verdict.
 

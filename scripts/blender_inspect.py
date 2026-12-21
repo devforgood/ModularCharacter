@@ -251,7 +251,7 @@ def source_info(source: Path | None, include_paths: bool) -> dict[str, Any]:
 def main():
     args = arguments()
     source = args.input.expanduser().resolve() if args.input else None
-    load_source(source)
+    import_note = load_source(source)
     scene = bpy.context.scene
     scene_objects = list(scene.objects)
     meshes = [o for o in scene_objects if o.type == "MESH"]
@@ -279,7 +279,9 @@ def main():
             {"name": action.name, "frame_range": rounded(action.frame_range, 3)}
             for action in bpy.data.actions
         ],
-        "warnings": collect_warnings(meshes, armatures, images),
+        # How the file was read comes first: it bears on everything measured from it.
+        "warnings": ([import_note] if import_note else [])
+        + collect_warnings(meshes, armatures, images),
     }
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)

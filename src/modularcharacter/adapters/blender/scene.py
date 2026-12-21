@@ -6,6 +6,7 @@ from pathlib import Path
 import bpy
 
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
+from modularcharacter.core.inspection.files import old_fbx_reason
 
 
 def reset_to_empty_scene() -> None:
@@ -18,12 +19,42 @@ def reset_to_empty_scene() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def import_asset(path: Path) -> None:
-    """Import an FBX, OBJ, GLB or glTF file into the current scene."""
+def import_fbx(path: Path, importer: str = "auto") -> str | None:
+    """Import an FBX file; return a note when the standard importer was not the one used.
+
+    Blender's standard importer reads binary FBX 7.1 and newer. Older and ASCII
+    files go to the newer importer that Blender 4.5 added (`wm.fbx_import`),
+    which reads them. The standard one stays the default because the two need
+    not give a rig the same bone orientations, and skeleton fingerprints depend
+    on those. `importer` forces "standard" or "new"; tests use it.
+    """
+    reason = old_fbx_reason(path)
+    if importer == "standard" or (importer == "auto" and reason is None):
+        bpy.ops.import_scene.fbx(filepath=str(path), use_anim=True)
+        return None
+    if not hasattr(bpy.ops.wm, "fbx_import"):
+        raise RuntimeError(
+            f"{path.name} cannot be read: {reason or 'the newer FBX importer was asked for'}, "
+            f"and Blender {bpy.app.version_string} has only the standard FBX importer, which "
+            "reads binary FBX 7.1 and newer. Use Blender 4.5 or newer, or save the file as "
+            "binary FBX 7.1 (2011) or newer.")
+    before = set(bpy.data.objects)
+    bpy.ops.wm.fbx_import(filepath=str(path), use_anim=True)
+    if not set(bpy.data.objects) - before:
+        raise RuntimeError(f"{path.name} cannot be read: Blender imported nothing from it.")
+    return (f"Read with Blender's newer FBX importer because {reason}."
+            if reason else "Read with Blender's newer FBX importer.")
+
+
+def import_asset(path: Path, *, fbx_importer: str = "auto") -> str | None:
+    """Import an FBX, OBJ, GLB or glTF file into the current scene.
+
+    Returns a note about how the file was read when that is worth recording.
+    """
     ext = path.suffix.lower()
     if ext == ".fbx":
-        bpy.ops.import_scene.fbx(filepath=str(path), use_anim=True)
-    elif ext == ".obj":
+        return import_fbx(path, fbx_importer)
+    if ext == ".obj":
         if hasattr(bpy.ops.wm, "obj_import"):
             bpy.ops.wm.obj_import(filepath=str(path))
         else:
@@ -37,6 +68,7 @@ def import_asset(path: Path) -> None:
         bpy.ops.import_scene.gltf(filepath=str(path), **options)
     else:
         raise ValueError("Unsupported input: " + ext)
+    return None
 
 
 def export_glb(path: Path, *, use_selection: bool = False) -> None:
@@ -55,16 +87,19 @@ def export_glb(path: Path, *, use_selection: bool = False) -> None:
     )
 
 
-def load_source(source: Path | None) -> None:
-    """Reset and import `source`; with None, keep the scene Blender already opened."""
+def load_source(source: Path | None) -> str | None:
+    """Reset and import `source`; with None, keep the scene Blender already opened.
+
+    Returns the note `import_asset` gives about how the file was read.
+    """
     if source is None:
-        return
+        return None
     if not source.is_file():
         raise SystemExit("Input file not found: " + str(source))
     if source.suffix.lower() not in IMPORT_EXTENSIONS:
         raise SystemExit("Unsupported input format: " + source.suffix)
     reset_to_empty_scene()
-    import_asset(source)
+    return import_asset(source)
 
 
 def rounded(values, digits: int = 6) -> list[float]:
