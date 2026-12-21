@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from modularcharacter.cli import main
-from tests.conftest import REPO_ROOT, run_blender
+from conftest import REPO_ROOT, run_blender
 
 pytestmark = pytest.mark.blender
 
