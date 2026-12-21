@@ -14,6 +14,7 @@ import unreal
 
 sys.path[:0] = [str(Path(__file__).resolve().parent),
                 str(Path(__file__).resolve().parents[2] / "src")]
+import materials  # noqa: E402
 from interchange import import_animation, import_fbx, skeletal_meshes  # noqa: E402
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
@@ -27,6 +28,7 @@ def trial(work):
     if unreal.EditorAssetLibrary.does_directory_exist(folder):
         unreal.EditorAssetLibrary.delete_directory(folder)
     mesh, = skeletal_meshes(import_fbx(Path(job["fbx"]), folder, high_precision=True))
+    materials.apply(mesh, Path(job["fbx"]).parent, f"{folder}/Materials", unreal_name)
     asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
         f"PHYS_{job['name']}_Cape", folder, unreal.PhysicsAsset, None)
     roles = {key: [unreal_name(name, bone=True) for name in names]

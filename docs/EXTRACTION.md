@@ -158,3 +158,20 @@ The manifest stores the settings each run used. Machine-specific paths (the Blen
 - Verified only on a generated test asset and Blender 4.5.18.
 
 See [Known Issues](KNOWN_ISSUES.md): KI-19 for extraction, KI-14 and KI-7 for validation coverage, KI-20 for skeleton fingerprints, KI-16 for the compatibility gate, KI-18 for pose normalization.
+
+## Textures that the asset names wrongly
+
+An FBX file can name its textures by an absolute path. That path may be gone or, worse, may hold another character's textures by now: generators that write every run into the same folder do this, and the result looks shredded. Put a file `<asset name>.textures.json` beside the asset:
+
+```json
+{
+ "images": {"Image_0.png": "textures/BaseColor.png", "Image_1.png": "textures/Normal.png"},
+ "occlusion_roughness_metallic": "textures/OcclusionRoughnessMetallic.png"
+}
+```
+
+`images` goes from the file name the asset asks for to a file beside it. `occlusion_roughness_metallic` is optional: one image with these three in red, green and blue, as glTF stores them, which FBX does not carry; it is connected to roughness and metallic. Every command that reads the asset uses the list, and the inspection report says so in its warnings. An entry that names no image of the asset, or a file that is missing, stops the run.
+
+The asset itself is not changed, and neither is its ID, which comes from its own bytes. Run `extract` again after changing the list.
+
+To find the right textures again, compare UVs: a texture belongs to a mesh when the file it came from has the same UV coordinates.

@@ -93,7 +93,7 @@ Tracked in [Known Issues](KNOWN_ISSUES.md):
 
 - The source file's own axis convention and unit are not recorded, bounds exist only for meshes, and actions are listed without what they animate (KI-4).
 - Automated tests inspect generated assets only. Eight real characters were inspected by hand, all of one rig family (KI-14).
-- Only Blender 4.5.18 is tested (KI-7).
+- Blender 4.5.18 and 5.3.0 are tested (KI-7).
 
 By design:
 

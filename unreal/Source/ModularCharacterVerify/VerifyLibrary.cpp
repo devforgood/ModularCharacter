@@ -1,5 +1,7 @@
 #include "VerifyLibrary.h"
 
+#include "RenderingThread.h"
+#include "ShaderCompiler.h"
 #include "SkinVertices.h"
 
 #include "Animation/MorphTarget.h"
@@ -195,6 +197,16 @@ bool UVerifyLibrary::WritePosedVertices(USkeletalMesh* Mesh, USkeletalMesh* Lead
 	return SkinVertices(Component, Vertices)
 		&& FFileHelper::SaveArrayToFile(TArrayView<const uint8>(
 			reinterpret_cast<const uint8*>(Vertices.GetData()), Vertices.Num() * sizeof(FVector3f)), *File);
+}
+
+void UVerifyLibrary::FinishCompilation()
+{
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	FlushRenderingCommands();
 }
 
 float UVerifyLibrary::GetMorphWeightThroughLeader(USkeletalMesh* Mesh, USkeletalMesh* Leader, FName Morph)

@@ -34,6 +34,10 @@ public:
 	static bool WritePosedVertices(USkeletalMesh* Mesh, USkeletalMesh* Leader, const TMap<FName, float>& Morphs,
 		const TArray<FName>& Bones, const TArray<FVector>& Offsets, const TArray<FQuat>& Rotations, const FString& File);
 
+	/** Wait for shaders and assets that are still compiling, so that a picture shows them. */
+	UFUNCTION(BlueprintCallable, Category = "Verify")
+	static void FinishCompilation();
+
 	/** Weight of a morph target that is active on a mesh following a leader on which it was set. */
 	UFUNCTION(BlueprintCallable, Category = "Verify")
 	static float GetMorphWeightThroughLeader(USkeletalMesh* Mesh, USkeletalMesh* Leader, FName Morph);

@@ -1,6 +1,7 @@
 """Scene setup shared by the Blender scripts. Importable only inside Blender."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import bpy
@@ -104,6 +105,60 @@ def load_part_file(path: Path) -> list:
     return [obj for obj in bpy.data.objects if obj not in before]
 
 
+def replace_textures(source: Path) -> str | None:
+    """Use the textures that `<source name>.textures.json` beside an asset names.
+
+    An FBX file can name its textures by a path that is gone or, worse, holds
+    another character's by now. The JSON object has `images`, from the file name
+    the asset asks for to a file beside it, and optionally
+    `occlusion_roughness_metallic`, one image with these three in red, green and
+    blue, which FBX does not carry. Returns a note about what was done.
+    """
+    listing = source.with_suffix(".textures.json")
+    if not listing.is_file():
+        return None
+    wanted = json.loads(listing.read_text(encoding="utf-8"))
+    unknown = set(wanted) - {"images", "occlusion_roughness_metallic"}
+    if unknown:
+        raise SystemExit(f"{listing.name}: unknown entries {sorted(unknown)}.")
+
+    def load(name: str):
+        path = (listing.parent / name).resolve()
+        if not path.is_file():
+            raise SystemExit(f"{listing.name}: texture not found: {name}")
+        return bpy.data.images.load(str(path), check_existing=True)
+
+    replaced = set()
+    for image in list(bpy.data.images):
+        asked = image.filepath.replace("\\", "/").rpartition("/")[2]
+        if asked in wanted.get("images", {}):
+            new = load(wanted["images"][asked])
+            if new != image:
+                new.colorspace_settings.name = image.colorspace_settings.name
+                image.user_remap(new)
+                bpy.data.images.remove(image)
+            replaced.add(asked)
+    if missing := sorted(set(wanted.get("images", {})) - replaced):
+        raise SystemExit(f"{listing.name}: the asset uses no image named {', '.join(missing)}.")
+
+    if name := wanted.get("occlusion_roughness_metallic"):
+        packed = load(name)
+        packed.colorspace_settings.name = "Non-Color"
+        for material in bpy.data.materials:
+            tree = material.node_tree
+            shader = next((node for node in tree.nodes if node.type == "BSDF_PRINCIPLED"),
+                          None) if tree else None
+            if shader is None:
+                continue
+            picture = tree.nodes.new("ShaderNodeTexImage")
+            picture.image = packed
+            split = tree.nodes.new("ShaderNodeSeparateColor")
+            tree.links.new(picture.outputs["Color"], split.inputs["Color"])
+            tree.links.new(split.outputs["Green"], shader.inputs["Roughness"])
+            tree.links.new(split.outputs["Blue"], shader.inputs["Metallic"])
+    return f"Textures were taken from {listing.name} instead of the paths in the file."
+
+
 def load_source(source: Path | None) -> str | None:
     """Reset and import `source`; with None, keep the scene Blender already opened.
 
@@ -116,7 +171,8 @@ def load_source(source: Path | None) -> str | None:
     if source.suffix.lower() not in IMPORT_EXTENSIONS:
         raise SystemExit("Unsupported input format: " + source.suffix)
     reset_to_empty_scene()
-    return import_asset(source)
+    notes = [note for note in (import_asset(source), replace_textures(source)) if note]
+    return " ".join(notes) or None
 
 
 def rounded(values, digits: int = 6) -> list[float]:

@@ -83,7 +83,7 @@ def main() -> int:
         with log.open("w", encoding="utf-8", errors="replace") as stream:
             subprocess.run(
                 f'"{editor}" "{PROJECT}" -run=pythonscript -script="{UNREAL_SCRIPT.as_posix()}" '
-                "-unattended -nosplash -nullrhi -stdout", stdout=stream,
+                "-unattended -nosplash -AllowCommandletRendering -stdout", stdout=stream,
                 stderr=subprocess.STDOUT, check=False, env={
                     **os.environ,
                     "MODULARCHARACTER_CAPE": json.dumps([work.as_posix() for work in works])})

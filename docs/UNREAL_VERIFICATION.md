@@ -47,7 +47,7 @@ Not checked: rendering, materials and textures by eye, animation (check 18 below
 python tools\try_cape.py --blender <blender.exe> --engine <UE_5.9> <export dir> [<export dir> ...]
 ```
 
-For characters converted with [`pose.cape_bones`](POSE_CONVERSION.md#cape-bones) or [`pose.skirt_bones`](POSE_CONVERSION.md#skirt-bones). Unreal imports the export, builds one physics asset for the cape and the skirt and runs a fixed motion of 9.5 seconds with it: stand, run at 4 m/s, stop, bow 45 degrees, rise, turn about, stand. Blender compares every sixth step with the mesh at rest. The tool measures and passes no verdict. Mesh and physics asset are saved in the project under `/Game/Cape/<name>`; numbers and frames to look at go to `data/output/cape-trial/<name>/`.
+For characters converted with [`pose.cape_bones`](POSE_CONVERSION.md#cape-bones) or [`pose.skirt_bones`](POSE_CONVERSION.md#skirt-bones). Unreal imports the export, builds one physics asset for the cape and the skirt and runs a fixed motion of 9.5 seconds with it: stand, run at 4 m/s, stop, bow 45 degrees, rise, turn about, stand. Blender compares every sixth step with the mesh at rest. The tool measures and passes no verdict. Mesh, physics asset and materials are saved in the project under `/Game/Cape/<name>`. The materials are built from the export's manifest (`unreal/Scripts/materials.py`), with roughness, metallic and occlusion, which FBX does not carry, two-sided, and with the green of the normal map turned over, which Unreal has the other way round than Blender. The run needs a graphics card to compile them. Numbers and frames to look at go to `data/output/cape-trial/<name>/`.
 
 The physics asset (`UCapeLibrary::BuildCapePhysics`):
 

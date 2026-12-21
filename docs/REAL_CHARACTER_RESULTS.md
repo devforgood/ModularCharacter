@@ -171,6 +171,10 @@ The armpits and shoulders needed nothing of their own: what tore there was the c
 
 The three still end `needs_review`, for these few edges, for open edges in the source mesh and for weights that do not add up to 1. No skirt was found on Eleanor, the witch or the swordswoman, whose skirt has bones already.
 
+## Textures of g1 to g3
+
+The three FBX files name their textures by one absolute path in the output folder of the generator. Another character was generated into that folder a day later, so every picture of them showed the wrong textures. Of twelve generated files still on disk one has g1's UV coordinates, triangle for triangle; its textures were put beside the FBX files with a [texture list](EXTRACTION.md#textures-that-the-asset-names-wrongly). In Blender and rendered in Unreal 5.9 the character now looks as it was generated.
+
 ## Not checked
 
 - Import into Unreal Engine, and animation.
