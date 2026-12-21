@@ -63,8 +63,21 @@ def assert_same_topology(expected: dict, actual: dict, where: str) -> None:
         name: bone["parent"] for name, bone in expected["bones"].items()}, where
 
 
+def assert_same_attributes(expected: dict, actual: dict, where: str, *,
+                            normals: bool = True) -> None:
+    """Compare index-independent mesh attributes after a file round trip."""
+    before, after = expected["attributes"], actual["attributes"]
+    for key in ("uv_layer_names", "uv_corner_fingerprint",
+                "material_assignment_fingerprint", "skin_weight_fingerprint"):
+        assert after[key] == before[key], (where, key)
+    if normals:
+        assert after["split_normal_fingerprint"] == before["split_normal_fingerprint"], (
+            where, "split_normal_fingerprint")
+
+
 def assert_same_data(expected: dict, actual: dict, where: str, *, weights: bool = True) -> None:
     assert_same_topology(expected, actual, where)
+    assert_same_attributes(expected, actual, where)
     # Not compared across pose conversion: turning an arm can bring two vertices
     # within the rounding step of each other, or apart.
     assert actual["positions"] == expected["positions"], where
