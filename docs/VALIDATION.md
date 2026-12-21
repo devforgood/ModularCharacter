@@ -66,6 +66,21 @@ Open edges always need review. Assembly records how many each part had when it w
 
 Each pair of parts is tested with a bounding-volume tree for crossing faces, at rest. A part lying entirely inside another, such as a body under a looser garment, does not cross it and passes. Clothing that cuts through a body does not.
 
+## Mesh attribute round-trip regression checks
+
+The Blender round-trip test suite also fingerprints mesh attributes independently
+of vertex and loop indices. It compares world-space UV corner data, split corner
+normals, per-triangle material assignments, and per-position skin-weight
+influences between the source, assembled file, and exported FBX. The comparison
+uses quantized values to tolerate small floating-point differences and
+position-based canonicalization so exporter vertex splitting and reordering do
+not produce false failures.
+
+These fingerprints are currently enforced by the Blender CI regression tests;
+they are not yet part of the user's `validate` command or assembly-plan verdict.
+A passing CI run therefore proves preservation for the checked fixtures, not
+that every arbitrary third-party asset has been validated.
+
 ## What the plan records
 
 `validation` gains a result for each check, `findings` (the sentences behind every result that is not `passed`), `limits` (the settings used), `result` (`passed`, `needs_review` or `failed`), and `measurements` with the raw numbers: per mesh the weight, boundary and material figures, the follow error of each mesh, the worst edge stretch with its bone and mesh, and the crossing face pairs of each pair of parts.
