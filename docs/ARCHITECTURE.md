@@ -69,6 +69,8 @@ The system must inspect and report these conditions rather than assume a clean s
 
 ## 3. Module responsibilities
 
+These are the intended modules. Today only `core` and `core.inspection` exist, as empty namespaces; the working inspector lives in `scripts/blender_inspect.py`. The adapter packages have not been created.
+
 ### Core
 - `inspection`: inspect scene, object, mesh, material, UV, armature, and bounds.
 - `classification`: assign semantic labels to objects and mesh regions.
@@ -108,7 +110,7 @@ A part record should include:
 - confidence and validation warnings
 - compatibility profile and export status
 
-See the JSON schemas in `/schemas`.
+See the JSON schemas in `/schemas`. The schemas are drafts: several fields in the list above are not defined in `part.schema.json` yet, and the inspection report has no schema ([Known Issues](KNOWN_ISSUES.md), KI-2 and KI-10).
 
 ## 6. Important engineering constraints
 

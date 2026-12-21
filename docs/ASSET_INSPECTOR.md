@@ -2,7 +2,8 @@
 
 ## Requirements
 
-- Blender 4.x. The script uses Blender's bundled Python API and requires no extra packages inside Blender.
+- Blender 4.x. The script uses Blender's bundled Python API and requires no extra packages inside Blender. No specific release has been pinned or tested in CI yet.
+- `blender` must be on `PATH`, or replace `blender` in the commands below with the full path to `blender.exe`.
 - Python 3.10+ is used for the repository's separate tests and developer tools.
 
 ## Inspect FBX, OBJ, GLB or glTF
@@ -10,7 +11,7 @@
 Run from the repository root in PowerShell:
 
 ```powershell
-blender --background --python scripts/blender_inspect.py -- --input "D:\Assets\character.fbx" --output "data\reports\character.json"
+blender --background --python scripts/blender_inspect.py -- --input "D:\Assets\character.fbx" --output "data\output\reports\character.json"
 ```
 
 Supported imported formats: `.fbx`, `.obj`, `.glb`, `.gltf`.
@@ -18,8 +19,10 @@ Supported imported formats: `.fbx`, `.obj`, `.glb`, `.gltf`.
 For a Blender project, pass it as Blender's startup file:
 
 ```powershell
-blender --background "D:\Assets\character.blend" --python scripts/blender_inspect.py -- --output "data\reports\character.json"
+blender --background "D:\Assets\character.blend" --python scripts/blender_inspect.py -- --output "data\output\reports\character.json"
 ```
+
+Write reports under `data\output\`, which git ignores. Other paths under `data\` are not ignored, and a report contains the absolute path of the source file.
 
 ## Report contents
 
@@ -29,12 +32,23 @@ blender --background "D:\Assets\character.blend" --python scripts/blender_inspec
 - Mesh vertex/edge/polygon counts and connected polygon-island count.
 - UV layers, color attributes, vertex groups and armature modifiers.
 - Boundary and non-manifold edge diagnostics.
-- Material properties, modifiers, constraints and armature bone hierarchy.
+- Material name, viewport color and Principled BSDF base color, roughness and metallic defaults; modifiers, constraints and armature bone hierarchy.
 - Warnings for missing UVs, materials or armature binding.
 
 The source asset is not saved or overwritten. The JSON report is written to the requested output path.
 
+Top-level report keys: `schema_version`, `generated_at`, `source`, `blender`, `scene`, `objects`, `warnings`. This layout is not the one in `schemas/character.schema.json` and has no schema of its own yet, so treat it as unstable ([Known Issues](KNOWN_ISSUES.md), KI-2).
+
 ## Current limitations
+
+Defects, with details and suggested fixes in [Known Issues](KNOWN_ISSUES.md):
+
+- With `--input`, objects from Blender's startup scene (by default a cube, a camera and a light) are included in the report and its counts (KI-1). Until this is fixed, ignore those entries or configure an empty startup file.
+- `rotation_euler` is not meaningful for objects that use quaternion rotation, which is what Blender's glTF importer produces (KI-3).
+- Texture references, image dimensions, shape keys, animation actions and axis conventions are not reported (KI-4).
+- `source.path` is an absolute local path (KI-5).
+
+By design:
 
 - The inspector does not semantically identify face, hair, body or clothing.
 - Connected components are polygon islands, not semantic body-part labels.
@@ -46,7 +60,7 @@ The source asset is not saved or overwritten. The JSON report is written to the 
 ## First validation checklist
 
 1. Run against one representative rigged FBX.
-2. Confirm mesh and armature counts against Blender's Outliner.
+2. Confirm mesh and armature counts against Blender's Outliner, allowing for startup-scene objects (KI-1).
 3. Check UV, material and vertex-group data for each mesh.
 4. Review warnings and the JSON report.
 5. Keep the source file unchanged and retain its SHA-256 with the report.

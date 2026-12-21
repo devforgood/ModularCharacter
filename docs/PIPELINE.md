@@ -1,8 +1,10 @@
 # Character Processing Pipeline
 
+This document is the target design. Only part of Stage 1 is implemented; see the status note in that stage and the [Roadmap](ROADMAP.md) for everything else.
+
 ## Stage 0 — Ingestion
 
-Supported initial formats: FBX, OBJ, GLB/ glTF. Format support is subject to Blender importer/exporter behavior.
+Supported initial formats: FBX, OBJ, GLB/glTF. Format support is subject to Blender importer/exporter behavior.
 
 Copy source assets into a job workspace. Compute a content hash and retain the original file unchanged.
 
@@ -19,6 +21,8 @@ Collect:
 - Scene units, axis conventions, and transforms.
 
 Output: an inspection report and warnings. No destructive edits.
+
+Status: implemented by `scripts/blender_inspect.py` ([quickstart](ASSET_INSPECTOR.md)), except texture references, image dimensions, shape keys, animation actions and axis conventions, which are not collected yet. Stage 0's job workspace copy is also not implemented; the inspector reads the source file in place and records its SHA-256.
 
 ## Stage 2 — Classification
 

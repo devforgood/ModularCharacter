@@ -38,7 +38,7 @@ The initial target is an automated pipeline that accepts character assets with u
 | Body | Base body mesh and exposed skin regions |
 | Clothing | Garments, armor, shoes, gloves, and wearable accessories |
 
-The part taxonomy is extensible and must support nested parts and multiple meshes per category.
+The part taxonomy is extensible and must support nested parts and multiple meshes per category. These four are top-level groups; `schemas/part.schema.json` currently uses a finer flat list, and the two are not reconciled yet (see [Known Issues](docs/KNOWN_ISSUES.md), KI-9).
 
 ## Technology direction
 
@@ -51,22 +51,51 @@ No specific AI model is a mandatory dependency until its license and suitability
 
 ## Repository layout
 
+Present today:
+
+```text
+docs/         Architecture, pipeline, model, roadmap and development documentation
+schemas/      Draft JSON schemas for character and part metadata
+scripts/      Blender entry points (currently the asset inspector)
+src/          Python package; only empty `core` and `core.inspection` namespaces so far
+tests/        Unit tests
+```
+
+Planned, not created yet:
+
 ```text
 config/       Pipeline configuration
-docs/         Architecture, pipeline, model and roadmap documentation
-schemas/      JSON schemas for character and part metadata
-scripts/      Developer and pipeline entry points
-src/          Core pipeline, AI adapters, Blender integration and exporters
-tests/        Unit and integration tests
-data/         Local input, intermediate and output assets (not committed)
+data/         Local input, processed and output assets (not committed)
 models/       Locally installed model weights (not committed)
 ```
 
+AI adapters, Blender integration modules and exporters described in the architecture will live under `src/` once implemented.
+
 ## Development status
 
-Phase 1 includes a Blender background-mode asset inspector. It imports FBX/OBJ/GLB/glTF assets and writes a JSON report before any destructive segmentation step.
+Early Phase 1. The only working functionality is a Blender background-mode asset inspector that imports FBX/OBJ/GLB/glTF assets and writes a JSON report without modifying the source. It has known defects and no automated test yet; every later pipeline stage is design only.
 
-See [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md), [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [AI model policy](docs/AI_MODELS.md), and [Roadmap](docs/ROADMAP.md).
+## Getting started
+
+```powershell
+python -m pip install -e ".[dev]"
+ruff check .
+pytest
+```
+
+To inspect an asset with Blender, follow the [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md) | Running the inspector, report contents, limitations |
+| [Development Guide](docs/DEVELOPMENT.md) | Setup, checks, the two Python runtimes, local data rules |
+| [Architecture](docs/ARCHITECTURE.md) | Components, module responsibilities, processing contract |
+| [Pipeline](docs/PIPELINE.md) | Stage-by-stage design |
+| [AI model policy](docs/AI_MODELS.md) | Model selection, licensing, evaluation protocol |
+| [Roadmap](docs/ROADMAP.md) | Phases and current status |
+| [Known Issues](docs/KNOWN_ISSUES.md) | Defects, inconsistencies and open decisions |
 
 ## License
 

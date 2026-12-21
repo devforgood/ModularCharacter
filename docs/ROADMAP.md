@@ -1,18 +1,25 @@
 # Roadmap
 
+Status legend: `[x]` done, `[~]` partially done (see the note on the item), `[ ]` not started.
+
+Defects and documentation gaps found in review are tracked in [Known Issues](KNOWN_ISSUES.md); the items that block a phase are repeated here.
+
 ## Phase 0 — Repository foundation
 - [x] Create repository and initial documentation.
 - [x] Define module boundaries and data-flow.
-- [ ] Add schemas and configuration validation.
-- [ ] Add CI for Python linting and unit tests.
-- [ ] Add Blender headless smoke-test workflow.
+- [x] Add CI for Python linting and unit tests (`.github/workflows/python-ci.yml`).
+- [~] Add schemas and configuration validation. Draft `character` and `part` schemas exist; nothing validates against them yet, and there is no `config/` directory or configuration format.
+- [ ] Add Blender headless smoke-test workflow. CI only byte-compiles `scripts/blender_inspect.py`; the script has never been executed in CI.
+- [ ] Choose a single source of truth for dependencies (`pyproject.toml` vs `requirements.txt`).
 
 ## Phase 1 — Asset inspection
-- [ ] Define supported Blender version and runtime matrix.
-- [ ] Build headless import harness for FBX, OBJ, and GLB.
-- [ ] Generate JSON inspection reports.
-- [ ] Detect mesh islands, materials, UVs, armatures, vertex groups, and transforms.
+- [~] Define supported Blender version and runtime matrix. The quickstart states Blender 4.x, but no version has been pinned or tested in CI.
+- [~] Build headless import harness for FBX, OBJ, and GLB. `scripts/blender_inspect.py` imports all three, but it does not clear Blender's startup scene first (KI-1).
+- [~] Generate JSON inspection reports. Reports are written, but their structure does not match `schemas/character.schema.json` and has no schema of its own (KI-2).
+- [~] Detect mesh islands, materials, UVs, armatures, vertex groups, and transforms. Implemented; rotation is unreliable for glTF imports (KI-3), and several fields listed in [Pipeline Stage 1](PIPELINE.md#stage-1--inspection) are not collected yet (KI-4).
 - [ ] Add representative test fixtures with clear redistribution rights.
+- [ ] Move reusable inspection logic into `src/modularcharacter/core/inspection` and cover it with unit tests. The package is currently an empty namespace.
+- [ ] Run the [first validation checklist](ASSET_INSPECTOR.md#first-validation-checklist) against a real rigged asset and record the result.
 
 ## Phase 2 — Baseline extraction
 - [ ] Extract already-separated objects.
@@ -52,3 +59,5 @@ A milestone is complete only when it has:
 - structured logs and output metadata
 - license review for new third-party dependencies
 - a sample output and known limitations
+
+By this definition Phase 1 is **not** complete: the inspector has no automated test, no recorded validation run, and no sample output.
