@@ -70,6 +70,8 @@ A `.blend` part stores the mesh as Blender holds it: the same vertices, the same
 
 So every part file is read again before the run is accepted. The part must hold as many triangles as the extracted mesh makes, and the triangles must have as many open and non-manifold edges after welding vertices by position. These three numbers do not depend on how a format stores the mesh. If one differs the run fails and names the part and the numbers; with `glb` the message says to use `blend`.
 
+The three numbers are written to the part record as `geometry.triangulated` (part schema 1.2). `assemble` holds the assembled file to them, and `export` holds every FBX to the assembled meshes, so a part that changes at a later stage stops that stage too.
+
 ## Part records
 
 Each part record states where the part came from (`source_asset_id`, `source_file_sha256`, `source_objects`, `extraction`), where its file is and its hash (`file`), where it sits (`transform`), and what it contains (`geometry`, `attributes`, `rig`).

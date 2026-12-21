@@ -26,6 +26,8 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     import_asset,
     load_source,
     reset_to_empty_scene,
+    triangulated,
+    triangulated_differences,
     world_matrix,
 )
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
@@ -157,7 +159,7 @@ def weighted_count(mesh, armature) -> int:
                if any(g.group in groups and g.weight > 0 for g in vertex.groups))
 
 
-def read_back(path: Path) -> dict:
+def read_back(path: Path, weld_tolerance: float) -> dict:
     """Import an exported FBX into an empty scene and describe what it holds."""
     reset_to_empty_scene()
     import_asset(path)
@@ -183,6 +185,7 @@ def read_back(path: Path) -> dict:
             described["meshes"][mesh.name] = {
                 "vertex_count": len(mesh.data.vertices),
                 "polygon_count": len(mesh.data.polygons),
+                "triangulated": triangulated(mesh, weld_tolerance),
                 "weighted_vertex_count": weighted_count(mesh, armatures[0]),
                 "materials": [slot.material.name for slot in mesh.material_slots if slot.material],
                 "shape_keys": ([key.name for key in mesh.data.shape_keys.key_blocks[1:]]
@@ -215,12 +218,14 @@ def main():
         meshes[part["part_id"]].name = part["mesh_name"]
         meshes[part["part_id"]].data.name = part["mesh_name"]
 
+    weld_tolerance = job.get("weld_tolerance", 1e-5)
     expected = {}
     for part in job["parts"]:
         mesh = meshes[part["part_id"]]
         expected[part["mesh_name"]] = {
             "vertex_count": len(mesh.data.vertices),
             "weighted_vertex_count": weighted_count(mesh, armature),
+            "triangulated": triangulated(mesh, weld_tolerance),
         }
     export_glb(out_dir / job["review"])
     textures = write_textures(out_dir, list(meshes.values()))
@@ -235,7 +240,7 @@ def main():
              **{part["file"]: [part["mesh_name"]] for part in job["parts"]}}
     checked = {}
     for file_name, mesh_names in files.items():
-        found = read_back(out_dir / file_name)
+        found = read_back(out_dir / file_name, weld_tolerance)
         problems = []
         if found["armatures"] != [job["armature"]]:
             problems.append(f"armatures are {found['armatures']}")
@@ -247,6 +252,9 @@ def main():
                 problems.append(f"{name} has vertices without weight")
             if mesh and mesh["vertex_count"] < expected[name]["vertex_count"]:
                 problems.append(f"{name} lost vertices")
+            if mesh and (differences := triangulated_differences(
+                    expected[name]["triangulated"], mesh["triangulated"])):
+                problems.append(f"{name} is not the assembled mesh: " + ", ".join(differences))
         # A texture the file names must be readable; one it does not name is still
         # written, and reported so that it can be connected by hand.
         problems += [f"material {use['material']} names texture {use['image']}, which "

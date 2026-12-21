@@ -24,6 +24,8 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     export_glb,
     load_part_file,
     reset_to_empty_scene,
+    triangulated,
+    triangulated_differences,
     world_matrix,
 )
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
@@ -156,11 +158,34 @@ def main():
     if not output.is_file():
         raise RuntimeError(f"Exporter did not write {output.name}.")
 
+    skeleton = {"object_name": shared.name, "bone_count": len(shared.data.bones)}
+    # The written file is read again: every part must still be the mesh that was
+    # extracted, whatever the format did to it on the way.
+    expected = {part["part_id"]: part.get("triangulated") for part in job["parts"]}
+    reset_to_empty_scene()
+    found = {obj.name: obj for obj in load_part_file(output)
+             if obj.type == "MESH" and obj.data.polygons}
+    changed = []
+    for part_id, recorded in expected.items():
+        if part_id not in found:
+            changed.append(f"{part_id} is not in it")
+        elif recorded:
+            differences = triangulated_differences(
+                recorded, triangulated(found[part_id], job["weld_tolerance"]))
+            if differences:
+                changed.append(f"{part_id}: " + ", ".join(differences))
+    if changed:
+        raise RuntimeError(
+            "The assembled file does not hold the parts as they were extracted: "
+            + "; ".join(changed) + ". "
+            + ("GLB stores triangles only, and Blender drops triangles that coincide when "
+               "it reads them back. " if job["export_format"] == "glb" else "")
+            + "Set assembly.export_format to blend, which stores the meshes as they are.")
+
     result = {
         "blender": {"version": bpy.app.version_string},
         "skeleton": {
-            "object_name": shared.name,
-            "bone_count": len(shared.data.bones),
+            **skeleton,
             "skeleton_fingerprint": final["skeleton_fingerprint"],
             "bind_pose_fingerprint": final["bind_pose_fingerprint"],
         },

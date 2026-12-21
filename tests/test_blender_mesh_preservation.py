@@ -147,6 +147,34 @@ def test_a_triangle_folded_onto_a_quad_survives_every_stage(
     assert_same_data(run.measured["source"], run.measured["part 0"], "part")
 
 
+def test_an_assembled_glb_that_loses_a_triangle_stops_the_assembly(
+    blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """The part record says what the mesh is; the assembled file is held to it."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(CATCH_ALL, encoding="utf-8")
+    source = assets / "humanoid_a_folded.fbx"
+    rooted = ["--output-root", str(tmp_path), "--blender", blender, "--config", str(config)]
+    assert main(["extract", str(source), *rooted]) == 0
+    workspace = workspace_of(tmp_path, source)
+    record = read(next((workspace / "parts").glob("part-*.json")))
+    assert record["schema_version"] == "1.2"
+    assert record["geometry"]["triangulated"] == {
+        "triangle_count": 13, "boundary_edge_count": 0, "non_manifold_edge_count": 3}
+    plan_path = tmp_path / "plan" / "assembly-plan.json"
+    assert main(["plan", str(workspace), "--target", str(workspace),
+                 "--output", str(plan_path), "--config", str(config)]) == 0
+    capsys.readouterr()
+    assert main(["assemble", str(plan_path), *rooted, "--format", "glb"]) == 1
+    printed = capsys.readouterr()
+    assert "does not hold the parts as they were extracted" in printed.out + printed.err
+    assert "12 triangles instead of 13" in printed.out + printed.err
+    assert read(plan_path)["status"] == "failed"
+    assert not list(plan_path.parent.glob("assembly-*.glb"))
+    assert main(["assemble", str(plan_path), *rooted]) == 0  # .blend, the default
+    assert read(plan_path)["status"] == "assembled"
+
+
 def test_glb_parts_that_lose_a_triangle_stop_the_extraction(
     blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:

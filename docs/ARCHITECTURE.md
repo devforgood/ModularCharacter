@@ -99,7 +99,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 |---|---|---|
 | `inspection-report` | 1.3 (1.1 and 1.2 still accepted) | `scripts/blender_inspect.py` |
 | `character` | 1.0 | `modularcharacter inspect` / `extract` |
-| `part` | 1.1 (1.0 still accepted) | `modularcharacter extract` |
+| `part` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter extract` |
 | `manifest` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter inspect` / `extract` / `parameters` |
 | `skeleton-profile` | 1.0 | `modularcharacter inspect` / `extract` (source profiles) |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |

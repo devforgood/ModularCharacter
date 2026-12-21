@@ -17,7 +17,8 @@
       "type": "string",
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "part_id": {
@@ -124,6 +125,30 @@
             "null"
           ],
           "minimum": 0
+        },
+        "triangulated": {
+          "description": "Since 1.2. The mesh as triangles, with vertices welded by position: what no file format may change. Every later file that holds this part is compared with it.",
+          "type": "object",
+          "required": [
+            "triangle_count",
+            "boundary_edge_count",
+            "non_manifold_edge_count"
+          ],
+          "properties": {
+            "triangle_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "boundary_edge_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "non_manifold_edge_count": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
         },
         "bounds_local": {
           "$ref": "#/$defs/bounds3"

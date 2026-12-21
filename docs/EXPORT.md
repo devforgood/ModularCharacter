@@ -79,6 +79,7 @@ If an asset whose parts are in the character has a deformation profile ([Customi
 
 - Profiles are looked for in the workspaces under `output_root` and in any given with `--workspace`. Run `parameters` before `export`.
 - Bindings of parts that are not in the character are left out. Assets without a profile are listed in `assets_without_profile`; their parts follow no parameter.
+- Every mesh in every FBX, read back, must have the triangles and the open and non-manifold edges (after welding by position) of the mesh in the assembled file, or the export fails and keeps nothing.
 - Every bound morph target must be found by name in its part FBX and in the combined FBX when they are read back, or the export fails and keeps nothing. Shapes are not compared here; a [test](DEVELOPMENT.md) does that on generated assets.
 - A profile made for other part files than the assembled ones, or profiles using different catalogs, are refused before anything is written (exit `2`).
 - When two assets on the same skeleton define the same bone-driven parameter, the bones are listed once; if their offsets differ the export is refused.

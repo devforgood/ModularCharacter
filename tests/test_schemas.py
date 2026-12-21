@@ -144,6 +144,15 @@ def test_refinements_are_subcategories_not_categories() -> None:
     assert errors("part.schema.json", refined) == []
 
 
+def test_part_may_say_what_it_is_as_triangles() -> None:
+    counts = {"triangle_count": 12, "boundary_edge_count": 0, "non_manifold_edge_count": 0}
+    with_counts = {**PART, "schema_version": "1.2",
+                   "geometry": {**PART["geometry"], "triangulated": counts}}
+    assert errors("part.schema.json", with_counts) == []
+    del counts["triangle_count"]
+    assert errors("part.schema.json", with_counts)
+
+
 def test_part_requires_a_rig_entry() -> None:
     without_rig = {key: value for key, value in PART.items() if key != "rig"}
     assert any("rig" in message for message in errors("part.schema.json", without_rig))

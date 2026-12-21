@@ -27,6 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     export_glb,
     load_part_file,
+    triangulated,
+    triangulated_differences,
     load_source,
     reset_to_empty_scene,
     rounded,
@@ -156,32 +158,13 @@ def export_part(obj, path: Path, export_format: str) -> None:
         bpy.data.scenes.remove(scene)
 
 
-def triangulated(obj, weld_tolerance: float) -> dict[str, int]:
-    """What a file format cannot change about a mesh without changing the mesh.
-
-    Formats split vertices at seams and turn polygons into triangles. The number
-    of triangles, and the open and non-manifold edges of those triangles after
-    welding vertices by position, stay the same through both.
-    """
-    mesh = obj.data
-    mesh.calc_loop_triangles()
-    mapping = weld_by_position(world_positions(obj), weld_tolerance)
-    welded = topology_stats([tuple(mapping[index] for index in triangle.vertices)
-                             for triangle in mesh.loop_triangles])
-    return {"triangles": len(mesh.loop_triangles),
-            "open boundary edges": welded["boundary_edge_count"],
-            "non-manifold edges": welded["non_manifold_edge_count"]}
-
-
 def read_back_problems(path: Path, expected: dict[str, int], weld_tolerance: float) -> list[str]:
     """How the mesh in a written part file differs from the mesh that was extracted."""
     reset_to_empty_scene()
     meshes = [obj for obj in load_part_file(path) if obj.type == "MESH" and obj.data.polygons]
     if len(meshes) != 1:
         return [f"it holds {len(meshes)} meshes with polygons instead of one"]
-    found = triangulated(meshes[0], weld_tolerance)
-    return [f"{found[key]} {key} instead of {expected[key]}"
-            for key in expected if found[key] != expected[key]]
+    return triangulated_differences(expected, triangulated(meshes[0], weld_tolerance))
 
 
 def describe_geometry(obj, weld_tolerance: float, tiny_threshold: int, cut_edges: int) -> dict:

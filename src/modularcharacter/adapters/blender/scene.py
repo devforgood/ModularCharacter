@@ -7,6 +7,7 @@ import bpy
 
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import old_fbx_reason
+from modularcharacter.core.inspection.topology import topology_stats, weld_by_position
 
 
 def reset_to_empty_scene() -> None:
@@ -181,6 +182,34 @@ def triangles_of(obj) -> list[tuple[int, int, int]]:
     """Vertex indices of the mesh's faces, triangulated."""
     obj.data.calc_loop_triangles()
     return [tuple(triangle.vertices) for triangle in obj.data.loop_triangles]
+
+
+def triangulated(obj, weld_tolerance: float) -> dict[str, int]:
+    """What a file format cannot change about a mesh without changing the mesh.
+
+    Formats split vertices at seams and turn polygons into triangles. The number
+    of triangles, and the open and non-manifold edges of those triangles after
+    welding vertices by position, stay the same through both.
+    """
+    world = obj.matrix_world
+    mapping = weld_by_position([tuple(world @ vertex.co) for vertex in obj.data.vertices],
+                               weld_tolerance)
+    triangles = triangles_of(obj)
+    welded = topology_stats([tuple(mapping[index] for index in triangle)
+                             for triangle in triangles])
+    return {"triangle_count": len(triangles),
+            "boundary_edge_count": welded["boundary_edge_count"],
+            "non_manifold_edge_count": welded["non_manifold_edge_count"]}
+
+
+TRIANGULATED_LABELS = {"triangle_count": "triangles",
+                       "boundary_edge_count": "open boundary edges",
+                       "non_manifold_edge_count": "non-manifold edges"}
+
+
+def triangulated_differences(expected: dict[str, int], found: dict[str, int]) -> list[str]:
+    return [f"{found[key]} {label} instead of {expected[key]}"
+            for key, label in TRIANGULATED_LABELS.items() if found[key] != expected[key]]
 
 
 def world_matrix(obj) -> list[list[float]]:

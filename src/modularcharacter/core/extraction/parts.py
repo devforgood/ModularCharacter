@@ -12,7 +12,7 @@ from typing import Any
 
 from modularcharacter.core.formats import COORDINATE_FRAME, COORDINATE_SYSTEM, PART_CATEGORIES
 
-PART_SCHEMA_VERSION = "1.1"
+PART_SCHEMA_VERSION = "1.2"
 _PART_HASH_LENGTH = 8
 
 
@@ -195,6 +195,7 @@ def build_part_record(
             "weld_tolerance": welded["tolerance"],
             "welded_vertex_count": welded["vertex_count"],
             "islands": measured.get("islands"),
+            **({"triangulated": measured["triangulated"]} if "triangulated" in measured else {}),
             "bounds_local": measured["bounds_local"],
             "bounds_world": measured["bounds_world"],
         },

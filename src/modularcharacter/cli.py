@@ -725,6 +725,14 @@ def find_part_file(entry: dict[str, Any], roots: list[Path]) -> Path:
     )
 
 
+def recorded_triangulation(part_file: Path) -> dict | None:
+    """The triangles a part had when extracted; None for a record older than part 1.2."""
+    record_path = part_file.with_suffix(".json")
+    if not record_path.is_file():
+        return None
+    return (read_json(record_path).get("geometry") or {}).get("triangulated")
+
+
 def assemble(
     plan_path: Path, config: PipelineConfig, workspaces: list[Path]
 ) -> tuple[dict[str, Any], Path]:
@@ -771,7 +779,9 @@ def assemble(
         "target_rest_matrices": result.get("target_rest_matrices"),
         "export_format": export_format,
         "output": str(output),
-        "parts": [{"part_id": entry["part_id"], "file": str(files[entry["part_id"]])}
+        "weld_tolerance": config.inspection.weld_tolerance,
+        "parts": [{"part_id": entry["part_id"], "file": str(files[entry["part_id"]]),
+                   "triangulated": recorded_triangulation(files[entry["part_id"]])}
                   for entry in ordered],
     })
     try:
@@ -995,7 +1005,8 @@ def export(
     settings = {"deform_bones_only": config.export.deform_bones_only,
                 "mesh_smooth_type": config.export.mesh_smooth_type}
     job_path, result_path = directory / ".export-job.json", directory / ".export-result.json"
-    write_json(job_path, {**names, "output_dir": str(staging), "fbx": settings})
+    write_json(job_path, {**names, "output_dir": str(staging), "fbx": settings,
+                          "weld_tolerance": config.inspection.weld_tolerance})
     script_args = ["--job", str(job_path), "--result", str(result_path)]
     is_blend = assembled.suffix.lower() == ".blend"
     try:

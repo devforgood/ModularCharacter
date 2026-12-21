@@ -25,6 +25,7 @@ Exit codes: `0` assembled, `1` the assembly failed, `2` bad input (no such plan,
 4. Keeps the armature of the first part as the shared skeleton, named `Skeleton`. Each later mesh is re-bound to it and that part's own copy of the armature is deleted.
 5. Names every mesh object after its part ID.
 6. Exports the scene without animation.
+7. Reads the written file again and compares every mesh with `geometry.triangulated` of its part record: triangles, and open and non-manifold edges after welding by position ([Extraction](EXTRACTION.md#part-file-format)). A part whose record is older than part schema 1.2 has no such numbers and is not compared.
 
 Meshes stay separate objects on one skeleton, which is the form Unreal's shared-skeleton and Leader Pose setups expect.
 
@@ -33,6 +34,7 @@ Meshes stay separate objects on one skeleton, which is the form Unreal's shared-
 Each of these stops the run:
 
 - A part file does not contain exactly one mesh and one armature.
+- The assembled file, read again, does not hold a part as it was extracted. The plan becomes `failed` and the file is removed.
 - The armature in a part file is not the target skeleton. It is measured again from the imported file — structure exactly, bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file) — so a plan edited by hand cannot bring in a part on another skeleton.
 - The mesh is not deformed by the armature in its file, or has vertices without weight on it.
 - More than one armature remains at the end, or the shared skeleton is no longer the target skeleton.
