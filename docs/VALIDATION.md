@@ -30,24 +30,35 @@ Three results from assembly are carried along and count too: `shared_skeleton`, 
 Two tests, on the assembled file as imported:
 
 1. **Follow.** Every root bone is shifted by the same offset. A vertex that is fully and correctly weighted moves by exactly that offset. A vertex that lags by more than `follow_tolerance` fails the check: it is not bound, or its weights do not add up.
-2. **Bend.** Each deform bone that carries weight is turned by `bend_degrees` (30°) about its own X axis, one at a time. If an edge of any mesh changes length by more than a factor of `max_pose_edge_stretch` (4), the check needs review and names the bone and the mesh. Non-finite vertex positions fail it.
+2. **Bend.** Each deform bone that carries weight is turned by `bend_degrees` (30°) about its own X axis, one at a time. The bones side by side in the chains of a [cape](POSE_CONVERSION.md#cape-bones) or [skirt](POSE_CONVERSION.md#skirt-bones) are turned together, backwards, and reported as `cape_*_01`. If a mesh tears, the check needs review and names the bone and the mesh; `measurements.pose.torn_poses` lists every bone that tears one. Non-finite vertex positions fail it.
 
 The check is `not_run` when the structure check failed.
 
-The worst edge decides the result, because one torn edge is real damage. To show how much of the mesh that edge speaks for, the pose that produced it is also described (`measurements.pose`):
+### Folds and tears
+
+How many times longer or shorter an edge became does not separate damage from a fold: in sound characters very short edges change by factors of 15 to more than 10,000. An edge that changes by more than a factor of 1.5 (`validation.max_pose_edge_stretch`, `pose.max_edge_stretch`) is therefore only looked at. A mesh is **torn** when, with lengths as fractions of the skeleton's height,
+
+- such an edge gains or loses more than `max_length_change` (0.03, about 5 cm on an adult), or
+- farther than `far_distance` (0.25) from the joint that turned, where no fold is expected, one gains or loses more than `max_far_length_change` (0.0075), or
+- more than `max_far_fraction` (0.5%) of the mesh's edges are such edges that far away.
+
+The settings are the `deformation` section of the configuration file and apply to pose conversion and to validation. The measurements they rest on are in [Results on Real Characters](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits).
+
+The worst pose is also described (`measurements.pose`):
 
 | Field | Meaning |
 |---|---|
-| `edge_changes.over_limit_count`, `over_limit_fraction` | Edges over the limit, and their share of all edges |
+| `tears` | The largest change of length and the counts behind the verdict |
+| `edge_changes.over_limit_count`, `over_limit_fraction` | Edges over the factor, and their share of all edges |
 | `edge_changes.percentiles` | The change factor that 50%, 90%, 99% and 99.9% of edges stay within |
 | `edge_changes.shortened_over_limit`, `lengthened_over_limit`, `collapsed_count` | Which way the edges over the limit went |
 | `edge_changes.over_limit_region` | Box around those edges, in the rest shape |
 | `edge_changes.over_limit_by_label` | The bones those edges are weighted to most, with counts |
 | `surface_area_ratio`, `volume_ratio` | Surface area and enclosed volume in that pose, relative to rest. The volume is meaningful only for a closed mesh |
 
-The finding quotes the share and the 99th percentile. None of these numbers changes a result; they are for review and for calibrating the limit.
+The finding quotes the share and the 99th percentile. Apart from `tears`, none of these numbers changes a result.
 
-When the bend test is over the limit, `validate` also writes `review/pose_deformation.blend` beside the plan and prints its path: the mesh with the worst edge, frozen in the pose that produced it, with a colour attribute `edge_change` (white where edges kept their length, yellow towards the limit, red over it). The plan lists it under `validation.review_files` with its hash. The file is for a person; nothing reads it back. Validating or assembling again deletes it.
+When the bend test finds a tear, `validate` also writes `review/pose_deformation.blend` beside the plan and prints its path: the mesh that tears most, frozen in the pose that tears it, with a colour attribute `edge_change` (white where edges kept their length, yellow towards the limit, red over it). The plan lists it under `validation.review_files` with its hash. The file is for a person; nothing reads it back. Validating or assembling again deletes it.
 
 ### Seams
 
@@ -110,14 +121,15 @@ An edge that lies under another surface does not show in a picture; open the `.b
 
 ## Configuration
 
-The `validation` section of the configuration file sets `weight_sum_tolerance`, `follow_tolerance`, `bend_degrees` and `max_pose_edge_stretch`.
+The `validation` section of the configuration file sets `weight_sum_tolerance`, `follow_tolerance`, `bend_degrees` and `max_pose_edge_stretch`; the `deformation` section sets what counts as a tear.
 
 ## Limits
 
-- **The limits are not calibrated.** In particular the bend test's stretch limit is a guess; a real character may trip it at a legitimately tight joint or pass with a visibly broken one.
+- **The tear limits rest on few characters**: four sound or accepted ones, one damaged one and damage made on purpose. One accepted character comes within 5% of the length limit.
+- **A joint that collapses is not caught.** Many short edges shrinking near the joint look like a fold to these limits. Surface area and volume are recorded for the reviewer.
 - **Bending tests one bone at a time, about one axis, by one angle.** It does not pose a walk, a crouch or a raised arm, and does not look for self-intersection or volume loss.
 - **Intersections are tested at rest only**, between parts, not within a part.
-- **The distribution figures are recorded, not judged.** No limit is set on the share of edges or on area and volume change.
+- **The distribution figures are recorded, not judged.** No limit is set on area and volume change.
 - **`seams` counts open edges.** It does not measure whether the edge of one part meets the edge of its neighbour.
 - **The check reads the file through Blender's importer.** Unreal's import of the same file is not tested.
 - **The bend test's cost grows with bones times vertices.** It has not been timed on a production character.

@@ -1,15 +1,16 @@
-"""Describe how a mesh changed when its skeleton moved, beyond the single worst edge.
+"""Tell a mesh that folds at a joint from one that tears, and describe the change.
 
-The checks that decide a result still use the worst edge, because one badly
-torn edge is real damage. These numbers are recorded beside it so that a
-reviewer can tell a few edges folding in an armpit from a mesh that is
-distorted throughout (docs/VALIDATION.md). Standard library only.
+How many times longer an edge became says little: very short edges in the fold
+of a sound character change by factors of ten and more. `find_tears` decides by
+how much length an edge gained or lost, measured against the skeleton, and by
+how far from the turned joint it lies. The distributions are recorded beside the
+result for a reviewer (docs/VALIDATION.md). Standard library only.
 """
 from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 COLLAPSED = 1e9  # the factor recorded for an edge that has length on one side only
@@ -22,6 +23,73 @@ def change_factor(before: float, after: float) -> float:
     if before > _TINY and after > _TINY:
         return max(after / before, before / after)
     return 1.0 if before <= _TINY and after <= _TINY else COLLAPSED
+
+
+# Set on measurements of real characters (docs/REAL_CHARACTER_RESULTS.md). Lengths and
+# distances are fractions of the skeleton's height.
+DEFAULT_TEAR_LIMITS = {
+    "max_length_change": 0.03,       # anywhere; sound characters stay at 0.025 or below
+    "far_distance": 0.25,            # from here on no fold of the turned joint is expected
+    "max_far_length_change": 0.0075,
+    "max_far_fraction": 0.005,       # share of a mesh's edges that may stretch out there
+}
+
+
+def skeleton_size(heads: Sequence[Sequence[float]]) -> float:
+    """Height of a skeleton from its joints, or its longest side if it has no height."""
+    if not heads:
+        return 0.0
+    sides = [max(head[axis] for head in heads) - min(head[axis] for head in heads)
+             for axis in range(3)]
+    return sides[2] if sides[2] > _TINY else max(sides)
+
+
+def find_tears(
+    before: Sequence[float], after: Sequence[float], distances: Sequence[float], *,
+    size: float, edge_count: int, stretch_limit: float,
+    limits: Mapping[str, float] | None = None,
+) -> dict[str, Any]:
+    """Whether edges changed in a way that folding at a joint does not explain.
+
+    `before` and `after` are lengths of edges of one mesh and `distances` how far
+    each lies from the nearest joint that was turned. Edges that changed by no more
+    than a factor of `stretch_limit` do not count, and callers may leave them out;
+    `edge_count` is the number of edges the whole mesh has.
+    """
+    settings = {**DEFAULT_TEAR_LIMITS, **(limits or {})}
+    scale = size if size > _TINY else 1.0
+    long_changes = far_changes = far_edges = 0
+    largest = 0.0
+    for old, new, distance in zip(before, after, distances, strict=True):
+        if change_factor(old, new) <= stretch_limit:
+            continue
+        change = abs(new - old) / scale
+        largest = max(largest, change)
+        long_changes += change > settings["max_length_change"]
+        if distance / scale > settings["far_distance"]:
+            far_edges += 1
+            far_changes += change > settings["max_far_length_change"]
+    far_fraction = far_edges / edge_count if edge_count else 0.0
+    return {
+        "torn": bool(long_changes or far_changes
+                     or far_fraction > settings["max_far_fraction"]),
+        "largest_change": round(largest, 6),
+        "long_changes": long_changes,
+        "far_changes": far_changes,
+        "far_edges": far_edges,
+        "far_fraction": round(far_fraction, 6),
+    }
+
+
+def describe_tears(tears: Mapping[str, Any]) -> str:
+    """What made `find_tears` call a mesh torn, in one sentence."""
+    found = []
+    if tears["long_changes"]:
+        found.append(f"{tears['long_changes']} edges change length by too much, up to "
+                     f"{tears['largest_change']:.1%} of the skeleton's height")
+    if tears["far_edges"]:
+        found.append(f"{tears['far_edges']} edges stretch far from the joints that turned")
+    return " and ".join(found) + "." if found else "No tears."
 
 
 def percentile(ordered: Sequence[float], fraction: float) -> float:

@@ -95,7 +95,7 @@ def test_pose_command_classifies_without_extracting(
                  "--blender", blender, "--config", str(config)]) == 0
     output = capsys.readouterr().out
     assert "pose t_pose, profile needs_review" in output
-    assert "Conversion to the target pose is not implemented." in output
+    assert "The asset was not converted to the target pose." in output
     workspace = next(path for path in tmp_path.iterdir() if path.is_dir())
     assert (workspace / "pose-profile.json").is_file() and not (workspace / "parts").exists()
     manifest = read(workspace / "manifest.json")

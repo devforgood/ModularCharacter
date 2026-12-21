@@ -16,8 +16,9 @@ import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -32,10 +33,31 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     load_source,
     triangles_of,
 )
+from modularcharacter.core.inspection.topology import weld_by_position  # noqa: E402
+from modularcharacter.core.rigging.cape import (  # noqa: E402
+    MAX_INFLUENCES,
+    build_cape,
+    chain_row,
+    find_cape,
+    strongest,
+)
+from modularcharacter.core.rigging.cut import FREE_SHARE, cloth_faces  # noqa: E402
+from modularcharacter.core.rigging.skirt import build_skirt, find_skirt, free_legs  # noqa: E402
+from modularcharacter.core.rigging.stray import (  # noqa: E402
+    distance_to_segments,
+    find_stray_patches,
+    limb_bones,
+    limb_segments,
+    limb_share,
+    notable,
+    without_limbs,
+)
 from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
     change_factor,
+    find_tears,
     ratio,
+    skeleton_size,
     summarize_edge_changes,
 )
 
@@ -115,6 +137,262 @@ def posed_shapes(obj) -> dict:
     return shapes
 
 
+def joined_vertices(obj, positions) -> list[set[int]]:
+    """For each vertex, those it shares an edge or its position with."""
+    neighbours = [set() for _ in positions]
+    for edge in obj.data.edges:
+        first, second = edge.vertices
+        neighbours[first].add(second)
+        neighbours[second].add(first)
+    at_place: dict[int, int] = {}  # vertices split at seams are one place
+    for index, place in enumerate(weld_by_position(positions, 1e-5)):
+        other = at_place.setdefault(place, index)
+        if other != index:
+            neighbours[index].add(other)
+            neighbours[other].add(index)
+    return neighbours
+
+
+def bone_weights(obj, bones) -> list[dict[str, float]]:
+    groups = {group.index: group.name for group in obj.vertex_groups if group.name in bones}
+    return [{groups[g.group]: g.weight for g in vertex.groups
+             if g.group in groups and g.weight > 0} for vertex in obj.data.vertices]
+
+
+def set_bone_weights(obj, old: list[dict], new: dict[int, dict]) -> None:
+    for index, weights in new.items():
+        for name in old[index].keys() - weights.keys():
+            obj.vertex_groups[name].remove([index])
+        for name, value in weights.items():
+            group = obj.vertex_groups.get(name) or obj.vertex_groups.new(name=name)
+            group.add([index], value, "REPLACE")
+
+
+class Rig:
+    """What finding a cape or a skirt needs to know about the armature."""
+
+    def __init__(self, armature, limbs: list[dict]) -> None:
+        self.armature = armature
+        self.parents = {bone.name: bone.parent.name if bone.parent else None
+                        for bone in armature.data.bones}
+        self.heads = {bone.name: tuple(armature.matrix_world @ bone.head_local)
+                      for bone in armature.data.bones}
+        # Chains made here before are cloth, not body.
+        self.body = {bone.name for bone in armature.data.bones
+                     if bone.use_deform and not chain_row(bone.name)}
+        self.size = skeleton_size([self.heads[name] for name in self.body])
+        self.hips = [limb["bone"] for limb in limbs if limb["limb"].endswith("leg")]
+        self.legs, self.arms = (
+            set().union(*(limb_bones(limb["bone"], self.parents) for limb in limbs
+                          if limb["limb"].endswith(kind))) for kind in ("leg", "arm"))
+        self.segments = self.lines(self.body)
+
+    def lines(self, bones) -> list:
+        return limb_segments(bones, self.parents, self.heads)
+
+    def hip(self, axis: int) -> float:
+        return sum(self.heads[name][axis] for name in self.hips) / len(self.hips)
+
+
+def cut_free(obj, cloth: dict[int, dict[str, float]], chains: set[str]) -> int:
+    """Cut the mesh where cloth that has its own bones runs on into something else.
+
+    `cloth` has the weights its vertices were just given. Returns the number of
+    edges cut. Positions, faces, UVs, materials and corner normals stay as they are.
+    """
+    mesh = obj.data
+    share = {index: limb_share(weights, chains) for index, weights in cloth.items()}
+    ours, contested = cloth_faces([tuple(polygon.vertices) for polygon in mesh.polygons],
+                                  cloth.keys(), share)
+    if not contested:
+        return 0
+    normals = [tuple(corner.vector) for corner in mesh.corner_normals]
+    work = bmesh.new()
+    work.from_mesh(mesh)
+    work.verts.ensure_lookup_table()
+    work.faces.ensure_lookup_table()
+    origin = work.verts.layers.int.new("cut_origin")
+    for vertex in work.verts:
+        vertex[origin] = vertex.index
+    seam = [edge for edge in work.edges
+            if len({face.index in ours for face in edge.link_faces}) == 2
+            and max(share.get(vertex.index, 0.0) for vertex in edge.verts) > FREE_SHARE]
+    bmesh.ops.split_edges(work, edges=seam)
+    work.faces.ensure_lookup_table()
+    # What still hangs together by a single point.
+    for vertex in {vertex for number in contested for vertex in work.faces[number].verts}:
+        around = list(vertex.link_faces)
+        theirs = [face for face in around if face.index not in ours]
+        if 0 < len(theirs) < len(around):
+            for face in theirs:
+                bmesh.utils.face_vert_separate(face, vertex)
+    work.verts.index_update()
+    work.faces.ensure_lookup_table()
+    # A vertex only one side uses now takes the weights of that side, from the
+    # corners of its faces that belonged there before.
+    wrong: dict[int, tuple[int, list[int]]] = {}
+    for number in contested:
+        face = work.faces[number]
+        mine = number in ours
+        good = [vertex[origin] for vertex in face.verts if (vertex[origin] in cloth) == mine]
+        for vertex in face.verts:
+            if (vertex[origin] in cloth) != mine \
+                    and all((other.index in ours) == mine for other in vertex.link_faces):
+                wrong.setdefault(vertex.index, (vertex[origin], []))[1].extend(good)
+    work.verts.layers.int.remove(origin)
+    before = bone_weights(obj, {group.name for group in obj.vertex_groups})
+    work.to_mesh(mesh)
+    work.free()
+    mesh.normals_split_custom_set(normals)
+    old = bone_weights(obj, {group.name for group in obj.vertex_groups})
+    new = {}
+    for index, (source, corners) in wrong.items():
+        total = sum(before[source].values())
+        mixed: dict[str, float] = {}
+        for corner in corners:
+            for name, value in before[corner].items():
+                mixed[name] = mixed.get(name, 0.0) + value / sum(before[corner].values())
+        new[index] = strongest(mixed, total, MAX_INFLUENCES)
+    set_bone_weights(obj, old, new)
+    return len(seam)
+
+
+def lay_chains(armature, obj, weights: list[dict], built: dict) -> dict:
+    """Add the bones of a cape or skirt to the armature and set the mesh's weights."""
+    to_armature = armature.matrix_world.inverted()
+    bpy.context.view_layer.objects.active = armature
+    bpy.ops.object.mode_set(mode="EDIT")
+    # Every bone points straight up from its joint, with X to the character's side to
+    # swing about. A bone laid along the cloth would point down, which in a Y-up
+    # armature is where Blender computes bone matrices least exactly; the error, 1e-5,
+    # made Unreal discard the bind pose of the whole mesh. Only the joints matter there.
+    turned = to_armature.to_3x3()
+    up = turned @ Vector((0.0, 0.0, 1.0))
+    # align_roll does nothing, silently, for a vector that is not of unit length.
+    back = (turned @ Vector((0.0, 1.0, 0.0))).normalized()
+    for bone in built["bones"]:
+        made = armature.data.edit_bones.new(bone["name"])
+        made.head = to_armature @ Vector(bone["head"])
+        made.tail = made.head + up * math.dist(bone["head"], bone["tail"])
+        made.parent = armature.data.edit_bones[bone["parent"]]
+        made.align_roll(back)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    set_bone_weights(obj, weights, built["weights"])
+    cut = cut_free(obj, built["weights"], {bone["name"] for bone in built["bones"]})
+    bpy.context.view_layer.update()
+    return {"parent": built["parent"], "mesh": obj.name,
+            "changed_vertices": len(built["weights"]), "cut_edges": cut,
+            "bones": [{**bone, "head": [round(v, 6) for v in bone["head"]],
+                       "tail": [round(v, 6) for v in bone["tail"]]} for bone in built["bones"]]}
+
+
+NOTHING_FOUND = {"parent": None, "mesh": None, "changed_vertices": 0, "cut_edges": 0,
+                 "bones": []}
+
+
+def add_cape(armature, meshes, limbs: list[dict]) -> dict:
+    """Give the largest cape found chains of bones, in the pose the armature rests in."""
+    rig = Rig(armature, limbs)
+    if not rig.hips:
+        return dict(NOTHING_FOUND)
+    without_arms = rig.lines(rig.body - rig.arms)
+    best = None
+    for obj in meshes:
+        positions = [tuple(point) for point in world_points(obj)]
+        neighbours = joined_vertices(obj, positions)
+        weights = bone_weights(obj, rig.parents)
+        distances = [distance_to_segments(point, rig.segments) for point in positions]
+        # Cloth that does not follow an arm is not part of it for hanging beside it.
+        beside_arms = [distance if limb_share(vertex, rig.arms) > 0.5
+                       else distance_to_segments(point, without_arms)
+                       for point, distance, vertex in zip(
+                           positions, distances, weights, strict=True)]
+        sheet = find_cape(positions, neighbours, distances, size=rig.size, axis_y=rig.hip(1),
+                          beside_arms=beside_arms)
+        if sheet and (best is None or len(sheet) > len(best[1])):
+            best = (obj, sheet, positions, neighbours, weights)
+    if best is None:
+        return dict(NOTHING_FOUND)
+    obj, sheet, positions, neighbours, weights = best
+    return lay_chains(armature, obj, weights, build_cape(
+        sheet, positions, neighbours, weights, size=rig.size, axis_y=rig.hip(1),
+        limb_bones=rig.arms | rig.legs, taken=rig.parents))
+
+
+def add_skirt(armature, meshes, limbs: list[dict]) -> dict:
+    """The same for the largest skirt around both legs that is skinned to them."""
+    rig = Rig(armature, limbs)
+    holders = {rig.parents[name] for name in rig.hips}
+    if len(rig.hips) != 2 or len(holders) != 1 or None in holders:
+        return dict(NOTHING_FOUND)
+    chains = {name for name in rig.parents if chain_row(name)}
+    best = None
+    for obj in meshes:
+        positions = [tuple(point) for point in world_points(obj)]
+        neighbours = joined_vertices(obj, positions)
+        weights = bone_weights(obj, rig.parents)
+        distances = [distance_to_segments(point, rig.segments) for point in positions]
+        others = [index for index, vertex in enumerate(weights)
+                  if limb_share(vertex, rig.arms) > 0.5 or limb_share(vertex, chains) > 0.01]
+        skirt = find_skirt(
+            positions, neighbours, distances,
+            [limb_share(vertex, rig.legs) for vertex in weights],
+            size=rig.size, axis_y=rig.hip(1), hip_z=rig.hip(2), exclude=others)
+        if skirt and (best is None or len(skirt) > len(best[1])):
+            best = (obj, skirt, positions, neighbours, distances, weights, others)
+    if best is None:
+        return dict(NOTHING_FOUND)
+    obj, skirt, positions, neighbours, distances, weights, others = best
+    freed = free_legs(skirt, positions, neighbours, distances, weights, size=rig.size,
+                      hip_z=rig.hip(2), legs=rig.legs, exclude=others)
+    set_bone_weights(obj, weights, freed)
+    weights = [freed.get(index, vertex) for index, vertex in enumerate(weights)]
+    return {**lay_chains(armature, obj, weights, build_skirt(
+        skirt, positions, weights, size=rig.size, axis_y=rig.hip(1), hip_z=rig.hip(2),
+        parent=holders.pop(), limb_bones=rig.arms | rig.legs, taken=rig.parents)),
+        "freed_leg_vertices": len(freed)}
+
+
+def stray_weights(armature, meshes, limbs: list[dict], repair: bool) -> dict:
+    """Find limb weights on parts of the meshes far from the limb, and take them off."""
+    parents = {bone.name: bone.parent.name if bone.parent else None
+               for bone in armature.data.bones}
+    heads = {bone.name: tuple(armature.matrix_world @ bone.head_local)
+             for bone in armature.data.bones}
+    chains = []
+    for limb in limbs:
+        bones = limb_bones(limb["bone"], parents)
+        chains.append((limb, bones, limb_segments(bones, parents, heads)))
+    found, changed = [], 0
+    for obj in meshes:
+        positions = [tuple(point) for point in world_points(obj)]
+        weights = bone_weights(obj, parents)
+        neighbours = joined_vertices(obj, positions)
+        remove: dict[int, set[str]] = {}
+        by_limb = [(limb, bones, find_stray_patches(positions, neighbours, weights, bones,
+                                                    segments, limb["reach"]))
+                   for limb, bones, segments in chains]
+        if not notable([patch for _, _, patches in by_limb for patch in patches]):
+            continue
+        for limb, bones, patches in by_limb:
+            for patch in patches:
+                points = [positions[index] for index in patch["vertices"]]
+                found.append({
+                    "mesh": obj.name, "limb": limb["limb"], "vertex_count": len(points),
+                    "distance": round(patch["distance"], 6),
+                    "max_share": round(patch["max_share"], 6),
+                    "min": [round(min(p[axis] for p in points), 6) for axis in range(3)],
+                    "max": [round(max(p[axis] for p in points), 6) for axis in range(3)],
+                })
+                for index in patch["vertices"]:
+                    remove.setdefault(index, set()).update(bones)
+        if repair and remove:
+            repaired = without_limbs(remove, neighbours, weights)
+            set_bone_weights(obj, weights, repaired)
+            changed += len(repaired)
+    return {"repaired": repair, "changed_vertices": changed, "patches": found}
+
+
 def main():
     args = arguments()
     job = json.loads(args.job.read_text(encoding="utf-8"))
@@ -147,11 +425,17 @@ def main():
         bone.matrix_basis.identity()
     bpy.context.view_layer.update()
 
+    stray = stray_weights(armature, meshes, job.get("limbs", []),
+                          job.get("repair_stray_weights", False))
     before = {obj.name: (describe(obj), edge_lengths(obj)) for obj in meshes}
     points_before = {obj.name: world_points(obj) for obj in meshes}
     if any(obj.data.has_custom_normals for obj in meshes):
         warnings.append("Custom normals were kept as stored and may not suit the new shape.")
 
+    size = skeleton_size([armature.matrix_world @ bone.head_local
+                          for bone in armature.data.bones if bone.use_deform])
+    pivots = [armature.matrix_world @ armature.data.bones[rotation["bone"]].head_local
+              for rotation in job["rotations"] if abs(rotation["degrees"]) > 1e-6]
     to_armature = armature.matrix_world.inverted()
     for rotation in job["rotations"]:
         bone = armature.pose.bones[rotation["bone"]]
@@ -210,7 +494,15 @@ def main():
         triangles = triangles_of(obj)
         area_before, volume_before = area_and_volume(old_points, triangles)
         area_after, volume_after = area_and_volume(new_points, triangles)
-        if args.review_file is not None and stretch > limit:
+        midpoints = [(old_points[edge.vertices[0]] + old_points[edge.vertices[1]]) / 2
+                     for edge in obj.data.edges]
+        tears = find_tears(
+            old_lengths, new_lengths,
+            [min(((point - pivot).length for pivot in pivots), default=0.0)
+             for point in midpoints],
+            size=size, edge_count=len(old_lengths), stretch_limit=limit,
+            limits=job.get("tear_limits"))
+        if args.review_file is not None and tears["torn"]:
             factors = [change_factor(old, new)
                        for old, new in zip(old_lengths, new_lengths, strict=True)]
             edges = [tuple(edge.vertices) for edge in obj.data.edges]
@@ -221,14 +513,18 @@ def main():
             "name": obj.name, "vertex_count": now["vertex_count"],
             "edge_count": len(old_lengths),
             "max_edge_stretch": round(stretch, 6) if stretch != math.inf else 1e9,
+            "tears": tears,
             "edge_changes": summarize_edge_changes(
-                old_lengths, new_lengths, limit=limit,
-                midpoints=[(old_points[edge.vertices[0]] + old_points[edge.vertices[1]]) / 2
-                           for edge in obj.data.edges],
+                old_lengths, new_lengths, limit=limit, midpoints=midpoints,
                 labels=edge_bone_labels(obj)),
             "surface_area_ratio": ratio(area_after, area_before),
             "volume_ratio": ratio(volume_after, volume_before),
         })
+
+    # Last: it moves nothing, and the comparison above is about what turning did.
+    limbs = job.get("limbs", [])
+    cape = add_cape(armature, meshes, limbs) if job.get("cape_bones") else None
+    skirt = add_skirt(armature, meshes, limbs) if job.get("skirt_bones") else None
 
     output = args.output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -250,6 +546,9 @@ def main():
         "review_file": review_name,
         "armature": armature.name,
         "rotations": job["rotations"],
+        "stray_weights": stray,
+        "cape": cape,
+        "skirt": skirt,
         "meshes": report,
         "max_edge_stretch": round(worst, 6) if worst != math.inf else 1e9,
         "preservation": {key: "preserved" if value else "changed" for key, value in kept.items()},

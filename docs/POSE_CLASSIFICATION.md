@@ -1,8 +1,8 @@
 # Pose Classification
 
-The first step of [pose normalization](POSE_NORMALIZATION.md): decide which pose a rigged asset rests in, and write a pose profile saying so. Classification itself changes nothing. An asset already in A-pose passes; a T-pose asset is handed to [pose conversion](POSE_CONVERSION.md); anything else gets a profile that asks for review.
+The first step of [pose normalization](POSE_NORMALIZATION.md): decide which pose a rigged asset rests in, and write a pose profile saying so. Classification itself changes nothing. An asset already in A-pose passes; one in T-pose, or with its arms between T-pose and A-pose, is handed to [pose conversion](POSE_CONVERSION.md); anything else gets a profile that asks for review.
 
-Algorithm version: `rest-pose-v1`. Implemented in `src/modularcharacter/core/pose/`.
+Algorithm version: `rest-pose-v2`. Implemented in `src/modularcharacter/core/pose/`.
 
 ## Run
 
@@ -19,12 +19,13 @@ python -m modularcharacter pose "D:\Assets\character.fbx"
 | Fully rigged, one skeleton, arms in the A-pose range, confidence at or above `min_confidence` | `a_pose` | `passed` |
 | The same with lower confidence | `a_pose` | `needs_review` |
 | Arms horizontal | `t_pose` | converted, then `needs_review` unless accepted ([Pose Conversion](POSE_CONVERSION.md)); `needs_review` when `pose.convert` is off |
-| Arms anywhere else, uneven, or elbows bent | `other` | `needs_review` |
+| Arms between T-pose and A-pose, or one in each | `other` | converted like a T-pose |
+| Arms along the body, raised, or elbows bent | `other` | `needs_review` |
 | Rigged but no arms and legs could be identified | `unknown` | `needs_review` |
 | Rig class `unrigged`, `partial`, `invalid` or `unknown` | `unknown` | `needs_review` |
 | More than one distinct skeleton, or none | `unknown` | `needs_review` |
 
-Apart from the T-pose case, `normalization_method` is `none` and there is no derived asset: a `passed` profile means the source asset is already in the target pose.
+Unless the asset was converted, `normalization_method` is `none` and there is no derived asset: a `passed` profile means the source asset is already in the target pose.
 
 Every part extracted from the asset records the profile's ID, its status (`pose_status`) and the pose label. The [compatibility gate](COMPATIBILITY.md) accepts a part only when that status is `passed` and the label is `a_pose`. The label a part records is the profile's `result_pose`: the pose of the asset the part was cut from.
 
@@ -36,8 +37,8 @@ Before classifying, the asset's rig class is taken from the inspection report: a
 
 Only deform bones are used, through their rest positions in world space and their hierarchy. **Bone names are never read.**
 
-1. **Limbs.** A limb starts at a bone that lies off the centre line (more than 2 % of the skeleton's height from X = 0), whose parent lies on it, and that has a mirror image on the other side. From there the chain follows, at each bone, the child whose head is farthest away, which steps over twist bones and continues through a hand into one finger.
-2. **Clavicles.** If a chain's first segment is shorter than 0.6 times its second, the first joint is dropped. The next joint is the shoulder.
+1. **Limbs.** A limb starts at a bone that lies off the centre line (more than 2 % of the skeleton's height from X = 0), whose parent lies on it, and that has a mirror image on the other side. Two children of one bone that mirror each other about a line within that distance of X = 0 are a pair too: on a real rig whose neck sits 1.2 cm to the side, one clavicle starts almost on the centre line. From there the chain follows, at each bone, the child whose head is farthest away, which steps over twist bones and continues through a hand into one finger.
+2. **Clavicles.** If a chain's first segment is shorter than 0.6 times its second, the first joint is dropped. The same when it is shorter than the second and the third is at least 0.7 times the second, because then the second and third are upper arm and forearm; a real rig has clavicles 0.74 times as long as its upper arms. The next joint is the shoulder.
 3. **Legs and arms.** Chains shorter than 15 % of the skeleton's height are ignored. The legs are the lowest-starting pair that descends by at least 20 % of the height; the arms are the highest-starting pair above them. Without both, the pose is `unknown`.
 4. **Arm angle.** For each side, the angle of the shoulder-to-elbow segment below horizontal. The two sides are averaged.
 5. **Label.**
@@ -60,12 +61,12 @@ The angles and the confidence threshold are the `pose` section of the configurat
 
 ## Limits
 
-- **The thresholds are not calibrated.** They are defaults chosen by reasoning, recorded as confidence policy `uncalibrated-v1`. No real character has been classified.
+- **The thresholds are not calibrated.** They are defaults chosen by reasoning, recorded as confidence policy `uncalibrated-v1`. Real characters that were classified are in [Results on Real Characters](REAL_CHARACTER_RESULTS.md).
 - **Confidence is a rule of thumb**, not a probability.
 - **Only the arms decide.** Legs apart, a tilted spine or a turned head do not change the label.
 - **The method assumes a symmetric humanoid standing upright, facing −Y, centred on X = 0.** An asset that is off-centre, rotated or asymmetric comes out `unknown`. Non-humanoids come out `unknown`.
 - **Only the rest pose is read.** A rig that rests in T-pose and holds an A-pose through an action or pose-mode offsets is classified as T-pose.
 - **Arms hanging steeply can be mistaken for legs** when a rig has no legs; the result is still `unknown`.
 - **`passed` is a statement about the skeleton, not the mesh.** Nothing checks that the mesh matches its skeleton, and `validation.deformation` is `not_run`.
-- **Only T-pose is converted.** Assets labelled `other` stay as they are. Unrigged assets are not handled at all.
+- **Only what turning the upper arms can fix is converted** (`parameters.convertible`). Bent elbows, raised arms and arms along the body stay as they are. Unrigged assets are not handled at all.
 - Tested on generated rigs imported from FBX and GLB with Blender 4.5.18.

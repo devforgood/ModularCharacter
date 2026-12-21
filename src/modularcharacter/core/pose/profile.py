@@ -12,15 +12,21 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from modularcharacter.core.validation.deformation import describe_summary
-
 from modularcharacter.core.formats import COORDINATE_SYSTEM
 from modularcharacter.core.pose.classify import (
     ALGORITHM_VERSION,
     DEFAULT_PARAMETERS,
     classify_rest_pose,
 )
+from modularcharacter.core.rigging.cape import CAPE_ALGORITHM_VERSION
+from modularcharacter.core.rigging.skirt import SKIRT_ALGORITHM_VERSION
 from modularcharacter.core.rigging.status import asset_rig_class
+from modularcharacter.core.rigging.stray import STRAY_ALGORITHM_VERSION
+from modularcharacter.core.validation.deformation import (
+    DEFAULT_TEAR_LIMITS,
+    describe_summary,
+    describe_tears,
+)
 
 POSE_PROFILE_SCHEMA_VERSION = "1.0"
 TARGET_POSE = "a_pose"
@@ -61,7 +67,8 @@ def build_pose_profile(
     skeleton = skeleton_profiles[0] if len(skeleton_profiles) == 1 else None
     reasons: list[str] = []
     classification: dict[str, Any] = {"label": "unknown", "confidence": None, "landmarks": [],
-                                      "arm_angles": None, "arm_bones": None, "reasons": []}
+                                      "arm_angles": None, "arm_bones": None,
+                                      "leg_bones": None, "convertible": False, "reasons": []}
     if rig_status != "rigged":
         reasons.append(
             f"Asset rig class is {rig_status}; only fully rigged assets are classified."
@@ -82,7 +89,9 @@ def build_pose_profile(
             f"Confidence {confidence} is below the required {settings['min_confidence']}."
         )
     elif label in ("t_pose", "other"):
-        reasons.append("Conversion to the target pose is not implemented.")
+        reasons.append("The asset was not converted to the target pose."
+                       if classification["convertible"] else
+                       "Conversion to the target pose is not implemented for this pose.")
     passed = in_target and confident
 
     identity = {
@@ -137,6 +146,8 @@ def build_pose_profile(
         "warnings": [] if passed else list(reasons),
         "parameters": {**settings, "arm_angles": classification["arm_angles"],
                        "arm_bones": classification["arm_bones"],
+                       "leg_bones": classification["leg_bones"],
+                       "convertible": classification["convertible"],
                        "source_armature_name": skeleton["source_armature_name"] if skeleton
                        else None},
         "algorithm_version": ALGORITHM_VERSION,
@@ -163,8 +174,16 @@ def derived_asset_id(profile_id: str) -> str:
     return "asset-" + hashlib.sha256(("derived|" + profile_id).encode("utf-8")).hexdigest()[:16]
 
 
-def conversion_profile_id(base: Mapping[str, Any], target_arm_angle: float) -> str:
+def conversion_profile_id(base: Mapping[str, Any], target_arm_angle: float | None,
+                          repair_stray_weights: bool = False, cape_bones: bool = False,
+                          skirt_bones: bool = False) -> str:
     key = f"{base['pose_profile_id']}|bone_transform|{target_arm_angle!r}"
+    if repair_stray_weights:
+        key += f"|{STRAY_ALGORITHM_VERSION}"
+    if cape_bones:
+        key += f"|{CAPE_ALGORITHM_VERSION}"
+    if skirt_bones:
+        key += f"|{SKIRT_ALGORITHM_VERSION}"
     return "pose-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -174,11 +193,13 @@ def build_conversion_profile(
     derived_sha256: str,
     derived_skeleton: Mapping[str, Any] | None,
     conversion: Mapping[str, Any],
-    target_arm_angle: float,
+    target_arm_angle: float | None,
     max_edge_stretch: float,
+    tear_limits: Mapping[str, float] | None = None,
     accept_converted: bool,
 ) -> dict[str, Any]:
-    """Pose profile of an asset whose arms were turned to the target pose.
+    """Pose profile of an asset whose arms were turned to the target pose, or, with a
+    `target_arm_angle` of None, that was in it and only got bones for its cloth.
 
     `base` is the profile of the source asset, `conversion` what
     scripts/blender_pose_convert.py reported, `derived_skeleton` the skeleton
@@ -187,7 +208,13 @@ def build_conversion_profile(
     pass counts as passed is the caller's `accept_converted` policy.
     """
     settings = {key: base["parameters"][key] for key in DEFAULT_PARAMETERS}
-    after = (classify_rest_pose(derived_skeleton["bones"], settings) if derived_skeleton
+    # None when they were not asked for.
+    chains = {kind: conversion.get(kind) for kind in ("cape", "skirt")}
+    asked = {kind: found for kind, found in chains.items() if found is not None}
+    added = {bone["name"] for found in asked.values() for bone in found["bones"]}
+    # Chains hanging in mirrored pairs would pass for limbs.
+    after = (classify_rest_pose([bone for bone in derived_skeleton["bones"]
+                                 if bone["name"] not in added], settings) if derived_skeleton
              else {"label": "unknown", "confidence": None, "landmarks": [], "arm_angles": None,
                    "arm_bones": None, "reasons": ["The converted file has no single skeleton."]})
     reasons: list[str] = []
@@ -198,26 +225,32 @@ def build_conversion_profile(
             f"After conversion the skeleton classifies as {after['label']} "
             f"(confidence {after['confidence']})."
         )
+    stray = conversion.get("stray_weights") or {"patches": [], "repaired": False}
+    repaired = bool(stray["repaired"] and stray["patches"])
+    # A repair changes weights on purpose; the script reports any other change.
     lost = sorted(key for key, value in conversion["preservation"].items() if value != "preserved")
     if lost:
         reasons.append("Not preserved by the conversion: " + ", ".join(lost) + ".")
     stretch = conversion["max_edge_stretch"]
-    distorted = stretch > max_edge_stretch
-    if distorted:
+    torn = [mesh for mesh in conversion["meshes"] if mesh["tears"]["torn"]]
+    distorted = bool(torn)
+    reasons += [f"{mesh['name']} is torn: {describe_tears(mesh['tears'])} "
+                f"{describe_summary(mesh['edge_changes'])}" for mesh in torn]
+    if stray["patches"] and not repaired:
+        count = sum(patch["vertex_count"] for patch in stray["patches"])
+        limbs = ", ".join(sorted({patch["limb"] for patch in stray["patches"]}))
         reasons.append(
-            f"An edge changed length by a factor of {stretch:.2f}; the limit is "
-            f"{max_edge_stretch:.2f}."
+            f"{count} vertices far from the limbs are weighted to them ({limbs}), as cloth is "
+            "after automatic rigging; pose.repair_stray_weights removes such weight."
         )
-        reasons += [f"{mesh['name']}: {describe_summary(mesh['edge_changes'])}"
-                    for mesh in conversion["meshes"]
-                    if mesh.get("edge_changes", {}).get("over_limit_count")]
     checks_passed = in_target and not lost and not distorted
     if checks_passed and not accept_converted:
         reasons.append(
             "Converted assets need review before assembly; pose.accept_converted is off."
         )
     passed = checks_passed and accept_converted
-    profile_id = conversion_profile_id(base, target_arm_angle)
+    profile_id = conversion_profile_id(base, target_arm_angle, stray["repaired"],
+                                       "cape" in asked, "skirt" in asked)
     return {
         **base,
         "pose_profile_id": profile_id,
@@ -231,7 +264,8 @@ def build_conversion_profile(
         "bind_pose_baked": True,
         "output_skeleton_profile_id": (derived_skeleton["skeleton_profile_id"]
                                        if derived_skeleton else None),
-        "preservation": dict(conversion["preservation"]),
+        "preservation": {**conversion["preservation"],
+                         **({"weights": "changed"} if repaired or added else {})},
         "validation": {
             "symmetry": "passed" if in_target else "needs_review",
             "distortion": "needs_review" if distorted else "passed",
@@ -242,7 +276,14 @@ def build_conversion_profile(
             "reasons": reasons,
         },
         "review_required": not passed,
-        "warnings": [*conversion.get("warnings", []), *([] if passed else reasons)],
+        "warnings": [*conversion.get("warnings", []),
+                     *([f"Weights of {stray['changed_vertices']} vertices were changed: weight on "
+                        "limbs far away from them was removed."] if repaired else []),
+                     *(f"{len(found['bones'])} {kind} bones were added under {found['parent']}; "
+                       "the skeleton is no longer the source's." if found["bones"]
+                       else f"No {kind} was found; no bones were added."
+                       for kind, found in asked.items()),
+                     *([] if passed else reasons)],
         "parameters": {
             **base["parameters"],
             "target_arm_angle": target_arm_angle,
@@ -251,6 +292,9 @@ def build_conversion_profile(
             "source_arm_angles": base["parameters"]["arm_angles"],
             "arm_angles": after["arm_angles"],
             "max_edge_stretch": stretch,
+            "tear_limits": {**DEFAULT_TEAR_LIMITS, **(tear_limits or {})},
+            "stray_weights": stray,
+            **chains,
             "meshes": conversion["meshes"],
         },
     }

@@ -8,8 +8,11 @@ from modularcharacter.core.validation.deformation import (
     COLLAPSED,
     area_and_volume,
     describe_summary,
+    describe_tears,
+    find_tears,
     percentile,
     ratio,
+    skeleton_size,
     summarize_edge_changes,
 )
 
@@ -65,3 +68,41 @@ def test_area_and_volume_of_a_unit_cube() -> None:
     assert ratio(new_volume, volume) == pytest.approx(2.0)
     assert ratio(new_area, area) == pytest.approx(10 / 6)
     assert ratio(1.0, 0.0) is None
+
+
+def tears(*edges: tuple[float, float, float], edge_count: int = 100000) -> dict:
+    """Edges as (length before, length after, distance from the joint) in a 2 m character."""
+    before, after, distances = zip(*edges, strict=True)
+    return find_tears(before, after, distances, size=2.0, edge_count=edge_count,
+                      stretch_limit=1.5)
+
+
+def test_a_fold_at_the_joint_is_not_a_tear_however_large_the_factor() -> None:
+    found = tears((0.02, 0.0004, 0.1), (0.00001, 0.01, 0.2), (0.03, 0.07, 0.3))
+    assert not found["torn"] and found["largest_change"] == pytest.approx(0.02)
+    assert describe_tears(found) == "No tears."
+
+
+def test_what_counts_as_a_tear() -> None:
+    long = tears((0.05, 0.15, 0.1))  # 5% of the height, at the joint
+    assert long["torn"] and long["long_changes"] == 1 and long["far_edges"] == 0
+    assert "1 edges change length by too much, up to 5.0%" in describe_tears(long)
+    far = tears((0.01, 0.04, 0.8))  # little, but nowhere near the joint
+    assert far["torn"] and (far["long_changes"], far["far_changes"]) == (0, 1)
+    assert "far from the joints" in describe_tears(far)
+
+
+def test_faint_stretch_far_away_counts_by_its_share_of_the_mesh() -> None:
+    edges = [(0.002, 0.004, 0.8)] * 60  # a dense mesh spreads a tear over many edges
+    assert tears(*edges, edge_count=10000)["torn"]
+    assert not tears(*edges, edge_count=20000)["torn"]
+
+
+def test_edges_within_the_factor_do_not_count() -> None:
+    assert not tears((0.5, 0.7, 0.9))["torn"]  # 1.4 times, although 10% of the height
+
+
+def test_skeleton_size_is_its_height() -> None:
+    assert skeleton_size([(0, 0, 0.1), (3, 0, 1.7)]) == pytest.approx(1.6)
+    assert skeleton_size([(0, 0, 1), (3, 0, 1)]) == 3
+    assert skeleton_size([]) == 0.0

@@ -15,7 +15,7 @@ from typing import Any
 
 from modularcharacter.core.rigging.fingerprint import deform_parents
 
-ALGORITHM_VERSION = "rest-pose-v1"
+ALGORITHM_VERSION = "rest-pose-v2"
 
 # Uncalibrated defaults; override through the `pose` section of the configuration.
 DEFAULT_PARAMETERS = {
@@ -30,6 +30,7 @@ DEFAULT_PARAMETERS = {
 _MIRROR_TOLERANCE = 0.02      # of skeleton height
 _MIN_LIMB_LENGTH = 0.15       # of skeleton height, first two segments
 _LEAD_SEGMENT_RATIO = 0.6     # a first segment shorter than this times the second is a clavicle
+_FOREARM_RATIO = 0.7          # a third segment this long, relative to the second, is a forearm
 _LEG_DROP = 0.2               # of skeleton height: a leg ends this far below where it starts
 
 Vector = tuple[float, float, float]
@@ -53,7 +54,7 @@ def _angle_between(a: Vector, b: Vector) -> float:
 
 def _unknown(reason: str, **extra: Any) -> dict[str, Any]:
     return {"label": "unknown", "confidence": 0.0, "landmarks": [], "arm_angles": None,
-            "arm_bones": None, "reasons": [reason], **extra}
+            "arm_bones": None, "leg_bones": None, "convertible": False, "reasons": [reason], **extra}
 
 
 def _limb(start: str, positions: Mapping[str, Vector],
@@ -81,7 +82,12 @@ def _joints(chain: Sequence[str], positions: Mapping[str, Vector]) -> list[str]:
     if len(joints) >= 3:
         first = _length(_sub(positions[joints[1]], positions[joints[0]]))
         second = _length(_sub(positions[joints[2]], positions[joints[1]]))
-        if first < _LEAD_SEGMENT_RATIO * second:
+        # A long clavicle shows by what follows: upper arm and forearm are about as
+        # long as each other, while a hand is much shorter than the forearm before it.
+        third = (_length(_sub(positions[joints[3]], positions[joints[2]]))
+                 if len(joints) > 3 else 0.0)
+        if (first < _LEAD_SEGMENT_RATIO * second
+                or (first < second and third >= _FOREARM_RATIO * second)):
             joints = joints[1:]
     return joints
 
@@ -93,7 +99,8 @@ def classify_rest_pose(
 
     `bones` are skeleton-profile bones: name, parent_name, use_deform and a
     row-major 4x4 rest_matrix. Returns the label, a confidence between 0 and 1,
-    joint landmarks, the measured arm angles and the reasons for the verdict.
+    joint landmarks, the measured arm angles, the reasons for the verdict, and
+    whether turning the upper arms alone would bring it to A-pose.
     """
     settings = {**DEFAULT_PARAMETERS, **(parameters or {})}
     plain = [{"name": bone["name"], "parent": bone.get("parent_name"),
@@ -120,23 +127,32 @@ def classify_rest_pose(
 
     # Limbs start at bones that sit off the centre line under a centred parent
     # and have a mirror image on the other side.
-    left_starts = sorted(
-        name for name in positions
-        if positions[name][0] > tolerance and centered(parents[name])
-    )
-    right_starts = [
-        name for name in positions
-        if positions[name][0] < -tolerance and centered(parents[name])
-    ]
-    limbs = []
-    first_bones: dict[int, tuple[str, str]] = {}  # limb -> the bones at its first joints
+    starts = [name for name in positions if centered(parents[name])]
+    left_starts = sorted(name for name in starts if positions[name][0] > tolerance)
+    right_starts = [name for name in starts if positions[name][0] < -tolerance]
+    pairs = []
     for left in left_starts:
         mirrored = (-positions[left][0], positions[left][1], positions[left][2])
         partners = [name for name in right_starts
                     if _length(_sub(positions[name], mirrored)) <= 2 * tolerance]
-        if not partners:
-            continue
-        right = min(partners, key=lambda name: (_length(_sub(positions[name], mirrored)), name))
+        if partners:
+            pairs.append((left, min(partners, key=lambda name: (
+                _length(_sub(positions[name], mirrored)), name))))
+    # The middle of a rig need not be exactly at X = 0, and clavicles can start close
+    # to it. Two children of one bone that mirror each other about a line near the
+    # centre are a pair as well, however close they are to X = 0.
+    for siblings in children.values():
+        for left in sorted(siblings):
+            for right in sorted(siblings):
+                apart = _sub(positions[left], positions[right])
+                middle = (positions[left][0] + positions[right][0]) / 2
+                if (apart[0] > tolerance and abs(middle) <= tolerance
+                        and math.hypot(apart[1], apart[2]) <= tolerance
+                        and not any(left in pair or right in pair for pair in pairs)):
+                    pairs.append((left, right))
+    limbs = []
+    first_bones: dict[int, tuple[str, str]] = {}  # limb -> the bones at its first joints
+    for left, right in pairs:
         names = [_joints(_limb(start, positions, children), positions) for start in (left, right)]
         if any(len(joints) < 2 for joints in names):
             continue
@@ -215,7 +231,14 @@ def classify_rest_pose(
     if not all(len(points) > 2 for points in arm):
         reasons.append("No wrist joint was found; the elbow bend could not be measured.")
     upper_arms = first_bones[id(arm)]
+    # Between T-pose and A-pose, or one arm in each: the same turn, by another amount.
+    # Bent elbows would stay bent, and arms along the body are left alone.
+    convertible = label == "t_pose" or (
+        label == "other" and min(outward) > 0 and max(bends) <= settings["max_elbow_bend"]
+        and all(-settings["t_pose_max_angle"] <= angle <= settings["a_pose_max_angle"]
+                for angle in angles))
     return {"label": label, "confidence": confidence, "landmarks": landmarks,
-            "arm_angles": measured, "reasons": reasons,
+            "arm_angles": measured, "convertible": convertible, "reasons": reasons,
             # The bones that turn at the shoulders: what a pose conversion rotates.
-            "arm_bones": {"left": upper_arms[0], "right": upper_arms[1]}}
+            "arm_bones": {"left": upper_arms[0], "right": upper_arms[1]},
+            "leg_bones": dict(zip(("left", "right"), first_bones[id(leg)], strict=True))}

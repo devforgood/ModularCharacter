@@ -1,8 +1,131 @@
-# Unreal Import Verification (manual)
+# Unreal Import Verification
 
-**Status: a procedure to run, with no results yet.** Nothing in this project has been opened in Unreal Engine ([KI-21](KNOWN_ISSUES.md), [KI-22](KNOWN_ISSUES.md)). This page says how to check the exported files in Unreal Engine 5.9 by hand and what to write down. It was written without access to Unreal: menu and option names may differ in 5.9, and every "expected" value below is an assumption under test, not a fact.
+**Status: run on 2026-12-21 with Unreal Engine 5.9.0 and Blender 5.3.0.** The assumptions about axes, scale, skeleton and morph targets hold; Unreal changes names, weight precision and the number of influences ([KI-21](KNOWN_ISSUES.md)). The check is automatic. The manual procedure below it is for looking at the sample by eye.
 
-When it has been run, record the results in the table at the end, change the documents the table names, and close or update the known issues.
+## Automatic check
+
+```powershell
+python tools\verify_unreal.py --blender "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --engine "C:\Program Files\Epic Games\UE_5.9" <export dir> [<export dir> ...]
+```
+
+An export dir is the `export/` directory `modularcharacter export` wrote. The tool:
+
+1. builds the small C++ module of the project in `unreal/` (needs Visual Studio's C++ tools; about a minute the first time);
+2. has Blender open the assembled file and write where every vertex is at rest, with each morph target at 1, with each of the four most used bones turned by 30 degrees, and with each bone-driven parameter at 1;
+3. has Unreal import the part files on one shared Skeleton and the combined file on its own, using Interchange's default settings, and skin the parts in the same poses, following the first part by Leader Pose;
+4. compares the two vertex by vertex, both ways.
+
+It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores.
+
+The vertices are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets. Nothing is rendered.
+
+## Results
+
+| Character | Bones | Vertices | Default import | Largest distance in a pose | 16-bit weights |
+|---|---|---|---|---|---|
+| Generated sample | 19 | 16 | **failed**: 19 influences cut to 8 | 5.90 cm | same |
+| g1, g2, g3 | 65 | 125,336 each | **failed** in 3 of 4 poses, all else passed | 0.52 cm | passed, 0.0017 cm |
+| Eleanor, 8 parts | 57 | 169,766 | passed | 0.064 cm | passed, 0.0002 cm |
+
+At rest every vertex is within 0.0001 cm in all five. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
+
+- **Axes and scale:** 1 Blender unit is 100 cm, X stays, Y flips, Z stays up.
+- **Skeleton:** no extra `Armature` bone; every part file is accepted on the Skeleton made by the first. The combined file becomes one skeletal mesh.
+- **Morph targets:** `Wide`, `Tall`, `Bulge` and `Long` have Blender's shape and start at 0, also when the source had them at another value.
+- **Leader Pose:** followers move with the leader's bones. A morph target set on a leader component also acts on a follower that has one of that name.
+- **Bone-driven parameters:** `shoulder_width` and `hip_width`, applied as component-space bone offsets, land within 0.0001 cm of Blender's preview.
+- **Names:** the part of a name before its last `:` is dropped, spaces in bone names become `-`, and other characters an object name cannot hold become `_`. `renamed` in `result.json` lists them.
+- **Bind pose:** Unreal compares each bone's stored bind matrix with its place in the hierarchy and, when one is off by about 0.0001, discards the bind pose of the whole mesh with a warning. Cape bones laid along the cape did that, through a matrix error of 1e-5, and the mesh came in lying on its back. Pointing the bones up cured it. An asset with bones pointing down in a Y-up armature could meet the same; the check reports the warning.
+- g1 to g3 with [cape bones](POSE_CONVERSION.md#cape-bones) (85 bones): passed, 0.0014 cm with 16-bit weights.
+- g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".
+
+Not checked: rendering, materials and textures by eye, animation (check 18 below), packaged builds, and the older FBX importer.
+
+## Cape physics
+
+```powershell
+python tools\try_cape.py --blender <blender.exe> --engine <UE_5.9> <export dir> [<export dir> ...]
+```
+
+For characters converted with [`pose.cape_bones`](POSE_CONVERSION.md#cape-bones) or [`pose.skirt_bones`](POSE_CONVERSION.md#skirt-bones). Unreal imports the export, builds one physics asset for the cape and the skirt and runs a fixed motion of 9.5 seconds with it: stand, run at 4 m/s, stop, bow 45 degrees, rise, turn about, stand. Blender compares every sixth step with the mesh at rest. The tool measures and passes no verdict. Mesh, physics asset and materials are saved in the project under `/Game/Cape/<name>`. The materials are built from the export's manifest (`unreal/Scripts/materials.py`), with roughness, metallic and occlusion, which FBX does not carry, two-sided, and with the green of the normal map turned over, which Unreal has the other way round than Blender. The run needs a graphics card to compile them. Numbers and frames to look at go to `data/output/cape-trial/<name>/`.
+
+The physics asset (`UCapeLibrary::BuildCapePhysics`):
+
+- a flat simulated box for each bone, jointed along its chain;
+- ties between neighbouring chains, at the lower end of each box, that let them drift by a share of their distance; a closed skirt's last chain is tied to its first, an open coat's is not;
+- kinematic capsules for the body, as thick as three quarters of the mesh around the bone, and no thicker than leaves the cloth free at rest;
+- linear damping of 1.5 on the boxes in place of air. Without it a cape hangs straight down at any steady speed.
+
+| Setting | Cape | Skirt |
+|---|---|---|
+| Swing of the root away from the body, towards it | 70, 70 degrees | 35 behind to 70 in front, 10 |
+| Swing of the other bones | 25, 25 | 25, 10 |
+| Drift between chains | 10% | 35% |
+| Mass of a box | 0.5 kg | 3 kg |
+| Drift of the front chains from the thigh | not tied | 6% of the skeleton's height |
+
+As light and as free as the cape, the skirt came through it from inside in the turn, six boxes at once. With these settings none did.
+
+Run on 2026-12-21, cape and skirt together, before the front chains were tied to the thighs, largest over each phase:
+
+| Phase | g1: longest stretch | Edges over 3% | In the body | g3: longest stretch | Edges over 3% |
+|---|---|---|---|---|---|
+| Stand | 1.0% | 0 | 0.0 cm | 2.2% | 0 |
+| Run | 3.4% | 4 | 2.9 cm | 10.7% | 58 |
+| Stop | 2.8% | 0 | 0.0 cm | 9.4% | 26 |
+| Bow | 1.1% | 0 | 0.0 cm | 2.0% | 0 |
+| Turn about | 1.7% | 0 | 0.0 cm | 6.1% | 15 |
+| Stand again | 1.6% | 0 | 0.0 cm | 2.4% | 0 |
+
+Stretch is the change of an edge's length as a share of the skeleton's height, "in the body" how far the middle of a box reaches into a capsule. In pictures the cape flies back in the run, swings forward and is caught by the body at the stop and follows the back in the bow; the legs push the skirt ahead of them; both hang as before at the end. Before cape and sleeve were [cut apart](POSE_CONVERSION.md#cutting-cloth-free), the cloth between them stretched by 9.0% in the run on g1.
+
+- The 58 edges on g3 were cloth between the legs taken for skirt. That is corrected in the numbers for animation clips below, not in this table.
+- `FPhysAssetCreateParams` creates bodies that collide with nothing unless `bDisableCollisionsByDefault` is turned off. With it on, the cape swung through the body.
+
+### With animation clips
+
+```powershell
+python tools\try_cape.py --motion motion.json --blender <blender.exe> --engine <UE_5.9> <export dir>
+```
+
+The motion file lists clips to play one after the other; its form is described in `scripts/blender_clip_motion.py`. Where the clips' rig names its bones differently, `bones` in the motion file says which is which. Blender puts them on the character, whose rest pose and proportions may differ, and Unreal imports the result as an animation sequence and plays it. Travel stays in the hips. Without a skinned mesh in the file Unreal drops the rotation of the armature object, and the character lies on its back; the script adds a triangle to each bone.
+
+Run on 2026-12-21 with Mixamo's Longbow Locomotion Pack, which is not in the repository, 23 seconds, largest over each phase:
+
+| Phase | g1: longest stretch | Legs bare, chains not tied | Legs bare, tied | g3: longest stretch |
+|---|---|---|---|---|
+| Idle | 1.9% | 1% | 1% | 2.1% |
+| Walk | 1.9% | 0% | 0% | 2.0% |
+| Run | 3.4% | 8% | 6% | 4.0% |
+| Stop | 2.6% | 7% | 1% | 3.3% |
+| Turn 90 degrees | 2.6% | 5% | 1% | 2.7% |
+| Crouched walk | 4.1% | 9% | 3% | 3.8% |
+| Idle again | 3.4% | 8% | 0% | 3.2% |
+
+"Legs bare" is the share of the leg's vertices that cloth hides at rest and that can be seen from a quarter of all around.
+
+The scripted motion had not shown this: a knee thrust forward between two chains of the skirt parted them, came out in front, and stayed there. Thicker thighs, boxes without gaps, wider joint limits and up to eight physics steps a frame did not help. Tying the front chains to the thigh by less than the thigh is thick did.
+
+What is left: boxes of the skirt still reach up to 12 cm into the thigh in the crouch, and two or three come through the cape where the crouching thigh lifts the skirt's side. In pictures both are hard to see.
+
+**A coat open in front**, run on 2026-12-22 with the same clips on a character with a 3ds Max biped rig (`Eleanor2`, see [Results on Real Characters](REAL_CHARACTER_RESULTS.md)):
+
+| Phase | Longest stretch | In the body | Legs bare |
+|---|---|---|---|
+| Idle | 0.3% | 0 cm | 1% |
+| Walk | 0.4% | 0 cm | 3% |
+| Run | 1.0% | 0.4 cm | 3% |
+| Stop | 0.7% | 0.2 cm | 1% |
+| Turn 90 degrees | 0.4% | 0 cm | 2% |
+| Crouched walk | 0.8% | 2.5 cm | 3% |
+
+It needs no settings of its own. A knee goes out through the opening, and the front edges follow the thighs. The stretch does not show cloth that was wrongly left with the legs: a version that cut a strip off both front edges had nearly the same. Look at the pictures.
+
+**Not tried:** a running game, the RigidBody animation node, which takes the same physics asset and costs less than simulating in the world, frame rates other than 60, and the cost itself. The capsules follow the bones' thickness, not armour.
+
+# Manual procedure
+
+Useful for looking at the sample in the editor. It was written before the automatic check; checks 1 to 13 and 15 to 17 are covered by the results above.
 
 ## 1. Build the sample
 
@@ -68,18 +191,3 @@ In an empty Unreal Engine 5.9 project:
 |---|---|---|
 | 17 | Move the left shoulder bone by 2.7 cm along the axis that corresponds to Blender's +X, in component space, with a bone-modifying node in an Animation Blueprint or a control rig | the sleeve bounds become X 25.6..35.6 |
 | 18 | Do the same while an animation plays | write down whether the offset survives animation and where it must be applied |
-
-## 4. Results
-
-Not run. Fill in when it has been.
-
-| Date | Unreal version | Who | Checks passed | Checks failed or different | Import settings changed |
-|---|---|---|---|---|---|
-| | | | | | |
-
-What to change afterwards:
-
-- Axis or scale differ from the assumption: [Export](EXPORT.md) (FBX settings), and the offset convention of `bone_translation` in [Customization Parameters](PARAMETERS.md).
-- An extra root bone appears: [Export](EXPORT.md) (armature name), [Skeleton Fingerprint](SKELETON_FINGERPRINT.md) if bones differ from the profile.
-- Morph targets are missing or renamed: [Export](EXPORT.md) and the `morph_target` names in the export manifest.
-- Leader Pose does not carry morph targets: [Numeric Customization](CUSTOMIZATION.md) (Blender and Unreal) and [Unreal Mutable](UNREAL_MUTABLE.md).

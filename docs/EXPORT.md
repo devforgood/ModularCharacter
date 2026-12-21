@@ -8,7 +8,7 @@ python -m modularcharacter export data\output\assemblies\assembly-<id>\assembly-
 
 Exit codes: `0` exported, `1` the export failed, `2` bad input (no such plan, plan not validated, assembled file missing or changed, invalid name, Blender not found).
 
-**Import into Unreal Engine has not been tested.** The files are written with the settings below and read back in Blender; nothing here has been opened in Unreal. The Unreal notes at the end are the intended workflow, not a verified one.
+**The files import into Unreal Engine 5.9 at the right size and orientation, with some changes to names and weights** ([Unreal Import Verification](UNREAL_VERIFICATION.md#results)).
 
 ## Output
 
@@ -79,24 +79,24 @@ If an asset whose parts are in the character has a deformation profile ([Customi
 
 - Profiles are looked for in the workspaces under `output_root` and in any given with `--workspace`. Run `parameters` before `export`.
 - Bindings of parts that are not in the character are left out. Assets without a profile are listed in `assets_without_profile`; their parts follow no parameter.
-- Every mesh in every FBX, read back, must have the triangles and the open and non-manifold edges (after welding by position) of the mesh in the assembled file, or the export fails and keeps nothing.
+- Every mesh in every FBX, read back, must be the mesh in the assembled file: the same vertex by vertex and triangle by triangle, or, where the order changed, with the same triangles and open and non-manifold edges after welding by position. Otherwise the export fails and keeps nothing.
 - Every bound morph target must be found by name in its part FBX and in the combined FBX when they are read back, or the export fails and keeps nothing. Shapes are not compared here; a [test](DEVELOPMENT.md) does that on generated assets.
 - A profile made for other part files than the assembled ones, or profiles using different catalogs, are refused before anything is written (exit `2`).
 - When two assets on the same skeleton define the same bone-driven parameter, the bones are listed once; if their offsets differ the export is refused.
 - A profile that needs review does not stop the export. `customization.status` is `needs_review` and the manifest carries a warning.
 - `customization` is `null` when no asset has a profile.
 
-This is data for the engine side. Nothing applies the parameters, and whether Unreal imports the morph targets under these names is untested.
+This is data for the engine side. Nothing applies the parameters, and Unreal imports morph targets and bones under slightly different names when they contain characters such as `:`, `.` or spaces ([KI-21](KNOWN_ISSUES.md)).
 
 ## Manifest
 
 `export.json` (schema 1.2; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
 
-## Unreal Engine (untested)
+## Unreal Engine
 
-A procedure for checking all of this by hand, with a generated sample and the numbers to compare, is in [Unreal Import Verification](UNREAL_VERIFICATION.md). It has not been run.
+`tools/verify_unreal.py` imports an export into Unreal and compares it with the assembled file ([Unreal Import Verification](UNREAL_VERIFICATION.md)).
 
-Intended use with a shared skeleton and Leader Pose:
+Use with a shared skeleton and Leader Pose:
 
 1. Import one part FBX, normally the body, as a Skeletal Mesh and let it create the Skeleton asset.
 2. Import the other part FBX files choosing that Skeleton.
@@ -104,18 +104,13 @@ Intended use with a shared skeleton and Leader Pose:
 
 `SK_<Name>.fbx` is there for cases where one combined skeletal mesh is wanted instead.
 
-What is not known until this is tried in Unreal 5.9:
-
-- whether size and orientation come out right with Blender's default FBX axis and scale settings, and whether the root needs correcting;
-- whether the `Armature` name keeps an extra root bone from appearing, which is the reason for the name;
-- whether each part FBX is accepted against the Skeleton created from another;
-- how materials with equal names in different part files are merged.
+Tried in Unreal 5.9: size and orientation need no correction, no extra root bone appears, and part files are accepted on the Skeleton created from another. Turn on "Use High Precision Skin Weights" for a character with many small weights. How materials with equal names in different part files are merged has not been looked at.
 
 ## Limits
 
-- Not tested in Unreal Engine.
+- Rendering and animation in Unreal Engine are not tested.
 - No animation, no LODs, no collision or physics assets, no material conversion.
 - Parameters reach only the parts whose own shape keys were mapped. Clothing does not follow a body parameter unless it has a mapped key of its own.
 - Materials are not converted. Only the texture links FBX carries are in the files; the rest are listed in the manifest to be connected by hand. Texture files keep their format and size.
 - A character whose parts have vertices weighted to more than four bones may have influences reduced by the engine on import, depending on its settings.
-- Tested on generated fixtures and Blender 4.5.18 only.
+- Tested on generated fixtures with Blender 4.5.18 and 5.3.0.

@@ -76,7 +76,7 @@ Blender generates, transfers and checks morph targets and writes them into the e
 
 Unreal Mutable is a candidate backend for combining parts and exposing parameters in Unreal ([proposal](UNREAL_MUTABLE.md)). It consumes what the factory approved; it is not expected to find landmarks or create missing morph targets. It is adopted only if a UE 5.9 prototype passes that document's acceptance criteria, and the path without it stays.
 
-Unknown until tried in Unreal 5.9, which has not been used with this project at all ([KI-21](KNOWN_ISSUES.md)):
+Unknown until tried in Unreal 5.9, except for what [Unreal Import Verification](UNREAL_VERIFICATION.md#results) answers:
 
 - whether morph targets on parts that follow a leader pose are driven together or must be set on each component;
 - how runtime bone scaling interacts with animation retargeting and physics;

@@ -1,0 +1,8 @@
+# Built, cached and imported by tools/verify_unreal.py; only the sources are kept.
+/Binaries/
+/Content/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/.vs/
+*.sln

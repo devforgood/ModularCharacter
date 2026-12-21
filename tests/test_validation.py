@@ -8,6 +8,11 @@ from modularcharacter.core.validation.assembly import CHECKS, evaluate_assembly
 PRINTS = ("sha256:" + "a" * 64, "sha256:" + "b" * 64)
 
 
+SOUND = {"torn": False, "largest_change": 0.01, "long_changes": 0, "far_changes": 0,
+         "far_edges": 0, "far_fraction": 0.0}
+TORN = {**SOUND, "torn": True, "largest_change": 0.14, "long_changes": 3}
+
+
 def mesh(name: str, **overrides) -> dict:
     return {"name": name, "vertex_count": 8, "polygon_count": 6, "bound_to_skeleton": True,
             "unweighted_vertex_count": 0, "max_weight_sum_error": 0.0, "boundary_edge_count": 0,
@@ -22,7 +27,7 @@ def measured(**overrides) -> dict:
         "skeleton_fingerprint": PRINTS[0], "bind_pose_fingerprint": PRINTS[1],
         "pose": {"finite": True, "follow_error": {"part-a": 0.0, "part-b": 0.0},
                  "bones_tested": 3, "max_edge_stretch": 1.2, "worst_bone": "b1",
-                 "worst_mesh": "part-a"},
+                 "worst_mesh": "part-a", "tears": SOUND, "torn_poses": []},
         "intersections": [{"a": "part-a", "b": "part-b", "face_pairs": 0}],
     }
     base.update(copy.deepcopy(overrides))
@@ -81,9 +86,13 @@ def test_pose_deformation() -> None:
     lagging = judge(measured(pose={**pose, "follow_error": {"part-a": 0.3, "part-b": 0.0}}))
     assert lagging["results"]["pose_deformation"] == "failed"
     assert "part-a lags the skeleton" in lagging["findings"]["pose_deformation"][0]
-    torn = judge(measured(pose={**pose, "max_edge_stretch": 9.0}))
+    folded = judge(measured(pose={**pose, "max_edge_stretch": 900.0}))  # a very short edge
+    assert folded["results"]["pose_deformation"] == "passed"
+    torn = judge(measured(pose={**pose, "tears": TORN, "torn_poses": [
+        {"bone": "b1", "mesh": "part-a", **TORN}, {"bone": "b2", "mesh": "part-a", **TORN}]}))
     assert torn["results"]["pose_deformation"] == "needs_review"
     assert "Turning b1 by 30 degrees" in torn["findings"]["pose_deformation"][0]
+    assert "So do 1 other bones." in torn["findings"]["pose_deformation"][0]
     broken = judge(measured(pose={**pose, "finite": False}))
     assert broken["results"]["pose_deformation"] == "failed"
     skipped = judge(measured(pose=None))
@@ -137,7 +146,8 @@ def test_open_edges_need_review_whatever_their_origin() -> None:
 
 def test_a_torn_edge_needs_review_however_few_edges_it_is() -> None:
     pose = measured()["pose"]
-    pose.update(max_edge_stretch=17.9, edge_changes={
+    pose.update(max_edge_stretch=17.9, tears=TORN,
+                torn_poses=[{"bone": "b1", "mesh": "part-a", **TORN}], edge_changes={
         "edge_count": 22604, "limit": 4.0, "max": 17.9, "over_limit_count": 3,
         "over_limit_fraction": 0.000133,
         "percentiles": {"p50": 1.0, "p90": 1.01, "p99": 1.2, "p999": 1.9},
@@ -145,5 +155,5 @@ def test_a_torn_edge_needs_review_however_few_edges_it_is() -> None:
     verdict = judge(measured(pose=pose))
     assert verdict["results"]["pose_deformation"] == "needs_review"
     [finding] = verdict["findings"]["pose_deformation"]
-    assert "17.90" in finding and "3 of 22604 edges (0.01%)" in finding
+    assert "up to 14.0% of the skeleton's height" in finding and "3 of 22604 edges (0.01%)" in finding
     assert "Shoulder (3)" in finding

@@ -55,6 +55,7 @@ from modularcharacter.core.inspection.record import (
     character_record_from_report,
 )
 from modularcharacter.core.pose.profile import (
+    TARGET_POSE,
     build_conversion_profile,
     build_pose_profile,
     conversion_profile_id,
@@ -68,6 +69,7 @@ from modularcharacter.core.rigging.fingerprint import (
     skeleton_problems,
 )
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
+from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.core.validation.assembly import evaluate_assembly
 
 MANIFEST_SCHEMA_VERSION = "1.2"
@@ -309,20 +311,26 @@ class Job:
         self.save_manifest(manifest)
 
     def normalize_pose(self, report: dict[str, Any] | None = None) -> tuple[Job, dict[str, Any]]:
-        """Classify the pose and, for a rigged T-pose asset, convert a copy to A-pose.
+        """Classify the pose and, where turning the arms is enough, convert a copy to A-pose.
 
         Returns the job the later stages continue with, which is this one or the
-        job of the converted asset, and the pose profile.
+        job of the converted asset, and the pose profile. An asset in A-pose already
+        keeps its pose; a copy is made only when cloth in it gets bones of its own.
         """
         profile = self.classify_pose(report)
         arm_bones = profile["parameters"].get("arm_bones")
-        if (self.pose_profile is not None or not self.config.pose.convert
-                or profile["source_pose"] != "t_pose" or not arm_bones):
+        settings = self.config.pose
+        as_it_is = profile["source_pose"] == TARGET_POSE and profile["status"] == "passed"
+        wanted = (settings.cape_bones or settings.skirt_bones if as_it_is
+                  else profile["parameters"].get("convertible"))
+        if self.pose_profile is not None or not settings.convert or not wanted:
             return self, profile
 
-        settings = self.config.pose
+        target = None if as_it_is else settings.target_arm_angle
         angles = profile["parameters"]["arm_angles"]
-        new_id = derived_asset_id(conversion_profile_id(profile, settings.target_arm_angle))
+        new_id = derived_asset_id(conversion_profile_id(
+            profile, target, settings.repair_stray_weights,
+            settings.cape_bones, settings.skirt_bones))
         relative = f"{DERIVED_DIR}/{new_id}.blend"
         derived_file = self.workspace / relative
         job_path = self.workspace / ".pose-job.json"
@@ -330,7 +338,12 @@ class Job:
         write_json(job_path, {
             "armature": profile["parameters"]["source_armature_name"],
             "edge_stretch_limit": settings.max_edge_stretch,
-            "rotations": [
+            "tear_limits": self.config.deformation.model_dump(),
+            "limbs": limbs_of(profile["parameters"], profile["joint_landmarks"]),
+            "repair_stray_weights": settings.repair_stray_weights,
+            "cape_bones": settings.cape_bones,
+            "skirt_bones": settings.skirt_bones,
+            "rotations": [] if as_it_is else [
                 # About +Y a positive angle turns +X down, so the right arm turns the other way.
                 {"bone": arm_bones["left"],
                  "degrees": settings.target_arm_angle - angles["left"]},
@@ -347,11 +360,20 @@ class Job:
                 "--result", str(result_path), "--review-file", str(review_file),
             ])
             conversion = read_json(result_path)
+            if as_it_is and not any((conversion.get(kind) or {}).get("bones")
+                                    for kind in ("cape", "skirt")):
+                derived_file.unlink(missing_ok=True)
+                profile["warnings"].append(
+                    "No cloth was found that needs bones of its own; the asset was left as it is.")
+                self.record_pose(profile, [])
+                return self, profile
             derived = Job(
                 derived_file, self.config, asset_id=new_id,
                 derived_from={"asset_id": self.asset_id, "sha256": self.sha256,
                               "pose_profile_id": conversion_profile_id(
-                                  profile, settings.target_arm_angle)},
+                                  profile, target,
+                                  settings.repair_stray_weights, settings.cape_bones,
+                                  settings.skirt_bones)},
             )
             skeletons = list({p["skeleton_profile_id"]: p for p in profiles_from_report(
                 derived.inspect(), new_id).values()}.values())
@@ -372,8 +394,9 @@ class Job:
             derived_sha256=derived.sha256,
             derived_skeleton=skeletons[0] if len(skeletons) == 1 else None,
             conversion=conversion,
-            target_arm_angle=settings.target_arm_angle,
+            target_arm_angle=target,
             max_edge_stretch=settings.max_edge_stretch,
+            tear_limits=self.config.deformation.model_dump(),
             accept_converted=settings.accept_converted,
         )
         reviewed = bool(conversion.get("review_file")) and review_file.is_file()
@@ -862,7 +885,8 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         raise UsageError(f"Assembled file changed since it was assembled: {output}")
     blender = find_blender(config.blender.executable)
 
-    limits = config.validation.model_dump()
+    tear_limits = config.deformation.model_dump()
+    limits = {**config.validation.model_dump(), **tear_limits}
     result_path = plan_path.parent / ".validation-result.json"
     review_dir = plan_path.parent / REVIEW_DIR
     shutil.rmtree(review_dir, ignore_errors=True)  # an earlier run's files are not this one's
@@ -870,6 +894,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     script_args = ["--result", str(result_path), "--bend-degrees", repr(limits["bend_degrees"]),
                    "--review-file", str(review_file),
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
+                   "--tear-limits", json.dumps(tear_limits),
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
     is_blend = output.suffix.lower() == ".blend"
     try:
@@ -911,7 +936,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         "review_files": [
             {"file": f"{REVIEW_DIR}/{review_file.name}", "sha256": sha256_file(review_file),
              "check": "pose_deformation",
-             "description": "The mesh with the worst edge, in the pose that produced it, "
+             "description": "The mesh that tears most, in the pose that tears it, "
                             "coloured by edge change (attribute edge_change)."}
         ] if review_file.is_file() else [],
         "limits": verdict["limits"],
@@ -1445,8 +1470,10 @@ def main(argv: list[str] | None = None) -> int:
             job, records = job.extract()
             warned = sum(1 for record in records if record["warnings"])
             if job is not source_job:
-                print(f"Asset {source_job.asset_id} was converted to A-pose; parts were "
-                      f"extracted from the derived asset.")
+                done = ("given bones for its cloth" if job.pose_profile["source_pose"]
+                        == TARGET_POSE else "converted to A-pose")
+                print(f"Asset {source_job.asset_id} was {done}; parts were extracted from "
+                      f"the derived asset.")
             print(f"Asset {job.asset_id}: {len(records)} parts, {warned} with warnings.")
             print(f"Pose: {job.pose['label']}, profile {job.pose['status']}.")
         conversion_review = source_job.workspace / REVIEW_DIR / "pose_conversion.blend"

@@ -16,6 +16,7 @@ from modularcharacter.core.pose.profile import (
     rig_class_from_report,
 )
 from modularcharacter.core.rigging.fingerprint import build_skeleton_profile
+from modularcharacter.core.validation.deformation import summarize_edge_changes
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
@@ -87,6 +88,65 @@ def test_rig_details_do_not_change_the_verdict(options: dict) -> None:
     result = classify_rest_pose(humanoid(45.0, **options))
     assert result["label"] == "a_pose" and result["confidence"] == 1.0
     assert result["arm_angles"]["left"] == pytest.approx(45.0, abs=1e-3)
+
+
+def joints_only(*chains: list[tuple[float, float, float]], center: float = 0.0) -> list[dict]:
+    """Hips, spine and neck with limbs given by their joints. The first two chains
+    hang on the neck, the others on the hips."""
+    points = [("hips", None, (0, 0, 1.0)), ("spine", "hips", (0, 0, 1.2)),
+              ("neck", "spine", (center, 0, 1.49)), ("head", "neck", (center, 0, 1.6))]
+    for index, chain in enumerate(chains):
+        parent = "neck" if index < 2 else "hips"
+        for step, head in enumerate(chain):
+            points.append((f"c{index}_{step}", parent, head))
+            parent = f"c{index}_{step}"
+    return [{"name": name, "parent_name": parent, "use_deform": True, "rest_matrix": [
+        [1.0, 0.0, 0.0, head[0]], [0.0, 1.0, 0.0, head[1]], [0.0, 0.0, 1.0, head[2]],
+        [0.0, 0.0, 0.0, 1.0]]} for name, parent, head in points]
+
+
+LEGS = [[(side * 0.09, 0, 1.0), (side * 0.09, 0, 0.55), (side * 0.09, 0, 0.1),
+         (side * 0.09, -0.12, 0.03)] for side in (1, -1)]
+
+
+def test_a_long_clavicle_is_not_taken_for_the_upper_arm() -> None:
+    """Proportions of a real rig: the clavicle is 0.74 of the upper arm and slopes up,
+    which read as an upper arm above horizontal and an elbow bent by 38 degrees."""
+    arms = [[(side * 0.04, 0, 1.39), (side * 0.216, 0, 1.466), (side * 0.467, 0, 1.396),
+             (side * 0.742, 0, 1.368), (side * 0.85, 0, 1.36)] for side in (1, -1)]
+    result = classify_rest_pose(joints_only(*arms, *LEGS))
+    assert result["arm_bones"] == {"left": "c0_1", "right": "c1_1"}
+    assert result["arm_angles"]["mean"] == pytest.approx(15.58, abs=0.01)
+    assert max(result["arm_angles"]["elbow_bend"]) < 11
+    assert result["label"] == "other" and result["convertible"]
+
+
+def test_arms_off_the_centre_line_are_still_a_pair() -> None:
+    """Also from a real rig: the neck is 1.2 cm to the side, so one clavicle starts
+    closer to X = 0 than the tolerance and the other does not."""
+    arms = [[(0.012 + side * 0.029, 0, 1.464), (0.012 + side * 0.143, 0, 1.447),
+             (0.012 + side * 0.28, 0, 1.279), (0.012 + side * 0.386, 0, 1.146)]
+            for side in (1, -1)]
+    result = classify_rest_pose(joints_only(*arms, *LEGS, center=0.012))
+    assert result["label"] == "a_pose" and result["confidence"] == 1.0
+    assert result["arm_bones"] == {"left": "c0_1", "right": "c1_1"}
+    assert result["arm_angles"]["mean"] == pytest.approx(50.8, abs=0.1)
+
+
+def test_one_sided_limbs_are_not_a_pair() -> None:
+    both_left = [[(0.05 + shift, 0, 1.46), (0.2 + shift, 0, 1.45), (0.4 + shift, 0, 1.3),
+                  (0.6 + shift, 0, 1.1)] for shift in (0.0, 0.05)]
+    assert classify_rest_pose(joints_only(*both_left, *LEGS))["label"] == "unknown"
+
+
+@pytest.mark.parametrize(("options", "convertible"), [
+    ({"left": 0.0}, True), ({"left": 20.0}, True), ({"left": 45.0, "right": 0.0}, True),
+    ({"left": 45.0}, False),  # nothing to do
+    ({"left": 85.0}, False), ({"left": -60.0}, False),
+    ({"left": 20.0, "elbow_bend": 50.0}, False),
+])
+def test_what_turning_the_arms_can_bring_to_a_pose(options: dict, convertible: bool) -> None:
+    assert classify_rest_pose(humanoid(**options))["convertible"] is convertible
 
 
 def test_landmarks_name_sides_and_joints() -> None:
@@ -182,11 +242,15 @@ def test_a_pose_asset_passes_without_being_changed() -> None:
                                  "label": "a_pose", "status": "passed"}
 
 
-@pytest.mark.parametrize(("angle", "label"), [(0.0, "t_pose"), (85.0, "other")])
-def test_other_poses_need_review_because_nothing_converts_them(angle: float, label: str) -> None:
+@pytest.mark.parametrize(("angle", "label", "reason"), [
+    (0.0, "t_pose", "The asset was not converted to the target pose."),
+    (20.0, "other", "The asset was not converted to the target pose."),
+    (85.0, "other", "Conversion to the target pose is not implemented for this pose."),
+])
+def test_other_poses_need_review(angle: float, label: str, reason: str) -> None:
     result = profile(skeletons=[skeleton(angle)])
     assert result["status"] == "needs_review" and result["source_pose"] == label
-    assert "Conversion to the target pose is not implemented." in result["validation"]["reasons"]
+    assert reason in result["validation"]["reasons"]
     assert part_pose(result)["status"] == "needs_review"
 
 
@@ -294,7 +358,14 @@ def test_conversion_that_misses_the_target_is_not_labelled_a_pose() -> None:
 
 
 def test_distortion_and_lost_attributes_need_review_even_when_accepted() -> None:
-    stretched = converted(max_edge_stretch=2.4)
+    folded = converted(max_edge_stretch=30.0)  # a short edge in the armpit
+    assert folded["status"] == "passed" and folded["validation"]["distortion"] == "passed"
+    tears = {"torn": True, "largest_change": 0.14, "long_changes": 3, "far_changes": 0,
+             "far_edges": 0, "far_fraction": 0.0}
+    stretched = converted(max_edge_stretch=2.4, meshes=[{
+        "name": "Cape", "tears": tears,
+        "edge_changes": summarize_edge_changes([1.0], [2.4], limit=1.5)}])
+    assert "Cape is torn: 3 edges" in stretched["validation"]["reasons"][0]
     assert stretched["status"] == "needs_review"
     assert stretched["validation"]["distortion"] == "needs_review"
     lossy = conversion()["preservation"] | {"weights": "changed", "uvs": "changed"}

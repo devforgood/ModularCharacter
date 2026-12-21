@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 from modularcharacter import cli
 from modularcharacter.adapters.blender.runner import BlenderRunError
 from modularcharacter.cli import main
+from conftest import REPO_ROOT, run_blender
 
 pytestmark = pytest.mark.blender
 
@@ -216,7 +217,8 @@ def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
     assert run.profile["parameters"]["review_file"] is None
     assert not (run.source / "review").exists()
 
-    tight = Run(tmp_path, blender, assets, "pose: {max_edge_stretch: 1.0001}\n")
+    tight = Run(tmp_path, blender, assets, "pose: {max_edge_stretch: 1.0001}\n"
+                "deformation: {max_length_change: 0.00001}\n")
     assert tight.profile["status"] == "needs_review"
     assert tight.profile["parameters"]["review_file"] == "review/pose_conversion.blend"
     review = tight.source / "review" / "pose_conversion.blend"
@@ -227,5 +229,198 @@ def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
     assert str(review) in capsys.readouterr().out
     # The body bent and is in the file; the sleeve turned rigidly and is not.
     over = {mesh["name"] for mesh in tight.profile["parameters"]["meshes"]
-            if mesh["max_edge_stretch"] > 1.0001}
+            if mesh["tears"]["torn"]}
     assert over == {"Body"}
+
+
+def test_uneven_arms_are_each_turned_by_their_own_amount(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(RULES, encoding="utf-8")
+    source = assets / "humanoid_uneven.fbx"  # left arm 45 degrees down, right arm level
+    assert main(["pose", str(source), "--output-root", str(tmp_path),
+                 "--blender", blender, "--config", str(config)]) == 0
+    profile = read(tmp_path / asset_id(source) / "pose-profile.json")
+    assert errors("pose-profile.schema.json", profile) == []
+    assert (profile["source_pose"], profile["result_pose"]) == ("other", "a_pose")
+    assert profile["parameters"]["source_arm_angles"]["right"] == pytest.approx(0.0, abs=0.01)
+    assert profile["parameters"]["arm_angles"]["left"] == pytest.approx(45.0, abs=0.01)
+    assert profile["parameters"]["arm_angles"]["right"] == pytest.approx(45.0, abs=0.01)
+    assert profile["status"] == "needs_review"  # as for every conversion
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_a_cape_that_follows_the_arm(
+    blender: str, assets: Path, tmp_path: Path, repair: bool
+) -> None:
+    """A corner of the cape has forearm weight, as automatic rigging gives it."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction:\n  category_rules:\n"
+                      "    - {match: '*', category: clothing, applies_to: object}\n"
+                      "pose: {accept_converted: true, repair_stray_weights: "
+                      f"{str(repair).lower()}}}\n", encoding="utf-8")
+    source = assets / "humanoid_t_cape.fbx"
+    assert main(["extract", str(source), "--output-root", str(tmp_path),
+                 "--blender", blender, "--config", str(config)]) == 0
+    profile = read(tmp_path / asset_id(source) / "pose-profile.json")
+    assert errors("pose-profile.schema.json", profile) == []
+    stray = profile["parameters"]["stray_weights"]
+    patch, = stray["patches"]
+    assert (patch["mesh"], patch["limb"]) == ("Cape", "left_arm")
+    assert patch["min"][0] > 0.2 and patch["max"][2] < 0.7
+    stretch = {mesh["name"]: mesh["max_edge_stretch"]
+               for mesh in profile["parameters"]["meshes"]}
+    if repair:
+        assert stray["changed_vertices"] == patch["vertex_count"]
+        assert stretch["Cape"] == pytest.approx(1.0, abs=1e-3)
+        assert profile["status"] == "passed"
+        assert profile["preservation"]["weights"] == "changed"
+        assert any("weight on limbs far away" in warning for warning in profile["warnings"])
+    else:
+        assert stray["changed_vertices"] == 0 and stretch["Cape"] > 1.5
+        assert profile["status"] == "needs_review"
+        assert profile["preservation"]["weights"] == "preserved"
+        assert any("pose.repair_stray_weights" in reason
+                   for reason in profile["validation"]["reasons"])
+
+
+def test_a_cape_gets_bones_of_its_own(blender: str, assets: Path, tmp_path: Path) -> None:
+    """Without them the sheet tears between chest and hips when the back bends."""
+    source = assets / "humanoid_t_cape_wide.fbx"
+    results = {}
+    for bones in (False, True):
+        root = tmp_path / str(bones)
+        root.mkdir()
+        config = root / "pipeline.yaml"
+        config.write_text("extraction:\n  category_rules:\n"
+                          "    - {match: body, category: body, applies_to: object}\n"
+                          "    - {match: cape, category: clothing, applies_to: object}\n"
+                          f"pose: {{accept_converted: true, cape_bones: {str(bones).lower()}}}\n",
+                          encoding="utf-8")
+        rooted = ["--output-root", str(root), "--blender", blender, "--config", str(config)]
+        assert main(["extract", str(source), *rooted]) == 0
+        profile = read(root / asset_id(source) / "pose-profile.json")
+        assert errors("pose-profile.schema.json", profile) == []
+        assert profile["status"] == "passed", profile["validation"]["reasons"]
+        workspace = root / profile["derived_asset_id"]
+        plan = root / "plan" / "assembly-plan.json"
+        assert main(["plan", str(workspace), "--target", str(workspace),
+                     "--output", str(plan)]) == 0
+        assert main(["assemble", str(plan), *rooted]) == 0
+        main(["validate", str(plan), *rooted[2:]])
+        results[bones] = profile, read(plan)["validation"]["measurements"]["pose"]
+
+    plain, chained = results[False][0], results[True][0]
+    assert plain["parameters"]["cape"] is None
+    cape = chained["parameters"]["cape"]
+    assert cape["mesh"] == "Cape" and len(cape["bones"]) == 20
+    assert chained["preservation"]["weights"] == "changed"
+    # Every bone swings about the character's sideways axis, also under a scaled armature.
+    skeleton = next(profile for profile in (
+        read(path) for path in (tmp_path / "True" / chained["derived_asset_id"]
+                                / "skeletons").glob("*.json")))
+    for bone in skeleton["bones"]:
+        if bone["name"].startswith("cape_"):
+            sideways = [row[0] for row in bone["rest_matrix"][:3]]
+            length = math.hypot(*sideways)
+            assert abs(sideways[0] / length) == pytest.approx(1.0, abs=1e-4), bone["name"]
+    assert any("20 cape bones" in warning for warning in chained["warnings"])
+    assert plain["derived_asset_id"] != chained["derived_asset_id"]
+    assert plain["parameters"]["arm_bones"] == chained["parameters"]["arm_bones"]
+    # The trial in Unreal finds the parts of the body it moves.
+    export = tmp_path / "True" / "plan"
+    main(["export", str(export / "assembly-plan.json"), "--blender", blender,
+          "--name", "Caped", "--allow-unvalidated"])
+    done = run_blender(blender, "--factory-startup", "--python-exit-code", "1", "--python",
+                       str(REPO_ROOT / "scripts" / "blender_cape_trial.py"), "--", "prepare",
+                       "--export", str(export / "export"), "--work", str(tmp_path))
+    assert done.returncode == 0, done.stdout + done.stderr
+    job = read(tmp_path / "job.json")
+    roles, (cloth,) = job["roles"], job["cloths"]
+    assert cloth["name"] == "cape" and not cloth["closed"]
+    assert cloth["chain_roots"] == [f"cape_{chain:02d}_01" for chain in range(1, 6)]
+    heads = {bone["name"]: [row[3] for row in bone["rest_matrix"][:3]]
+             for bone in skeleton["bones"]}
+    assert heads[roles["left_calf"][0]] == pytest.approx([0.1, 0.0, 0.55], abs=1e-3)
+    assert heads[roles["right_thigh"][0]] == pytest.approx([-0.1, 0.0, 1.0], abs=1e-3)
+    assert len(roles["spine"]) == 2  # up to the bone the cape hangs on
+
+    assert any(entry["mesh"].startswith("part-") for entry in results[False][1]["torn_poses"])
+    assert results[True][1]["torn_poses"] == []
+
+
+def test_a_skirt_is_cut_free_and_gets_bones_of_its_own(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    """The fixture's skirt is skinned to both legs and one surface with the boots."""
+    source = assets / "humanoid_t_skirt.fbx"
+    results = {}
+    for bones in (False, True):
+        root = tmp_path / str(bones)
+        root.mkdir()
+        config = root / "pipeline.yaml"
+        config.write_text("extraction:\n  category_rules:\n"
+                          "    - {match: body, category: body, applies_to: object}\n"
+                          "    - {match: skirt, category: clothing, applies_to: object}\n"
+                          f"pose: {{accept_converted: true, skirt_bones: {str(bones).lower()}}}\n",
+                          encoding="utf-8")
+        rooted = ["--output-root", str(root), "--blender", blender, "--config", str(config)]
+        assert main(["extract", str(source), *rooted]) == 0
+        profile = read(root / asset_id(source) / "pose-profile.json")
+        assert errors("pose-profile.schema.json", profile) == []
+        assert profile["status"] == "passed", profile["warnings"]
+        workspace = root / profile["derived_asset_id"]
+        plan = root / "plan" / "assembly-plan.json"
+        assert main(["plan", str(workspace), "--target", str(workspace),
+                     "--output", str(plan)]) == 0
+        assert main(["assemble", str(plan), *rooted]) == 0
+        main(["validate", str(plan), *rooted[2:]])
+        report = read(workspace / "inspection.json")
+        mesh = next(obj for obj in report["objects"] if obj["name"] == "Skirt")
+        results[bones] = profile, mesh, read(plan)["validation"]["measurements"]["pose"]
+
+    skirt = results[True][0]["parameters"]["skirt"]
+    assert skirt["mesh"] == "Skirt" and len(skirt["bones"]) == 24 and skirt["cut_edges"] > 0
+    assert any("24 skirt bones" in warning for warning in results[True][0]["warnings"])
+    plain, cut = results[False][1], results[True][1]
+    assert cut["mesh"]["polygon_count"] == plain["mesh"]["polygon_count"]
+    assert cut["mesh"]["vertex_count"] > plain["mesh"]["vertex_count"]
+    assert cut["mesh"]["uv_layers"] == plain["mesh"]["uv_layers"]
+    for corner in ("min", "max"):  # nothing moved
+        assert cut["bounds_world"][corner] == pytest.approx(
+            plain["bounds_world"][corner], abs=1e-4)
+    assert results[False][2]["torn_poses"] and results[True][2]["torn_poses"] == []
+
+
+def test_a_coat_in_a_pose_gets_bones_and_keeps_the_pose(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction:\n  category_rules:\n"
+                      "    - {match: '*', category: body, applies_to: object}\n"
+                      "pose: {accept_converted: true, skirt_bones: true}\n", encoding="utf-8")
+    rooted = ["--output-root", str(tmp_path), "--blender", blender, "--config", str(config)]
+    source = assets / "humanoid_a_coat.fbx"
+    assert main(["extract", str(source), *rooted]) == 0
+    profile = read(tmp_path / asset_id(source) / "pose-profile.json")
+    assert errors("pose-profile.schema.json", profile) == []
+    assert (profile["source_pose"], profile["result_pose"]) == ("a_pose", "a_pose")
+    assert profile["status"] == "passed", profile["warnings"]
+    parameters = profile["parameters"]
+    assert parameters["target_arm_angle"] is None and parameters["max_edge_stretch"] == \
+        pytest.approx(1.0, abs=1e-3)
+    assert parameters["arm_angles"] == pytest.approx(parameters["source_arm_angles"], abs=0.01)
+    heads = {bone["name"]: bone["head"] for bone in parameters["skirt"]["bones"]}
+    assert len(heads) == 24
+    # The first chain at the left edge of the opening, the last at the right one.
+    assert heads["skirt_01_01"][0] > 0.2 and heads["skirt_08_01"][0] < -0.2
+    assert heads["skirt_01_01"][1] < -0.1 and heads["skirt_08_01"][1] < -0.1
+
+    # Without such cloth there is nothing to make a copy for.
+    plain = assets / "humanoid_a.fbx"
+    assert main(["extract", str(plain), *rooted]) == 0
+    kept = read(tmp_path / asset_id(plain) / "pose-profile.json")
+    assert kept["derived_asset_id"] is None and kept["status"] == "passed"
+    assert any("left as it is" in warning for warning in kept["warnings"])
+    assert not list((tmp_path / asset_id(plain)).glob("derived/*"))

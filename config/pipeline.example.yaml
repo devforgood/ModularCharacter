@@ -55,12 +55,23 @@ pose:
   max_elbow_bend: 30.0
   # Below this confidence an A-pose verdict needs review instead of passing.
   min_confidence: 0.75
-  # Turn the arms of a fully rigged T-pose asset down to target_arm_angle and
-  # continue with the converted copy. The source file is not changed.
+  # Turn the arms of a fully rigged asset in T-pose, or between T-pose and
+  # A-pose, to target_arm_angle and continue with the converted copy. The source file is not changed.
   convert: true
   target_arm_angle: 45.0
-  # A conversion that changes an edge's length by more than this factor needs review.
+  # Edges whose length changes by more than this factor are judged by `deformation`.
   max_edge_stretch: 1.5
+  # On: before the arms turn, take arm and leg weights off parts of the converted
+  # copy that are nowhere near the limb, such as the sides of an automatically
+  # rigged cape. Off: only report them.
+  repair_stray_weights: false
+  # On: give a cape hanging behind the converted character chains of bones of its
+  # own, so that it no longer tears when the body bends. This changes the skeleton:
+  # the parts then assemble only with parts of the same converted asset.
+  cape_bones: false
+  # On: the same for a skirt, of cloth or armour, that goes around both legs and is
+  # skinned to them. Without physics in the engine it hangs still and legs pass through.
+  skirt_bones: false
   # Off: a converted asset always needs review, so its parts are not accepted for
   # assembly. On: a converted asset whose checks pass counts as passed.
   accept_converted: false
@@ -82,10 +93,21 @@ validation:
   weight_sum_tolerance: 1.0e-3
   # When the skeleton is moved, a vertex may lag it by this many scene units.
   follow_tolerance: 1.0e-4
-  # Each bone is turned by this angle; an edge that changes length by more than
-  # max_pose_edge_stretch marks the assembly for review.
+  # Each bone is turned by this angle. Edges whose length changes by more than
+  # max_pose_edge_stretch are judged by `deformation`.
   bend_degrees: 30.0
-  max_pose_edge_stretch: 4.0
+  max_pose_edge_stretch: 1.5
+
+deformation:
+  # When a stretched edge is damage and not a fold at the joint that turned, in pose
+  # conversion and in validation. Fractions of the skeleton's height; set on real
+  # characters, see docs/REAL_CHARACTER_RESULTS.md.
+  max_length_change: 0.03
+  # Farther than this from the joint, less is allowed: a smaller change of length,
+  # and only this share of a mesh's edges.
+  far_distance: 0.25
+  max_far_length_change: 0.0075
+  max_far_fraction: 0.005
 
 export:
   # Export only plans that `validate` marked validated. Keep this on; turning it

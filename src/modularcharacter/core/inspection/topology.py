@@ -94,6 +94,35 @@ def weld_by_position(
     return mapping
 
 
+def same_indexed_mesh(
+    positions: Sequence[Sequence[float]], triangles: Iterable[Polygon],
+    other_positions: Sequence[Sequence[float]], other_triangles: Iterable[Polygon],
+    tolerance: float,
+) -> bool:
+    """Whether two meshes are the same vertex by vertex and triangle by triangle.
+
+    True when both have the same number of vertices, no vertex is further than
+    `tolerance` from the one with its index, and the triangles join the same
+    indices with the same winding. Unlike counts after `weld_by_position`, this
+    does not change when rounding in a file moves a vertex across a grid line.
+    False says nothing: a format may split or reorder the vertices of an
+    unchanged mesh.
+    """
+    def canonical(found: Iterable[Polygon]) -> list[tuple[int, ...]]:
+        rotated = []
+        for triangle in found:
+            start = min(range(len(triangle)), key=triangle.__getitem__)
+            rotated.append((*triangle[start:], *triangle[:start]))
+        return sorted(rotated)
+
+    if len(positions) != len(other_positions):
+        return False
+    if any(sum((a - b) ** 2 for a, b in zip(first, second, strict=True)) > tolerance ** 2
+           for first, second in zip(positions, other_positions, strict=True)):
+        return False
+    return canonical(triangles) == canonical(other_triangles)
+
+
 def welded_topology_stats(
     polygons: Iterable[Polygon], positions: Sequence[Sequence[float]], tolerance: float
 ) -> dict[str, float | int]:

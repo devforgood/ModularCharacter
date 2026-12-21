@@ -24,12 +24,14 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     export_glb,
     import_asset,
+    indexed_mesh,
     load_source,
     reset_to_empty_scene,
     triangulated,
     triangulated_differences,
     world_matrix,
 )
+from modularcharacter.core.inspection.topology import same_indexed_mesh  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
     deform_rest_matrices,
@@ -159,8 +161,12 @@ def weighted_count(mesh, armature) -> int:
                if any(g.group in groups and g.weight > 0 for g in vertex.groups))
 
 
-def read_back(path: Path, weld_tolerance: float) -> dict:
-    """Import an exported FBX into an empty scene and describe what it holds."""
+def read_back(path: Path, weld_tolerance: float, exported: dict[str, tuple]) -> dict:
+    """Import an exported FBX into an empty scene and describe what it holds.
+
+    `exported` has the `indexed_mesh` of each mesh that was written. A mesh that
+    is still the same vertex by vertex is marked `identical`.
+    """
     reset_to_empty_scene()
     import_asset(path)
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE"]
@@ -186,6 +192,8 @@ def read_back(path: Path, weld_tolerance: float) -> dict:
                 "vertex_count": len(mesh.data.vertices),
                 "polygon_count": len(mesh.data.polygons),
                 "triangulated": triangulated(mesh, weld_tolerance),
+                "identical": mesh.name in exported and same_indexed_mesh(
+                    *exported[mesh.name], *indexed_mesh(mesh), weld_tolerance),
                 "weighted_vertex_count": weighted_count(mesh, armatures[0]),
                 "materials": [slot.material.name for slot in mesh.material_slots if slot.material],
                 "shape_keys": ([key.name for key in mesh.data.shape_keys.key_blocks[1:]]
@@ -219,9 +227,10 @@ def main():
         meshes[part["part_id"]].data.name = part["mesh_name"]
 
     weld_tolerance = job.get("weld_tolerance", 1e-5)
-    expected = {}
+    expected, exported = {}, {}
     for part in job["parts"]:
         mesh = meshes[part["part_id"]]
+        exported[part["mesh_name"]] = indexed_mesh(mesh)
         expected[part["mesh_name"]] = {
             "vertex_count": len(mesh.data.vertices),
             "weighted_vertex_count": weighted_count(mesh, armature),
@@ -240,7 +249,7 @@ def main():
              **{part["file"]: [part["mesh_name"]] for part in job["parts"]}}
     checked = {}
     for file_name, mesh_names in files.items():
-        found = read_back(out_dir / file_name, weld_tolerance)
+        found = read_back(out_dir / file_name, weld_tolerance, exported)
         problems = []
         if found["armatures"] != [job["armature"]]:
             problems.append(f"armatures are {found['armatures']}")
@@ -252,7 +261,10 @@ def main():
                 problems.append(f"{name} has vertices without weight")
             if mesh and mesh["vertex_count"] < expected[name]["vertex_count"]:
                 problems.append(f"{name} lost vertices")
-            if mesh and (differences := triangulated_differences(
+            # Welding snaps to a grid, so on a dense mesh the rounding of a file can
+            # change these counts. They decide only where the mesh is not the same
+            # vertex by vertex.
+            if mesh and not mesh["identical"] and (differences := triangulated_differences(
                     expected[name]["triangulated"], mesh["triangulated"])):
                 problems.append(f"{name} is not the assembled mesh: " + ", ".join(differences))
         # A texture the file names must be readable; one it does not name is still

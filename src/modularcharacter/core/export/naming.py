@@ -55,3 +55,20 @@ def export_plan(name: str, entries: Sequence[Mapping[str, Any]]) -> dict[str, An
             for entry in assembly_order(entries)
         ],
     }
+
+
+# INVALID_OBJECTNAME_CHARACTERS of Unreal Engine 5.9.
+_UNREAL_INVALID = "\"' ,/.:|&!~\n\r\t@#(){}[]=;^%$`"
+
+
+def unreal_name(name: str, *, bone: bool = False) -> str:
+    """The name Unreal's FBX import gives a bone, material or morph target.
+
+    As Interchange does in 5.9 with its default settings: everything up to the
+    last colon is a namespace and is dropped, a bone name keeps its spaces as
+    dashes, and any other character an object name cannot hold becomes `_`.
+    """
+    name = name.rpartition(":")[2]
+    if bone:
+        name = name.replace(" ", "-").replace("+", "_")
+    return "".join("_" if character in _UNREAL_INVALID else character for character in name)

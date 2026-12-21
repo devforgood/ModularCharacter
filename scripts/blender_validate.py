@@ -33,6 +33,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     world_matrix,
 )
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
+from modularcharacter.core.rigging.cape import chain_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
     deform_rest_matrices,
@@ -40,7 +41,9 @@ from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
 )
 from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
+    find_tears,
     ratio,
+    skeleton_size,
     summarize_edge_changes,
 )
 
@@ -53,9 +56,10 @@ def arguments():
     parser.add_argument("--input", type=Path)
     parser.add_argument("--result", type=Path, required=True)
     parser.add_argument("--bend-degrees", type=float, default=30.0)
-    parser.add_argument("--edge-stretch-limit", type=float, default=4.0)
+    parser.add_argument("--edge-stretch-limit", type=float, default=1.5)
+    parser.add_argument("--tear-limits", type=json.loads, default={})
     parser.add_argument("--review-file", type=Path,
-                        help="where to write the worst pose when it is over the limit")
+                        help="where to write the worst pose when a mesh tears")
     parser.add_argument("--weld-tolerance", type=float, default=1e-5)
     args, unknown = parser.parse_known_args(raw)
     if unknown:
@@ -126,7 +130,7 @@ def bvh_of(obj) -> BVHTree:
     return BVHTree.FromPolygons(points, triangles_of(obj), all_triangles=True)
 
 
-def pose_tests(armature, meshes, bend_degrees: float, limit: float,
+def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits: dict,
                review_file: Path | None = None) -> dict:
     """Move the whole skeleton, then turn each bone, and watch the meshes."""
     rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
@@ -161,10 +165,28 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float,
             weighted.update(names[g.group] for g in vertex.groups if g.weight > 0)
     bones = [bone for bone in armature.pose.bones
              if bone.bone.use_deform and bone.name in weighted]
-    worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None}
-    worst_shape = None
+    size = skeleton_size([armature.matrix_world @ bone.head_local
+                          for bone in armature.data.bones if bone.use_deform])
+    midpoints = {name: (rest[name][edges[name][:, 0]] + rest[name][edges[name][:, 1]]) / 2
+                 for name in rest}
+    worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None, "tears": None}
+    worst_key, worst_shape, torn_poses = None, None, []
+    # The chains of a cape swing together: the bones of one row are turned at once,
+    # backwards, away from the body.
+    turns: dict[str, list] = {}
     for bone in bones:
-        bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
+        turns.setdefault(chain_row(bone.name) or bone.name, []).append(bone)
+    world = armature.matrix_world
+    for label, turned in turns.items():
+        joints = numpy.array([world @ bone.bone.head_local for bone in turned])
+        for bone in turned:
+            if chain_row(bone.name):
+                pivot = Matrix.Translation(world @ bone.bone.head_local)
+                swing = pivot @ Matrix.Rotation(math.radians(bend_degrees), 4, "X")
+                bone.matrix = (world.inverted() @ swing @ pivot.inverted() @ world
+                               @ bone.bone.matrix_local)
+            else:
+                bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
         bpy.context.view_layer.update()
         for obj in meshes:
             bent = world_positions(obj, evaluated=True)
@@ -175,11 +197,23 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float,
             stretch = 1e9 if collapsed else (
                 float(numpy.maximum(after[usable] / before[usable],
                                     before[usable] / after[usable]).max()) if usable.any() else 1.0)
-            if stretch > worst["max_edge_stretch"]:
-                worst = {"max_edge_stretch": round(stretch, 6), "worst_bone": bone.name,
-                         "worst_mesh": obj.name}
+            over = (before > 1e-9) | (after > 1e-9)
+            over &= numpy.maximum(before, after) > limit * numpy.minimum(before, after)
+            tears = find_tears(
+                before[over].tolist(), after[over].tolist(),
+                numpy.linalg.norm(midpoints[obj.name][over][:, None] - joints, axis=2)
+                .min(axis=1).tolist(),
+                size=size, edge_count=len(before), stretch_limit=limit, limits=tear_limits)
+            if tears["torn"]:
+                torn_poses.append({"bone": label, "mesh": obj.name, **tears})
+            key = (tears["torn"], tears["largest_change"], stretch)
+            if stretch > 1.0 and (worst_key is None or key > worst_key):
+                worst_key = key
+                worst = {"max_edge_stretch": round(stretch, 6), "worst_bone": label,
+                         "worst_mesh": obj.name, "tears": tears}
                 worst_shape = (obj, bent, after)
-        bone.matrix_basis.identity()
+        for bone in turned:
+            bone.matrix_basis.identity()
     reset()
     if worst_shape is not None:  # how much of the mesh the worst edge speaks for
         obj, bent, after = worst_shape
@@ -193,7 +227,7 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float,
             labels=edge_bone_labels(obj))
         worst["surface_area_ratio"] = ratio(area_after, area_before)
         worst["volume_ratio"] = ratio(volume_after, volume_before)
-        if review_file is not None and worst["max_edge_stretch"] > limit:
+        if review_file is not None and worst["tears"]["torn"]:
             before = rest_lengths[obj.name]
             both = (before > 1e-9) & (after > 1e-9)
             factors = numpy.where(both, numpy.maximum(
@@ -203,7 +237,8 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float,
             write_review_file(review_file, [
                 review_object(f"{obj.name}_bent", obj, bent.tolist(), per_vertex, limit)])
             worst["review_file"] = review_file.name
-    return {"finite": bool(finite), "follow_error": follow, "bones_tested": len(bones), **worst}
+    return {"finite": bool(finite), "follow_error": follow, "bones_tested": len(bones),
+            "skeleton_size": round(size, 6), "torn_poses": torn_poses, **worst}
 
 
 def main():
@@ -240,7 +275,8 @@ def main():
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
         if bound:
             result["pose"] = pose_tests(armature, bound, args.bend_degrees,
-                                        args.edge_stretch_limit, args.review_file)
+                                        args.edge_stretch_limit, args.tear_limits,
+                                        args.review_file)
 
     solid = [obj for obj in meshes if obj.data.polygons]
     trees = {obj.name: bvh_of(obj) for obj in solid}

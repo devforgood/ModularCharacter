@@ -35,6 +35,17 @@ def principled(material):
     return next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
 
 
+def add_shape_key(obj, name: str):
+    """Add a shape key that starts as the basis, at value 0, in every Blender version.
+
+    Blender 5 creates keys at value 1. A key added after it with the default
+    from_mix=True would then start with the first key's offsets in it.
+    """
+    key = obj.shape_key_add(name=name, from_mix=False)
+    key.value = 0.0
+    return key
+
+
 def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0.0,
                 body_size: float = 1.0, helper_bone: bool = False) -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -47,7 +58,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
     skin.use_nodes = True
     body.data.materials.append(skin)
     body.shape_key_add(name="Basis")
-    smile = body.shape_key_add(name="Smile")
+    smile = add_shape_key(body, "Smile")
     smile.data[0].co.z += 0.1
 
     bpy.ops.mesh.primitive_plane_add(
@@ -117,7 +128,8 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
-                   body_x: float = 0.0, morph: bool = False, band: bool = False,
+                   body_x: float = 0.0, morph: bool = False, band: bool = False, cape: bool | str = False,
+                   skirt: bool | str = False,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
@@ -151,6 +163,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     chest = bone((0, 0, 1.4), (0, 0, 1.5), spine)
     neck = bone((0, 0, 1.5), (0, 0, 1.6), chest)
     bone((0, 0, 1.6), (0, 0, 1.8), neck)
+    leg_names = {}
     for side, angle in ((1, left_arm), (-1, right_arm)):
         dx = math.cos(math.radians(angle)) * side
         dz = -math.sin(math.radians(angle))
@@ -165,9 +178,12 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
             chest_name = chest.name
             sleeve_center = (shoulder[0] + 0.14 * dx, 0.0, shoulder[2] + 0.14 * dz)
         fore = bone(elbow, wrist, upper)
+        if side == 1:
+            left_forearm = fore.name
         bone(wrist, tip, fore)
         thigh = bone((0.1 * side, 0, 1.0), (0.1 * side, 0, 0.55), hips)
         shin = bone((0.1 * side, 0, 0.55), (0.1 * side, 0, 0.1), thigh)
+        leg_names[side] = thigh.name, shin.name
         bone((0.1 * side, 0, 0.1), (0.1 * side, -0.15, 0.0), shin)
     names = [b.name for b in armature.edit_bones]
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -220,11 +236,11 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         body.data.materials.append(trim)
         body.data.polygons[0].material_index = 1
         body.shape_key_add(name="Basis")
-        wide = body.shape_key_add(name="Wide")
+        wide = add_shape_key(body, "Wide")
         for point in wide.data:
             if point.co.x > 0:
                 point.co.x += 0.05
-        tall = body.shape_key_add(name="Tall")
+        tall = add_shape_key(body, "Tall")
         for index, point in enumerate(tall.data):
             if point.co.z > 0:
                 point.co.z += 0.02 * (index + 1)
@@ -248,6 +264,83 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         strap.modifiers.new("Armature", "ARMATURE").object = rig
         strap.parent = rig
 
+    if skirt:  # a tube around both legs, skinned to them, and one surface with the boots
+        # "open" leaves out a third of it in front, as a coat does
+        around, rows, points, faces = 32, 9, [], []
+        for row in range(rows):
+            for step in range(around):
+                turn = 2 * math.pi * step / around
+                points.append((0.3 * math.sin(turn), -0.3 * math.cos(turn), 1.04 - 0.06 * row))
+        for row in range(rows - 1):
+            for step in range(5, 27) if skirt == "open" else range(around):
+                after = (step + 1) % around
+                faces.append((row * around + step, row * around + after,
+                              (row + 1) * around + after, (row + 1) * around + step))
+        weights = [{leg_names[1][0]: min(1.0, max(0.0, 0.5 + 6 * x)),
+                    leg_names[-1][0]: min(1.0, max(0.0, 0.5 - 6 * x))} for x, _, _ in points]
+        for side in (1, -1):
+            start = len(points)
+            for z in (0.5, 0.2):
+                for step in range(8):
+                    turn = 2 * math.pi * step / 8
+                    points.append((0.1 * side + 0.06 * math.sin(turn), -0.06 * math.cos(turn), z))
+                    weights.append({leg_names[side][1]: 1.0})
+            faces += [(start + step, start + (step + 1) % 8, start + 8 + (step + 1) % 8,
+                       start + 8 + step) for step in range(8)]
+            hem = (rows - 1) * around + (8 if side == 1 else 24)  # fused at the side
+            top = start + (2 if side == 1 else 6)
+            faces.append((hem, hem + 1, top, top - 1))
+        data = bpy.data.meshes.new("SkirtMesh")
+        data.from_pydata(points, [], faces)
+        dress = bpy.data.objects.new("Skirt", data)
+        bpy.context.scene.collection.objects.link(dress)
+        cloth = bpy.data.materials.new("SkirtCloth")
+        cloth.use_nodes = True
+        data.materials.append(cloth)
+        data.uv_layers.new()
+        for index, vertex in enumerate(weights):
+            for name, value in vertex.items():
+                if value > 0:
+                    group = dress.vertex_groups.get(name) or dress.vertex_groups.new(name=name)
+                    group.add([index], value, "REPLACE")
+        if skirt == "open":  # the points in front that no face uses
+            work = bmesh.new()
+            work.from_mesh(data)
+            bmesh.ops.delete(work, geom=[v for v in work.verts if not v.link_faces],
+                             context="VERTS")
+            work.to_mesh(data)
+            work.free()
+        dress.modifiers.new("Armature", "ARMATURE").object = rig
+        dress.parent = rig
+
+    if cape:  # a sheet behind the body whose lower left corner follows the forearm
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=12, size=1.0,
+                                        location=(0.0, 0.2, 0.9), rotation=(math.pi / 2, 0, 0))
+        sheet = bpy.context.active_object
+        sheet.name = "Cape"
+        bpy.ops.object.transform_apply(location=True, rotation=True)
+        cloth = bpy.data.materials.new("CapeCloth")
+        cloth.use_nodes = True
+        sheet.data.materials.append(cloth)
+        if cape == "wide":  # hangs clear of the body: above the hips it follows the chest,
+            back = sheet.vertex_groups.new(name=chest_name)  # below them the hips
+            low = sheet.vertex_groups.new(name="Bone01")
+            for vertex in sheet.data.vertices:
+                vertex.co.y += 0.15
+                (back if vertex.co.z > 1.0 else low).add([vertex.index], 1.0, "REPLACE")
+        else:
+            back = sheet.vertex_groups.new(name=chest_name)
+        wrong = sheet.vertex_groups.new(name=left_forearm)
+        for vertex in sheet.data.vertices if cape != "wide" else ():
+            caught = vertex.co.x > 0.2 and vertex.co.z < 0.7
+            back.add([vertex.index], 0.4 if caught else 1.0, "REPLACE")
+            if caught:
+                wrong.add([vertex.index], 0.6, "REPLACE")
+        sheet.modifiers.new("Armature", "ARMATURE").object = rig
+        sheet.parent = rig
+        bpy.context.view_layer.update()
+        sheet.matrix_parent_inverse = rig.matrix_world.inverted()
+
     if sleeve:  # a box that follows the left upper arm only, with shape keys and animation
         bpy.ops.mesh.primitive_cube_add(size=0.1, location=sleeve_center)
         cuff = bpy.context.active_object
@@ -258,10 +351,10 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         cuff.vertex_groups.new(name=left_upper_arm).add(
             [vertex.index for vertex in cuff.data.vertices], 1.0, "REPLACE")
         cuff.shape_key_add(name="Basis")
-        bulge = cuff.shape_key_add(name="Bulge")
+        bulge = add_shape_key(cuff, "Bulge")
         for point in bulge.data:
             point.co.y *= 2.0
-        longer = cuff.shape_key_add(name="Long")  # along the arm when the arm is level
+        longer = add_shape_key(cuff, "Long")  # along the arm when the arm is level
         for point in longer.data:
             if point.co.x > 0:
                 point.co.x += 0.03
@@ -306,6 +399,10 @@ def main() -> None:
         "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
+        "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
+        "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True},
+        "humanoid_t_skirt": {"left_arm": 0.0, "skirt": True},
+        "humanoid_a_coat": {"left_arm": 45.0, "skirt": "open"},
         "humanoid_down": {"left_arm": 85.0},
         "humanoid_uneven": {"left_arm": 45.0, "right_arm": 0.0},
         "humanoid_a_plain": {"left_arm": 45.0, "clavicles": False},

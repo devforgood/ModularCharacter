@@ -36,7 +36,7 @@ Blender's standard FBX importer reads binary FBX 7.1 and newer, and the four FBX
 
 - Sample B is the first real character whose conversion passes every check. The runs had `pose.accept_converted: true`, so its profile became `passed` and the default gate accepted it without `--allow-unknown-pose`. With the setting at its default (off) a converted asset stays `needs_review` until someone has looked at it.
 - Sample D's worst edge is in the hair: 2 of its 13,736 edges, one weighted to an arm bone. The shirt is the mesh that actually folds, with a worst edge of 1.88. The worst edge alone does not tell these apart, which is why the distribution is now recorded.
-- Sample C rests between the T-pose and A-pose ranges, and sample H has its arms at different angles. Conversion from such poses is not implemented, so they can only be assembled with the diagnostic override.
+- Sample C rests between the T-pose and A-pose ranges, and sample H has its arms at different angles. Conversion from such poses was not implemented at the time, so they could only be assembled with the diagnostic override.
 - Of the six T-pose characters, one converts within the limit of 1.5. In the other five the edges over the limit are 0.09% to 0.24% of all edges and sit where an arm meets the torso.
 - Surface area changed by less than 1% in every mesh. Enclosed volume changed by up to 21% (sample D's body), but that mesh is open, so the figure is not a measure of volume loss.
 
@@ -79,9 +79,113 @@ Sample B's file was imported into Blender and saved again as FBX and as GLB, and
 - The gate rejects the same rig when it comes from a GLB copy, over a difference four orders of magnitude smaller than the difference between two characters. This confirms the weakness recorded in KI-20. The gate is unchanged: it still requires equal fingerprints.
 - Samples A, B and C share a structural fingerprint and differ in bind pose, as they should: same bones, different proportions.
 
+## Four more characters
+
+Run on 2026-12-21 with Blender 5.3.0: g1, g2 and g3 (one mesh of 125,336 vertices each on a 65-bone Mixamo rig, the same character with small differences) and Eleanor (8 meshes, 169,766 vertices, 57 bones, Biped names).
+
+The first classifier misread both rigs. In g1 it took the clavicle for the upper arm and reported an elbow bent by 38.6 degrees; in Eleanor it found no arms. With `rest-pose-v2`:
+
+| Character | Classified | Arms below horizontal | Result |
+|---|---|---|---|
+| Eleanor | `a_pose`, 1.0 | 50.6 degrees | passed, no conversion |
+| g1, g2, g3 | `other` | 15.4 and 15.8 degrees | converted to 45.0 and 44.9; `needs_review` |
+
+- **g1 is a judged case of real damage.** The worst edge changes by a factor of 33.10, and 2,850 of 270,079 edges (1.06%) are over 1.5, most of them a centimetre or longer. In pictures the arms, body and armour look right and the sides of the cape are folded up and torn: the auto-rigger gave the cape weights on arm, hip and foot bones together. The limit of 1.5 was right to stop it. The earlier samples, whose exceedances were not judged, had 0.09% to 0.24% over the limit.
+- Only g1 was looked at in pictures; g2 and g3 have the same numbers.
+
+With `pose.repair_stray_weights` on, 6,513 of g1's 125,336 vertices lose arm or leg weight and the cape keeps its shape in pictures:
+
+| g1 | Weights as they were | Repaired |
+|---|---|---|
+| Worst edge in the conversion | 33.10 | 5.36 |
+| Edges over 1.5 | 2,850 (1.06%) | 554 (0.21%) |
+
+What is left lies in the armpits and where the cape touches the upper arm. The owner looked at the picture and accepted these as normal folds.
+
+Turning single bones of the converted character by 30 degrees shows why the legs are included. Edges that change by more than a factor of 4:
+
+| Bone | Arm weight removed only | Arm and leg weight removed |
+|---|---|---|
+| Left upper leg | 433 | 163 |
+| Right upper leg | 364 | 158 |
+| Left foot | 227 | 1 |
+
+A first version of the repair scaled up whatever weight was left. That turned 8% of head weight in a corner of the cape into 100%, and turning the head pulled the corner out; the bend test below found it. A vertex left with less than half of its weight now follows its neighbours.
+
+Stray groups on the other rigs with recognized limbs (Eleanor, a HIT2 swordswoman, a witch): none that the rule would change.
+
+## Calibration of the deformation limits
+
+Largest change of an edge's length as a fraction of the skeleton's height, among edges that change by more than a factor of 1.5, and the largest factor:
+
+| Character | Pose | Largest change | Largest factor | Judged |
+|---|---|---|---|---|
+| Eleanor | arms turned 30 or 45 degrees; each of 56 bones 30 degrees | 0.016 | 19.5 | sound |
+| HIT2 swordswoman | the same, 115 bones | 0.016 | 31 | sound |
+| Witch | the same, 73 bones | 0.022 | more than 10,000 | sound |
+| g1, g2, g3, weights repaired | converted to A-pose | 0.026, 0.026, 0.028 | 5.4 | accepted by eye (g1) |
+| g1, weights as they were | converted to A-pose | **0.138** | 33 | torn by eye |
+
+Farther than 0.25 of the height from the turned joint, no edge of the three sound characters changes by more than 0.0075; in the torn cape 1,908 do.
+
+Damage made on purpose, forearm weight given to vertices beside the hip of these characters and the arms turned 30 degrees:
+
+| Damage | Largest change | Caught by |
+|---|---|---|
+| One vertex, half its weight | 0.060 to 0.083 | length |
+| A patch, 30% of its weight | 0.035 to 0.058 | length |
+| A patch, 10% | 0.008 to 0.017 | change far from the joint |
+| A wide smooth blend, up to 50% | 0.005 to 0.017 | change far from the joint; on Eleanor's dense mesh only the share of edges, 0.83% |
+| The same, up to 20% | as undamaged | not caught; no edge changes by a factor of 1.5 |
+
+The share is limited to 0.5% because long hair on the swordswoman reaches 0.30%.
+
+With these limits, through the commands: g1 to g3 convert and pass with repaired weights, g1 without the repair is refused, and the bend test passes Eleanor and the swordswoman. It still holds g1 to g3 for review, rightly: when the spine bends, the upper cape follows the back and the lower cape the hips and legs, and the cloth between them tears by 0.15 to 0.17. That needs bones for the cape; see the next section. The witch was measured, not run through the commands: she has an unskinned part.
+
+## Cape bones on g1 to g3
+
+With `pose.cape_bones` on as well, 20 bones are added under the upper spine and 16,721 vertices follow them (18,234 on g3). Largest change of length when a bone turns 30 degrees, on g1:
+
+| Bone | Without cape bones | With |
+|---|---|---|
+| Upper spine | 0.151, torn | 0.018, passed |
+| Middle spine | 0.136, torn | 0.014, passed |
+| All chains together at the top | — | 0.044, torn at the crease under the shoulders |
+
+In pictures of a step with the back bent, the cape stays one sheet. No cape was found on Eleanor, the witch or the swordswoman, who have none.
+
+What tore after that was the armoured skirt when a thigh turned (0.09 to 0.11), the armpits when an arm turned another 30 degrees (0.05 to 0.06), and the crease under the shoulders.
+
+## Skirt bones and cuts on g1 to g3
+
+The skirt's lining and the trousers are one surface on this mesh, and so are the cape's sides and the sleeves. With `pose.skirt_bones` on as well, 24 bones are added under the hips, 35,057 vertices of g1 follow them, and the mesh is cut along 671 edges at the skirt and 176 at the cape.
+
+Bones that tear the mesh when turned 30 degrees:
+
+| | Cape bones | Cape and skirt bones, cut free |
+|---|---|---|
+| g1 | 10 | 1: the left thigh, 5 edges, 0.028 |
+| g3 | 12 | 4, each with 1 to 3 edges, at most 0.031 |
+
+The armpits and shoulders needed nothing of their own: what tore there was the cape fused to the sleeve. On g3 a first version took cloth between the legs for skirt. Beside the body's axis neighbouring vertices then followed different chains, and edges stretched by 0.16 in a run; what lies within half the outline now stays with the legs. Skirt bones without the cut made the thighs worse, 0.18, because the trousers were then pulled between leg and skirt.
+
+The three still end `needs_review`, for these few edges, for open edges in the source mesh and for weights that do not add up to 1. No skirt was found on Eleanor, the witch or the swordswoman, whose skirt has bones already.
+
+Freeing the legs (`skirt-chains-v3`) changed 303 vertices of g1 and 131 of g3 and left the numbers above as they were or a little better: no bone tears g1 any more. A first version that freed every mixed vertex near a leg made the left thigh worse on both, 0.05, where cloth between the legs ran on into the patch.
+
+## Skirt bones on an open coat
+
+`Eleanor2` is a character in a generated pirate outfit (TRELLIS.2, 190,117 vertices, coat, trousers, boots and belts in one surface) on a 3ds Max biped rig, in A-pose already. The coat was skinned half to the thighs and half to the pelvis. The opening was found at 61 degrees to either side; 60,475 vertices follow 24 new bones, 171 edges were cut, and 2,847 vertices of boots and trousers that had 8 to 17% of their weight on the pelvis were given back to the legs. Before that the boots' cuffs came out as spikes in a crouch.
+
+It ends `needs_review`: the collar, sleeves and neck of the source tear when the neck turns (119 edges, 0.055), hair and body intersect the outfit, and the meshes have open edges. None of that is in the coat.
+
+## Textures of g1 to g3
+
+The three FBX files name their textures by one absolute path in the output folder of the generator. Another character was generated into that folder a day later, so every picture of them showed the wrong textures. Of twelve generated files still on disk one has g1's UV coordinates, triangle for triangle; its textures were put beside the FBX files with a [texture list](EXTRACTION.md#textures-that-the-asset-names-wrongly). In Blender and rendered in Unreal 5.9 the character now looks as it was generated.
+
 ## Not checked
 
 - Import into Unreal Engine, and animation.
-- Whether the edges over the limits are visible defects.
+- Whether the edges over the limits in samples A to H are visible defects, and those samples under the new limits.
 - Customization parameters on these characters, beyond sample A's generated shoulder and hip width (2.21 and 2.56 against a limit of 2.0).
 - Splitting a single mesh into head, body and clothing (Phase 3).
