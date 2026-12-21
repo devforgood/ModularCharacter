@@ -59,7 +59,7 @@ def build_pose_profile(
     skeleton = skeleton_profiles[0] if len(skeleton_profiles) == 1 else None
     reasons: list[str] = []
     classification: dict[str, Any] = {"label": "unknown", "confidence": None, "landmarks": [],
-                                      "arm_angles": None, "reasons": []}
+                                      "arm_angles": None, "arm_bones": None, "reasons": []}
     if rig_status != "rigged":
         reasons.append(
             f"Asset rig class is {rig_status}; only fully rigged assets are classified."
@@ -101,6 +101,9 @@ def build_pose_profile(
         "derived_asset_sha256": None,
         "rig_status": rig_status,
         "source_pose": label,
+        # The pose of the asset the later stages work on. Without a conversion
+        # that is the source asset, so it equals source_pose.
+        "result_pose": label,
         "target_pose": TARGET_POSE,
         "normalization_method": "none",
         "status": "passed" if passed else "needs_review",
@@ -130,7 +133,10 @@ def build_pose_profile(
         },
         "review_required": not passed,
         "warnings": [] if passed else list(reasons),
-        "parameters": {**settings, "arm_angles": classification["arm_angles"]},
+        "parameters": {**settings, "arm_angles": classification["arm_angles"],
+                       "arm_bones": classification["arm_bones"],
+                       "source_armature_name": skeleton["source_armature_name"] if skeleton
+                       else None},
         "algorithm_version": ALGORITHM_VERSION,
     }
 
@@ -141,6 +147,105 @@ def part_pose(profile: Mapping[str, Any] | None) -> dict[str, Any] | None:
         return None
     return {
         "pose_profile_id": profile["pose_profile_id"],
-        "label": profile["source_pose"],
+        "label": profile.get("result_pose", profile["source_pose"]),
         "status": "passed" if profile["status"] == "passed" else "needs_review",
+    }
+
+
+def derived_asset_id(profile_id: str) -> str:
+    """ID of the asset a pose conversion produces.
+
+    Derived from the conversion, not from the file: a .blend file does not hash
+    the same twice, and the same conversion should land in the same workspace.
+    """
+    return "asset-" + hashlib.sha256(("derived|" + profile_id).encode("utf-8")).hexdigest()[:16]
+
+
+def conversion_profile_id(base: Mapping[str, Any], target_arm_angle: float) -> str:
+    key = f"{base['pose_profile_id']}|bone_transform|{target_arm_angle!r}"
+    return "pose-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def build_conversion_profile(
+    base: Mapping[str, Any],
+    *,
+    derived_sha256: str,
+    derived_skeleton: Mapping[str, Any] | None,
+    conversion: Mapping[str, Any],
+    target_arm_angle: float,
+    max_edge_stretch: float,
+    accept_converted: bool,
+) -> dict[str, Any]:
+    """Pose profile of an asset whose arms were turned to the target pose.
+
+    `base` is the profile of the source asset, `conversion` what
+    scripts/blender_pose_convert.py reported, `derived_skeleton` the skeleton
+    profile of the converted file. The conversion is checked by classifying that
+    skeleton again and by what the meshes kept; whether a result whose checks
+    pass counts as passed is the caller's `accept_converted` policy.
+    """
+    settings = {key: base["parameters"][key] for key in DEFAULT_PARAMETERS}
+    after = (classify_rest_pose(derived_skeleton["bones"], settings) if derived_skeleton
+             else {"label": "unknown", "confidence": None, "landmarks": [], "arm_angles": None,
+                   "arm_bones": None, "reasons": ["The converted file has no single skeleton."]})
+    reasons: list[str] = []
+    in_target = (after["label"] == TARGET_POSE
+                 and (after["confidence"] or 0) >= settings["min_confidence"])
+    if not in_target:
+        reasons.append(
+            f"After conversion the skeleton classifies as {after['label']} "
+            f"(confidence {after['confidence']})."
+        )
+    lost = sorted(key for key, value in conversion["preservation"].items() if value != "preserved")
+    if lost:
+        reasons.append("Not preserved by the conversion: " + ", ".join(lost) + ".")
+    stretch = conversion["max_edge_stretch"]
+    distorted = stretch > max_edge_stretch
+    if distorted:
+        reasons.append(
+            f"An edge changed length by a factor of {stretch:.2f}; the limit is "
+            f"{max_edge_stretch:.2f}."
+        )
+    checks_passed = in_target and not lost and not distorted
+    if checks_passed and not accept_converted:
+        reasons.append(
+            "Converted assets need review before assembly; pose.accept_converted is off."
+        )
+    passed = checks_passed and accept_converted
+    profile_id = conversion_profile_id(base, target_arm_angle)
+    return {
+        **base,
+        "pose_profile_id": profile_id,
+        "derived_asset_id": derived_asset_id(profile_id),
+        "derived_asset_sha256": derived_sha256,
+        "result_pose": after["label"] if in_target else "unknown",
+        "normalization_method": "bone_transform",
+        "status": "passed" if passed else "needs_review",
+        "joint_landmarks": after["landmarks"],
+        "overall_confidence": after["confidence"],
+        "bind_pose_baked": True,
+        "output_skeleton_profile_id": (derived_skeleton["skeleton_profile_id"]
+                                       if derived_skeleton else None),
+        "preservation": dict(conversion["preservation"]),
+        "validation": {
+            "symmetry": "passed" if in_target else "needs_review",
+            "distortion": "needs_review" if distorted else "passed",
+            "self_intersection": "not_run",
+            "weight_integrity": "passed" if conversion["preservation"]["weights"] == "preserved"
+            else "needs_review",
+            "deformation": "not_run",
+            "reasons": reasons,
+        },
+        "review_required": not passed,
+        "warnings": [*conversion.get("warnings", []), *([] if passed else reasons)],
+        "parameters": {
+            **base["parameters"],
+            "target_arm_angle": target_arm_angle,
+            "max_edge_stretch_limit": max_edge_stretch,
+            "accept_converted": accept_converted,
+            "source_arm_angles": base["parameters"]["arm_angles"],
+            "arm_angles": after["arm_angles"],
+            "max_edge_stretch": stretch,
+            "meshes": conversion["meshes"],
+        },
     }

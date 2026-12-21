@@ -39,16 +39,17 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 
 ## Phase 4 — Pose normalization
 Pose normalization is an asset-level stage that runs before extraction in the pipeline, although it is implemented after it. When it lands, extraction takes the derived A-pose asset as input.
-- [~] Run extraction on the derived asset and record `pose_profile_id` on parts. Parts record the profile ID, status and pose label of their asset; there is no derived asset because nothing is converted.
+- [x] Run extraction on the derived asset and record `pose_profile_id` on parts.
+- [ ] Decide whether a converted skeleton should be comparable with a natively A-pose one (bone orientation is part of the bind-pose fingerprint, KI-20).
 - [x] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)); recorded as `stages.extraction.rig_status` in the manifest. Based on weight coverage only.
 - [x] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. The inspector counts weighted vertices per mesh and the pose stage derives the asset's class from the report. Hierarchy is not verified.
-- [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names, and the rest pose is labelled ([Pose Classification](POSE_CLASSIFICATION.md)). The A-pose transform is not implemented.
+- [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names ([Pose Classification](POSE_CLASSIFICATION.md)); a T-pose asset is converted in a derived copy ([Pose Conversion](POSE_CONVERSION.md)). Other poses are not converted.
 - [ ] Calibrate the pose thresholds and confidence rule on licensed real characters.
-- [ ] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates.
+- [x] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates: the pose is baked into meshes, shape keys and the rest pose of a derived `.blend` with its own asset ID and a new skeleton profile; animation is dropped.
 - [ ] Unrigged route: landmark/region estimation adapter with per-joint confidence and provenance.
 - [ ] Implement joint-aware mesh deformation and attribute-preservation tests.
 - [ ] Evaluate local auto-rig and weight-generation backends separately; verify code/model/dataset licenses.
-- [ ] Add symmetry, distortion, self-intersection, weight, and representative-deformation validation.
+- [~] Add symmetry, distortion, self-intersection, weight, and representative-deformation validation. Arm symmetry, edge stretch and weight/attribute preservation are checked; self-intersection and deformation are not.
 - [~] Emit pose-profile records and manual-review artifacts for low-confidence/unsupported cases. Profiles are written with `needs_review` and reasons; there are no review artifacts beyond the profile.
 - [ ] Validate both routes on licensed real character fixtures.
 

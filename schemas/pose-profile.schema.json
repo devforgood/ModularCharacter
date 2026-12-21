@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/pose-profile.schema.json",
   "title": "ModularCharacter Pose Profile",
-  "description": "Record of one pose-normalization run on a whole asset, written by `modularcharacter pose` and `extract`. Pose normalization works on the complete character before parts are extracted, so a profile refers to an asset, and parts point back to it through pose_profile_id. Only classification is implemented: normalization_method is always none. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "description": "Record of one pose-normalization run on a whole asset, written by `modularcharacter pose` and `extract`. Pose normalization works on the complete character before parts are extracted, so a profile refers to an asset, and parts point back to it through pose_profile_id. normalization_method is none for an asset left as it is and bone_transform for a rigged T-pose asset whose arms were turned down in a derived copy. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
   "required": [
     "schema_version",
@@ -350,6 +350,16 @@
     "algorithm_version": {
       "type": "string",
       "minLength": 1
+    },
+    "result_pose": {
+      "description": "Pose of the asset the later stages work on: the derived asset after a conversion, otherwise the source asset. unknown when a conversion could not be confirmed.",
+      "type": "string",
+      "enum": [
+        "a_pose",
+        "t_pose",
+        "other",
+        "unknown"
+      ]
     }
   },
   "$defs": {

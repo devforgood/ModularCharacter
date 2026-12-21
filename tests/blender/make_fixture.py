@@ -17,7 +17,8 @@ extra non-deform bone, also saved as .blend), moved_bone (Tip shifted 0.1 in X),
 Humanoid rigs, FBX (humanoid_a also GLB): a spine, two arms and two legs with a box
 skinned to them, with arms 45 degrees down (humanoid_a, humanoid_a_outfit with a larger
 box, humanoid_a_plain without clavicles), horizontal (humanoid_t), 85 degrees down
-(humanoid_down) and one of each (humanoid_uneven).
+(humanoid_down) and one of each (humanoid_uneven). humanoid_t_sleeve adds a box skinned
+to the left upper arm, with a shape key, and an action on the rig.
 """
 from __future__ import annotations
 
@@ -113,7 +114,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
-                   clavicles: bool = True, body_size: float = 0.3) -> None:
+                   clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -147,6 +148,9 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         tip = (wrist[0] + 0.08 * dx, 0, wrist[2] + 0.08 * dz)
         parent = bone((0.03 * side, 0, 1.45), shoulder, chest) if clavicles else chest
         upper = bone(shoulder, elbow, parent)
+        if side == 1:
+            left_upper_arm = upper.name
+            sleeve_center = (shoulder[0] + 0.14 * dx, 0.0, shoulder[2] + 0.14 * dz)
         fore = bone(elbow, wrist, upper)
         bone(wrist, tip, fore)
         thigh = bone((0.1 * side, 0, 1.0), (0.1 * side, 0, 0.55), hips)
@@ -166,6 +170,26 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(names), "REPLACE")
     body.modifiers.new("Armature", "ARMATURE").object = rig
     body.parent = rig
+
+    if sleeve:  # a box that follows the left upper arm only, with a shape key and animation
+        bpy.ops.mesh.primitive_cube_add(size=0.1, location=sleeve_center)
+        cuff = bpy.context.active_object
+        cuff.name = "Sleeve"
+        cloth = bpy.data.materials.new("Cloth")
+        cloth.use_nodes = True
+        cuff.data.materials.append(cloth)
+        cuff.vertex_groups.new(name=left_upper_arm).add(
+            [vertex.index for vertex in cuff.data.vertices], 1.0, "REPLACE")
+        cuff.shape_key_add(name="Basis")
+        bulge = cuff.shape_key_add(name="Bulge")
+        for point in bulge.data:
+            point.co.y *= 2.0
+        cuff.modifiers.new("Armature", "ARMATURE").object = rig
+        cuff.parent = rig
+        rig.keyframe_insert("location", frame=1)
+        rig.location.x = 1.0
+        rig.keyframe_insert("location", frame=10)
+        bpy.context.scene.frame_set(1)
 
 
 def main() -> None:
@@ -195,6 +219,7 @@ def main() -> None:
         "humanoid_a": {"left_arm": 45.0},
         "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
         "humanoid_t": {"left_arm": 0.0},
+        "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_down": {"left_arm": 85.0},
         "humanoid_uneven": {"left_arm": 45.0, "right_arm": 0.0},
         "humanoid_a_plain": {"left_arm": 45.0, "clavicles": False},

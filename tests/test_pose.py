@@ -241,3 +241,64 @@ def test_rig_class_from_report_ignores_non_meshes_and_empty_meshes() -> None:
     assert rig_class_from_report({"objects": [skinned, empty, rig]}) == "rigged"
     assert rig_class_from_report({"objects": [skinned, static]}) == "partial"
     assert rig_class_from_report({"objects": [rig]}) == "unknown"
+
+
+# -- conversion profiles ---------------------------------------------------------
+
+
+def conversion(**overrides) -> dict:
+    result = {
+        "preservation": {key: "preserved" for key in
+                         ("uvs", "materials", "shape_keys", "weights", "topology")},
+        "max_edge_stretch": 1.1, "meshes": [], "warnings": [],
+    }
+    result.update(overrides)
+    return result
+
+
+def converted(after_angle: float = 45.0, *, accept: bool = True, **overrides) -> dict:
+    from modularcharacter.core.pose.profile import build_conversion_profile
+
+    base = profile(skeletons=[skeleton(0.0)])
+    result = build_conversion_profile(
+        base, derived_sha256="1" * 64, derived_skeleton=skeleton(after_angle),
+        conversion=conversion(**overrides), target_arm_angle=45.0, max_edge_stretch=1.5,
+        accept_converted=accept,
+    )
+    schema = json.loads((SCHEMAS / "pose-profile.schema.json").read_text(encoding="utf-8"))
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(result)] == []
+    assert result["pose_profile_id"] != base["pose_profile_id"]
+    assert result["source_pose"] == "t_pose" and result["normalization_method"] == "bone_transform"
+    return result
+
+
+def test_conversion_passes_only_when_checks_pass_and_it_is_accepted() -> None:
+    accepted = converted()
+    assert accepted["status"] == "passed" and accepted["result_pose"] == "a_pose"
+    assert accepted["derived_asset_id"].startswith("asset-") and accepted["bind_pose_baked"]
+    assert part_pose(accepted)["label"] == "a_pose"
+
+    held = converted(accept=False)
+    assert held["status"] == "needs_review" and held["result_pose"] == "a_pose"
+    assert held["validation"]["distortion"] == "passed"
+    assert "accept_converted is off" in held["validation"]["reasons"][0]
+    assert held["derived_asset_id"] == accepted["derived_asset_id"]
+
+
+def test_conversion_that_misses_the_target_is_not_labelled_a_pose() -> None:
+    missed = converted(after_angle=10.0)
+    assert missed["status"] == "needs_review" and missed["result_pose"] == "unknown"
+    assert "classifies as t_pose" in missed["validation"]["reasons"][0]
+    assert part_pose(missed) == {"pose_profile_id": missed["pose_profile_id"],
+                                 "label": "unknown", "status": "needs_review"}
+
+
+def test_distortion_and_lost_attributes_need_review_even_when_accepted() -> None:
+    stretched = converted(max_edge_stretch=2.4)
+    assert stretched["status"] == "needs_review"
+    assert stretched["validation"]["distortion"] == "needs_review"
+    lossy = conversion()["preservation"] | {"weights": "changed", "uvs": "changed"}
+    lost = converted(preservation=lossy)
+    assert lost["status"] == "needs_review"
+    assert lost["validation"]["weight_integrity"] == "needs_review"
+    assert "Not preserved by the conversion: uvs, weights." in lost["validation"]["reasons"]

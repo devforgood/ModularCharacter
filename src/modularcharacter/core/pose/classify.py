@@ -53,7 +53,7 @@ def _angle_between(a: Vector, b: Vector) -> float:
 
 def _unknown(reason: str, **extra: Any) -> dict[str, Any]:
     return {"label": "unknown", "confidence": 0.0, "landmarks": [], "arm_angles": None,
-            "reasons": [reason], **extra}
+            "arm_bones": None, "reasons": [reason], **extra}
 
 
 def _limb(start: str, positions: Mapping[str, Vector],
@@ -71,19 +71,19 @@ def _limb(start: str, positions: Mapping[str, Vector],
     return chain
 
 
-def _joints(chain: Sequence[str], positions: Mapping[str, Vector]) -> list[Vector]:
-    """Joint positions of a limb, without a leading clavicle-like segment and
-    without zero-length steps."""
-    points: list[Vector] = []
+def _joints(chain: Sequence[str], positions: Mapping[str, Vector]) -> list[str]:
+    """Bones whose heads are the joints of a limb, without a leading clavicle-like
+    segment and without zero-length steps."""
+    joints: list[str] = []
     for name in chain:
-        if not points or _length(_sub(positions[name], points[-1])) > 1e-9:
-            points.append(positions[name])
-    if len(points) >= 3:
-        first = _length(_sub(points[1], points[0]))
-        second = _length(_sub(points[2], points[1]))
+        if not joints or _length(_sub(positions[name], positions[joints[-1]])) > 1e-9:
+            joints.append(name)
+    if len(joints) >= 3:
+        first = _length(_sub(positions[joints[1]], positions[joints[0]]))
+        second = _length(_sub(positions[joints[2]], positions[joints[1]]))
         if first < _LEAD_SEGMENT_RATIO * second:
-            points = points[1:]
-    return points
+            joints = joints[1:]
+    return joints
 
 
 def classify_rest_pose(
@@ -129,6 +129,7 @@ def classify_rest_pose(
         if positions[name][0] < -tolerance and centered(parents[name])
     ]
     limbs = []
+    first_bones: dict[int, tuple[str, str]] = {}  # limb -> the bones at its first joints
     for left in left_starts:
         mirrored = (-positions[left][0], positions[left][1], positions[left][2])
         partners = [name for name in right_starts
@@ -136,9 +137,11 @@ def classify_rest_pose(
         if not partners:
             continue
         right = min(partners, key=lambda name: (_length(_sub(positions[name], mirrored)), name))
-        sides = [_joints(_limb(start, positions, children), positions) for start in (left, right)]
-        if any(len(points) < 2 for points in sides):
+        names = [_joints(_limb(start, positions, children), positions) for start in (left, right)]
+        if any(len(joints) < 2 for joints in names):
             continue
+        sides = [[positions[name] for name in joints] for joints in names]
+        first_bones[id(sides)] = (names[0][0], names[1][0])
         reach = min(
             sum(_length(_sub(points[i + 1], points[i])) for i in range(min(2, len(points) - 1)))
             for points in sides
@@ -211,5 +214,8 @@ def classify_rest_pose(
         landmark["confidence"] = confidence
     if not all(len(points) > 2 for points in arm):
         reasons.append("No wrist joint was found; the elbow bend could not be measured.")
+    upper_arms = first_bones[id(arm)]
     return {"label": label, "confidence": confidence, "landmarks": landmarks,
-            "arm_angles": measured, "reasons": reasons}
+            "arm_angles": measured, "reasons": reasons,
+            # The bones that turn at the shoulders: what a pose conversion rotates.
+            "arm_bones": {"left": upper_arms[0], "right": upper_arms[1]}}

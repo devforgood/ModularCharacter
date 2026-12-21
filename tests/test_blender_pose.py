@@ -13,7 +13,9 @@ from modularcharacter.cli import main
 pytestmark = pytest.mark.blender
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
-RULES = "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+# Conversion is off here: these tests are about classification alone.
+RULES = ("pose: {convert: false}\n"
+         "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n")
 EXPECTED = {
     "humanoid_a.fbx": ("a_pose", "passed", 45.0),
     "humanoid_a.glb": ("a_pose", "passed", 45.0),
@@ -87,8 +89,10 @@ def test_landmarks_are_where_the_fixture_put_the_joints(extracted: dict) -> None
 def test_pose_command_classifies_without_extracting(
     blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("pose: {convert: false}\n", encoding="utf-8")
     assert main(["pose", str(assets / "humanoid_t.fbx"), "--output-root", str(tmp_path),
-                 "--blender", blender]) == 0
+                 "--blender", blender, "--config", str(config)]) == 0
     output = capsys.readouterr().out
     assert "pose t_pose, profile needs_review" in output
     assert "Conversion to the target pose is not implemented." in output

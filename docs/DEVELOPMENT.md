@@ -39,6 +39,7 @@ The Blender tests generate a small rigged asset inside Blender (`tests/blender/m
 - `tests/test_compatibility.py` covers every class and reason code of the compatibility gate without Blender; `tests/test_blender_plan.py` runs `modularcharacter plan` on parts extracted from the rig variants.
 - `tests/test_blender_assembly.py` assembles parts of two assets, inspects the result as if it were a source asset, and covers refused, tampered and failed runs.
 - `tests/test_pose.py` covers pose classification and pose profiles on synthetic skeletons; `tests/test_blender_pose.py` classifies generated humanoid rigs and runs the default-policy path from extraction to assembly.
+- `tests/test_blender_pose_convert.py` converts a T-pose rig and checks the derived asset, its workspace, the baked mesh, the review gate and the fallback when Blender fails.
 - `tests/test_blender_skeleton.py` profiles the skeletons of rig variants (same rig, moved bone, renamed bone, helper bone) and checks which fingerprints change.
 - `tests/test_blender_extraction.py` runs `modularcharacter extract` on each format, checks the records against the schemas, and imports the extracted part files again to confirm they contain what the records say.
 

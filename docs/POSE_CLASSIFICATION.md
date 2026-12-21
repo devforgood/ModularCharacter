@@ -1,6 +1,6 @@
 # Pose Classification
 
-The first implemented step of [pose normalization](POSE_NORMALIZATION.md): decide whether a rigged asset already rests in A-pose, and write a pose profile saying so. **Nothing is transformed.** An asset in any other pose, and an asset without a complete rig, gets a profile that asks for review.
+The first step of [pose normalization](POSE_NORMALIZATION.md): decide which pose a rigged asset rests in, and write a pose profile saying so. Classification itself changes nothing. An asset already in A-pose passes; a T-pose asset is handed to [pose conversion](POSE_CONVERSION.md); anything else gets a profile that asks for review.
 
 Algorithm version: `rest-pose-v1`. Implemented in `src/modularcharacter/core/pose/`.
 
@@ -18,15 +18,15 @@ python -m modularcharacter pose "D:\Assets\character.fbx"
 |---|---|---|
 | Fully rigged, one skeleton, arms in the A-pose range, confidence at or above `min_confidence` | `a_pose` | `passed` |
 | The same with lower confidence | `a_pose` | `needs_review` |
-| Arms horizontal | `t_pose` | `needs_review` |
+| Arms horizontal | `t_pose` | converted, then `needs_review` unless accepted ([Pose Conversion](POSE_CONVERSION.md)); `needs_review` when `pose.convert` is off |
 | Arms anywhere else, uneven, or elbows bent | `other` | `needs_review` |
 | Rigged but no arms and legs could be identified | `unknown` | `needs_review` |
 | Rig class `unrigged`, `partial`, `invalid` or `unknown` | `unknown` | `needs_review` |
 | More than one distinct skeleton, or none | `unknown` | `needs_review` |
 
-`normalization_method` is always `none` and there is no derived asset: a `passed` profile means the source asset is already in the target pose. A T-pose asset is recognized but cannot be converted, so it stays `needs_review`.
+Apart from the T-pose case, `normalization_method` is `none` and there is no derived asset: a `passed` profile means the source asset is already in the target pose.
 
-Every part extracted from the asset records the profile's ID, its status (`pose_status`) and the pose label. The [compatibility gate](COMPATIBILITY.md) accepts a part only when that status is `passed` and the label is `a_pose`.
+Every part extracted from the asset records the profile's ID, its status (`pose_status`) and the pose label. The [compatibility gate](COMPATIBILITY.md) accepts a part only when that status is `passed` and the label is `a_pose`. The label a part records is the profile's `result_pose`: the pose of the asset the part was cut from.
 
 ## Rig class
 
@@ -67,5 +67,5 @@ The angles and the confidence threshold are the `pose` section of the configurat
 - **Only the rest pose is read.** A rig that rests in T-pose and holds an A-pose through an action or pose-mode offsets is classified as T-pose.
 - **Arms hanging steeply can be mistaken for legs** when a rig has no legs; the result is still `unknown`.
 - **`passed` is a statement about the skeleton, not the mesh.** Nothing checks that the mesh matches its skeleton, and `validation.deformation` is `not_run`.
-- **No conversion.** T-pose and other poses are not turned into A-pose. Unrigged assets are not handled at all.
+- **Only T-pose is converted.** Assets labelled `other` stay as they are. Unrigged assets are not handled at all.
 - Tested on generated rigs imported from FBX and GLB with Blender 4.5.18.

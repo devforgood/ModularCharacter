@@ -72,7 +72,7 @@ A part must come from an asset whose pose profile passed. This is the default an
 | `pose_not_validated` | The profile's status is not `passed`; it needs review |
 | `pose_not_target` | The profile passed but the pose is not `a_pose` |
 
-Today a profile passes only for a fully rigged humanoid that already rests in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)). Parts of such assets are accepted under the default policy. Everything else is rejected until pose conversion exists.
+A profile passes for a fully rigged humanoid that already rests in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)), and for a T-pose asset converted to A-pose once `pose.accept_converted` is on ([Pose Conversion](POSE_CONVERSION.md)). A converted asset that nobody accepted is `pose_not_validated`. Everything else is rejected.
 
 A matching bind-pose fingerprint is not a substitute. It shows that two parts are bound to skeletons that rest in the same place; it does not show that the asset went through pose normalization, which is what the profile records.
 

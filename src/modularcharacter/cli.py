@@ -39,7 +39,10 @@ from modularcharacter.core.inspection.record import (
     character_record_from_report,
 )
 from modularcharacter.core.pose.profile import (
+    build_conversion_profile,
     build_pose_profile,
+    conversion_profile_id,
+    derived_asset_id,
     part_pose,
     rig_class_from_report,
 )
@@ -57,6 +60,7 @@ STAGING_DIR = ".extraction-staging"
 ASSEMBLIES_DIR = "assemblies"
 PLAN_NAME = "assembly-plan.json"
 POSE_PROFILE_NAME = "pose-profile.json"
+DERIVED_DIR = "derived"
 
 
 class UsageError(Exception):
@@ -79,7 +83,17 @@ def write_json(path: Path, data: Any) -> None:
 class Job:
     """One source asset and its workspace."""
 
-    def __init__(self, source: Path, config: PipelineConfig) -> None:
+    def __init__(
+        self,
+        source: Path,
+        config: PipelineConfig,
+        *,
+        asset_id: str | None = None,
+        derived_from: dict[str, Any] | None = None,
+        pose_profile: dict[str, Any] | None = None,
+    ) -> None:
+        """`asset_id`, `derived_from` and `pose_profile` are given for the output of a
+        pose conversion, which keeps the ID and the profile the conversion gave it."""
         source = source.expanduser().resolve()
         if not source.is_file():
             raise UsageError(f"Input file not found: {source}")
@@ -90,7 +104,9 @@ class Job:
         self.config = config
         self.is_blend = extension == ".blend"
         self.sha256 = sha256_file(source)
-        self.asset_id = asset_id_from_sha256(self.sha256)
+        self.asset_id = asset_id or asset_id_from_sha256(self.sha256)
+        self.derived_from = derived_from
+        self.pose_profile = pose_profile
         self.workspace = (config.output_root / self.asset_id).resolve()
         self.blender = find_blender(config.blender.executable)
 
@@ -117,6 +133,7 @@ class Job:
             return manifest
         return {
             "schema_version": MANIFEST_SCHEMA_VERSION,
+            **({"derived_from": self.derived_from} if self.derived_from else {}),
             "asset_id": self.asset_id,
             "source": {
                 "file_name": self.source.name,
@@ -129,6 +146,8 @@ class Job:
 
     def save_manifest(self, manifest: dict[str, Any]) -> None:
         manifest["tool"] = {"name": "modularcharacter", "version": __version__}
+        # A converted file is written anew by every conversion and hashes differently.
+        manifest["source"]["sha256"] = self.sha256
         manifest["updated_at"] = now()
         manifest["config"] = self.recorded_config()
         manifest["files"] = {
@@ -220,32 +239,113 @@ class Job:
     def classify_pose(self, report: dict[str, Any] | None = None) -> dict[str, Any]:
         """Write the asset's pose profile. The asset itself is not changed."""
         report = report or self.current_report()
-        profiles = profiles_from_report(report, self.asset_id)
-        distinct = list({p["skeleton_profile_id"]: p for p in profiles.values()}.values())
-        profile = build_pose_profile(
-            asset_id=self.asset_id,
-            source_sha256=self.sha256,
-            rig_status=rig_class_from_report(report),
-            skeleton_profiles=distinct,
-            parameters=self.config.pose.model_dump(),
-            tool_versions={"modularcharacter": __version__,
-                           "blender": report["blender"]["version"]},
-        )
-        write_json(self.workspace / POSE_PROFILE_NAME, profile)
+        profile = self.pose_profile  # set when this asset is the output of a conversion
+        if profile is None:
+            profiles = profiles_from_report(report, self.asset_id)
+            distinct = list({p["skeleton_profile_id"]: p for p in profiles.values()}.values())
+            settings = self.config.pose
+            profile = build_pose_profile(
+                asset_id=self.asset_id,
+                source_sha256=self.sha256,
+                rig_status=rig_class_from_report(report),
+                skeleton_profiles=distinct,
+                parameters={key: getattr(settings, key) for key in (
+                    "t_pose_max_angle", "a_pose_min_angle", "a_pose_max_angle",
+                    "max_side_difference", "max_elbow_bend", "min_confidence")},
+                tool_versions={"modularcharacter": __version__,
+                               "blender": report["blender"]["version"]},
+            )
+        self.record_pose(profile, [])
+        return profile
+
+    def record_pose(self, profile: dict[str, Any], extra_files: list[str]) -> None:
         manifest = self.load_manifest()
+        self.remove_recorded_files(manifest, "pose_normalization", DERIVED_DIR)
+        write_json(self.workspace / POSE_PROFILE_NAME, profile)
+        converted_here = bool(extra_files)
         manifest["stages"]["pose_normalization"] = {
             "status": "completed",
             "completed_at": now(),
             "result": profile["status"],
             "pose_profile_id": profile["pose_profile_id"],
             "source_pose": profile["source_pose"],
+            "result_pose": profile["result_pose"],
             "rig_status": profile["rig_status"],
             "normalization_method": profile["normalization_method"],
+            "derived_asset_id": profile["derived_asset_id"] if converted_here else None,
+            "derived_file": extra_files[0] if converted_here else None,
             "record": POSE_PROFILE_NAME,
-            "files": [POSE_PROFILE_NAME],
+            "files": [POSE_PROFILE_NAME, *extra_files],
         }
         self.save_manifest(manifest)
-        return profile
+
+    def normalize_pose(self, report: dict[str, Any] | None = None) -> tuple[Job, dict[str, Any]]:
+        """Classify the pose and, for a rigged T-pose asset, convert a copy to A-pose.
+
+        Returns the job the later stages continue with, which is this one or the
+        job of the converted asset, and the pose profile.
+        """
+        profile = self.classify_pose(report)
+        arm_bones = profile["parameters"].get("arm_bones")
+        if (self.pose_profile is not None or not self.config.pose.convert
+                or profile["source_pose"] != "t_pose" or not arm_bones):
+            return self, profile
+
+        settings = self.config.pose
+        angles = profile["parameters"]["arm_angles"]
+        new_id = derived_asset_id(conversion_profile_id(profile, settings.target_arm_angle))
+        relative = f"{DERIVED_DIR}/{new_id}.blend"
+        derived_file = self.workspace / relative
+        job_path = self.workspace / ".pose-job.json"
+        result_path = self.workspace / ".pose-result.json"
+        write_json(job_path, {
+            "armature": profile["parameters"]["source_armature_name"],
+            "rotations": [
+                # About +Y a positive angle turns +X down, so the right arm turns the other way.
+                {"bone": arm_bones["left"],
+                 "degrees": settings.target_arm_angle - angles["left"]},
+                {"bone": arm_bones["right"],
+                 "degrees": -(settings.target_arm_angle - angles["right"])},
+            ],
+        })
+        try:
+            self.run_script("blender_pose_convert.py", [
+                "--job", str(job_path), "--output", str(derived_file),
+                "--result", str(result_path),
+            ])
+            conversion = read_json(result_path)
+            derived = Job(
+                derived_file, self.config, asset_id=new_id,
+                derived_from={"asset_id": self.asset_id, "sha256": self.sha256,
+                              "pose_profile_id": conversion_profile_id(
+                                  profile, settings.target_arm_angle)},
+            )
+            skeletons = list({p["skeleton_profile_id"]: p for p in profiles_from_report(
+                derived.inspect(), new_id).values()}.values())
+        except (BlenderRunError, OSError, ValueError, KeyError) as error:
+            derived_file.unlink(missing_ok=True)
+            failed = {**profile, "status": "needs_review", "review_required": True}
+            failed["warnings"] = [*profile["warnings"], f"Conversion to A-pose failed: {error}"]
+            failed["validation"] = {**profile["validation"], "reasons": failed["warnings"]}
+            self.record_pose(failed, [])
+            return self, failed
+        finally:
+            job_path.unlink(missing_ok=True)
+            result_path.unlink(missing_ok=True)
+
+        converted = build_conversion_profile(
+            profile,
+            derived_sha256=derived.sha256,
+            derived_skeleton=skeletons[0] if len(skeletons) == 1 else None,
+            conversion=conversion,
+            target_arm_angle=settings.target_arm_angle,
+            max_edge_stretch=settings.max_edge_stretch,
+            accept_converted=settings.accept_converted,
+        )
+        self.record_pose(converted, [relative])
+        derived.pose_profile = converted
+        derived.classify_pose()
+        return derived, converted
 
     def remove_recorded_files(self, manifest: dict[str, Any], stage: str, directory: str) -> None:
         """Delete the files a previous run of a stage recorded, and nothing else."""
@@ -255,11 +355,16 @@ class Job:
             if path.parent == target and path.is_file():
                 path.unlink()
 
-    def extract(self) -> list[dict[str, Any]]:
+    def extract(self) -> tuple[Job, list[dict[str, Any]]]:
+        """Normalize the pose, then extract parts. Returns the job the parts belong
+        to, which is the converted asset's when the pose was converted."""
+        job, profile = self.normalize_pose()
+        job.pose = part_pose(profile)
+        return job, job.extract_stage()
+
+    def extract_stage(self) -> list[dict[str, Any]]:
         report = self.current_report()
         profiles = profiles_from_report(report, self.asset_id)
-        # Pose comes before extraction: parts inherit the pose profile of their asset.
-        self.pose = part_pose(self.classify_pose(report))
 
         settings = self.config.extraction
         manifest = self.load_manifest()
@@ -664,10 +769,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Output: {path}")
             return 0
         job = Job(args.input, config)
+        source_job = job
         if args.command == "pose":
-            profile = job.classify_pose()
-            print(f"Asset {job.asset_id}: rig {profile['rig_status']}, pose "
+            job, profile = job.normalize_pose()
+            print(f"Asset {source_job.asset_id}: rig {profile['rig_status']}, pose "
                   f"{profile['source_pose']}, profile {profile['status']}.")
+            if job is not source_job:
+                print(f"Converted to {profile['result_pose']}: derived asset {job.asset_id}.")
             for reason in profile["validation"]["reasons"]:
                 print(f"  {reason}")
         elif args.command == "inspect":
@@ -675,8 +783,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Asset {job.asset_id}: {report['scene']['mesh_count']} meshes, "
                   f"{len(report['warnings'])} warnings.")
         else:
-            records = job.extract()
+            job, records = job.extract()
             warned = sum(1 for record in records if record["warnings"])
+            if job is not source_job:
+                print(f"Asset {source_job.asset_id} was converted to A-pose; parts were "
+                      f"extracted from the derived asset.")
             print(f"Asset {job.asset_id}: {len(records)} parts, {warned} with warnings.")
             print(f"Pose: {job.pose['label']}, profile {job.pose['status']}.")
         print(f"Workspace: {job.workspace}")

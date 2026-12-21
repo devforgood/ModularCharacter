@@ -1,0 +1,199 @@
+"""T-pose to A-pose conversion of a rigged asset, against a real Blender."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from modularcharacter import cli
+from modularcharacter.adapters.blender.runner import BlenderRunError
+from modularcharacter.cli import main
+
+pytestmark = pytest.mark.blender
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+RULES = ("extraction:\n  category_rules:\n"
+         "    - {match: body, category: body, applies_to: object}\n"
+         "    - {match: sleeve, category: clothing, applies_to: object}\n")
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def errors(schema_name: str, document: dict) -> list[str]:
+    schema = read(SCHEMAS / schema_name)
+    return [error.message for error in Draft202012Validator(schema).iter_errors(document)]
+
+
+def asset_id(path: Path) -> str:
+    return "asset-" + hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+class Run:
+    """`extract` of the T-pose fixture with a given `pose` configuration."""
+
+    def __init__(self, root: Path, blender: str, assets: Path, pose: str = "") -> None:
+        self.root = root
+        self.config = root / "pipeline.yaml"
+        self.config.write_text(RULES + pose, encoding="utf-8")
+        self.source_file = assets / "humanoid_t_sleeve.fbx"
+        before = hashlib.sha256(self.source_file.read_bytes()).hexdigest()
+        self.code = main(["extract", str(self.source_file), "--output-root", str(root),
+                          "--blender", blender, "--config", str(self.config)])
+        assert hashlib.sha256(self.source_file.read_bytes()).hexdigest() == before
+        self.source = root / asset_id(self.source_file)
+        self.profile = read(self.source / "pose-profile.json")
+        self.derived = root / str(self.profile["derived_asset_id"])
+
+    def parts(self, workspace: Path) -> dict[str, dict]:
+        records = [read(workspace / entry["record"])
+                   for entry in read(workspace / "character.json")["parts"]]
+        return {record["extraction"]["object_name"]: record for record in records}
+
+
+@pytest.fixture(scope="module")
+def run(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) -> Run:
+    return Run(tmp_path_factory.mktemp("convert"), blender, assets)
+
+
+def test_conversion_is_recorded_and_needs_review_by_default(run: Run) -> None:
+    assert run.code == 0
+    profile = run.profile
+    assert errors("pose-profile.schema.json", profile) == []
+    assert (profile["source_pose"], profile["result_pose"]) == ("t_pose", "a_pose")
+    assert profile["normalization_method"] == "bone_transform" and profile["bind_pose_baked"]
+    assert profile["status"] == "needs_review" and profile["review_required"] is True
+    assert "pose.accept_converted is off" in profile["validation"]["reasons"][-1]
+    assert profile["parameters"]["source_arm_angles"]["mean"] == pytest.approx(0.0, abs=0.01)
+    assert profile["parameters"]["arm_angles"]["left"] == pytest.approx(45.0, abs=0.01)
+    assert profile["parameters"]["arm_angles"]["right"] == pytest.approx(45.0, abs=0.01)
+    assert set(profile["preservation"].values()) == {"preserved"}
+    assert profile["validation"]["distortion"] == "passed"
+    assert profile["validation"]["deformation"] == "not_run"
+    assert profile["output_skeleton_profile_id"] != profile["source_skeleton_profile_id"]
+    assert any("Animation was removed" in warning for warning in profile["warnings"])
+
+
+def test_source_workspace_points_at_the_derived_asset(run: Run) -> None:
+    manifest = read(run.source / "manifest.json")
+    assert errors("manifest.schema.json", manifest) == []
+    stage = manifest["stages"]["pose_normalization"]
+    assert stage["derived_asset_id"] == run.derived.name
+    assert (run.source / stage["derived_file"]).is_file()
+    assert stage["derived_file"] in manifest["files"]
+    assert (stage["source_pose"], stage["result_pose"]) == ("t_pose", "a_pose")
+    assert "extraction" not in manifest["stages"]  # the parts come from the derived asset
+    assert read(run.source / "character.json")["parts"] == []
+
+
+def test_derived_workspace_holds_the_converted_asset_and_its_parts(run: Run) -> None:
+    manifest = read(run.derived / "manifest.json")
+    assert errors("manifest.schema.json", manifest) == []
+    assert manifest["derived_from"] == {
+        "asset_id": run.source.name,
+        "sha256": hashlib.sha256(run.source_file.read_bytes()).hexdigest(),
+        "pose_profile_id": run.profile["pose_profile_id"],
+    }
+    assert manifest["source"]["sha256"] == run.profile["derived_asset_sha256"]
+    assert read(run.derived / "pose-profile.json") == run.profile
+    parts = run.parts(run.derived)
+    assert set(parts) == {"Body", "Sleeve"}
+    for part in parts.values():
+        assert errors("part.schema.json", part) == []
+        assert part["source_asset_id"] == run.derived.name
+        assert part["pose_profile_id"] == run.profile["pose_profile_id"]
+        assert part["pose_status"] == "needs_review"
+        assert part["transform"]["pose"] == part["rig"]["pose"] == "a_pose"
+        assert part["rig"]["skeleton_profile_id"] == run.profile["output_skeleton_profile_id"]
+        assert part["rig"]["weight_status"] == "valid"
+
+
+def test_mesh_followed_the_arm_and_kept_its_data(run: Run) -> None:
+    report = read(run.derived / "inspection.json")
+    assert report["actions"] == []
+    sleeve = next(obj for obj in report["objects"] if obj["name"] == "Sleeve")
+    low, high = sleeve["bounds_world"]["min"], sleeve["bounds_world"]["max"]
+    center = [(a + b) / 2 for a, b in zip(low, high, strict=True)]
+    reach = 0.14 * math.cos(math.radians(45.0))
+    assert center == pytest.approx([0.18 + reach, 0.0, 1.45 - reach], abs=1e-3)
+    assert sleeve["mesh"]["vertex_count"] == 8 and sleeve["mesh"]["polygon_count"] == 6
+    assert sleeve["mesh"]["shape_keys"] == ["Basis", "Bulge"]
+    assert sleeve["mesh"]["uv_layers"] and sleeve["mesh"]["weighted_vertex_count"] == 8
+    stretch = {mesh["name"]: mesh["max_edge_stretch"]
+               for mesh in run.profile["parameters"]["meshes"]}
+    assert stretch["Sleeve"] == pytest.approx(1.0, abs=1e-4)  # it turned rigidly
+    assert 1.0 <= stretch["Body"] <= 1.5
+
+
+def test_converted_parts_are_rejected_until_accepted(run: Run, tmp_path: Path) -> None:
+    plan_path = tmp_path / "plan.json"
+    assert main(["plan", str(run.derived), "--target", str(run.derived),
+                 "--output", str(plan_path)]) == 1
+    for entry in read(plan_path)["parts"]:
+        assert entry["compatibility_class"] == "exact"
+        assert entry["reason_codes"] == ["pose_not_validated"]
+
+
+def test_accepted_conversion_assembles_under_the_default_gate_policy(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    accepted = Run(tmp_path, blender, assets, "pose: {accept_converted: true}\n")
+    assert accepted.profile["status"] == "passed" and not accepted.profile["review_required"]
+    assert accepted.profile["parameters"]["accept_converted"] is True
+    assert accepted.profile["pose_profile_id"] != ""
+    plan_path = tmp_path / "plan" / "assembly-plan.json"
+    assert main(["plan", str(accepted.derived), "--target", str(accepted.derived),
+                 "--output", str(plan_path)]) == 0
+    assert read(plan_path)["policy"]["experimental_override"] is False
+    assert main(["assemble", str(plan_path), "--output-root", str(tmp_path),
+                 "--blender", blender]) == 0
+    done = read(plan_path)
+    assert done["status"] == "assembled" and len(done["assembly"]["parts"]) == 2
+    assert done["validation"]["pose_profiles"] == "passed"
+
+
+def test_rerun_reuses_the_same_derived_asset(blender: str, assets: Path, tmp_path: Path) -> None:
+    first = Run(tmp_path, blender, assets)
+    second = Run(tmp_path, blender, assets)
+    assert first.derived == second.derived
+    assert second.profile["pose_profile_id"] == first.profile["pose_profile_id"]
+    assert [path.name for path in (second.source / "derived").iterdir()] == [
+        second.derived.name + ".blend"]
+    assert len(second.parts(second.derived)) == 2
+    assert sorted(path.name for path in tmp_path.iterdir() if path.is_dir()) == sorted(
+        [second.source.name, second.derived.name])
+
+
+def test_conversion_can_be_turned_off(blender: str, assets: Path, tmp_path: Path) -> None:
+    off = Run(tmp_path, blender, assets, "pose: {convert: false}\n")
+    assert off.profile["normalization_method"] == "none"
+    assert off.profile["derived_asset_id"] is None and off.profile["result_pose"] == "t_pose"
+    assert set(off.parts(off.source)) == {"Body", "Sleeve"}
+    assert not (off.source / "derived").exists()
+
+
+def test_failed_conversion_falls_back_to_the_source_and_says_so(
+    blender: str, assets: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = cli.run_blender_script
+
+    def fail_conversion(blender_path, script, script_args, **options):
+        if script.name == "blender_pose_convert.py":
+            raise BlenderRunError("simulated conversion crash")
+        return real(blender_path, script, script_args, **options)
+
+    monkeypatch.setattr(cli, "run_blender_script", fail_conversion)
+    failed = Run(tmp_path, blender, assets)
+    assert failed.code == 0
+    assert failed.profile["status"] == "needs_review"
+    assert failed.profile["normalization_method"] == "none"
+    assert any("Conversion to A-pose failed" in warning for warning in failed.profile["warnings"])
+    assert errors("pose-profile.schema.json", failed.profile) == []
+    parts = failed.parts(failed.source)
+    assert {part["transform"]["pose"] for part in parts.values()} == {"t_pose"}
+    assert not list((failed.source / "derived").glob("*"))

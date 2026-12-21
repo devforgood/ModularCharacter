@@ -122,7 +122,9 @@ A stage's `status` is `completed`, `failed` or `not_run`.
 
 ### Pose
 
-Before cutting parts, `extract` classifies the asset's pose and writes `pose-profile.json` ([Pose Classification](POSE_CLASSIFICATION.md)). Each part records that profile's ID (`pose_profile_id`), its status (`pose_status`) and the pose label. The asset itself is not changed.
+Before cutting parts, `extract` classifies the asset's pose and writes `pose-profile.json` ([Pose Classification](POSE_CLASSIFICATION.md)). Each part records that profile's ID (`pose_profile_id`), its status (`pose_status`) and the pose label. The source file is not changed.
+
+A rigged T-pose asset is converted first ([Pose Conversion](POSE_CONVERSION.md)). Its parts are then cut from the derived asset and written to that asset's workspace; the command prints both asset IDs, and the source asset's workspace holds the pose profile and the derived file but no parts. Set `pose.convert: false` to extract the source as it is.
 
 ## Configuration
 

@@ -61,6 +61,17 @@ class PoseConfig(_Section):
     max_side_difference: float = Field(default=10.0, gt=0, le=90)
     max_elbow_bend: float = Field(default=30.0, ge=0, le=180)
     min_confidence: float = Field(default=0.75, ge=0, le=1)
+    convert: bool = Field(
+        default=True, description="Turn the arms of a rigged T-pose asset down into A-pose."
+    )
+    target_arm_angle: float = Field(default=45.0, gt=0, lt=90)
+    max_edge_stretch: float = Field(
+        default=1.5, ge=1, description="Largest factor an edge may change length by."
+    )
+    accept_converted: bool = Field(
+        default=False,
+        description="Let a converted asset whose checks pass count as passed without review.",
+    )
 
 
 class AssemblyConfig(_Section):

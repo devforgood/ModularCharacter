@@ -1,0 +1,210 @@
+"""Blender background-mode pose conversion of a rigged asset.
+
+Normally started by `python -m modularcharacter pose` or `extract`; see
+docs/POSE_CONVERSION.md.
+
+Turns the upper-arm bones about the front-back axis through each shoulder, bakes
+the deformed shape into the meshes and their shape keys, makes the new pose the
+rest pose, and saves the result as a new .blend file. The source file is not
+written to.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Matrix
+
+# Blender's bundled Python does not have this repository installed.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from modularcharacter.adapters.blender.scene import load_source  # noqa: E402
+
+
+def arguments():
+    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--job", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--result", type=Path, required=True)
+    args, unknown = parser.parse_known_args(raw)
+    if unknown:
+        raise SystemExit("Unknown arguments: " + " ".join(unknown))
+    return args
+
+
+def describe(obj) -> dict:
+    mesh = obj.data
+    return {
+        "vertex_count": len(mesh.vertices),
+        "polygon_count": len(mesh.polygons),
+        "loop_count": len(mesh.loops),
+        "uv_layers": [layer.name for layer in mesh.uv_layers],
+        "materials": [slot.material.name if slot.material else None
+                      for slot in obj.material_slots],
+        "material_indices": [polygon.material_index for polygon in mesh.polygons],
+        "vertex_groups": [group.name for group in obj.vertex_groups],
+        "weights": [sorted((g.group, round(g.weight, 6)) for g in vertex.groups)
+                    for vertex in mesh.vertices],
+        "shape_keys": [key.name for key in mesh.shape_keys.key_blocks] if mesh.shape_keys else [],
+    }
+
+
+def edge_lengths(obj) -> list[float]:
+    world = obj.matrix_world
+    points = [world @ vertex.co for vertex in obj.data.vertices]
+    return [(points[edge.vertices[0]] - points[edge.vertices[1]]).length
+            for edge in obj.data.edges]
+
+
+def evaluated_coordinates(obj) -> list:
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    depsgraph.update()
+    evaluated = obj.evaluated_get(depsgraph).data
+    if len(evaluated.vertices) != len(obj.data.vertices):
+        raise RuntimeError(f"{obj.name}: evaluating the mesh changed its vertex count.")
+    return [vertex.co.copy() for vertex in evaluated.vertices]
+
+
+def posed_shapes(obj) -> dict:
+    """Vertex positions of the mesh as the posed armature deforms it: the base
+    shape under None, and each shape key fully on under its name."""
+    keys = obj.data.shape_keys
+    if keys is None:
+        return {None: evaluated_coordinates(obj)}
+    blocks = list(keys.key_blocks)
+    saved = [(block.value, block.mute) for block in blocks]
+    obj.show_only_shape_key = False
+    shapes = {}
+    for index, block in enumerate(blocks):
+        for other in blocks:
+            other.mute = False
+            other.value = 0.0
+        if index > 0:
+            block.value = 1.0
+        shapes[block.name] = evaluated_coordinates(obj)
+    for block, (value, mute) in zip(blocks, saved, strict=True):
+        block.value, block.mute = value, mute
+    shapes[None] = shapes[blocks[0].name]
+    return shapes
+
+
+def main():
+    args = arguments()
+    job = json.loads(args.job.read_text(encoding="utf-8"))
+    load_source(args.input.expanduser().resolve() if args.input else None)
+
+    scene = bpy.context.scene
+    armature = scene.objects.get(job["armature"])
+    if armature is None or armature.type != "ARMATURE":
+        raise RuntimeError(f"Armature {job['armature']!r} not found.")
+    meshes = [obj for obj in scene.objects if obj.type == "MESH"
+              and any(m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
+    for obj in meshes:
+        others = [m.type for m in obj.modifiers if m.type != "ARMATURE"]
+        if others:
+            raise RuntimeError(
+                f"{obj.name}: cannot bake a pose through modifiers of type {sorted(set(others))}."
+            )
+        if obj.data.users > 1:
+            raise RuntimeError(f"{obj.name}: mesh data is shared with another object.")
+
+    warnings = []
+    # Animation was authored for the old rest pose and would be wrong on the new one.
+    # That includes actions on shape keys and actions nothing uses right now.
+    removed = sorted(action.name for action in bpy.data.actions)
+    for action in list(bpy.data.actions):
+        bpy.data.actions.remove(action)
+    if removed:
+        warnings.append("Animation was removed: " + ", ".join(removed) + ".")
+    for bone in armature.pose.bones:
+        bone.matrix_basis.identity()
+    bpy.context.view_layer.update()
+
+    before = {obj.name: (describe(obj), edge_lengths(obj)) for obj in meshes}
+    if any(obj.data.has_custom_normals for obj in meshes):
+        warnings.append("Custom normals were kept as stored and may not suit the new shape.")
+
+    to_armature = armature.matrix_world.inverted()
+    for rotation in job["rotations"]:
+        bone = armature.pose.bones[rotation["bone"]]
+        pivot = armature.matrix_world @ bone.head
+        # Turn about the world's front-back axis (Y) through the shoulder.
+        turn = (Matrix.Translation(pivot)
+                @ Matrix.Rotation(math.radians(rotation["degrees"]), 4, "Y")
+                @ Matrix.Translation(-pivot))
+        bone.matrix = to_armature @ turn @ armature.matrix_world @ bone.matrix
+        bpy.context.view_layer.update()
+
+    shapes = {obj.name: posed_shapes(obj) for obj in meshes}
+    for obj in meshes:
+        posed = shapes[obj.name]
+        if obj.data.shape_keys:
+            for block in obj.data.shape_keys.key_blocks:
+                for point, position in zip(block.data, posed[block.name], strict=True):
+                    point.co = position
+        for vertex, position in zip(obj.data.vertices, posed[None], strict=True):
+            vertex.co = position
+        obj.data.update()
+
+    bpy.context.view_layer.objects.active = armature
+    bpy.ops.object.mode_set(mode="POSE")
+    bpy.ops.pose.armature_apply(selected=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+
+    report = []
+    kept = {key: True for key in ("uvs", "materials", "shape_keys", "weights", "topology")}
+    worst = 1.0
+    for obj in meshes:
+        was, old_lengths = before[obj.name]
+        now = describe(obj)
+        kept["topology"] &= all(was[key] == now[key] for key in
+                                ("vertex_count", "polygon_count", "loop_count"))
+        kept["uvs"] &= was["uv_layers"] == now["uv_layers"]
+        kept["materials"] &= (was["materials"] == now["materials"]
+                              and was["material_indices"] == now["material_indices"])
+        kept["shape_keys"] &= was["shape_keys"] == now["shape_keys"]
+        kept["weights"] &= (was["vertex_groups"] == now["vertex_groups"]
+                            and was["weights"] == now["weights"])
+        stretch = 1.0
+        for old, new in zip(old_lengths, edge_lengths(obj), strict=True):
+            if old > 1e-9 and new > 1e-9:
+                stretch = max(stretch, new / old, old / new)
+            elif old > 1e-9 or new > 1e-9:
+                stretch = math.inf
+        worst = max(worst, stretch)
+        report.append({"name": obj.name, "vertex_count": now["vertex_count"],
+                       "edge_count": len(old_lengths),
+                       "max_edge_stretch": round(stretch, 6) if stretch != math.inf else 1e9})
+
+    output = args.output.expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    try:  # make the copy independent of where the source's textures lie
+        bpy.ops.file.pack_all()
+    except RuntimeError as error:
+        warnings.append(f"Some textures could not be packed into the converted file: {error}")
+    bpy.ops.wm.save_as_mainfile(filepath=str(output), check_existing=False, copy=True)
+    if not output.is_file():
+        raise RuntimeError(f"Blender did not write {output.name}.")
+
+    result = {
+        "blender": {"version": bpy.app.version_string},
+        "armature": armature.name,
+        "rotations": job["rotations"],
+        "meshes": report,
+        "max_edge_stretch": round(worst, 6) if worst != math.inf else 1e9,
+        "preservation": {key: "preserved" if value else "changed" for key, value in kept.items()},
+        "warnings": warnings,
+    }
+    args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"Converted {len(meshes)} meshes on {armature.name}.")
+
+
+if __name__ == "__main__":
+    main()

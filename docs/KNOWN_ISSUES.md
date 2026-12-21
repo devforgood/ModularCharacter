@@ -47,12 +47,14 @@ The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans and the 
 ### KI-17 — Canonical skeleton conversion is not implemented
 The hybrid policy preserves source rigs by default. Canonical conversion still needs explicit mapping, rest-transform conversion, weight transfer, unmapped-bone policy, and representative-pose deformation validation.
 
-### KI-18 — Pose normalization only recognizes A-pose; it converts nothing
-[Pose classification](POSE_CLASSIFICATION.md) labels the rest pose of a fully rigged humanoid and writes a pose profile. That is all of pose normalization that exists.
-- Assets in T-pose or any other pose are recognized and left as they are, with a profile that needs review. No bone transform, mesh deformation, auto-rig, weight generation or review UI exists.
-- Unrigged and partly rigged assets are not classified. A character with one unskinned accessory is `partial` and needs review.
-- The angle thresholds and the confidence rule are uncalibrated defaults. No real character has been classified.
-- A passed profile says the skeleton rests in A-pose. It does not check the mesh against the skeleton, and no deformation test is run.
+### KI-18 — Pose normalization covers rigged A-pose and T-pose humanoids only
+[Pose classification](POSE_CLASSIFICATION.md) labels the rest pose of a fully rigged humanoid; [pose conversion](POSE_CONVERSION.md) turns a T-pose one into A-pose in a derived copy.
+- Poses other than A and T are recognized and left as they are. Unrigged and partly rigged assets are not classified; a character with one unskinned accessory is `partial` and needs review. No mesh deformation without a rig, auto-rig, weight generation or review UI exists.
+- A converted asset needs review by default (`pose.accept_converted`). The conversion checks attributes and edge stretch, not self-intersection or deformation, and bakes whatever the rig's weights do at the shoulder.
+- A converted skeleton does not get the same bind-pose fingerprint as the same rig authored in A-pose, so converted parts do not assemble with natively A-pose parts.
+- Conversion drops animation, keeps custom normals as stored, and only turns the upper arms.
+- The angle thresholds, the confidence rule and the edge-stretch limit are uncalibrated defaults. No real character has been classified or converted.
+- A passed profile says the skeleton rests in A-pose. It does not check the mesh against the skeleton.
 - The classifier assumes an upright, symmetric humanoid centred on X = 0 and facing −Y; anything else is `unknown`.
 
 ### KI-19 — Baseline extraction only separates what the asset already separates
@@ -70,4 +72,5 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 - FBX has no deform flag; Blender imports every FBX bone as a deform bone, so helper and control bones count as part of an FBX skeleton.
 - Values within 0.0001 of each other can still land on different sides of a rounding boundary and produce different fingerprints.
 - A fingerprint is only comparable with another computed from identically rounded input. The inspector rounds matrices to six decimals first; the assembler once skipped that step and rejected a T-pose rig against its own profile because one value sat on a rounding boundary. Both now read bones through one function (`adapters/blender/scene.py`).
+- Bone orientation is part of the bind pose. Two skeletons whose joints coincide but whose bones are rolled differently get different fingerprints; this is what separates a converted T-pose rig from the same rig authored in A-pose (KI-18). Whether assembly should compare joint positions only is undecided.
 - The bind pose is measured in world space, so an off-origin character differs from the same character at the origin until pivots are normalized (Stage 6, not implemented).

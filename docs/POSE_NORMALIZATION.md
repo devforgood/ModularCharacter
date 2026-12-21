@@ -117,11 +117,12 @@ Pose normalization is an asset-preparation operation, not a retargeting or compa
 
 ## 10. Current implementation status
 
-Implemented ([Pose Classification](POSE_CLASSIFICATION.md)):
+Implemented:
 - the asset-level rig class, from weighted-vertex counts in the inspection report;
-- rest-pose classification of fully rigged humanoids (`a_pose`, `t_pose`, `other`, `unknown`) from bone hierarchy and positions, without bone names;
-- pose-profile records, with `normalization_method: none`, and the link from parts to their asset's profile.
+- rest-pose classification of fully rigged humanoids (`a_pose`, `t_pose`, `other`, `unknown`) from bone hierarchy and positions, without bone names ([Pose Classification](POSE_CLASSIFICATION.md));
+- conversion of a rigged T-pose asset to A-pose in a derived copy, by turning the upper arms, baking the shape and the rest pose, with attribute and edge-distortion checks ([Pose Conversion](POSE_CONVERSION.md));
+- pose-profile records and the link from parts to their asset's profile.
 
-An asset already in A-pose gets a `passed` profile. Everything else gets `needs_review`.
+An asset already in A-pose gets a `passed` profile. A converted asset gets `needs_review` unless `pose.accept_converted` is on. Everything else gets `needs_review`.
 
-Not implemented: converting any pose to A-pose (bone transform or mesh deformation), the unrigged route, landmark estimation from geometry, auto-rigging, weight generation, distortion, self-intersection and deformation validation, calibration of thresholds, and a review UI. No real character has been processed.
+Not implemented: conversion of poses other than T-pose, the unrigged route, landmark estimation from geometry, auto-rigging, weight generation, self-intersection and representative-pose deformation validation, calibration of thresholds, and a review UI. No real character has been processed.

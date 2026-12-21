@@ -323,6 +323,18 @@
               "items": {
                 "type": "string"
               }
+            },
+            "derived_asset_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "derived_file": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "additionalProperties": true
@@ -336,6 +348,27 @@
       "additionalProperties": {
         "type": "string",
         "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "derived_from": {
+      "description": "Present when the asset is the output of a pose conversion: the asset it was made from and the profile that describes the conversion.",
+      "type": "object",
+      "required": [
+        "asset_id",
+        "sha256",
+        "pose_profile_id"
+      ],
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "pose_profile_id": {
+          "type": "string"
+        }
       }
     }
   },
