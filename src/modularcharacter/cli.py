@@ -309,7 +309,7 @@ class Job:
         self.save_manifest(manifest)
 
     def normalize_pose(self, report: dict[str, Any] | None = None) -> tuple[Job, dict[str, Any]]:
-        """Classify the pose and, for a rigged T-pose asset, convert a copy to A-pose.
+        """Classify the pose and, where turning the arms is enough, convert a copy to A-pose.
 
         Returns the job the later stages continue with, which is this one or the
         job of the converted asset, and the pose profile.
@@ -317,7 +317,7 @@ class Job:
         profile = self.classify_pose(report)
         arm_bones = profile["parameters"].get("arm_bones")
         if (self.pose_profile is not None or not self.config.pose.convert
-                or profile["source_pose"] != "t_pose" or not arm_bones):
+                or not profile["parameters"].get("convertible")):
             return self, profile
 
         settings = self.config.pose

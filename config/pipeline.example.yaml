@@ -55,8 +55,8 @@ pose:
   max_elbow_bend: 30.0
   # Below this confidence an A-pose verdict needs review instead of passing.
   min_confidence: 0.75
-  # Turn the arms of a fully rigged T-pose asset down to target_arm_angle and
-  # continue with the converted copy. The source file is not changed.
+  # Turn the arms of a fully rigged asset in T-pose, or between T-pose and
+  # A-pose, to target_arm_angle and continue with the converted copy. The source file is not changed.
   convert: true
   target_arm_angle: 45.0
   # A conversion that changes an edge's length by more than this factor needs review.

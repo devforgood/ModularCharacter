@@ -1,6 +1,6 @@
 # Pose Conversion
 
-Turns a rigged T-pose asset into A-pose in a derived copy. It is the rigged route of [pose normalization](POSE_NORMALIZATION.md) for one case: arms horizontal, everything else already in place. The source file is never changed.
+Turns a rigged asset in T-pose, or with its arms between T-pose and A-pose, into A-pose in a derived copy. It is the rigged route of [pose normalization](POSE_NORMALIZATION.md) for one case: the arms at another angle, everything else already in place. The source file is never changed.
 
 Implemented in `scripts/blender_pose_convert.py` and `src/modularcharacter/core/pose/profile.py`.
 
@@ -8,10 +8,10 @@ Implemented in `scripts/blender_pose_convert.py` and `src/modularcharacter/core/
 
 `pose` and `extract` convert an asset when all of these hold:
 
-- [pose classification](POSE_CLASSIFICATION.md) labels it `t_pose`, which requires a fully rigged humanoid with one skeleton;
+- [pose classification](POSE_CLASSIFICATION.md) finds it `convertible`, which requires a fully rigged humanoid with one skeleton: it is `t_pose`, or it is `other` with straight arms that point outward, each from `pose.t_pose_max_angle` (15°) above horizontal to `pose.a_pose_max_angle` (65°) below. The two arms may differ; each is turned by its own amount;
 - `pose.convert` is on (the default).
 
-Assets labelled `other` or `unknown`, and assets without a complete rig, are not converted.
+Assets with bent elbows, raised arms or arms along the body, assets labelled `unknown`, and assets without a complete rig are not converted.
 
 ```powershell
 python -m modularcharacter extract "D:\Assets\tpose_character.fbx"
@@ -53,7 +53,7 @@ data/output/
 - The source workspace holds no parts. Parts are cut from the derived asset and name it as `source_asset_id`.
 - The derived asset has a **new skeleton profile and new fingerprints**. Its bones rest somewhere else than the source's.
 
-The pose profile records `normalization_method: bone_transform`, `bind_pose_baked: true`, `source_pose: t_pose`, `result_pose`, both asset IDs, both skeleton profile IDs, the arm angles before and after, and each mesh's largest edge-length change.
+The pose profile records `normalization_method: bone_transform`, `bind_pose_baked: true`, `source_pose` (`t_pose` or `other`), `result_pose`, both asset IDs, both skeleton profile IDs, the arm angles before and after, and each mesh's largest edge-length change.
 
 ## Checks
 
@@ -89,11 +89,12 @@ The conversion stops, and the asset stays as it is, when:
 
 ## Limits
 
-- **Only T-pose, only the upper arms.** Legs, spine, hands and fingers are not adjusted. An arm that is also turned forward keeps that turn.
+- **Only the upper arms.** Legs, spine, hands and fingers are not adjusted. An arm that is also turned forward keeps that turn.
 - **The shape is ordinary skinning.** Whatever the rig's weights do at 45° is what gets baked, including volume loss at the shoulder.
 - **A converted skeleton does not match a native A-pose one.** In the test fixtures the converted T-pose rig and the same rig built in A-pose have equal structural fingerprints and different bind-pose fingerprints, although their joints coincide: the bones' own axes differ after being turned. Converted parts therefore assemble with each other, not with parts from an asset that was authored in A-pose. See KI-20.
 - **Custom normals are kept as stored** and may not suit the new shape; the profile carries a warning.
 - **Shape keys** are baked one at a time at full value; a test checks that an offset along the arm turns with the arm. Keys that depend on other keys, and drivers, are not handled.
 - **Animation is dropped** from the derived asset.
 - **The derived file is a `.blend`** and is rewritten, with a different file hash, on every run.
-- Tested on generated rigs imported from FBX with Blender 4.5.18. No real character has been converted.
+- **Cloth weighted to the arms comes along.** A cape or long sleeve that an auto-rigger gave some arm weight is dragged down and torn; see g1 in [Results on Real Characters](REAL_CHARACTER_RESULTS.md). The distortion check catches it, nothing repairs it.
+- Automated tests use generated rigs; real characters were converted by hand.

@@ -36,7 +36,7 @@ Blender's standard FBX importer reads binary FBX 7.1 and newer, and the four FBX
 
 - Sample B is the first real character whose conversion passes every check. The runs had `pose.accept_converted: true`, so its profile became `passed` and the default gate accepted it without `--allow-unknown-pose`. With the setting at its default (off) a converted asset stays `needs_review` until someone has looked at it.
 - Sample D's worst edge is in the hair: 2 of its 13,736 edges, one weighted to an arm bone. The shirt is the mesh that actually folds, with a worst edge of 1.88. The worst edge alone does not tell these apart, which is why the distribution is now recorded.
-- Sample C rests between the T-pose and A-pose ranges, and sample H has its arms at different angles. Conversion from such poses is not implemented, so they can only be assembled with the diagnostic override.
+- Sample C rests between the T-pose and A-pose ranges, and sample H has its arms at different angles. Conversion from such poses was not implemented at the time, so they could only be assembled with the diagnostic override.
 - Of the six T-pose characters, one converts within the limit of 1.5. In the other five the edges over the limit are 0.09% to 0.24% of all edges and sit where an arm meets the torso.
 - Surface area changed by less than 1% in every mesh. Enclosed volume changed by up to 21% (sample D's body), but that mesh is open, so the figure is not a measure of volume loss.
 
@@ -78,6 +78,20 @@ Sample B's file was imported into Blender and saved again as FBX and as GLB, and
 
 - The gate rejects the same rig when it comes from a GLB copy, over a difference four orders of magnitude smaller than the difference between two characters. This confirms the weakness recorded in KI-20. The gate is unchanged: it still requires equal fingerprints.
 - Samples A, B and C share a structural fingerprint and differ in bind pose, as they should: same bones, different proportions.
+
+## Four more characters
+
+Run on 2026-12-21 with Blender 5.3.0: g1, g2 and g3 (one mesh of 125,336 vertices each on a 65-bone Mixamo rig, the same character with small differences) and Eleanor (8 meshes, 169,766 vertices, 57 bones, Biped names).
+
+The first classifier misread both rigs. In g1 it took the clavicle for the upper arm and reported an elbow bent by 38.6 degrees; in Eleanor it found no arms. With `rest-pose-v2`:
+
+| Character | Classified | Arms below horizontal | Result |
+|---|---|---|---|
+| Eleanor | `a_pose`, 1.0 | 50.6 degrees | passed, no conversion |
+| g1, g2, g3 | `other` | 15.4 and 15.8 degrees | converted to 45.0 and 44.9; `needs_review` |
+
+- **g1 is a judged case of real damage.** The worst edge changes by a factor of 33.10, and 2,850 of 270,079 edges (1.06%) are over 1.5, most of them a centimetre or longer. In pictures the arms, body and armour look right and the sides of the cape are folded up and torn: the auto-rigger gave the cape weights on arm, hip and foot bones together. The limit of 1.5 was right to stop it. The earlier samples, whose exceedances were not judged, had 0.09% to 0.24% over the limit.
+- Only g1 was looked at in pictures; g2 and g3 have the same numbers.
 
 ## Not checked
 

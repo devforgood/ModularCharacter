@@ -63,7 +63,8 @@ class PoseConfig(_Section):
     max_elbow_bend: float = Field(default=30.0, ge=0, le=180)
     min_confidence: float = Field(default=0.75, ge=0, le=1)
     convert: bool = Field(
-        default=True, description="Turn the arms of a rigged T-pose asset down into A-pose."
+        default=True, description=(
+            "Turn the arms of a rigged asset in T-pose, or between it and A-pose, into A-pose.")
     )
     target_arm_angle: float = Field(default=45.0, gt=0, lt=90)
     max_edge_stretch: float = Field(

@@ -229,3 +229,20 @@ def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
     over = {mesh["name"] for mesh in tight.profile["parameters"]["meshes"]
             if mesh["max_edge_stretch"] > 1.0001}
     assert over == {"Body"}
+
+
+def test_uneven_arms_are_each_turned_by_their_own_amount(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(RULES, encoding="utf-8")
+    source = assets / "humanoid_uneven.fbx"  # left arm 45 degrees down, right arm level
+    assert main(["pose", str(source), "--output-root", str(tmp_path),
+                 "--blender", blender, "--config", str(config)]) == 0
+    profile = read(tmp_path / asset_id(source) / "pose-profile.json")
+    assert errors("pose-profile.schema.json", profile) == []
+    assert (profile["source_pose"], profile["result_pose"]) == ("other", "a_pose")
+    assert profile["parameters"]["source_arm_angles"]["right"] == pytest.approx(0.0, abs=0.01)
+    assert profile["parameters"]["arm_angles"]["left"] == pytest.approx(45.0, abs=0.01)
+    assert profile["parameters"]["arm_angles"]["right"] == pytest.approx(45.0, abs=0.01)
+    assert profile["status"] == "needs_review"  # as for every conversion

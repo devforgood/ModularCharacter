@@ -61,7 +61,8 @@ def build_pose_profile(
     skeleton = skeleton_profiles[0] if len(skeleton_profiles) == 1 else None
     reasons: list[str] = []
     classification: dict[str, Any] = {"label": "unknown", "confidence": None, "landmarks": [],
-                                      "arm_angles": None, "arm_bones": None, "reasons": []}
+                                      "arm_angles": None, "arm_bones": None,
+                                      "convertible": False, "reasons": []}
     if rig_status != "rigged":
         reasons.append(
             f"Asset rig class is {rig_status}; only fully rigged assets are classified."
@@ -82,7 +83,9 @@ def build_pose_profile(
             f"Confidence {confidence} is below the required {settings['min_confidence']}."
         )
     elif label in ("t_pose", "other"):
-        reasons.append("Conversion to the target pose is not implemented.")
+        reasons.append("The asset was not converted to the target pose."
+                       if classification["convertible"] else
+                       "Conversion to the target pose is not implemented for this pose.")
     passed = in_target and confident
 
     identity = {
@@ -137,6 +140,7 @@ def build_pose_profile(
         "warnings": [] if passed else list(reasons),
         "parameters": {**settings, "arm_angles": classification["arm_angles"],
                        "arm_bones": classification["arm_bones"],
+                       "convertible": classification["convertible"],
                        "source_armature_name": skeleton["source_armature_name"] if skeleton
                        else None},
         "algorithm_version": ALGORITHM_VERSION,

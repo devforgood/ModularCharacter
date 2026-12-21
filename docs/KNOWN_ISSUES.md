@@ -47,13 +47,14 @@ The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans and the 
 ### KI-17 — Canonical skeleton conversion is not implemented
 The hybrid policy preserves source rigs by default. Canonical conversion still needs explicit mapping, rest-transform conversion, weight transfer, unmapped-bone policy, and representative-pose deformation validation.
 
-### KI-18 — Pose normalization covers rigged A-pose and T-pose humanoids only
-[Pose classification](POSE_CLASSIFICATION.md) labels the rest pose of a fully rigged humanoid; [pose conversion](POSE_CONVERSION.md) turns a T-pose one into A-pose in a derived copy.
-- Poses other than A and T are recognized and left as they are. Unrigged and partly rigged assets are not classified; a character with one unskinned accessory is `partial` and needs review. No mesh deformation without a rig, auto-rig, weight generation or review UI exists.
+### KI-18 — Pose normalization covers rigged humanoids from T-pose to A-pose only
+[Pose classification](POSE_CLASSIFICATION.md) labels the rest pose of a fully rigged humanoid; [pose conversion](POSE_CONVERSION.md) turns one in T-pose, or between T-pose and A-pose, into A-pose in a derived copy.
+- Bent elbows, raised arms and arms along the body are recognized and left as they are. Unrigged and partly rigged assets are not classified; a character with one unskinned accessory is `partial` and needs review. No mesh deformation without a rig, auto-rig, weight generation or review UI exists.
 - A converted asset needs review by default (`pose.accept_converted`). The conversion checks attributes and edge stretch, not self-intersection or deformation, and bakes whatever the rig's weights do at the shoulder.
 - A converted skeleton does not get the same bind-pose fingerprint as the same rig authored in A-pose, so converted parts do not assemble with natively A-pose parts.
 - Conversion drops animation, keeps custom normals as stored, and only turns the upper arms.
-- The angle thresholds, the confidence rule and the edge-stretch limit are uncalibrated defaults. No real character has been classified or converted.
+- The angle thresholds, the confidence rule and the edge-stretch limit are uncalibrated defaults.
+- Cloth that has arm weights is dragged along when the arms turn. The distortion check catches it; nothing repairs the weights.
 - A passed profile says the skeleton rests in A-pose. It does not check the mesh against the skeleton.
 - The classifier assumes an upright, symmetric humanoid centred on X = 0 and facing −Y; anything else is `unknown`.
 
@@ -94,7 +95,7 @@ Eight real rigged characters were run through every command ([Results on Real Ch
 - **The worst edge still decides.** Conversion and validation now also record how many edges are over the limit, percentiles, where they are, which bones they belong to, and the change in surface area and volume. These are for review and calibration and do not soften any result.
 - **Open boundary edges always need review.** Validation now says whether they were in the source mesh, opened by a material split, or appeared after extraction. In the samples all were in the source mesh.
 - **A single-mesh character becomes one part.** Splitting it needs segmentation (Phase 3, not implemented); nothing here verified it.
-- A rest pose between T-pose and A-pose is classified `other` and is not converted.
+- A rest pose between T-pose and A-pose is classified `other` and is now converted. Samples C and H, which were refused for it, have not been run again.
 - FBX files older than 7.1, and ASCII FBX files, are read with Blender's newer FBX importer (Blender 4.5 and later), because the standard one refuses them. The two importers agreed on the four files both can read, to within 0.000001 in bone position. That is the only evidence that results from the two are comparable, and such a difference can still change a fingerprint (KI-24). With an older Blender these files fail with the reason.
 - One part of one character came back from GLB with more open and non-manifold edges than it had when extracted (6 to 10 open, 0 to 2 non-manifold). Fixed: the mesh has faces lying on part of another face, such as a triangle on three corners of a quad; as triangles they are the same triangle twice, and Blender's glTF importer removes one. The GLB file itself holds all of them. Part and assembly files are now `.blend` by default, which stores meshes as they are, and every part file is read again when it is extracted ([Extraction](EXTRACTION.md#part-file-format)). With the new default all eight samples keep their triangles, edges, positions, weights and joints through extraction, assembly and FBX export.
 - The review GLB that `export` writes still holds every triangle, but a program that removes repeated triangles when reading it, as Blender does, will show such a mesh without them. The FBX files are not affected.
