@@ -7,11 +7,12 @@ ModularCharacter turns existing FBX/OBJ/GLB/glTF character assets into reusable 
 ## Product decisions
 - **Skeleton policy: Hybrid / preserve-first.** Keep each source skeleton and weights by default. Convert to a versioned project canonical skeleton only through explicit bone mapping, rest/bind transform conversion, weight transfer, and deformation validation.
 - **First automated assembly: Same-skeleton only.** The MVP accepts parts with matching, versioned structural and bind-pose fingerprints. It does not silently retarget unrelated rigs.
+- **Pose normalization: Rigged + Unrigged.** Normalize both skinned and static character meshes toward A-pose. Preserve rigged sources; estimate landmarks and deform unrigged meshes, with optional downstream auto-rigging. Low-confidence cases require review. This is a planned capability, not implemented yet.
 - **Automation: Full as a goal.** Confidence, provenance, diagnostics, and review artifacts remain visible; uncertain results fail closed.
 - **Runtime target: Unreal Engine 5.9.** Blender/Python owns asset preparation. Unreal owns engine import, animation setup, runtime part swapping, and performance-specific assembly.
 
 ## Pipeline
-`Ingest → Inspect → Classify → Segment → Extract → Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
+`Ingest → Inspect → Classify → Segment → Extract → Normalize → Pose Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
 
 ## Part taxonomy
 Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, and similar refinements. See `schemas/part.schema.json`.
@@ -28,9 +29,9 @@ Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessor
 Blender + Python for inspection and mesh processing; optional local AI adapters; JSON Schema contracts; Unreal Engine 5.9 for final import/runtime modular-character behavior. No AI model is mandatory until license, hardware, and measured quality are verified.
 
 ## Repository status
-Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures. It has not yet been validated on a real production character. Classification, segmentation, extraction, skeleton profiling, compatibility, assembly, and Unreal integration remain planned.
+Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures. It has not yet been validated on a real production character. Classification, segmentation, extraction, pose normalization, skeleton profiling, compatibility, assembly, and Unreal integration remain planned.
 
-See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
+See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
 
 ## Development
 ```powershell
