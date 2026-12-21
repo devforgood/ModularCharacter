@@ -27,6 +27,8 @@ def test_expected_schemas_exist() -> None:
         "assembly-plan.schema.json",
         "export-manifest.schema.json",
         "character.schema.json",
+        "customization-preset.schema.json",
+        "customization-result.schema.json",
         "deformation-profile.schema.json",
         "inspection-report.schema.json",
         "manifest.schema.json",

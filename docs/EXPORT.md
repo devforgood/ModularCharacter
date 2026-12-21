@@ -26,7 +26,7 @@ assemblies/assembly-<id>/
     export.json                export manifest (schemas/export-manifest.schema.json)
 ```
 
-Running `export` again replaces the directory. Assembling the plan again deletes it.
+Running `export` again replaces the directory. Assembling the plan again deletes it. Both delete `customized/`, the previews made from an earlier export.
 
 ## Names
 

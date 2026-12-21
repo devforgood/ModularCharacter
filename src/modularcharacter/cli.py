@@ -37,6 +37,14 @@ from modularcharacter.core.customization.character import (
     combine_profiles,
     missing_morph_targets,
 )
+from modularcharacter.core.customization.preset import (
+    PRESET_SCHEMA_VERSION,
+    RESULT_SCHEMA_VERSION,
+    judge_preview,
+    operations,
+    preset_id,
+    resolve_values,
+)
 from modularcharacter.core.customization.profile import build_deformation_profile
 from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
@@ -73,6 +81,7 @@ DERIVED_DIR = "derived"
 EXPORT_DIR = "export"
 EXPORT_MANIFEST_NAME = "export.json"
 DEFORMATION_PROFILE_NAME = "deformation-profile.json"
+CUSTOMIZED_DIR = "customized"
 
 
 class UsageError(Exception):
@@ -740,6 +749,7 @@ def assemble(
     for old in directory.glob(f"{result['assembly_id']}.*"):
         old.unlink()  # an earlier result does not describe this run
     shutil.rmtree(directory / EXPORT_DIR, ignore_errors=True)
+    shutil.rmtree(directory / CUSTOMIZED_DIR, ignore_errors=True)
     result.pop("export", None)
     write_json(job_path, {
         "skeleton_name": "Skeleton",
@@ -940,6 +950,7 @@ def export(
     target = directory / EXPORT_DIR
     shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(target, ignore_errors=True)  # an earlier export does not describe this run
+    shutil.rmtree(directory / CUSTOMIZED_DIR, ignore_errors=True)  # nor do previews of it
     result.pop("export", None)
     settings = {"deform_bones_only": config.export.deform_bones_only,
                 "mesh_smooth_type": config.export.mesh_smooth_type}
@@ -1037,6 +1048,129 @@ def export(
     return manifest, target
 
 
+def customize(
+    plan_path: Path, config: PipelineConfig, preset_path: Path | None,
+    assignments: list[str] | None = None,
+) -> tuple[dict[str, Any], Path]:
+    """Apply parameter values to an exported character; write a preset and a preview.
+
+    The exported files are not changed. The preset holds the values; the preview
+    is the changed shape as plain meshes, measured against the unchanged character.
+    """
+    plan_path = plan_path.expanduser().resolve()
+    if not plan_path.is_file():
+        raise UsageError(f"Plan not found: {plan_path}")
+    plan_record = read_json(plan_path)
+    exported = plan_record.get("export") if isinstance(plan_record, dict) else None
+    if not exported:
+        raise UsageError(f"Plan has no export; run `export` first: {plan_path}")
+    directory = plan_path.parent
+    manifest_path = directory / exported["manifest"]
+    if not manifest_path.is_file() or sha256_file(manifest_path) != exported["sha256"]:
+        raise UsageError(f"Export manifest is missing or changed: {manifest_path}")
+    manifest = read_json(manifest_path)
+    customization = manifest.get("customization")
+    if not customization:
+        raise UsageError(
+            "The export has no customization parameters. Run `parameters` on the source "
+            "workspaces, then `export` again.")
+    review = manifest_path.parent / manifest["review"]["file"]
+    if not review.is_file() or sha256_file(review) != manifest["review"]["sha256"]:
+        raise UsageError(f"Exported review file is missing or changed: {review}")
+
+    requested: dict[str, Any] = {}
+    if preset_path is not None:
+        preset_path = preset_path.expanduser().resolve()
+        if not preset_path.is_file():
+            raise UsageError(f"Preset not found: {preset_path}")
+        loaded = read_json(preset_path)
+        if not isinstance(loaded, dict) or not isinstance(loaded.get("values"), dict):
+            raise UsageError(f"Not a preset (no values): {preset_path}")
+        requested.update(loaded["values"])
+        requested.update(loaded.get("asset_values") or {})
+    for assignment in assignments or []:
+        name, separator, text = assignment.partition("=")
+        try:
+            requested[name.strip()] = float(text)
+        except ValueError:
+            separator = ""
+        if not separator or not name.strip():
+            raise UsageError(f"Expected NAME=NUMBER, got {assignment!r}")
+    try:
+        resolved = resolve_values(customization, requested)
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    todo = operations(customization, resolved)
+    identity = preset_id(manifest["assembly_id"], customization["catalog"]["fingerprint"],
+                         resolved)
+    blender = find_blender(config.blender.executable)
+
+    target = directory / CUSTOMIZED_DIR / identity
+    staging = directory / CUSTOMIZED_DIR / (".staging-" + identity)
+    shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(target, ignore_errors=True)
+    staging.mkdir(parents=True)
+    job_path, result_path = staging / "job.json", staging / "measured.json"
+    write_json(job_path, {**todo, "preview": str(staging / "preview.glb")})
+    try:
+        run_blender_script(
+            blender, script_path("blender_customize.py"),
+            ["--input", str(review), "--job", str(job_path), "--result", str(result_path)],
+            timeout_seconds=config.blender.timeout_seconds,
+        )
+        measured = read_json(result_path)
+        verdict, checks, findings = judge_preview(
+            measured, max_edge_stretch=config.customization.preview_max_edge_stretch,
+            source_status=customization["status"], validated=bool(manifest["validated"]),
+        )
+        if verdict == "failed":
+            raise ValueError("; ".join(findings))
+        if sha256_file(review) != manifest["review"]["sha256"]:
+            raise ValueError("the exported review file changed while it was read")
+    except (BlenderRunError, OSError, ValueError, KeyError) as error:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise BlenderRunError(f"Customization failed, nothing was kept: {error}") from error
+    job_path.unlink()
+    result_path.unlink()
+
+    stamp = {"created_at": now(), "tool": {"name": "modularcharacter", "version": __version__}}
+    write_json(staging / "preset.json", {
+        "schema_version": PRESET_SCHEMA_VERSION,
+        "preset_id": identity,
+        "assembly_id": manifest["assembly_id"],
+        "character_name": manifest["name"],
+        "catalog": customization["catalog"],
+        "values": resolved["values"],
+        "asset_values": resolved["asset_values"],
+        **stamp,
+    })
+    result = {
+        "schema_version": RESULT_SCHEMA_VERSION,
+        "preset_id": identity,
+        "assembly_id": manifest["assembly_id"],
+        "export_manifest_sha256": exported["sha256"],
+        "source": {"file": f"../../{EXPORT_DIR}/{review.name}",
+                   "sha256": manifest["review"]["sha256"]},
+        "requested": {name: float(value) for name, value in sorted(requested.items())},
+        "ignored": resolved["ignored"],
+        "clamped": resolved["clamped"],
+        "operations": todo,
+        "measurements": {"meshes": measured["meshes"],
+                         "intersections": measured["intersections"]},
+        "limits": {"max_edge_stretch": config.customization.preview_max_edge_stretch},
+        "checks": checks,
+        "result": verdict,
+        "findings": findings,
+        "preview": {"file": "preview.glb", "sha256": sha256_file(staging / "preview.glb"),
+                    "kind": "static_meshes"},
+        "blender_version": measured["blender"]["version"],
+        **stamp,
+    }
+    write_json(staging / "result.json", result)
+    staging.replace(target)
+    return result, target
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="modularcharacter", description="Character part extraction pipeline."
@@ -1104,6 +1238,18 @@ def build_parser() -> argparse.ArgumentParser:
     validator.add_argument("--config", type=Path, help="YAML configuration file")
     validator.add_argument("--output-root", type=Path, help="override output_root")
     validator.add_argument("--blender", type=Path, help="override blender.executable")
+
+    customizer = commands.add_parser(
+        "customize",
+        help="apply parameter values to an exported character and write a preview",
+    )
+    customizer.add_argument("plan", type=Path, help="assembly-plan.json of an exported plan")
+    customizer.add_argument("--preset", type=Path, help="preset JSON with values to apply")
+    customizer.add_argument("--set", action="append", default=[], metavar="NAME=NUMBER",
+                            dest="assignments", help="set one parameter; may be repeated")
+    customizer.add_argument("--config", type=Path, help="YAML configuration file")
+    customizer.add_argument("--output-root", type=Path, help="override output_root")
+    customizer.add_argument("--blender", type=Path, help="override blender.executable")
 
     exporter = commands.add_parser(
         "export", help="export a validated assembly as FBX files for Unreal and a review GLB"
@@ -1190,6 +1336,20 @@ def main(argv: list[str] | None = None) -> int:
                       f"{len(custom['asset_parameters'])} asset parameters.")
             print(f"Export: {path}")
             return 0
+        if args.command == "customize":
+            result, path = customize(args.plan, config, args.preset, args.assignments)
+            print(f"Preset {result['preset_id']}: {result['result']}, "
+                  f"{len(result['operations']['morph_targets'])} morph targets, "
+                  f"{len(result['operations']['bones'])} bones moved.")
+            for entry in result["ignored"]:
+                print(f"  ignored {entry['name']}: {entry['reason']}")
+            for entry in result["clamped"]:
+                print(f"  clamped {entry['name']}: {entry['requested']:g} -> "
+                      f"{entry['applied']:g}")
+            for finding in result["findings"]:
+                print(f"  review: {finding}")
+            print(f"Preview: {path / 'preview.glb'}")
+            return 0 if result["result"] == "passed" else 1
         if args.command == "validate":
             result = validate(args.plan, config)
             checks = result["validation"]

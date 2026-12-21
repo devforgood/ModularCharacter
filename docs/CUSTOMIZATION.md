@@ -47,13 +47,13 @@ Changing the body with a morph target leaves clothing and hair where they were. 
 
 ## Records
 
-The catalog and the deformation profile exist (`schemas/parameter-catalog.schema.json`, `schemas/deformation-profile.schema.json`), with morph targets from source shape keys as the only kind of binding. Presets and bake records are sketches.
+The catalog and the deformation profile exist (`schemas/parameter-catalog.schema.json`, `schemas/deformation-profile.schema.json`), with morph targets from source shape keys as the only kind of binding. Presets and the result of applying one in Blender exist too (`modularcharacter customize`, [Customization Parameters](PARAMETERS.md#presets-and-preview)). Bake records are a sketch.
 
 | Record | Holds |
 |---|---|
 | Parameter catalog, shared | parameters with a common meaning and unit (face width, jaw length, nose height, eye spacing, height, shoulder width, build); it does not require any mesh structure or target |
 | Deformation profile, per asset or part | the catalog parameters the asset supports and any of its own (name, range, default, kind); catalog parameters it cannot do are marked `unsupported`, never forced; for each: the morph target name or bone operations, its source (`source_shape_key`, `generated_from_rig`, `generated_from_landmarks`, `transferred`), algorithm version, measurements, check result |
-| Customization preset, per character | assembly ID, parameter values |
+| Customization preset, per character | assembly ID, catalog, parameter values (implemented: `schemas/customization-preset.schema.json`) |
 | Bake record, per baked output | derived ID, preset, input hashes, output files and hashes |
 
 The records are independent of the engine: a plain Skeletal Mesh with morph targets and a Mutable graph must both be able to consume the same profile.
@@ -97,8 +97,9 @@ Decided by the owner in issue #5. They are directions, not implemented behaviour
 2. Parameter catalog and per-asset mapping contract — implemented ([Customization Parameters](PARAMETERS.md)).
 3. Existing shape keys mapped to catalog parameters — implemented, by rules; not tried on real characters.
 4. Bone-driven humanoid body parameters — started: shoulder and hip width as bone translations, measured in Blender, held for review; not applied in any engine.
-5. Unreal runtime prototype: the same input through plain Skeletal Mesh morph targets and through Mutable, compared.
-6. Face morph targets and transfer of targets to clothing.
-7. Profiles for stylized and non-human characters.
+5. Editor preview in Blender — implemented: `customize` applies a preset to an exported character, checks it and writes a static preview. No skinned bake.
+6. Unreal runtime prototype: the same input through plain Skeletal Mesh morph targets and through Mutable, compared.
+7. Face morph targets and transfer of targets to clothing.
+8. Profiles for stylized and non-human characters.
 
 Steps 4 and later need verified Unreal import (roadmap Phase 7).

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/customization-preset.schema.json",
+  "title": "ModularCharacter Customization Preset",
+  "description": "Parameter values for one exported character, written by `modularcharacter customize`. A preset holds values only: no mesh is changed by it and the character can be edited again from it. values are catalog parameters; asset_values are the character's own parameters by name. Parameters that are not listed are at their default. The ID follows the assembly, the catalog and the values. It is independent of any engine.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "preset_id",
+    "assembly_id",
+    "catalog",
+    "values",
+    "asset_values",
+    "created_at",
+    "tool"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "preset_id": {
+      "type": "string",
+      "pattern": "^preset-[0-9a-f]{16}$"
+    },
+    "assembly_id": {
+      "type": "string"
+    },
+    "character_name": {
+      "type": "string"
+    },
+    "catalog": {
+      "type": "object",
+      "required": [
+        "catalog_id",
+        "version",
+        "fingerprint"
+      ],
+      "properties": {
+        "catalog_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "asset_values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

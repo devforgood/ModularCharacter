@@ -8,7 +8,7 @@ python -m modularcharacter parameters data\output\asset-<id> --config config\pip
 
 It reads the part records of a job workspace, so `extract` must have run. It changes no mesh. Blender is needed only with `--bone-parameters`. Exit codes: `0` profile written, `2` bad input (not a workspace, no completed extraction, a part file missing or changed, an unreadable catalog, a rule naming a parameter the catalog does not have).
 
-**What this is not.** Nothing is applied: no morph target is created or transferred, and no preset or bake record exists. Bone-driven parameters are definitions that were measured in Blender, not something an engine has run. `export` copies the profile's bindings into the export manifest by exported mesh name ([Export](EXPORT.md#customization-parameters)); nothing on the Unreal side reads them yet. The mapping is by rules a person writes; shape key names are never guessed at.
+**What this is not.** No morph target is created or transferred, and no bake exists. Parameters are applied only in Blender, by [`customize`](#presets-and-preview), to make a preview; no engine has run them. `export` copies the profile's bindings into the export manifest by exported mesh name ([Export](EXPORT.md#customization-parameters)); nothing on the Unreal side reads them yet. The mapping is by rules a person writes; shape key names are never guessed at.
 
 ## The catalog
 
@@ -86,6 +86,46 @@ Limits of this version:
 - `height`, `muscle`, `body_fat` and limb lengths are not generated.
 - Intersections between parts at the changed shape are not checked.
 - Tested on generated rigs only.
+
+## Presets and preview
+
+```powershell
+python -m modularcharacter customize data\output\assemblies\assembly-<id>\assembly-plan.json --set shoulder_width=0.5 --set Blink=1
+python -m modularcharacter customize <plan> --preset my-preset.json --set height=0.2
+```
+
+`customize` applies parameter values to an exported character in Blender and writes, under `customized/<preset id>/` beside the plan:
+
+```text
+preset.json    the values (schemas/customization-preset.schema.json)
+preview.glb    the changed shape as plain meshes
+result.json    what was set, measured and found (schemas/customization-result.schema.json)
+```
+
+The plan must have been exported with customization parameters (`parameters`, then `export`). The exported files are not changed. Exit codes: `0` the preview passed its checks, `1` it needs review (files are kept) or failed (nothing is kept), `2` bad input.
+
+**Values.** `--set NAME=NUMBER` names a catalog parameter or one of the character's own parameters. `--preset` reads the values of a preset file, such as a `preset.json` written earlier; `--set` then overrides single values. A parameter that is not named is at its default, 0.
+
+- A value for a parameter the character does not support is left out and reported as `ignored` (`unsupported`, or `unknown` for a name that is neither kind). It is never forced, so one preset can be given to different characters.
+- A value outside the character's range is clamped and reported.
+- The preset ID follows the assembly, the catalog and the applied values; the same values give the same ID and replace the earlier preview.
+
+**How values are applied.** For a morph target, a `positive` binding gets weight `max(v, 0)` and a `negative` one `max(-v, 0)`. Every morph target that any parameter drives is set, to 0 when its parameter is at rest, so a key that was not at 0 in the source goes to 0 too. For a bone, its head moves by `v × offset`. The character is in its rest pose.
+
+**Checks**, against the character as exported:
+
+| Check | Needs review when |
+|---|---|
+| `edge_stretch` | an edge changes length by more than `customization.preview_max_edge_stretch` (2.0) |
+| `intersections` | two parts intersect in more face pairs than before the preset |
+| `source` | the character's parameters need review, or it was exported from a plan that is not validated |
+| `finite` | fails when a vertex position is not a number; nothing is kept |
+
+**The preview is for looking at.** It has no skeleton and no morph targets and is not an engine asset. A skinned bake as a derived copy is not implemented.
+
+Exporting or assembling the plan again deletes `customized/`. A `result.json` also records the hash of the export manifest it was made from.
+
+Limits: rest pose only, no animation; the checks are uncalibrated and say nothing about looks; tested on generated assets.
 
 ## Part records
 

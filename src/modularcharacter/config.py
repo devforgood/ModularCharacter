@@ -128,6 +128,10 @@ class CustomizationConfig(_Section):
     )
     shape_key_rules: list[ShapeKeyRule] = Field(default_factory=list)
     bone_parameters: BoneParametersConfig = Field(default_factory=BoneParametersConfig)
+    preview_max_edge_stretch: float = Field(
+        default=2.0, ge=1,
+        description="A preset that changes an edge's length by more than this needs review.",
+    )
 
 
 class PipelineConfig(_Section):

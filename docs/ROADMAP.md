@@ -93,7 +93,8 @@ Design and scope are decided in [Numeric Customization](CUSTOMIZATION.md); the f
 - [x] Carry the deformation profile into the export manifest, by exported mesh and morph target name, and check the names in the exported files ([Export](EXPORT.md#customization-parameters)).
 - [~] Bone-driven body parameters. `shoulder_width` and `hip_width` are generated from a humanoid rig as bone translations, measured in Blender and held for review ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). Not applied in any engine; height and build are missing.
 - [ ] Generated and transferred morph targets with checks and review.
-- [ ] Baking a customized character as a derived copy.
+- [x] Presets, and a Blender preview of an exported character with a preset applied, checked for edge stretch and new intersections (`modularcharacter customize`, [Customization Parameters](PARAMETERS.md#presets-and-preview)).
+- [ ] Baking a customized character as a skinned derived copy.
 
 ## Definition of done
 Every phase requires reproducible inputs/configuration, automated tests or documented validation, structured diagnostics, sample outputs, known limitations, and license review. Syntax checks alone are not end-to-end validation.

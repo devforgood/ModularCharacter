@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/customization-result.schema.json",
+  "title": "ModularCharacter Customization Result",
+  "description": "What happened when a preset was applied to an exported character in Blender, written by `modularcharacter customize` beside the preset. Records what was asked, what was left out or clamped, what was set on meshes and bones, what was measured against the unchanged character, and the preview file. The preview is the changed shape as plain meshes without skeleton or morph targets; it is for looking at, not an engine asset. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "preset_id",
+    "assembly_id",
+    "export_manifest_sha256",
+    "source",
+    "requested",
+    "ignored",
+    "clamped",
+    "operations",
+    "measurements",
+    "limits",
+    "checks",
+    "result",
+    "findings",
+    "preview",
+    "blender_version",
+    "created_at",
+    "tool"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "preset_id": {
+      "type": "string",
+      "pattern": "^preset-[0-9a-f]{16}$"
+    },
+    "assembly_id": {
+      "type": "string"
+    },
+    "export_manifest_sha256": {
+      "description": "The export manifest the preset was applied to. A result whose value differs from the plan's current export is out of date.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file",
+        "sha256"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "requested": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "ignored": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "unsupported: the character has nothing that drives this parameter. unknown: neither a catalog parameter nor one of the character's own.",
+            "type": "string",
+            "enum": [
+              "unsupported",
+              "unknown"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "clamped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "requested",
+          "applied"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "requested": {
+            "type": "number"
+          },
+          "applied": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "operations": {
+      "type": "object",
+      "required": [
+        "morph_targets",
+        "bones"
+      ],
+      "properties": {
+        "morph_targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "mesh_name",
+              "morph_target",
+              "weight"
+            ],
+            "properties": {
+              "mesh_name": {
+                "type": "string"
+              },
+              "morph_target": {
+                "type": "string"
+              },
+              "weight": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "bones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "bone",
+              "offset"
+            ],
+            "properties": {
+              "bone": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "measurements": {
+      "type": "object",
+      "required": [
+        "meshes",
+        "intersections"
+      ],
+      "properties": {
+        "meshes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "max_displacement",
+              "max_edge_stretch"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "max_displacement": {
+                "type": "number"
+              },
+              "max_edge_stretch": {
+                "type": "number"
+              },
+              "bounds_world": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "intersections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "a",
+              "b",
+              "face_pairs",
+              "baseline_face_pairs"
+            ],
+            "properties": {
+              "a": {
+                "type": "string"
+              },
+              "b": {
+                "type": "string"
+              },
+              "face_pairs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "baseline_face_pairs": {
+                "description": "Intersecting face pairs before the preset was applied.",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "limits": {
+      "type": "object"
+    },
+    "checks": {
+      "type": "object",
+      "required": [
+        "finite",
+        "edge_stretch",
+        "intersections",
+        "source"
+      ],
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "not_run",
+          "passed",
+          "needs_review",
+          "failed",
+          "not_applicable"
+        ]
+      }
+    },
+    "result": {
+      "type": "string",
+      "enum": [
+        "not_run",
+        "passed",
+        "needs_review",
+        "failed",
+        "not_applicable"
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "preview": {
+      "type": "object",
+      "required": [
+        "file",
+        "sha256",
+        "kind"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "static_meshes"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "blender_version": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

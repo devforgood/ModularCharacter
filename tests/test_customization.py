@@ -431,3 +431,92 @@ def test_export_keeps_bone_bindings_only_for_the_assembled_skeleton() -> None:
          if p["parameter_id"] == "shoulder_width")["bindings"][0]["offset"] = [0.5, 0.0, 0.0]
     with pytest.raises(ValueError, match="move bone ArmL differently"):
         combine_profiles({ASSET: body, OTHER: twin}, both, SKELETON)
+
+
+# -- presets ---------------------------------------------------------------------
+
+def character() -> dict:
+    """An exported character: a body with wide/narrow keys and a blink, and bones."""
+    from modularcharacter.core.customization.character import combine_profiles
+
+    body = build_generated(
+        [part(BODY, ("Broad", 6), ("Slim", 6), ("Tall", 4), ("Blink", 2))],
+        [{"match": "broad", "parameter": "shoulder_width"},
+         {"match": "slim", "parameter": "shoulder_width", "direction": "negative"},
+         {"match": "tall", "parameter": "height"}],
+        generated(accepted=True))
+    return combine_profiles({ASSET: body}, [exported(BODY, ASSET, "SK_A")], SKELETON)
+
+
+def test_values_are_resolved_without_forcing_anything() -> None:
+    from modularcharacter.core.customization.preset import preset_id, resolve_values
+
+    custom = character()
+    resolved = resolve_values(custom, {"shoulder_width": -0.5, "height": -0.4, "Blink": 3,
+                                       "jaw_length": 0.2, "tail_length": 1})
+    assert resolved["values"] == {"shoulder_width": -0.5, "height": 0.0}
+    assert resolved["asset_values"] == {"Blink": 1.0}
+    assert resolved["ignored"] == [{"name": "jaw_length", "reason": "unsupported"},
+                                   {"name": "tail_length", "reason": "unknown"}]
+    assert resolved["clamped"] == [{"name": "Blink", "requested": 3.0, "applied": 1.0},
+                                   {"name": "height", "requested": -0.4, "applied": 0.0}]
+    with pytest.raises(ValueError, match="'height' is not a number"):
+        resolve_values(custom, {"height": "tall"})
+    with pytest.raises(ValueError, match="not a number"):
+        resolve_values(custom, {"height": True})
+
+    fingerprint = custom["catalog"]["fingerprint"]
+    first = preset_id("assembly-1", fingerprint, resolved)
+    assert first.startswith("preset-") and len(first) == len("preset-") + 16
+    assert preset_id("assembly-1", fingerprint, resolve_values(
+        custom, {"Blink": 1, "shoulder_width": -0.5})) == first  # same applied values
+    assert preset_id("assembly-2", fingerprint, resolved) != first
+    assert preset_id("assembly-1", fingerprint,
+                     resolve_values(custom, {"shoulder_width": 0.5})) != first
+
+
+def test_operations_set_every_driven_morph_target_and_move_bones() -> None:
+    from modularcharacter.core.customization.preset import operations, resolve_values
+
+    custom = character()
+    wide = operations(custom, resolve_values(custom, {"shoulder_width": 0.5}))
+    assert wide["morph_targets"] == [
+        {"mesh_name": "SK_A", "morph_target": "Blink", "weight": 0.0},
+        {"mesh_name": "SK_A", "morph_target": "Broad", "weight": 0.5},
+        {"mesh_name": "SK_A", "morph_target": "Slim", "weight": 0.0},
+        {"mesh_name": "SK_A", "morph_target": "Tall", "weight": 0.0}]
+    assert wide["bones"] == [{"bone": "ArmL", "offset": [0.015, 0.0, 0.0]},
+                             {"bone": "ArmR", "offset": [-0.015, 0.0, 0.0]}]
+    narrow = operations(custom, resolve_values(custom, {"shoulder_width": -1, "Blink": 0.25}))
+    weights = {m["morph_target"]: m["weight"] for m in narrow["morph_targets"]}
+    assert weights == {"Blink": 0.25, "Broad": 0.0, "Slim": 1.0, "Tall": 0.0}
+    assert narrow["bones"][0] == {"bone": "ArmL", "offset": [-0.03, 0.0, 0.0]}
+    rest = operations(custom, resolve_values(custom, {}))
+    assert rest["bones"] == [] and all(m["weight"] == 0.0 for m in rest["morph_targets"])
+
+
+def test_preview_verdicts() -> None:
+    from modularcharacter.core.customization.preset import judge_preview
+
+    def measured(**changes) -> dict:
+        return {"finite": True,
+                "meshes": [{"name": "SK_A", "max_displacement": 0.1, "max_edge_stretch": 1.2}],
+                "intersections": [{"a": "SK_A", "b": "SK_B", "face_pairs": 3,
+                                   "baseline_face_pairs": 3}], **changes}
+
+    settled = {"max_edge_stretch": 2.0, "source_status": "passed", "validated": True}
+    assert judge_preview(measured(), **settled) == ("passed", {
+        "finite": "passed", "edge_stretch": "passed", "intersections": "passed",
+        "source": "passed"}, [])
+    verdict, checks, findings = judge_preview(measured(), **{**settled, "max_edge_stretch": 1.1})
+    assert verdict == "needs_review" and checks["edge_stretch"] == "needs_review"
+    assert "factor of 1.2" in findings[0]
+    worse = measured(intersections=[{"a": "SK_A", "b": "SK_B", "face_pairs": 9,
+                                     "baseline_face_pairs": 3}])
+    verdict, checks, findings = judge_preview(worse, **settled)
+    assert verdict == "needs_review" and "9 face pairs, 3 before" in findings[0]
+    assert judge_preview(measured(), **{**settled, "validated": False})[0] == "needs_review"
+    assert judge_preview(measured(), **{**settled, "source_status": "needs_review"})[1][
+        "source"] == "needs_review"
+    verdict, checks, _findings = judge_preview(measured(finite=False), **settled)
+    assert verdict == "failed" and checks["finite"] == "failed"

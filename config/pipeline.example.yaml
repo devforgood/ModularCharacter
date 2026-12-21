@@ -102,6 +102,9 @@ customization:
   shape_key_rules: []
   #  - {match: "jaw_long*", parameter: jaw_length, direction: positive}
   #  - {match: "jaw_short*", parameter: jaw_length, direction: negative}
+  # `customize` marks a preview for review when a preset changes an edge's length
+  # by more than this factor. Not calibrated.
+  preview_max_edge_stretch: 2.0
   # Experimental: body parameters that move bones of a humanoid rig. Needs Blender.
   bone_parameters:
     enabled: false
