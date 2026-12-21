@@ -31,31 +31,47 @@ def trial(work):
         f"PHYS_{job['name']}_Cape", folder, unreal.PhysicsAsset, None)
     roles = {key: [unreal_name(name, bone=True) for name in names]
              for key, names in job["roles"].items()}
-    settings = unreal.CapeSettings()
-    for key, value in job.get("settings", {}).items():
-        settings.set_editor_property(key, value)
-    if not unreal.CapeLibrary.build_cape_physics(mesh, asset, roles["chain_roots"], settings):
+    cloths = []
+    for piece in job["cloths"]:
+        settings = unreal.CapeSettings()
+        for key, value in piece["settings"].items():
+            settings.set_editor_property(key, value)
+        cloth = unreal.CapeCloth()
+        cloth.set_editor_property("chain_roots", piece["chain_roots"])
+        cloth.set_editor_property("closed", piece["closed"])
+        cloth.set_editor_property("settings", settings)
+        cloths.append(cloth)
+    roots = [name for piece in job["cloths"] for name in piece["chain_roots"]]
+    if not unreal.CapeLibrary.build_cape_physics(mesh, asset, cloths):
         raise RuntimeError("the physics asset could not be built")
     if not unreal.VerifyLibrary.write_posed_vertices(mesh, None, {}, [], [], [],
                                                      str(work / "rest.f32")):
         raise RuntimeError("the reference pose could not be written")
+    # Where the mesh was cut two vertices are at one place. With the chains lifted by
+    # ten metres they are not, and Blender can tell which is which.
+    if not unreal.VerifyLibrary.write_posed_vertices(
+            mesh, None, {}, roots, [unreal.Vector(0, 0, 1000)] * len(roots),
+            [unreal.Quat(0, 0, 0, 1)] * len(roots), str(work / "lifted.f32")):
+        raise RuntimeError("the lifted cloth could not be written")
     bones = unreal.CapeTrialBones()
-    bones.set_editor_property("chain_roots", roles["chain_roots"])
+    bones.set_editor_property("chain_roots", roots)
     bones.set_editor_property("spine", roles["spine"])
     for key in ("left_thigh", "left_calf", "right_thigh", "right_calf"):
         bones.set_editor_property(key, roles[key][0])
-    counts, depths = {}, {}
+    counts, depths, crossed = {}, {}, {}
     for label, simulate in (("simulated", True), ("rigid", False)):
         out = work / label
         out.mkdir()
-        counts[label], found = unreal.CapeLibrary.run_cape_trial(
+        counts[label], found, crossed[label] = unreal.CapeLibrary.run_cape_trial(
             mesh, asset, bones, simulate, EVERY, str(out))
+        crossed[label] = list(crossed[label])
         depths[label] = [round(depth, 3) for depth in found]
     names, _, _ = unreal.VerifyLibrary.get_reference_bones(mesh)
     unreal.EditorAssetLibrary.save_directory(folder, only_if_is_dirty=False, recursive=True)
     (work / "unreal.json").write_text(json.dumps({
         "physics_asset": asset.get_path_name(), "mesh": mesh.get_path_name(),
         "bones": [str(name) for name in names], "frames": counts, "depths_cm": depths,
+        "crossed": crossed,
         "frames_per_second": 60 / EVERY}), encoding="utf-8")
 
 

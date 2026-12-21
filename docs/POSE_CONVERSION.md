@@ -57,6 +57,24 @@ A cape skinned to the body tears whenever the body bends: its upper half follows
 
 The profile lists the bones under `parameters.cape`, says `preservation.weights: changed`, and has another ID. The added bones are left out when the pose is classified again.
 
+## Skirt bones
+
+A skirt skinned to the legs is pulled apart down the middle when they part. **`pose.skirt_bones: true`** does for a skirt, of cloth or of armour, what `cape_bones` does for a cape (`skirt-chains-v1`, `src/modularcharacter/core/rigging/skirt.py`).
+
+1. **Find it.** The skirt is the largest connected part below the hips that stays 6.5% of the skeleton's height away from every bone line, reaches at least 80% of the way around the body, and crosses the space between the legs in front and behind, which trousers do not. It follows the legs with at least 20% of its weight; one that follows them less has bones of its own already. Down to the hem, where the outline shrinks, everything on the outermost surface belongs to it, also where it lies close to a thigh.
+2. **Bones.** Eight chains of three bones, `skirt_<chain>_<bone>`, the first in front and on towards the character's left, hang on the bone both legs hang on.
+3. **Weights.** As for the cape. At the waist too the skirt lets go of the legs.
+
+Without physics in the engine the skirt hangs still and a raised leg comes through it.
+
+## Cutting cloth free
+
+Scanned and generated characters are often one surface: the lining of a skirt runs on into the trousers, the side of a cape into a sleeve. Between parts that move differently such faces stretch whatever their weights are. After a cape or skirt got its bones, the mesh is therefore cut where its cloth runs on into something else (`src/modularcharacter/core/rigging/cut.py`). Each face goes to the side most of its corners are on.
+
+No vertex moves and no face, UV, material or corner normal changes; along the cut there are two vertices at one place. Where the cloth is fastened, and follows its own bones by less than a quarter, it stays attached. `parameters.cape.cut_edges` and `parameters.skirt.cut_edges` give the number of edges cut. What the cut uncovers was never modelled: with a leg raised, the top of a trouser leg can be seen to be open.
+
+## Skeleton and physics
+
 **The skeleton is no longer the source's.** The [compatibility gate](COMPATIBILITY.md) is unchanged and compares skeletons exactly, so these parts assemble with each other and not with parts on the original skeleton. Letting a skeleton with extra leaf bones match is a separate decision.
 
 The bones do not move by themselves; the engine swings them. `tools/try_cape.py` builds a physics asset for them in Unreal and measures a trial motion ([Unreal Import Verification](UNREAL_VERIFICATION.md#cape-physics)). One chain turned on its own pulls at its neighbours, so neighbouring chains need to be tied.

@@ -15,7 +15,7 @@ struct FCapeTrialBones
 {
 	GENERATED_BODY()
 
-	/** First bone of each chain of the cape; the others are found below it. */
+	/** First bone of each simulated chain; the others are found below it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	TArray<FName> ChainRoots;
 
@@ -52,7 +52,11 @@ struct FCapeSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	float TieSlack = 0.1f;
 
-	/** How far a chain's root may swing towards the body, in degrees; away from it, it may swing 70. */
+	/** How far a chain's root may swing away from the body, in degrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float Outward = 70.f;
+
+	/** The same towards the body. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	float Inward = 70.f;
 
@@ -64,8 +68,30 @@ struct FCapeSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	float HalfThickness = 0.01f;
 
+	/** Of each box, in kg. A heavy skirt pushes a light cape aside and not the other way round. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float Mass = 0.5f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	int32 PositionIterations = 8;
+};
+
+/** One piece of cloth: chains side by side, in order. */
+USTRUCT(BlueprintType)
+struct FCapeCloth
+{
+	GENERATED_BODY()
+
+	/** First bone of each chain; all hang on one bone and have the same length. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	TArray<FName> ChainRoots;
+
+	/** The last chain is beside the first, as in a skirt. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	bool bClosed = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	FCapeSettings Settings;
 };
 
 /** Holds the reference pose with some bones turned in component space. */
@@ -103,21 +129,21 @@ class UCapeLibrary : public UBlueprintFunctionLibrary
 
 public:
 	/**
-	 * Fill a physics asset for a mesh with cape chains: a flat simulated box for every cape bone, jointed along
-	 * its chain and loosely tied to the chain beside it, and kinematic capsules for the body it hangs on.
+	 * Fill a physics asset for a mesh with capes and skirts: a flat simulated box for every bone of theirs, jointed
+	 * along its chain and loosely tied to the chain beside it, and kinematic capsules for the body inside.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cape")
-	static bool BuildCapePhysics(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const TArray<FName>& ChainRoots,
-		const FCapeSettings& Settings);
+	static bool BuildCapePhysics(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const TArray<FCapeCloth>& Cloths);
 
 	/**
 	 * Run the trial motion at 60 steps a second with the cape simulated, and write every EveryNth step the skinned
 	 * vertices (frame_<n>.f32) and the bone positions (bones_<n>.f32, reference skeleton order) in component space.
 	 * With bSimulate off the cape follows its parent bone rigidly. Without a folder nothing is written. Returns the
 	 * number of steps written, or that would have been; Depths gets for each step how deep the cape's boxes reach
-	 * into the body's capsules, in cm, measured from the middle of the box.
+	 * into the body's capsules, in cm, measured from the middle of the box, and Crossed how many boxes of one cloth
+	 * have come through a box of another.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cape")
 	static int32 RunCapeTrial(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const FCapeTrialBones& Bones, bool bSimulate,
-		int32 EveryNth, const FString& Folder, TArray<float>& Depths);
+		int32 EveryNth, const FString& Folder, TArray<float>& Depths, TArray<int32>& Crossed);
 };

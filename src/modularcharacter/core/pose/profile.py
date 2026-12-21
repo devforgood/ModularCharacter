@@ -12,12 +12,6 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from modularcharacter.core.validation.deformation import (
-    DEFAULT_TEAR_LIMITS,
-    describe_summary,
-    describe_tears,
-)
-
 from modularcharacter.core.formats import COORDINATE_SYSTEM
 from modularcharacter.core.pose.classify import (
     ALGORITHM_VERSION,
@@ -25,8 +19,14 @@ from modularcharacter.core.pose.classify import (
     classify_rest_pose,
 )
 from modularcharacter.core.rigging.cape import CAPE_ALGORITHM_VERSION
+from modularcharacter.core.rigging.skirt import SKIRT_ALGORITHM_VERSION
 from modularcharacter.core.rigging.status import asset_rig_class
 from modularcharacter.core.rigging.stray import STRAY_ALGORITHM_VERSION
+from modularcharacter.core.validation.deformation import (
+    DEFAULT_TEAR_LIMITS,
+    describe_summary,
+    describe_tears,
+)
 
 POSE_PROFILE_SCHEMA_VERSION = "1.0"
 TARGET_POSE = "a_pose"
@@ -175,12 +175,15 @@ def derived_asset_id(profile_id: str) -> str:
 
 
 def conversion_profile_id(base: Mapping[str, Any], target_arm_angle: float,
-                          repair_stray_weights: bool = False, cape_bones: bool = False) -> str:
+                          repair_stray_weights: bool = False, cape_bones: bool = False,
+                          skirt_bones: bool = False) -> str:
     key = f"{base['pose_profile_id']}|bone_transform|{target_arm_angle!r}"
     if repair_stray_weights:
         key += f"|{STRAY_ALGORITHM_VERSION}"
     if cape_bones:
         key += f"|{CAPE_ALGORITHM_VERSION}"
+    if skirt_bones:
+        key += f"|{SKIRT_ALGORITHM_VERSION}"
     return "pose-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -204,8 +207,10 @@ def build_conversion_profile(
     pass counts as passed is the caller's `accept_converted` policy.
     """
     settings = {key: base["parameters"][key] for key in DEFAULT_PARAMETERS}
-    cape = conversion.get("cape")  # None when it was not asked for
-    added = {bone["name"] for bone in (cape or {}).get("bones", [])}
+    # None when they were not asked for.
+    chains = {kind: conversion.get(kind) for kind in ("cape", "skirt")}
+    asked = {kind: found for kind, found in chains.items() if found is not None}
+    added = {bone["name"] for found in asked.values() for bone in found["bones"]}
     # Chains hanging in mirrored pairs would pass for limbs.
     after = (classify_rest_pose([bone for bone in derived_skeleton["bones"]
                                  if bone["name"] not in added], settings) if derived_skeleton
@@ -244,7 +249,7 @@ def build_conversion_profile(
         )
     passed = checks_passed and accept_converted
     profile_id = conversion_profile_id(base, target_arm_angle, stray["repaired"],
-                                       cape is not None)
+                                       "cape" in asked, "skirt" in asked)
     return {
         **base,
         "pose_profile_id": profile_id,
@@ -273,10 +278,10 @@ def build_conversion_profile(
         "warnings": [*conversion.get("warnings", []),
                      *([f"Weights of {stray['changed_vertices']} vertices were changed: weight on "
                         "limbs far away from them was removed."] if repaired else []),
-                     *([f"{len(added)} cape bones were added under {cape['parent']}; the skeleton "
-                        "is no longer the source's."] if added else []),
-                     *(["No cape was found; no bones were added."]
-                       if cape is not None and not added else []),
+                     *(f"{len(found['bones'])} {kind} bones were added under {found['parent']}; "
+                       "the skeleton is no longer the source's." if found["bones"]
+                       else f"No {kind} was found; no bones were added."
+                       for kind, found in asked.items()),
                      *([] if passed else reasons)],
         "parameters": {
             **base["parameters"],
@@ -288,7 +293,7 @@ def build_conversion_profile(
             "max_edge_stretch": stretch,
             "tear_limits": {**DEFAULT_TEAR_LIMITS, **(tear_limits or {})},
             "stray_weights": stray,
-            "cape": cape,
+            **chains,
             "meshes": conversion["meshes"],
         },
     }

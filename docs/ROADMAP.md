@@ -43,7 +43,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Decide whether a converted skeleton should be comparable with a natively A-pose one (bone orientation is part of the bind-pose fingerprint, KI-20).
 - [x] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)); recorded as `stages.extraction.rig_status` in the manifest. Based on weight coverage only.
 - [x] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. The inspector counts weighted vertices per mesh and the pose stage derives the asset's class from the report. Hierarchy is not verified.
-- [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names ([Pose Classification](POSE_CLASSIFICATION.md)); an asset in T-pose, or between it and A-pose, is converted in a derived copy ([Pose Conversion](POSE_CONVERSION.md)). Other poses are not converted. Limb weights on cloth far from the limb can be removed, and a cape given bones of its own, on request.
+- [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names ([Pose Classification](POSE_CLASSIFICATION.md)); an asset in T-pose, or between it and A-pose, is converted in a derived copy ([Pose Conversion](POSE_CONVERSION.md)). Other poses are not converted. Limb weights on cloth far from the limb can be removed, and a cape or skirt cut free and given bones of its own, on request.
 - [ ] Calibrate the pose thresholds and confidence rule on licensed real characters. The deformation limits are calibrated on five characters ([results](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits)); the angle thresholds are not (KI-23).
 - [x] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates: the pose is baked into meshes, shape keys and the rest pose of a derived `.blend` with its own asset ID and a new skeleton profile; animation is dropped.
 - [ ] Unrigged route: landmark/region estimation adapter with per-joint confidence and provenance.
@@ -77,7 +77,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [~] Validate shared Skeleton + Leader Pose first. Skinned vertices match Blender for posed bones ([results](UNREAL_VERIFICATION.md#results)); not tried with animation.
 - [ ] Use Copy Pose only for independent animation/physics requirements.
 - [ ] Evaluate Skeletal Mesh Merge as a later optimization.
-- [~] Add UE import/animation smoke-test project. `unreal/` and `tools/verify_unreal.py` import exports and compare them with Blender ([Unreal Import Verification](UNREAL_VERIFICATION.md)). `tools/try_cape.py` simulates cape bones in a scripted motion. No animation yet, and not in CI.
+- [~] Add UE import/animation smoke-test project. `unreal/` and `tools/verify_unreal.py` import exports and compare them with Blender ([Unreal Import Verification](UNREAL_VERIFICATION.md)). `tools/try_cape.py` simulates cape and skirt bones in a scripted motion. No animation yet, and not in CI.
 - [ ] Prototype Unreal Mutable as an optional assembly/customization backend and compare it with the separate-mesh path ([proposal](UNREAL_MUTABLE.md)); not a dependency until its acceptance criteria pass.
 
 ## Phase 8 — Cross-skeleton expansion

@@ -129,6 +129,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
                    body_x: float = 0.0, morph: bool = False, band: bool = False, cape: bool | str = False,
+                   skirt: bool = False,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
@@ -162,6 +163,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     chest = bone((0, 0, 1.4), (0, 0, 1.5), spine)
     neck = bone((0, 0, 1.5), (0, 0, 1.6), chest)
     bone((0, 0, 1.6), (0, 0, 1.8), neck)
+    leg_names = {}
     for side, angle in ((1, left_arm), (-1, right_arm)):
         dx = math.cos(math.radians(angle)) * side
         dz = -math.sin(math.radians(angle))
@@ -181,6 +183,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         bone(wrist, tip, fore)
         thigh = bone((0.1 * side, 0, 1.0), (0.1 * side, 0, 0.55), hips)
         shin = bone((0.1 * side, 0, 0.55), (0.1 * side, 0, 0.1), thigh)
+        leg_names[side] = thigh.name, shin.name
         bone((0.1 * side, 0, 0.1), (0.1 * side, -0.15, 0.0), shin)
     names = [b.name for b in armature.edit_bones]
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -260,6 +263,47 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
             (outer if vertex.co.x > 0 else inner).add([vertex.index], 1.0, "REPLACE")
         strap.modifiers.new("Armature", "ARMATURE").object = rig
         strap.parent = rig
+
+    if skirt:  # a tube around both legs, skinned to them, and one surface with the boots
+        around, rows, points, faces = 32, 9, [], []
+        for row in range(rows):
+            for step in range(around):
+                turn = 2 * math.pi * step / around
+                points.append((0.3 * math.sin(turn), -0.3 * math.cos(turn), 1.04 - 0.06 * row))
+        for row in range(rows - 1):
+            for step in range(around):
+                after = (step + 1) % around
+                faces.append((row * around + step, row * around + after,
+                              (row + 1) * around + after, (row + 1) * around + step))
+        weights = [{leg_names[1][0]: min(1.0, max(0.0, 0.5 + 6 * x)),
+                    leg_names[-1][0]: min(1.0, max(0.0, 0.5 - 6 * x))} for x, _, _ in points]
+        for side in (1, -1):
+            start = len(points)
+            for z in (0.5, 0.2):
+                for step in range(8):
+                    turn = 2 * math.pi * step / 8
+                    points.append((0.1 * side + 0.06 * math.sin(turn), -0.06 * math.cos(turn), z))
+                    weights.append({leg_names[side][1]: 1.0})
+            faces += [(start + step, start + (step + 1) % 8, start + 8 + (step + 1) % 8,
+                       start + 8 + step) for step in range(8)]
+            hem = (rows - 1) * around + (8 if side == 1 else 24)  # fused at the side
+            top = start + (2 if side == 1 else 6)
+            faces.append((hem, hem + 1, top, top - 1))
+        data = bpy.data.meshes.new("SkirtMesh")
+        data.from_pydata(points, [], faces)
+        dress = bpy.data.objects.new("Skirt", data)
+        bpy.context.scene.collection.objects.link(dress)
+        cloth = bpy.data.materials.new("SkirtCloth")
+        cloth.use_nodes = True
+        data.materials.append(cloth)
+        data.uv_layers.new()
+        for index, vertex in enumerate(weights):
+            for name, value in vertex.items():
+                if value > 0:
+                    group = dress.vertex_groups.get(name) or dress.vertex_groups.new(name=name)
+                    group.add([index], value, "REPLACE")
+        dress.modifiers.new("Armature", "ARMATURE").object = rig
+        dress.parent = rig
 
     if cape:  # a sheet behind the body whose lower left corner follows the forearm
         bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=12, size=1.0,
@@ -349,6 +393,7 @@ def main() -> None:
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
         "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True},
+        "humanoid_t_skirt": {"left_arm": 0.0, "skirt": True},
         "humanoid_down": {"left_arm": 85.0},
         "humanoid_uneven": {"left_arm": 45.0, "right_arm": 0.0},
         "humanoid_a_plain": {"left_arm": 45.0, "clavicles": False},

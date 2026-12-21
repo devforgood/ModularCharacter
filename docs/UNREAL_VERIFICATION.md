@@ -47,33 +47,41 @@ Not checked: rendering, materials and textures by eye, animation (check 18 below
 python tools\try_cape.py --blender <blender.exe> --engine <UE_5.9> <export dir> [<export dir> ...]
 ```
 
-For characters converted with [`pose.cape_bones`](POSE_CONVERSION.md#cape-bones). Unreal imports the export, builds a physics asset for the cape and runs a fixed motion of 9.5 seconds with it: stand, run at 4 m/s, stop, bow 45 degrees, rise, turn about, stand. Blender compares every sixth step with the mesh at rest. The tool measures and passes no verdict. Mesh and physics asset are saved in the project under `/Game/Cape/<name>`; numbers and frames to look at go to `data/output/cape-trial/<name>/`.
+For characters converted with [`pose.cape_bones`](POSE_CONVERSION.md#cape-bones) or [`pose.skirt_bones`](POSE_CONVERSION.md#skirt-bones). Unreal imports the export, builds one physics asset for the cape and the skirt and runs a fixed motion of 9.5 seconds with it: stand, run at 4 m/s, stop, bow 45 degrees, rise, turn about, stand. Blender compares every sixth step with the mesh at rest. The tool measures and passes no verdict. Mesh and physics asset are saved in the project under `/Game/Cape/<name>`; numbers and frames to look at go to `data/output/cape-trial/<name>/`.
 
 The physics asset (`UCapeLibrary::BuildCapePhysics`):
 
-- a flat simulated box for each cape bone, jointed along its chain: the root swings up to 70 degrees, the others 25, sideways 10 to 15;
-- ties between neighbouring chains, at the lower end of each box, that let them drift by 10% of their distance;
-- kinematic capsules for the body, as thick as three quarters of the mesh around the bone, and no thicker than leaves the cape free at rest;
-- linear damping of 1.5 on the boxes in place of air. Without it the cape hangs straight down at any steady speed.
+- a flat simulated box for each bone, jointed along its chain;
+- ties between neighbouring chains, at the lower end of each box, that let them drift by a share of their distance; a skirt's last chain is tied to its first;
+- kinematic capsules for the body, as thick as three quarters of the mesh around the bone, and no thicker than leaves the cloth free at rest;
+- linear damping of 1.5 on the boxes in place of air. Without it a cape hangs straight down at any steady speed.
 
-Run on 2026-12-21, largest over each phase:
+| Setting | Cape | Skirt |
+|---|---|---|
+| Swing of the root away from the body, towards it | 70, 70 degrees | 35, 10 |
+| Swing of the other bones | 25, 25 | 25, 10 |
+| Drift between chains | 10% | 35% |
+| Mass of a box | 0.5 kg | 3 kg |
 
-| Phase | g1: longest stretch | Edges over 3% | In the body | g3: longest stretch |
-|---|---|---|---|---|
-| Stand | 0.4% | 0 | 0.0 cm | 0.5% |
-| Run | 9.0% | 290 | 0.0 cm | 9.9% |
-| Stop | 5.2% | 70 | 0.0 cm | 6.4% |
-| Bow | 0.9% | 0 | 0.0 cm | 1.5% |
-| Turn about | 8.2% | 109 | 1.7 cm | 10.1% |
-| Stand again | 1.0% | 0 | 0.0 cm | 1.4% |
+As light and as free as the cape, the skirt came through it from inside in the turn, six boxes at once. With these settings none did.
 
-Stretch is the change of an edge's length as a share of the skeleton's height, "in the body" how far the middle of a box reaches into a capsule. In pictures the cape flies back in the run, swings forward and is caught by the body at the stop, follows the back in the bow, and hangs as before at the end.
+Run on 2026-12-21, cape and skirt together, largest over each phase:
 
-- **What still stretches** is where this character's cape and sleeve are one piece of mesh. No weights can solve that; the mesh would have to be cut there.
-- Without the ties, 723 edges over 3% instead of 219 in the run (measured on an earlier version of the weights).
+| Phase | g1: longest stretch | Edges over 3% | In the body | g3: longest stretch | Edges over 3% |
+|---|---|---|---|---|---|
+| Stand | 1.0% | 0 | 0.0 cm | 2.2% | 0 |
+| Run | 3.4% | 4 | 2.9 cm | 10.7% | 58 |
+| Stop | 2.8% | 0 | 0.0 cm | 9.4% | 26 |
+| Bow | 1.1% | 0 | 0.0 cm | 2.0% | 0 |
+| Turn about | 1.7% | 0 | 0.0 cm | 6.1% | 15 |
+| Stand again | 1.6% | 0 | 0.0 cm | 2.4% | 0 |
+
+Stretch is the change of an edge's length as a share of the skeleton's height, "in the body" how far the middle of a box reaches into a capsule. In pictures the cape flies back in the run, swings forward and is caught by the body at the stop and follows the back in the bow; the legs push the skirt ahead of them; both hang as before at the end. Before cape and sleeve were [cut apart](POSE_CONVERSION.md#cutting-cloth-free), the cloth between them stretched by 9.0% in the run on g1.
+
+- g3 is not as clean as g1: 58 edges of its skirt stretch in the run. They have not been looked at.
 - `FPhysAssetCreateParams` creates bodies that collide with nothing unless `bDisableCollisionsByDefault` is turned off. With it on, the cape swung through the body.
 
-**Not tried:** a running game, an animation instead of the scripted motion, the RigidBody animation node, which takes the same physics asset and costs less than simulating in the world, frame rates other than 60, and the cost itself. The capsules follow the bones' thickness, not armour: a few dozen cape vertices still lie in the skirt.
+**Not tried:** a running game, an animation instead of the scripted motion, the RigidBody animation node, which takes the same physics asset and costs less than simulating in the world, frame rates other than 60, and the cost itself. The capsules follow the bones' thickness, not armour.
 
 # Manual procedure
 

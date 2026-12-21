@@ -2,8 +2,7 @@
 
     prepare  read an exported character and say which bones the trial moves
     measure  hold the frames Unreal simulated against the mesh at rest: how far
-             edges of the cape stretch, how much of it is inside the body, how the
-             chains swing and settle; and keep some frames as files to look at
+             edges of the cloth stretch, how the chains swing and settle; and keep some frames as files to look at
 """
 from __future__ import annotations
 
@@ -15,7 +14,6 @@ from pathlib import Path
 import bpy
 import numpy
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -27,14 +25,18 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 )
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
 from modularcharacter.core.pose.classify import classify_rest_pose  # noqa: E402
-from modularcharacter.core.rigging.cape import cape_row  # noqa: E402
+from modularcharacter.core.rigging.cape import chain_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import build_skeleton_profile  # noqa: E402
 
 # What the motion of CapeLibrary.cpp is doing, by the second it starts.
 PHASES = (("stand", 0.5), ("run", 1.0), ("stop", 3.0), ("bow", 4.5), ("rise", 6.0),
           ("turn", 7.0), ("settle", 8.5))
 PICTURES = {"stand": 0.9, "run": 2.7, "stop": 3.3, "bow": 5.7, "turn": 7.3, "end": 9.4}
-INSIDE = 0.006  # of the height: deeper than this is through the body and not resting on it
+# What differs from the defaults in CapeLibrary.h. A skirt hangs around the legs and has
+# no room to swing in; a raised thigh parts its chains; and light or free to swing far
+# out it comes through the cape in a quick turn.
+SETTINGS = {"cape": {}, "skirt": {"inward": 10.0, "inward_below": 10.0, "outward": 35.0,
+                                  "mass": 3.0, "angular_damping": 8.0, "tie_slack": 0.35}}
 
 
 def scene():
@@ -52,29 +54,41 @@ def prepare(export: Path, work: Path) -> None:
     parents = {bone.name: bone.parent.name if bone.parent else None
                for bone in armature.data.bones}
     roots = sorted(name for name, parent in parents.items()
-                   if cape_row(name) and not cape_row(parent or ""))
+                   if chain_row(name) and not chain_row(parent or ""))
     if not roots:
-        raise SystemExit(f"{fbx.name} has no cape bones; convert it with pose.cape_bones on.")
+        raise SystemExit(f"{fbx.name} has no cape or skirt bones; convert it with "
+                         "pose.cape_bones or pose.skirt_bones on.")
     profile = build_skeleton_profile(armature.name, armature_bones(armature),
                                      world_matrix(armature), asset_id="trial", unit_scale=1.0)
-    found = classify_rest_pose([bone for bone in profile["bones"] if not cape_row(bone["name"])])
+    found = classify_rest_pose([bone for bone in profile["bones"] if not chain_row(bone["name"])])
     if not found["leg_bones"]:
         raise SystemExit("No legs were found: " + found["reasons"][0])
     knees = {mark["name"]: Vector(mark["position"]) for mark in found["landmarks"]}
-    roles = {"chain_roots": roots}
+    cloths: dict[str, list[str]] = {}
+    for root in roots:
+        cloths.setdefault(root.partition("_")[0], []).append(root)
+    roles = {}
     for side, thigh in found["leg_bones"].items():
         below = [bone for bone in armature.data.bones[thigh].children_recursive]
         calf = min(below, key=lambda bone, side=side: (
             (armature.matrix_world @ bone.head_local) - knees[f"{side}_knee"]).length)
         roles[f"{side}_thigh"], roles[f"{side}_calf"] = [thigh], [calf.name]
     hips = parents[found["leg_bones"]["left"]]
-    spine, bone = [], parents[roots[0]]
+    # Up to the bone the highest cloth hangs on, or the first that arms hang on.
+    spine, bone = [], max((parents[root] for root in roots), key=lambda name: (
+        armature.data.bones[name].head_local - armature.data.bones[hips].head_local).length)
+    if bone == hips and found["arm_bones"]:
+        bone = parents[parents[found["arm_bones"]["left"]]]
     while bone and bone != hips:
         spine.insert(0, bone)
         bone = parents[bone]
     roles["spine"] = spine
     (work / "job.json").write_text(json.dumps(
-        {"name": manifest["name"], "fbx": str(fbx.resolve()), "roles": roles}, indent=1),
+        {"name": manifest["name"], "fbx": str(fbx.resolve()), "roles": roles,
+         "cloths": [{"name": name, "chain_roots": found_roots,
+                     "closed": name.startswith("skirt"),
+                     "settings": SETTINGS[name.rstrip("0123456789")]}
+                    for name, found_roots in cloths.items()]}, indent=1),
         encoding="utf-8")
 
 
@@ -96,47 +110,41 @@ def measure(work: Path) -> None:
     heads = [armature.matrix_world @ bone.head_local for bone in armature.data.bones]
     size = max(head.z for head in heads) - min(head.z for head in heads)
 
-    tree = KDTree(count)
-    imported = points(work / "rest.f32")
-    tree = KDTree(len(imported))
-    for index, point in enumerate(imported):
-        tree.insert(point, index)
-    tree.balance()
-    matched = [tree.find(point) for point in rest]
-    if max(match[2] for match in matched) > 1e-3:
-        raise RuntimeError("Unreal's mesh at rest is not the exported one.")
-    same = numpy.array([match[1] for match in matched])
-
-    groups = {group.index for group in mesh.vertex_groups if cape_row(group.name)}
+    groups = {group.index for group in mesh.vertex_groups if chain_row(group.name)}
     share = numpy.array([sum(g.weight for g in vertex.groups if g.group in groups)
                          / max(sum(g.weight for g in vertex.groups), 1e-9)
                          for vertex in mesh.data.vertices])
+    lifted = points(work / "lifted.f32")
+    tree = KDTree(len(lifted))
+    for index, point in enumerate(lifted):
+        tree.insert(point, index)
+    tree.balance()
+    matched = [tree.find(point) for point in rest + share[:, None] * (0.0, 0.0, 10.0)]
+    if max(match[2] for match in matched) > 5e-3:
+        raise RuntimeError("Unreal's mesh is not the exported one.")
+    same = numpy.array([match[1] for match in matched])
+    if abs(points(work / "rest.f32")[same] - rest).max() > 1e-3:
+        raise RuntimeError("Unreal's mesh at rest is not the exported one.")
+
     edges = numpy.empty(len(mesh.data.edges) * 2, dtype=numpy.int32)
     mesh.data.edges.foreach_get("vertices", edges)
     edges = edges.reshape(-1, 2)
     edges = edges[(share[edges] > 0.01).any(axis=1)]
     before = numpy.linalg.norm(rest[edges[:, 0]] - rest[edges[:, 1]], axis=1)
-    free = numpy.where(share > 0.9)[0]
-    body = [tuple(polygon.vertices) for polygon in mesh.data.polygons
-            if all(share[index] == 0 for index in polygon.vertices)]
-
-    def inside(shape: numpy.ndarray) -> set[int]:
-        surface = BVHTree.FromPolygons([Vector(point) for point in shape], body)
-        found = set()
-        for index in free:
-            place, normal, _, distance = surface.find_nearest(Vector(shape[index]), 0.08 * size)
-            if place is not None and distance > INSIDE * size \
-                    and (Vector(shape[index]) - place).normalized().dot(normal) < -0.5:
-                found.add(int(index))
-        return found
-
-    already = inside(rest)  # as modelled
+    belongs = {}
+    for piece in job["cloths"]:
+        own = {group.index for group in mesh.vertex_groups
+               if group.name.startswith(piece["name"] + "_")}
+        held = numpy.array([any(g.group in own and g.weight > 0.01 for g in vertex.groups)
+                            for vertex in mesh.data.vertices])
+        belongs[piece["name"]] = held[edges].any(axis=1)
     tips = {name: unreal["bones"].index(unreal_name(name, bone=True))
             for name in (bone.name for bone in armature.data.bones)
-            if cape_row(name) and not armature.data.bones[name].children}
+            if name.startswith(job["cloths"][0]["name"] + "_")
+            and not armature.data.bones[name].children}
     rate = unreal["frames_per_second"]
-    result = {"name": job["name"], "skeleton_size": round(size, 4), "cape_vertices": len(free),
-              "inside_at_rest": len(already), "physics_asset": unreal["physics_asset"]}
+    result = {"name": job["name"], "skeleton_size": round(size, 4), "cloth_vertices": int((share > 0.9).sum()),
+              "physics_asset": unreal["physics_asset"]}
     for label in unreal["frames"]:
         frames, paths = [], []
         for number in range(unreal["frames"][label]):
@@ -145,11 +153,13 @@ def measure(work: Path) -> None:
             after = numpy.linalg.norm(shape[edges[:, 0]] - shape[edges[:, 1]], axis=1)
             longer = numpy.maximum(before, after) > 1.5 * numpy.minimum(before, after)
             change = numpy.where(longer, abs(after - before), 0.0) / size
+            each = {name: round(float(change[of].max(initial=0.0)), 4)
+                    for name, of in belongs.items()}
             paths.append(numpy.array([joints[index] for index in tips.values()]))
             frames.append({"time": round(number / rate, 3),
                            "largest_change": round(float(change.max()), 4),
-                           "long_changes": int((change > 0.03).sum()),
-                           "inside": len(inside(shape) - already) if number % 2 == 0 else None})
+                           "by_cloth": each,
+                           "long_changes": int((change > 0.03).sum())})
             for picture, moment in PICTURES.items():
                 if label == "simulated" and number == round(moment * rate):
                     keep(mesh, shape, share, numpy.unique(edges[change > 0.03]),
@@ -164,11 +174,13 @@ def measure(work: Path) -> None:
             offset = moved[chosen] - moved[round(0.9 * rate)]
             phases[phase] = {
                 "largest_change": max(frames[i]["largest_change"] for i in chosen),
+                "by_cloth": {name: max(frames[i]["by_cloth"][name] for i in chosen)
+                             for name in belongs},
                 "long_changes": max(frames[i]["long_changes"] for i in chosen),
-                "inside": max((frames[i]["inside"] for i in chosen
-                               if frames[i]["inside"] is not None), default=None),
                 "depth_cm": max(depth for index, depth in enumerate(unreal["depths_cm"][label])
                                 if start <= index / 60 < end),
+                "crossed": max(number for index, number in enumerate(unreal["crossed"][label])
+                               if start <= index / 60 < end),
                 "tips_back_m": round(float(offset[..., 1].mean(axis=1).max()), 3),
                 "tips_up_m": round(float(offset[..., 2].mean(axis=1).max()), 3),
                 "tip_speed_at_end": round(float(speed[min(chosen[-1], len(speed)) - 1].max()), 3)}

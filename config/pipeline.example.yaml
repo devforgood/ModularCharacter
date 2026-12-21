@@ -69,6 +69,9 @@ pose:
   # own, so that it no longer tears when the body bends. This changes the skeleton:
   # the parts then assemble only with parts of the same converted asset.
   cape_bones: false
+  # On: the same for a skirt, of cloth or armour, that goes around both legs and is
+  # skinned to them. Without physics in the engine it hangs still and legs pass through.
+  skirt_bones: false
   # Off: a converted asset always needs review, so its parts are not accepted for
   # assembly. On: a converted asset whose checks pass counts as passed.
   accept_converted: false

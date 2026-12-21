@@ -325,7 +325,7 @@ class Job:
         angles = profile["parameters"]["arm_angles"]
         new_id = derived_asset_id(conversion_profile_id(
             profile, settings.target_arm_angle, settings.repair_stray_weights,
-            settings.cape_bones))
+            settings.cape_bones, settings.skirt_bones))
         relative = f"{DERIVED_DIR}/{new_id}.blend"
         derived_file = self.workspace / relative
         job_path = self.workspace / ".pose-job.json"
@@ -337,6 +337,7 @@ class Job:
             "limbs": limbs_of(profile["parameters"], profile["joint_landmarks"]),
             "repair_stray_weights": settings.repair_stray_weights,
             "cape_bones": settings.cape_bones,
+            "skirt_bones": settings.skirt_bones,
             "rotations": [
                 # About +Y a positive angle turns +X down, so the right arm turns the other way.
                 {"bone": arm_bones["left"],
@@ -359,7 +360,8 @@ class Job:
                 derived_from={"asset_id": self.asset_id, "sha256": self.sha256,
                               "pose_profile_id": conversion_profile_id(
                                   profile, settings.target_arm_angle,
-                                  settings.repair_stray_weights, settings.cape_bones)},
+                                  settings.repair_stray_weights, settings.cape_bones,
+                                  settings.skirt_bones)},
             )
             skeletons = list({p["skeleton_profile_id"]: p for p in profiles_from_report(
                 derived.inspect(), new_id).values()}.values())

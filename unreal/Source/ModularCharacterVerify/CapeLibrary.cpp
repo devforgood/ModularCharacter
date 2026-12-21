@@ -124,6 +124,41 @@ namespace
 		return Deepest;
 	}
 
+	/**
+	 * For every two boxes of different cloths, the second within the outline of the first or beside it: whether it is
+	 * in front of the first. A pair that changes sides has come through.
+	 */
+	TMap<FIntPoint, bool> BoxesOver(const USkeletalMeshComponent* Component)
+	{
+		const UPhysicsAsset* Asset = Component->GetPhysicsAsset();
+		TMap<FIntPoint, bool> Found;
+		const auto Box = [&](int32 Index) -> const FKBoxElem*
+		{
+			const TArray<FKBoxElem>& Boxes = Asset->SkeletalBodySetups[Index]->AggGeom.BoxElems;
+			return Boxes.IsEmpty() ? nullptr : &Boxes[0];
+		};
+		for (int32 A = 0; A < Component->Bodies.Num(); ++A)
+		{
+			for (int32 B = 0; B < Component->Bodies.Num(); ++B)
+			{
+				if (A == B || !Box(A) || !Box(B) || !Asset->IsCollisionEnabled(A, B))
+				{
+					continue;
+				}
+				const FTransform First = Box(A)->GetTransform() * Component->Bodies[A]->GetUnrealWorldTransform();
+				const FTransform Second = Box(B)->GetTransform() * Component->Bodies[B]->GetUnrealWorldTransform();
+				const FVector At = First.InverseTransformPosition(Second.GetLocation());
+				// At the start any pair is taken down, so that one that meets later has a side it came from.
+				if (Component->GetWorld()->GetTimeSeconds() < 0.05f
+					|| (FMath::Abs(At.X) < Box(A)->X / 2.0 && FMath::Abs(At.Z) < Box(A)->Z / 2.0 && FMath::Abs(At.Y) > 1.0))
+				{
+					Found.Add(FIntPoint(A, B), At.Y > 0.0);
+				}
+			}
+		}
+		return Found;
+	}
+
 	/** How thick the mesh is around a bone: the distance three quarters of its vertices stay within. */
 	TArray<double> BoneRadii(USkeletalMesh* Mesh, const TArray<FLink>& Links)
 	{
@@ -164,53 +199,169 @@ namespace
 	}
 }
 
-bool UCapeLibrary::BuildCapePhysics(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const TArray<FName>& ChainRoots, const FCapeSettings& Settings)
+namespace
 {
-	if (!Mesh || !Asset || ChainRoots.IsEmpty())
+	/** The chains of one cloth and where they hang at rest. */
+	struct FChains
+	{
+		const FCapeCloth& Cloth;
+		TArray<TArray<int32>> Bones;
+		int32 Rows = 0;
+		int32 Holder = INDEX_NONE;
+		double Half = 0.0;  // half the thickness of a box
+		TArray<TArray<int32>> Bodies;
+
+		explicit FChains(const FCapeCloth& InCloth) : Cloth(InCloth) {}
+
+		bool Find(const FRest& Rest)
+		{
+			for (const FName Root : Cloth.ChainRoots)
+			{
+				TArray<int32>& Chain = Bones.AddDefaulted_GetRef();
+				for (int32 Bone = Rest.Skeleton.FindRawBoneIndex(Root); Bone != INDEX_NONE;)
+				{
+					Chain.Add(Bone);
+					const TArray<int32> Below = Rest.Children(Bone);
+					Bone = Below.IsEmpty() ? INDEX_NONE : Below[0];
+				}
+				if (Chain.Num() < 2 || Chain.Num() != Bones[0].Num())
+				{
+					return false;
+				}
+			}
+			if (Bones.Num() < 2)
+			{
+				return false;
+			}
+			Rows = Bones[0].Num();
+			Holder = Rest.Skeleton.GetRawParentIndex(Bones[0][0]);
+			Half = Cloth.Settings.HalfThickness * Rest.Height;
+			return Holder != INDEX_NONE;
+		}
+
+		/** A chain's joints; its last segment goes on as the one before it. */
+		FVector Joint(const FRest& Rest, int32 Chain, int32 Row) const
+		{
+			if (Row < Rows)
+			{
+				return Rest.Global[Bones[Chain][Row]].GetLocation();
+			}
+			return 2.0 * Rest.Global[Bones[Chain][Rows - 1]].GetLocation() - Rest.Global[Bones[Chain][Rows - 2]].GetLocation();
+		}
+
+		/** From the chain before to the chain after, per step between chains. */
+		FVector Side(const FRest& Rest, int32 Chain, int32 Row) const
+		{
+			const int32 Count = Bones.Num();
+			if (Cloth.bClosed)
+			{
+				return (Joint(Rest, (Chain + 1) % Count, Row) - Joint(Rest, (Chain + Count - 1) % Count, Row)) / 2.0;
+			}
+			const int32 After = FMath::Min(Chain + 1, Count - 1), Before = FMath::Max(Chain - 1, 0);
+			return (Joint(Rest, After, Row) - Joint(Rest, Before, Row)) / (After - Before);
+		}
+	};
+
+	void AddBoxes(UPhysicsAsset* Asset, const FRest& Rest, FChains& Chains)
+	{
+		for (int32 Chain = 0; Chain < Chains.Bones.Num(); ++Chain)
+		{
+			TArray<int32>& Made = Chains.Bodies.AddDefaulted_GetRef();
+			for (int32 Row = 0; Row < Chains.Rows; ++Row)
+			{
+				const FVector Start = Chains.Joint(Rest, Chain, Row), End = Chains.Joint(Rest, Chain, Row + 1);
+				const FVector Side = Chains.Side(Rest, Chain, Row);
+				const int32 Bone = Chains.Bones[Chain][Row];
+				const int32 Body = AddBody(Asset, Rest.Skeleton.GetBoneName(Bone), PhysType_Simulated, Chains.Cloth.Settings.Mass, Chains.Cloth.Settings);
+				const FTransform Box(FRotationMatrix::MakeFromZX(End - Start, Side).ToQuat(), (Start + End) / 2.0);
+				FKBoxElem Shape(0.8 * Side.Size(), 2.0 * Chains.Half, 0.9 * FVector::Dist(Start, End));
+				Shape.SetTransform(Box.GetRelativeTransform(Rest.Global[Bone]));
+				Asset->SkeletalBodySetups[Body]->AggGeom.BoxElems.Add(Shape);
+				Made.Add(Body);
+			}
+		}
+	}
+
+	void AddJoints(UPhysicsAsset* Asset, const FRest& Rest, const FChains& Chains)
+	{
+		const FCapeSettings& Settings = Chains.Cloth.Settings;
+		const FVector Center = Rest.Global[Chains.Holder].GetLocation();
+		const int32 Count = Chains.Bones.Num();
+		for (int32 Chain = 0; Chain < Count; ++Chain)
+		{
+			for (int32 Row = 0; Row < Chains.Rows; ++Row)
+			{
+				const FVector Start = Chains.Joint(Rest, Chain, Row);
+				const int32 Bone = Chains.Bones[Chain][Row];
+				const FName Name = Rest.Skeleton.GetBoneName(Bone);
+				// X runs down the chain and Y sideways: swing 2 is towards and away from the body. Its limit is the same
+				// both ways, so the parent's frame is turned to the middle of the range wanted.
+				const float Out = Row ? 25.f : Settings.Outward, In = Row ? Settings.InwardBelow : Settings.Inward;
+				const FTransform Frame(FRotationMatrix::MakeFromXY(Chains.Joint(Rest, Chain, Row + 1) - Start, Chains.Side(Rest, Chain, Row)).ToQuat(), Start);
+				const FVector Away = (Start - Center).GetSafeNormal2D();
+				const float Sign = FVector::DotProduct(FQuat(Frame.GetUnitAxis(EAxis::Y), 0.1).RotateVector(Frame.GetUnitAxis(EAxis::X)), Away)
+					> FVector::DotProduct(Frame.GetUnitAxis(EAxis::X), Away) ? 1.f : -1.f;
+				const int32 Above = Row ? Chains.Bones[Chain][Row - 1] : Chains.Holder;
+				FConstraintInstance& Hinge = AddJoint(Asset, Rest, Name, Bone, Above, Frame);
+				const FTransform Middle(FQuat(Frame.GetUnitAxis(EAxis::Y), FMath::DegreesToRadians(Sign * (Out - In) / 2.f)) * Frame.GetRotation(), Start);
+				Hinge.SetRefFrame(EConstraintFrame::Frame2, Middle.GetRelativeTransform(Rest.Global[Above]));
+				Hinge.SetLinearLimits(LCM_Locked, LCM_Locked, LCM_Locked, 0.f);
+				Hinge.SetAngularSwing1Limit(ACM_Limited, Row ? 10.f : 15.f);
+				Hinge.SetAngularSwing2Limit(ACM_Limited, (Out + In) / 2.f);
+				Hinge.SetAngularTwistLimit(ACM_Limited, 10.f);
+				FinishJoint(Asset);
+				if ((Chain + 1 < Count || Chains.Cloth.bClosed) && Settings.TieSlack >= 0.f)
+				{
+					const int32 Next = (Chain + 1) % Count;
+					const FVector Low = Chains.Joint(Rest, Chain, Row + 1), Beside = Chains.Joint(Rest, Next, Row + 1);
+					const FTransform Between(FRotationMatrix::MakeFromX(Beside - Low).ToQuat(), (Low + Beside) / 2.0);
+					FConstraintInstance& Tie = AddJoint(Asset, Rest, FName(Name.ToString() + TEXT("_tie")), Chains.Bones[Next][Row], Bone, Between);
+					Tie.SetLinearLimits(LCM_Limited, LCM_Limited, LCM_Limited, Settings.TieSlack * FVector::Dist(Low, Beside));
+					Tie.SetAngularSwing1Limit(ACM_Free, 0.f);
+					Tie.SetAngularSwing2Limit(ACM_Free, 0.f);
+					Tie.SetAngularTwistLimit(ACM_Free, 0.f);
+					FinishJoint(Asset);
+				}
+			}
+		}
+	}
+}
+
+bool UCapeLibrary::BuildCapePhysics(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const TArray<FCapeCloth>& Cloths)
+{
+	if (!Mesh || !Asset || Cloths.IsEmpty())
 	{
 		return false;
 	}
 	const FRest Rest(Mesh);
-	TArray<TArray<int32>> Chains;
-	TSet<int32> Cape;
-	for (const FName Root : ChainRoots)
+	TArray<FChains> All;
+	TSet<int32> ClothBones, Holders;
+	int32 Iterations = 1;
+	for (const FCapeCloth& Cloth : Cloths)
 	{
-		TArray<int32>& Chain = Chains.AddDefaulted_GetRef();
-		for (int32 Bone = Rest.Skeleton.FindRawBoneIndex(Root); Bone != INDEX_NONE;)
-		{
-			Chain.Add(Bone);
-			const TArray<int32> Below = Rest.Children(Bone);
-			Bone = Below.IsEmpty() ? INDEX_NONE : Below[0];
-		}
-		if (Chain.Num() < 2 || Chain.Num() != Chains[0].Num())
+		FChains& Chains = All.Emplace_GetRef(Cloth);
+		if (!Chains.Find(Rest))
 		{
 			return false;
 		}
-		Cape.Append(Chain);
-	}
-	const int32 Rows = Chains[0].Num();
-	const int32 Holder = Rest.Skeleton.GetRawParentIndex(Chains[0][0]);
-
-	// A chain's segments; the last goes on as the one before it.
-	const auto Joint = [&](int32 Chain, int32 Row)
-	{
-		if (Row < Rows)
+		for (const TArray<int32>& Chain : Chains.Bones)
 		{
-			return Rest.Global[Chains[Chain][Row]].GetLocation();
+			ClothBones.Append(Chain);
 		}
-		return 2.0 * Rest.Global[Chains[Chain][Rows - 1]].GetLocation() - Rest.Global[Chains[Chain][Rows - 2]].GetLocation();
-	};
+		Holders.Add(Chains.Holder);
+		Iterations = FMath::Max(Iterations, Cloth.Settings.PositionIterations);
+	}
 
 	Asset->SkeletalBodySetups.Empty();
 	Asset->ConstraintSetup.Empty();
 	Asset->CollisionDisableTable.Empty();
 	Asset->UpdateBodySetupIndexMap();
 
-	// The body: every bone line long enough to matter, but no thicker than leaves the cape free at rest.
+	// The body: every bone line long enough to matter, but no thicker than leaves the cloth free at rest.
 	TArray<FLink> Links;
 	for (int32 Bone = 0; Bone < Rest.Skeleton.GetRawBoneNum(); ++Bone)
 	{
-		if (Cape.Contains(Bone))
+		if (ClothBones.Contains(Bone))
 		{
 			continue;
 		}
@@ -218,34 +369,36 @@ bool UCapeLibrary::BuildCapePhysics(USkeletalMesh* Mesh, UPhysicsAsset* Asset, c
 		for (const int32 Child : Rest.Children(Bone))
 		{
 			const FVector End = Rest.Global[Child].GetLocation();
-			if (!Cape.Contains(Child) && FVector::Dist(Longest.Start, End) > FVector::Dist(Longest.Start, Longest.End))
+			if (!ClothBones.Contains(Child) && FVector::Dist(Longest.Start, End) > FVector::Dist(Longest.Start, Longest.End))
 			{
 				Longest.End = End;
 			}
 		}
-		if (Bone == Holder || FVector::Dist(Longest.Start, Longest.End) > 0.05 * Rest.Height)
+		if (Holders.Contains(Bone) || FVector::Dist(Longest.Start, Longest.End) > 0.05 * Rest.Height)
 		{
 			Links.Add(Longest);
 		}
 	}
 	const TArray<double> Thickness = BoneRadii(Mesh, Links);
-	const double Half = Settings.HalfThickness * Rest.Height;  // half the thickness of a cape box
 	TArray<int32> BodyIndices;
 	for (int32 Index = 0; Index < Links.Num(); ++Index)
 	{
 		const FLink& Link = Links[Index];
 		double Clearance = TNumericLimits<double>::Max();
-		for (int32 Chain = 0; Chain < Chains.Num(); ++Chain)
+		for (const FChains& Chains : All)
 		{
-			for (int32 Row = 0; Row < Rows; ++Row)
+			for (int32 Chain = 0; Chain < Chains.Bones.Num(); ++Chain)
 			{
-				FVector A, B;
-				FMath::SegmentDistToSegmentSafe(Link.Start, Link.End, Joint(Chain, Row), Joint(Chain, Row + 1), A, B);
-				Clearance = FMath::Min(Clearance, FVector::Dist(A, B));
+				for (int32 Row = Chains.Holder == Link.Bone ? 1 : 0; Row < Chains.Rows; ++Row)
+				{
+					FVector A, B;
+					FMath::SegmentDistToSegmentSafe(Link.Start, Link.End, Chains.Joint(Rest, Chain, Row), Chains.Joint(Rest, Chain, Row + 1), A, B);
+					Clearance = FMath::Min(Clearance, FVector::Dist(A, B) - 2.0 * Chains.Half);
+				}
 			}
 		}
-		const double Radius = FMath::Clamp(FMath::Min(Thickness[Index], Clearance - 2.0 * Half), 0.015 * Rest.Height, 0.12 * Rest.Height);
-		const int32 Body = AddBody(Asset, Rest.Skeleton.GetBoneName(Link.Bone), PhysType_Kinematic, 10.f, Settings);
+		const double Radius = FMath::Clamp(FMath::Min(Thickness[Index], Clearance), 0.015 * Rest.Height, 0.12 * Rest.Height);
+		const int32 Body = AddBody(Asset, Rest.Skeleton.GetBoneName(Link.Bone), PhysType_Kinematic, 10.f, FCapeSettings());
 		const FVector Along = Link.End - Link.Start;
 		const FTransform Capsule(Along.IsNearlyZero() ? FQuat::Identity : FRotationMatrix::MakeFromZ(Along).ToQuat(), (Link.Start + Link.End) / 2.0);
 		FKSphylElem Shape(Radius, Along.Size());
@@ -253,92 +406,44 @@ bool UCapeLibrary::BuildCapePhysics(USkeletalMesh* Mesh, UPhysicsAsset* Asset, c
 		Asset->SkeletalBodySetups[Body]->AggGeom.SphylElems.Add(Shape);
 		BodyIndices.Add(Body);
 	}
-
-	TArray<TArray<int32>> CapeBodies;
-	for (int32 Chain = 0; Chain < Chains.Num(); ++Chain)
+	for (FChains& Chains : All)
 	{
-		TArray<int32>& Made = CapeBodies.AddDefaulted_GetRef();
-		for (int32 Row = 0; Row < Rows; ++Row)
-		{
-			const FVector Start = Joint(Chain, Row), End = Joint(Chain, Row + 1);
-			const FVector Side = Joint(FMath::Min(Chain + 1, Chains.Num() - 1), Row) - Joint(FMath::Max(Chain - 1, 0), Row);
-			const double Width = Side.Size() / (FMath::Min(Chain + 1, Chains.Num() - 1) - FMath::Max(Chain - 1, 0));
-			const int32 Body = AddBody(Asset, Rest.Skeleton.GetBoneName(Chains[Chain][Row]), PhysType_Simulated, 0.5f, Settings);
-			const FTransform Box(FRotationMatrix::MakeFromZX(End - Start, Side).ToQuat(), (Start + End) / 2.0);
-			FKBoxElem Shape(0.8 * Width, 2.0 * Half, 0.9 * FVector::Dist(Start, End));
-			Shape.SetTransform(Box.GetRelativeTransform(Rest.Global[Chains[Chain][Row]]));
-			Asset->SkeletalBodySetups[Body]->AggGeom.BoxElems.Add(Shape);
-			Made.Add(Body);
-		}
+		AddBoxes(Asset, Rest, Chains);
 	}
 	Asset->UpdateBodySetupIndexMap();
-
-	for (int32 Chain = 0; Chain < Chains.Num(); ++Chain)
+	for (const FChains& Chains : All)
 	{
-		for (int32 Row = 0; Row < Rows; ++Row)
+		AddJoints(Asset, Rest, Chains);
+	}
+
+	// A cloth does not collide with itself, nor where it is fastened; the body does not collide with the body.
+	const auto DisableAmong = [Asset](const TArray<int32>& Bodies)
+	{
+		for (int32 A = 0; A < Bodies.Num(); ++A)
 		{
-			const FVector Start = Joint(Chain, Row);
-			const FVector Side = Joint(FMath::Min(Chain + 1, Chains.Num() - 1), Row) - Joint(FMath::Max(Chain - 1, 0), Row);
-			const int32 Bone = Chains[Chain][Row];
-			const FName Name = Rest.Skeleton.GetBoneName(Bone);
-			// X runs down the chain and Y sideways: swing 2 is towards and away from the body. Its limit is the same
-			// both ways, so the parent's frame is turned to the middle of the range wanted.
-			const float Out = Row ? 25.f : 70.f, In = Row ? Settings.InwardBelow : Settings.Inward;
-			const FTransform Frame(FRotationMatrix::MakeFromXY(Joint(Chain, Row + 1) - Start, Side).ToQuat(), Start);
-			const FVector Away = FVector::CrossProduct(Side, FVector::UpVector).GetSafeNormal();
-			const float Sign = FVector::DotProduct(FQuat(Frame.GetUnitAxis(EAxis::Y), 0.1).RotateVector(Frame.GetUnitAxis(EAxis::X)), Away)
-				> FVector::DotProduct(Frame.GetUnitAxis(EAxis::X), Away) ? 1.f : -1.f;
-			const int32 Above = Row ? Chains[Chain][Row - 1] : Holder;
-			FConstraintInstance& Hinge = AddJoint(Asset, Rest, Name, Bone, Above, Frame);
-			const FTransform Middle(FQuat(Frame.GetUnitAxis(EAxis::Y), FMath::DegreesToRadians(Sign * (Out - In) / 2.f)) * Frame.GetRotation(), Start);
-			Hinge.SetRefFrame(EConstraintFrame::Frame2, Middle.GetRelativeTransform(Rest.Global[Above]));
-			Hinge.SetLinearLimits(LCM_Locked, LCM_Locked, LCM_Locked, 0.f);
-			Hinge.SetAngularSwing1Limit(ACM_Limited, Row ? 10.f : 15.f);
-			Hinge.SetAngularSwing2Limit(ACM_Limited, (Out + In) / 2.f);
-			Hinge.SetAngularTwistLimit(ACM_Limited, 10.f);
-			FinishJoint(Asset);
-			if (Chain + 1 < Chains.Num() && Settings.TieSlack >= 0.f)
+			for (int32 B = A + 1; B < Bodies.Num(); ++B)
 			{
-				const FVector Low = Joint(Chain, Row + 1), Beside = Joint(Chain + 1, Row + 1);
-				const FTransform Between(FRotationMatrix::MakeFromX(Beside - Low).ToQuat(), (Low + Beside) / 2.0);
-				FConstraintInstance& Tie = AddJoint(Asset, Rest, FName(Name.ToString() + TEXT("_tie")), Chains[Chain + 1][Row], Bone, Between);
-				Tie.SetLinearLimits(LCM_Limited, LCM_Limited, LCM_Limited, Settings.TieSlack * FVector::Dist(Low, Beside));
-				Tie.SetAngularSwing1Limit(ACM_Free, 0.f);
-				Tie.SetAngularSwing2Limit(ACM_Free, 0.f);
-				Tie.SetAngularTwistLimit(ACM_Free, 0.f);
-				FinishJoint(Asset);
+				Asset->DisableCollision(Bodies[A], Bodies[B]);
 			}
 		}
-	}
-
-	// The cape does not collide with itself, nor where it is fastened; the body does not collide with the body.
-	const int32 HolderBody = Asset->FindBodyIndex(Rest.Skeleton.GetBoneName(Holder));
-	TArray<int32> AllCape;
-	for (const TArray<int32>& Made : CapeBodies)
+	};
+	DisableAmong(BodyIndices);
+	for (const FChains& Chains : All)
 	{
-		AllCape.Append(Made);
-		Asset->DisableCollision(Made[0], HolderBody);
-	}
-	for (int32 A = 0; A < AllCape.Num(); ++A)
-	{
-		for (int32 B = A + 1; B < AllCape.Num(); ++B)
+		TArray<int32> Own;
+		for (const TArray<int32>& Made : Chains.Bodies)
 		{
-			Asset->DisableCollision(AllCape[A], AllCape[B]);
+			Own.Append(Made);
+			Asset->DisableCollision(Made[0], Asset->FindBodyIndex(Rest.Skeleton.GetBoneName(Chains.Holder)));
 		}
-	}
-	for (int32 A = 0; A < BodyIndices.Num(); ++A)
-	{
-		for (int32 B = A + 1; B < BodyIndices.Num(); ++B)
-		{
-			Asset->DisableCollision(BodyIndices[A], BodyIndices[B]);
-		}
+		DisableAmong(Own);
 	}
 	for (USkeletalBodySetup* Body : Asset->SkeletalBodySetups)
 	{
 		Body->InvalidatePhysicsData();
 		Body->CreatePhysicsMeshes();
 	}
-	Asset->SolverSettings.PositionIterations = Settings.PositionIterations;
+	Asset->SolverSettings.PositionIterations = Iterations;
 	Asset->UpdateBoundsBodiesArray();
 	Asset->MarkPackageDirty();
 	return true;
@@ -374,7 +479,7 @@ bool FCapeTrialProxy::Evaluate(FPoseContext& Output)
 }
 
 int32 UCapeLibrary::RunCapeTrial(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const FCapeTrialBones& Bones, bool bSimulate,
-	int32 EveryNth, const FString& Folder, TArray<float>& Depths)
+	int32 EveryNth, const FString& Folder, TArray<float>& Depths, TArray<int32>& Crossed)
 {
 	if (!Mesh || !Asset || EveryNth < 1)
 	{
@@ -411,6 +516,7 @@ int32 UCapeLibrary::RunCapeTrial(USkeletalMesh* Mesh, UPhysicsAsset* Asset, cons
 	FVector Place = FVector::ZeroVector;
 	float Speed = 0.f;
 	int32 Written = 0;
+	TMap<FIntPoint, bool> AtStart;
 	const auto Ease = [](float Time, float From, float To) { return FMath::SmoothStep(From, To, Time); };
 	for (int32 Index = 0; Index <= 570 && Pose; ++Index)
 	{
@@ -436,6 +542,17 @@ int32 UCapeLibrary::RunCapeTrial(USkeletalMesh* Mesh, UPhysicsAsset* Asset, cons
 		World->Tick(LEVELTICK_All, Step);
 		++GFrameCounter;
 		Depths.Add(DepthInBody(Component, Bones.ChainRoots));
+		if (Index == 0)
+		{
+			AtStart = BoxesOver(Component);
+		}
+		int32 Through = 0;
+		for (const TPair<FIntPoint, bool>& Now : BoxesOver(Component))
+		{
+			const bool* Before = AtStart.Find(Now.Key);
+			Through += Before ? *Before != Now.Value : 0;
+		}
+		Crossed.Add(Through);
 		if (Index % EveryNth == 0)
 		{
 			if (Folder.IsEmpty())

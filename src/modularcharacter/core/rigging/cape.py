@@ -25,13 +25,13 @@ _MIN_HEIGHT = 0.25
 _FRONT_MARGIN = 0.03    # a sheet reaching further forward than this is a skirt
 _BLEND = 0.08           # over this distance from its upper edge the chains take over
 _FRAGMENT_GAP = 0.02    # loose pieces lying this close to the sheet all over belong to it
-_MAX_INFLUENCES = 8
-_BONE_NAME = re.compile(r"(cape\d*)_\d\d_(\d\d)")
+MAX_INFLUENCES = 8
+_BONE_NAME = re.compile(r"((?:cape|skirt)\d*)_\d\d_(\d\d)")
 
 Point = Sequence[float]
 
 
-def _components(members: Collection[int], neighbours: Sequence[Collection[int]]) -> list[set[int]]:
+def components(members: Collection[int], neighbours: Sequence[Collection[int]]) -> list[set[int]]:
     unseen, found = set(members), []
     while unseen:
         stack = [unseen.pop()]
@@ -45,13 +45,14 @@ def _components(members: Collection[int], neighbours: Sequence[Collection[int]])
     return found
 
 
-def cape_row(name: str) -> str | None:
-    """What the bones side by side in a cape's chains share, for a bone made here."""
+def chain_row(name: str) -> str | None:
+    """What the bones side by side in the chains of a cape or skirt share, for a bone
+    made here or in skirt.py."""
     match = _BONE_NAME.fullmatch(name)
     return f"{match[1]}_*_{match[2]}" if match else None
 
 
-def _fragments(sheet: set[int], positions: Sequence[Point],
+def fragments(sheet: set[int], positions: Sequence[Point],
                neighbours: Sequence[Collection[int]], gap: float) -> set[int]:
     """Vertices of loose pieces of the mesh that lie on the sheet with all they have."""
     def cell(index: int) -> tuple[int, ...]:
@@ -68,7 +69,7 @@ def _fragments(sheet: set[int], positions: Sequence[Point],
                    for other in cells.get((x + dx, y + dy, z + dz), ()))
 
     found: set[int] = set()
-    for group in _components(set(range(len(positions))) - sheet, neighbours):
+    for group in components(set(range(len(positions))) - sheet, neighbours):
         if len(group) < len(sheet) and all(touches(index) for index in group):
             found |= group
     return found
@@ -92,7 +93,7 @@ def find_cape(
         return min(values), max(values)
 
     cores = []
-    for group in _components([i for i, d in enumerate(distances) if d > _CORE_DISTANCE * size],
+    for group in components([i for i, d in enumerate(distances) if d > _CORE_DISTANCE * size],
                              neighbours):
         (left, right), (front, _), (low, high) = (side(group, axis) for axis in range(3))
         if (right - left >= _MIN_WIDTH * size and high - low >= _MIN_HEIGHT * size
@@ -101,7 +102,7 @@ def find_cape(
     if not cores:
         return set()
     core = max(cores, key=len)
-    sheet = next(group for group in _components(
+    sheet = next(group for group in components(
         [i for i, d in enumerate(distances) if d > _EDGE_DISTANCE * size], neighbours)
         if not core.isdisjoint(group))
     if side(sheet, 1)[0] < axis_y - _FRONT_MARGIN * size:
@@ -109,25 +110,30 @@ def find_cape(
     if beside_arms is not None:
         allowed = sheet | {index for index, distance in enumerate(beside_arms)
                            if distance > _EDGE_DISTANCE * size and positions[index][1] > axis_y}
-        sheet = next(group for group in _components(allowed, neighbours)
+        sheet = next(group for group in components(allowed, neighbours)
                      if not core.isdisjoint(group))
     # Places where the sheet comes close to the body are holes in it: fill them.
     around = {other for index in sheet for other in neighbours[index]} - sheet
-    rest = _components(set(range(len(positions))) - sheet, neighbours)
+    rest = components(set(range(len(positions))) - sheet, neighbours)
     body = max(rest, key=len, default=set())
     for group in rest:
         if group is not body and not group.isdisjoint(around):
             sheet = sheet | group
-    return sheet | _fragments(sheet, positions, neighbours, _FRAGMENT_GAP * size)
+    return sheet | fragments(sheet, positions, neighbours, _FRAGMENT_GAP * size)
 
 
 def _depths(sheet: Collection[int], positions: Sequence[Point],
-            neighbours: Sequence[Collection[int]]) -> tuple[dict[int, float], set[int]]:
-    """Distance along the sheet from its upper edge, and that edge."""
+            neighbours: Sequence[Collection[int]], on_limb: Collection[int],
+            ) -> tuple[dict[int, float], set[int]]:
+    """Distance along the sheet from its upper edge, and that edge.
+
+    Where the sheet is fused to something that follows a limb (`on_limb`), such as
+    a sleeve, it is not hung there.
+    """
     low = min(positions[index][2] for index in sheet)
     high = max(positions[index][2] for index in sheet)
     anchors = {index for index in sheet if positions[index][2] > (low + high) / 2
-               and any(other not in sheet for other in neighbours[index])}
+               and any(other not in sheet and other not in on_limb for other in neighbours[index])}
     if not anchors:  # a cape that is a mesh of its own hangs by its top
         anchors = {index for index in sheet if positions[index][2] > high - 0.05 * (high - low)}
     depth = dict.fromkeys(anchors, 0.0)
@@ -145,6 +151,23 @@ def _depths(sheet: Collection[int], positions: Sequence[Point],
     return depth, anchors
 
 
+def free_prefix(prefix: str, taken: Collection[str]) -> str:
+    """`prefix`, or with a number when bones of that name exist."""
+    found, count = prefix, 1
+    while any(name.startswith(found + "_") for name in taken):
+        count += 1
+        found = f"{prefix}{count}"
+    return found
+
+
+def strongest(weights: Mapping[str, float], total: float, most: int) -> dict[str, float]:
+    """The `most` largest weights, scaled to add up to `total`."""
+    kept = sorted(((name, value) for name, value in weights.items() if value > 1e-4 * total),
+                  key=lambda item: (-item[1], item[0]))[:most]
+    scale = total / sum(value for _, value in kept)
+    return {name: value * scale for name, value in kept}
+
+
 def _between(value: float, count: int) -> list[tuple[int, float]]:
     """Shares of the two of `count` evenly spaced places next to a value."""
     value = max(0.0, min(count - 1.0, value))
@@ -160,7 +183,10 @@ def build_cape(
     limb_bones: Collection[str], taken: Collection[str],
 ) -> dict[str, Any]:
     """Chains for a sheet: bones in creation order, and new weights by vertex."""
-    depth, anchors = _depths(sheet, positions, neighbours)
+    on_limb = {index for index, vertex in enumerate(weights) if index not in sheet
+               and 2 * sum(value for name, value in vertex.items() if name in limb_bones)
+               > sum(vertex.values())}
+    depth, anchors = _depths(sheet, positions, neighbours, on_limb)
     support: dict[str, float] = {}
     for index in anchors:
         for name, value in weights[index].items():
@@ -184,10 +210,7 @@ def build_cape(
     tops = [max(positions[index][2] for index in column) for column in columns]
     bottoms = [min(positions[index][2] for index in column) for column in columns]
 
-    prefix, count = "cape", 1
-    while any(name.startswith(prefix + "_") for name in taken):
-        count += 1
-        prefix = f"cape{count}"
+    prefix = free_prefix("cape", taken)
     names = [[f"{prefix}_{chain + 1:02d}_{segment + 1:02d}" for segment in range(SEGMENTS)]
              for chain in range(CHAINS)]
     bones = []
@@ -217,8 +240,5 @@ def build_cape(
         for chain, share in across:
             for segment, part in along:
                 mixed[names[chain][segment]] = total * ramp * share * part
-        kept = sorted(((name, value) for name, value in mixed.items() if value > 1e-4 * total),
-                      key=lambda item: (-item[1], item[0]))[:_MAX_INFLUENCES]
-        scale = total / sum(value for _, value in kept)
-        changed[index] = {name: value * scale for name, value in kept}
+        changed[index] = strongest(mixed, total, MAX_INFLUENCES)
     return {"parent": parent, "bones": bones, "weights": changed}

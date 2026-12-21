@@ -86,10 +86,10 @@ def main() -> int:
     for work in works:
         result = read(work / "result.json")
         print(f"{work.name}: {result['physics_asset']}")
-        print("  phase    longest stretch  edges over 3%  in the body  tips back  tips up")
+        print("  phase    longest stretch  edges over 3%  in the body  crossed  tips back  tips up")
         for phase, found in result["simulated"]["phases"].items():
             print(f"  {phase:8} {found['largest_change']:14.1%} {found['long_changes']:14}"
-                  f" {found['depth_cm']:9.1f} cm {found['tips_back_m'] * 100:7.0f} cm"
+                  f" {found['depth_cm']:9.1f} cm {found['crossed']:8} {found['tips_back_m'] * 100:7.0f} cm"
                   f" {found['tips_up_m'] * 100:5.0f} cm")
         print(f"  frames to look at: {work}")
     return 0

@@ -30,7 +30,7 @@ Three results from assembly are carried along and count too: `shared_skeleton`, 
 Two tests, on the assembled file as imported:
 
 1. **Follow.** Every root bone is shifted by the same offset. A vertex that is fully and correctly weighted moves by exactly that offset. A vertex that lags by more than `follow_tolerance` fails the check: it is not bound, or its weights do not add up.
-2. **Bend.** Each deform bone that carries weight is turned by `bend_degrees` (30°) about its own X axis, one at a time. The bones side by side in the chains of a [cape](POSE_CONVERSION.md#cape-bones) are turned together, backwards, and reported as `cape_*_01`. If a mesh tears, the check needs review and names the bone and the mesh; `measurements.pose.torn_poses` lists every bone that tears one. Non-finite vertex positions fail it.
+2. **Bend.** Each deform bone that carries weight is turned by `bend_degrees` (30°) about its own X axis, one at a time. The bones side by side in the chains of a [cape](POSE_CONVERSION.md#cape-bones) or [skirt](POSE_CONVERSION.md#skirt-bones) are turned together, backwards, and reported as `cape_*_01`. If a mesh tears, the check needs review and names the bone and the mesh; `measurements.pose.torn_poses` lists every bone that tears one. Non-finite vertex positions fail it.
 
 The check is `not_run` when the structure check failed.
 

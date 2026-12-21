@@ -9,7 +9,7 @@ from modularcharacter.core.rigging.cape import (
     CHAINS,
     SEGMENTS,
     build_cape,
-    cape_row,
+    chain_row,
     find_cape,
 )
 
@@ -109,8 +109,8 @@ def test_names_do_not_collide_and_rows_are_known() -> None:
                       [{"chest": 1.0}] * len(positions), size=SIZE, axis_y=0.0,
                       limb_bones=(), taken={"chest", "cape_01_01"})
     assert cape["bones"][0]["name"] == "cape2_01_01"
-    assert cape_row("cape_03_02") == "cape_*_02" and cape_row("cape2_03_02") == "cape2_*_02"
-    assert cape_row("Cape_Bone") is None
+    assert chain_row("cape_03_02") == "cape_*_02" and chain_row("cape2_03_02") == "cape2_*_02"
+    assert chain_row("Cape_Bone") is None
 
 
 def test_a_cape_held_by_nothing_is_refused() -> None:

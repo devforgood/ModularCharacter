@@ -33,7 +33,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     world_matrix,
 )
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
-from modularcharacter.core.rigging.cape import cape_row  # noqa: E402
+from modularcharacter.core.rigging.cape import chain_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
     deform_rest_matrices,
@@ -41,8 +41,8 @@ from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
 )
 from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
-    ratio,
     find_tears,
+    ratio,
     skeleton_size,
     summarize_edge_changes,
 )
@@ -175,12 +175,12 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
     # backwards, away from the body.
     turns: dict[str, list] = {}
     for bone in bones:
-        turns.setdefault(cape_row(bone.name) or bone.name, []).append(bone)
+        turns.setdefault(chain_row(bone.name) or bone.name, []).append(bone)
     world = armature.matrix_world
     for label, turned in turns.items():
         joints = numpy.array([world @ bone.bone.head_local for bone in turned])
         for bone in turned:
-            if cape_row(bone.name):
+            if chain_row(bone.name):
                 pivot = Matrix.Translation(world @ bone.bone.head_local)
                 swing = pivot @ Matrix.Rotation(math.radians(bend_degrees), 4, "X")
                 bone.matrix = (world.inverted() @ swing @ pivot.inverted() @ world
