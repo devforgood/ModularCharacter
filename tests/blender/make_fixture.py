@@ -128,7 +128,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
-                   body_x: float = 0.0, morph: bool = False, band: bool = False,
+                   body_x: float = 0.0, morph: bool = False, band: bool = False, cape: bool = False,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
@@ -176,6 +176,8 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
             chest_name = chest.name
             sleeve_center = (shoulder[0] + 0.14 * dx, 0.0, shoulder[2] + 0.14 * dz)
         fore = bone(elbow, wrist, upper)
+        if side == 1:
+            left_forearm = fore.name
         bone(wrist, tip, fore)
         thigh = bone((0.1 * side, 0, 1.0), (0.1 * side, 0, 0.55), hips)
         shin = bone((0.1 * side, 0, 0.55), (0.1 * side, 0, 0.1), thigh)
@@ -259,6 +261,25 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         strap.modifiers.new("Armature", "ARMATURE").object = rig
         strap.parent = rig
 
+    if cape:  # a sheet behind the body whose lower left corner follows the forearm
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=12, size=1.0,
+                                        location=(0.0, 0.2, 0.9), rotation=(math.pi / 2, 0, 0))
+        sheet = bpy.context.active_object
+        sheet.name = "Cape"
+        bpy.ops.object.transform_apply(location=True, rotation=True)
+        cloth = bpy.data.materials.new("CapeCloth")
+        cloth.use_nodes = True
+        sheet.data.materials.append(cloth)
+        back = sheet.vertex_groups.new(name=chest_name)
+        wrong = sheet.vertex_groups.new(name=left_forearm)
+        for vertex in sheet.data.vertices:
+            caught = vertex.co.x > 0.2 and vertex.co.z < 0.7
+            back.add([vertex.index], 0.4 if caught else 1.0, "REPLACE")
+            if caught:
+                wrong.add([vertex.index], 0.6, "REPLACE")
+        sheet.modifiers.new("Armature", "ARMATURE").object = rig
+        sheet.parent = rig
+
     if sleeve:  # a box that follows the left upper arm only, with shape keys and animation
         bpy.ops.mesh.primitive_cube_add(size=0.1, location=sleeve_center)
         cuff = bpy.context.active_object
@@ -317,6 +338,7 @@ def main() -> None:
         "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
+        "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
         "humanoid_down": {"left_arm": 85.0},
         "humanoid_uneven": {"left_arm": 45.0, "right_arm": 0.0},
         "humanoid_a_plain": {"left_arm": 45.0, "clavicles": False},

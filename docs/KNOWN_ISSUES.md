@@ -54,7 +54,8 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 - A converted skeleton does not get the same bind-pose fingerprint as the same rig authored in A-pose, so converted parts do not assemble with natively A-pose parts.
 - Conversion drops animation, keeps custom normals as stored, and only turns the upper arms.
 - The angle thresholds, the confidence rule and the edge-stretch limit are uncalibrated defaults.
-- Cloth that has arm weights is dragged along when the arms turn. The distortion check catches it; nothing repairs the weights.
+- Cloth that has arm weights is dragged along when the arms turn. The distortion check catches it, and `pose.repair_stray_weights` (off by default) takes weight off parts far from the limb ([Pose Conversion](POSE_CONVERSION.md#stray-limb-weights)). Its distances are set on five rigs, it runs only during a conversion, and weight near the limb is not judged.
+- On a rig with weapon sockets and simulated cloth bones (Nova, 247 bones) the classifier took those for arms. The result was `other` and not convertible, so nothing was done with it, but the landmarks are wrong.
 - A passed profile says the skeleton rests in A-pose. It does not check the mesh against the skeleton.
 - The classifier assumes an upright, symmetric humanoid centred on X = 0 and facing −Y; anything else is `unknown`.
 

@@ -93,6 +93,25 @@ The first classifier misread both rigs. In g1 it took the clavicle for the upper
 - **g1 is a judged case of real damage.** The worst edge changes by a factor of 33.10, and 2,850 of 270,079 edges (1.06%) are over 1.5, most of them a centimetre or longer. In pictures the arms, body and armour look right and the sides of the cape are folded up and torn: the auto-rigger gave the cape weights on arm, hip and foot bones together. The limit of 1.5 was right to stop it. The earlier samples, whose exceedances were not judged, had 0.09% to 0.24% over the limit.
 - Only g1 was looked at in pictures; g2 and g3 have the same numbers.
 
+With `pose.repair_stray_weights` on, 6,513 of g1's 125,336 vertices lose arm or leg weight and the cape keeps its shape in pictures:
+
+| g1 | Weights as they were | Repaired |
+|---|---|---|
+| Worst edge in the conversion | 33.10 | 5.36 |
+| Edges over 1.5 | 2,850 (1.06%) | 554 (0.21%) |
+
+What is left lies in the armpits and where the cape touches the upper arm. It still ends `needs_review`; whether those folds are acceptable has not been decided (issue #8).
+
+Turning single bones of the converted character by 30 degrees shows why the legs are included. Edges that change by more than a factor of 4:
+
+| Bone | Arm weight removed only | Arm and leg weight removed |
+|---|---|---|
+| Left upper leg | 433 | 163 |
+| Right upper leg | 364 | 158 |
+| Left foot | 227 | 1 |
+
+Stray groups on the other rigs with recognized limbs (Eleanor, a HIT2 swordswoman, a witch): none that the rule would change.
+
 ## Not checked
 
 - Import into Unreal Engine, and animation.

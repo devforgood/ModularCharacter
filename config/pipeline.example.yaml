@@ -61,6 +61,10 @@ pose:
   target_arm_angle: 45.0
   # A conversion that changes an edge's length by more than this factor needs review.
   max_edge_stretch: 1.5
+  # On: before the arms turn, take arm and leg weights off parts of the converted
+  # copy that are nowhere near the limb, such as the sides of an automatically
+  # rigged cape. Off: only report them.
+  repair_stray_weights: false
   # Off: a converted asset always needs review, so its parts are not accepted for
   # assembly. On: a converted asset whose checks pass counts as passed.
   accept_converted: false

@@ -31,7 +31,21 @@ Pose: a_pose, profile needs_review.
 4. Makes the pose the armature's rest pose.
 5. Packs textures into the copy and saves it as `derived/<derived asset ID>.blend` in the source asset's workspace.
 
-Vertex weights, vertex groups, UVs, materials, topology and bone names are not touched.
+Vertex weights, vertex groups, UVs, materials, topology and bone names are not touched, unless stray weights are repaired as described next.
+
+## Stray limb weights
+
+Automatic rigging can weight the side of a cape to the forearm and the foot because they are the nearest bones. When the arms turn, that cloth is torn. Before turning anything, the conversion looks for such weight (`stray-weights-v1`, `src/modularcharacter/core/rigging/stray.py`):
+
+1. For each arm and leg, take the vertices with more than 1% of their weight on it and group those joined by an edge or a shared position.
+2. A group is stray when no vertex of it comes near the limb: within 1.25 upper-arm lengths of the arm's bones, or half a thigh length of the leg's. A sleeve or trouser leg, however wide, is joined to weighted vertices on the limb itself and is not stray.
+3. A group that follows the limb alone is left out, because an object floating at a hand is meant to follow it. A mesh whose stray groups nowhere exceed 10% is left alone.
+
+What was found is in the profile under `parameters.stray_weights`. By default nothing is changed, and the reasons name the setting that would.
+
+**`pose.repair_stray_weights: true`** takes the weight off, in the derived copy only. What a vertex has on other bones is scaled up to its old total; a vertex with next to nothing left takes the average of its neighbours. Other vertices keep their weights exactly. The profile then says `preservation.weights: changed`, gives the number of vertices, and has another ID, so repaired and unrepaired copies do not mix. The distortion check runs on the result as always.
+
+The distances were set on five rigs ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The repair only runs as part of a conversion: an asset already in A-pose is not examined.
 
 ## Result
 
@@ -96,5 +110,5 @@ The conversion stops, and the asset stays as it is, when:
 - **Shape keys** are baked one at a time at full value; a test checks that an offset along the arm turns with the arm. Keys that depend on other keys, and drivers, are not handled.
 - **Animation is dropped** from the derived asset.
 - **The derived file is a `.blend`** and is rewritten, with a different file hash, on every run.
-- **Cloth weighted to the arms comes along.** A cape or long sleeve that an auto-rigger gave some arm weight is dragged down and torn; see g1 in [Results on Real Characters](REAL_CHARACTER_RESULTS.md). The distortion check catches it, nothing repairs it.
+- **Cloth weighted to the arms comes along.** A cape or long sleeve that an auto-rigger gave some arm weight is dragged down and torn; see g1 in [Results on Real Characters](REAL_CHARACTER_RESULTS.md). The distortion check catches it, and `pose.repair_stray_weights` repairs what is far from the arm. Cloth touching the arm still moves with it.
 - Automated tests use generated rigs; real characters were converted by hand.

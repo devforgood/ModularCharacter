@@ -68,6 +68,7 @@ from modularcharacter.core.rigging.fingerprint import (
     skeleton_problems,
 )
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
+from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.core.validation.assembly import evaluate_assembly
 
 MANIFEST_SCHEMA_VERSION = "1.2"
@@ -322,7 +323,8 @@ class Job:
 
         settings = self.config.pose
         angles = profile["parameters"]["arm_angles"]
-        new_id = derived_asset_id(conversion_profile_id(profile, settings.target_arm_angle))
+        new_id = derived_asset_id(conversion_profile_id(
+            profile, settings.target_arm_angle, settings.repair_stray_weights))
         relative = f"{DERIVED_DIR}/{new_id}.blend"
         derived_file = self.workspace / relative
         job_path = self.workspace / ".pose-job.json"
@@ -330,6 +332,8 @@ class Job:
         write_json(job_path, {
             "armature": profile["parameters"]["source_armature_name"],
             "edge_stretch_limit": settings.max_edge_stretch,
+            "limbs": limbs_of(profile["parameters"], profile["joint_landmarks"]),
+            "repair_stray_weights": settings.repair_stray_weights,
             "rotations": [
                 # About +Y a positive angle turns +X down, so the right arm turns the other way.
                 {"bone": arm_bones["left"],
@@ -351,7 +355,8 @@ class Job:
                 derived_file, self.config, asset_id=new_id,
                 derived_from={"asset_id": self.asset_id, "sha256": self.sha256,
                               "pose_profile_id": conversion_profile_id(
-                                  profile, settings.target_arm_angle)},
+                                  profile, settings.target_arm_angle,
+                                  settings.repair_stray_weights)},
             )
             skeletons = list({p["skeleton_profile_id"]: p for p in profiles_from_report(
                 derived.inspect(), new_id).values()}.values())

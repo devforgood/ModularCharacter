@@ -246,3 +246,38 @@ def test_uneven_arms_are_each_turned_by_their_own_amount(
     assert profile["parameters"]["arm_angles"]["left"] == pytest.approx(45.0, abs=0.01)
     assert profile["parameters"]["arm_angles"]["right"] == pytest.approx(45.0, abs=0.01)
     assert profile["status"] == "needs_review"  # as for every conversion
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_a_cape_that_follows_the_arm(
+    blender: str, assets: Path, tmp_path: Path, repair: bool
+) -> None:
+    """A corner of the cape has forearm weight, as automatic rigging gives it."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction:\n  category_rules:\n"
+                      "    - {match: '*', category: clothing, applies_to: object}\n"
+                      "pose: {accept_converted: true, repair_stray_weights: "
+                      f"{str(repair).lower()}}}\n", encoding="utf-8")
+    source = assets / "humanoid_t_cape.fbx"
+    assert main(["extract", str(source), "--output-root", str(tmp_path),
+                 "--blender", blender, "--config", str(config)]) == 0
+    profile = read(tmp_path / asset_id(source) / "pose-profile.json")
+    assert errors("pose-profile.schema.json", profile) == []
+    stray = profile["parameters"]["stray_weights"]
+    patch, = stray["patches"]
+    assert (patch["mesh"], patch["limb"]) == ("Cape", "left_arm")
+    assert patch["min"][0] > 0.2 and patch["max"][2] < 0.7
+    stretch = {mesh["name"]: mesh["max_edge_stretch"]
+               for mesh in profile["parameters"]["meshes"]}
+    if repair:
+        assert stray["changed_vertices"] == patch["vertex_count"]
+        assert stretch["Cape"] == pytest.approx(1.0, abs=1e-3)
+        assert profile["status"] == "passed"
+        assert profile["preservation"]["weights"] == "changed"
+        assert any("weight on limbs far away" in warning for warning in profile["warnings"])
+    else:
+        assert stray["changed_vertices"] == 0 and stretch["Cape"] > 1.5
+        assert profile["status"] == "needs_review"
+        assert profile["preservation"]["weights"] == "preserved"
+        assert any("pose.repair_stray_weights" in reason
+                   for reason in profile["validation"]["reasons"])

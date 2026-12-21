@@ -54,7 +54,7 @@ def _angle_between(a: Vector, b: Vector) -> float:
 
 def _unknown(reason: str, **extra: Any) -> dict[str, Any]:
     return {"label": "unknown", "confidence": 0.0, "landmarks": [], "arm_angles": None,
-            "arm_bones": None, "convertible": False, "reasons": [reason], **extra}
+            "arm_bones": None, "leg_bones": None, "convertible": False, "reasons": [reason], **extra}
 
 
 def _limb(start: str, positions: Mapping[str, Vector],
@@ -240,4 +240,5 @@ def classify_rest_pose(
     return {"label": label, "confidence": confidence, "landmarks": landmarks,
             "arm_angles": measured, "convertible": convertible, "reasons": reasons,
             # The bones that turn at the shoulders: what a pose conversion rotates.
-            "arm_bones": {"left": upper_arms[0], "right": upper_arms[1]}}
+            "arm_bones": {"left": upper_arms[0], "right": upper_arms[1]},
+            "leg_bones": dict(zip(("left", "right"), first_bones[id(leg)], strict=True))}

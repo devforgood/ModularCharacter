@@ -32,6 +32,14 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     load_source,
     triangles_of,
 )
+from modularcharacter.core.inspection.topology import weld_by_position  # noqa: E402
+from modularcharacter.core.rigging.stray import (  # noqa: E402
+    find_stray_patches,
+    limb_bones,
+    limb_segments,
+    notable,
+    without_limbs,
+)
 from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
     change_factor,
@@ -115,6 +123,62 @@ def posed_shapes(obj) -> dict:
     return shapes
 
 
+def stray_weights(armature, meshes, limbs: list[dict], repair: bool) -> dict:
+    """Find limb weights on parts of the meshes far from the limb, and take them off."""
+    parents = {bone.name: bone.parent.name if bone.parent else None
+               for bone in armature.data.bones}
+    heads = {bone.name: tuple(armature.matrix_world @ bone.head_local)
+             for bone in armature.data.bones}
+    chains = []
+    for limb in limbs:
+        bones = limb_bones(limb["bone"], parents)
+        chains.append((limb, bones, limb_segments(bones, parents, heads)))
+    found, changed = [], 0
+    for obj in meshes:
+        positions = [tuple(point) for point in world_points(obj)]
+        groups = {group.index: group.name for group in obj.vertex_groups if group.name in parents}
+        weights = [{groups[g.group]: g.weight for g in vertex.groups
+                    if g.group in groups and g.weight > 0} for vertex in obj.data.vertices]
+        neighbours = [set() for _ in positions]
+        for edge in obj.data.edges:
+            first, second = edge.vertices
+            neighbours[first].add(second)
+            neighbours[second].add(first)
+        at_place: dict[int, int] = {}  # vertices split at seams are one place
+        for index, place in enumerate(weld_by_position(positions, 1e-5)):
+            other = at_place.setdefault(place, index)
+            if other != index:
+                neighbours[index].add(other)
+                neighbours[other].add(index)
+        remove: dict[int, set[str]] = {}
+        by_limb = [(limb, bones, find_stray_patches(positions, neighbours, weights, bones,
+                                                    segments, limb["reach"]))
+                   for limb, bones, segments in chains]
+        if not notable([patch for _, _, patches in by_limb for patch in patches]):
+            continue
+        for limb, bones, patches in by_limb:
+            for patch in patches:
+                points = [positions[index] for index in patch["vertices"]]
+                found.append({
+                    "mesh": obj.name, "limb": limb["limb"], "vertex_count": len(points),
+                    "distance": round(patch["distance"], 6),
+                    "max_share": round(patch["max_share"], 6),
+                    "min": [round(min(p[axis] for p in points), 6) for axis in range(3)],
+                    "max": [round(max(p[axis] for p in points), 6) for axis in range(3)],
+                })
+                for index in patch["vertices"]:
+                    remove.setdefault(index, set()).update(bones)
+        if repair and remove:
+            repaired = without_limbs(remove, neighbours, weights)
+            for index, new in repaired.items():
+                for name in weights[index].keys() - new.keys():
+                    obj.vertex_groups[name].remove([index])
+                for name, value in new.items():
+                    obj.vertex_groups[name].add([index], value, "REPLACE")
+            changed += len(repaired)
+    return {"repaired": repair, "changed_vertices": changed, "patches": found}
+
+
 def main():
     args = arguments()
     job = json.loads(args.job.read_text(encoding="utf-8"))
@@ -147,6 +211,8 @@ def main():
         bone.matrix_basis.identity()
     bpy.context.view_layer.update()
 
+    stray = stray_weights(armature, meshes, job.get("limbs", []),
+                          job.get("repair_stray_weights", False))
     before = {obj.name: (describe(obj), edge_lengths(obj)) for obj in meshes}
     points_before = {obj.name: world_points(obj) for obj in meshes}
     if any(obj.data.has_custom_normals for obj in meshes):
@@ -250,6 +316,7 @@ def main():
         "review_file": review_name,
         "armature": armature.name,
         "rotations": job["rotations"],
+        "stray_weights": stray,
         "meshes": report,
         "max_edge_stretch": round(worst, 6) if worst != math.inf else 1e9,
         "preservation": {key: "preserved" if value else "changed" for key, value in kept.items()},

@@ -70,6 +70,11 @@ class PoseConfig(_Section):
     max_edge_stretch: float = Field(
         default=1.5, ge=1, description="Largest factor an edge may change length by."
     )
+    repair_stray_weights: bool = Field(
+        default=False,
+        description="When converting, remove arm and leg weights from parts of a mesh that are "
+        "nowhere near the limb, such as the sides of an automatically rigged cape.",
+    )
     accept_converted: bool = Field(
         default=False,
         description="Let a converted asset whose checks pass count as passed without review.",
