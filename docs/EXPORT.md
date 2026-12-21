@@ -66,9 +66,22 @@ Only a plan with status `validated` is exported ([Validation](VALIDATION.md)). A
 
 `--allow-unvalidated` (or `export.require_validated: false`) exports such a plan anyway. The command prints `NOT VALIDATED`, the manifest records `validated: false` with the validation result and a warning, and the plan records the same. Use it to look at a result in a viewer or an engine while its review is open, not to ship it.
 
+## Customization parameters
+
+If an asset whose parts are in the character has a deformation profile ([Customization Parameters](PARAMETERS.md)), the manifest's `customization` lists what the exported files support: each catalog parameter as supported or unsupported, and for a supported one the exported mesh name, part file, morph target name and direction of every binding. Shape keys no rule mapped are listed under their own names.
+
+- Profiles are looked for in the workspaces under `output_root` and in any given with `--workspace`. Run `parameters` before `export`.
+- Bindings of parts that are not in the character are left out. Assets without a profile are listed in `assets_without_profile`; their parts follow no parameter.
+- Every bound morph target must be found by name in its part FBX and in the combined FBX when they are read back, or the export fails and keeps nothing. Shapes are not compared here; a [test](DEVELOPMENT.md) does that on generated assets.
+- A profile made for other part files than the assembled ones, or profiles using different catalogs, are refused before anything is written (exit `2`).
+- A profile that needs review does not stop the export. `customization.status` is `needs_review` and the manifest carries a warning.
+- `customization` is `null` when no asset has a profile.
+
+This is data for the engine side. Nothing applies the parameters, and whether Unreal imports the morph targets under these names is untested.
+
 ## Manifest
 
-`export.json` records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names.
+`export.json` (schema 1.1; 1.0 manifests have no `customization`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names.
 
 ## Unreal Engine (untested)
 
@@ -91,6 +104,7 @@ What is not known until this is tried in Unreal 5.9:
 
 - Not tested in Unreal Engine.
 - No animation, no LODs, no collision or physics assets, no material conversion.
+- Parameters reach only the parts whose own shape keys were mapped. Clothing does not follow a body parameter unless it has a mapped key of its own.
 - Textures are referenced or embedded as Blender's exporters do by default; nothing is copied or renamed.
 - A character whose parts have vertices weighted to more than four bones may have influences reduced by the engine on import, depending on its settings.
 - Tested on generated fixtures and Blender 4.5.18 only.

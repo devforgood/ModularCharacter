@@ -87,6 +87,8 @@ def read_back(path: Path) -> dict:
                 "polygon_count": len(mesh.data.polygons),
                 "weighted_vertex_count": weighted_count(mesh, armatures[0]),
                 "materials": [slot.material.name for slot in mesh.material_slots if slot.material],
+                "shape_keys": ([key.name for key in mesh.data.shape_keys.key_blocks[1:]]
+                               if mesh.data.shape_keys else []),
             }
     return described
 

@@ -8,7 +8,7 @@ python -m modularcharacter parameters data\output\asset-<id> --config config\pip
 
 It reads the part records of a job workspace, so `extract` must have run. It does not need Blender and changes no mesh. Exit codes: `0` profile written, `2` bad input (not a workspace, no completed extraction, a part file missing or changed, an unreadable catalog, a rule naming a parameter the catalog does not have).
 
-**What this is not.** Nothing is generated, transferred or applied: no morph target is created, no bone-driven parameter exists, no preset or bake record exists, and nothing consumes the profile yet (not `export`, not Unreal). The mapping is by rules a person writes; shape key names are never guessed at.
+**What this is not.** Nothing is generated, transferred or applied: no morph target is created, no bone-driven parameter exists, and no preset or bake record exists. `export` copies the profile's bindings into the export manifest by exported mesh name ([Export](EXPORT.md#customization-parameters)); nothing on the Unreal side reads them yet. The mapping is by rules a person writes; shape key names are never guessed at.
 
 ## The catalog
 
@@ -67,4 +67,3 @@ Since part schema 1.1, a part record lists what each shape key does in `attribut
 - Converted T-pose assets: run it on the derived asset's workspace, where the parts are.
 - Combination, corrective and driver-controlled keys are treated like any other key.
 - A parameter that should drive several keys on one part at different rates cannot be expressed.
-- The profile is not yet carried into the export manifest.

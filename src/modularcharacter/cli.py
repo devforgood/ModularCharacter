@@ -32,6 +32,10 @@ from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.assembly.order import assembly_order, category_findings
 from modularcharacter.core.compatibility.gate import build_plan
 from modularcharacter.core.customization.catalog import load_catalog
+from modularcharacter.core.customization.character import (
+    combine_profiles,
+    missing_morph_targets,
+)
 from modularcharacter.core.customization.profile import build_deformation_profile
 from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
@@ -814,8 +818,34 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     return result
 
 
+def load_customization(
+    result: dict[str, Any], names: dict[str, Any], roots: list[Path]
+) -> dict[str, Any] | None:
+    """Combine the deformation profiles found for the assets of a plan's parts."""
+    by_id = {entry["part_id"]: entry for entry in result["parts"]}
+    parts = [{
+        "part_id": part["part_id"],
+        "source_asset_id": by_id[part["part_id"]].get("source_asset_id"),
+        "file_sha256": (by_id[part["part_id"]].get("file") or {}).get("sha256"),
+        "mesh_name": part["mesh_name"],
+        "file": part["file"],
+    } for part in names["parts"]]
+    profiles = {}
+    for asset in sorted({part["source_asset_id"] for part in parts if part["source_asset_id"]}):
+        for root in roots:
+            path = root / DEFORMATION_PROFILE_NAME
+            if root.name == asset and path.is_file():
+                profiles[asset] = read_json(path)
+                break
+    try:
+        return combine_profiles(profiles, parts)
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+
+
 def export(
-    plan_path: Path, config: PipelineConfig, name: str | None
+    plan_path: Path, config: PipelineConfig, name: str | None,
+    workspaces: list[Path] | None = None,
 ) -> tuple[dict[str, Any], Path]:
     """Export an assembled character as FBX files and a review GLB, with a manifest.
 
@@ -844,6 +874,11 @@ def export(
         names = export_plan(name or "Character_" + result["assembly_id"][-8:], result["parts"])
     except ValueError as error:
         raise UsageError(str(error)) from error
+    roots = [path.expanduser().resolve() for path in workspaces or []]
+    output_root = config.output_root.expanduser().resolve()
+    if output_root.is_dir():
+        roots += sorted(path for path in output_root.iterdir() if path.is_dir())
+    customization = load_customization(result, names, roots)
     blender = find_blender(config.blender.executable)
 
     directory = plan_path.parent
@@ -874,6 +909,9 @@ def export(
                 problems.append("the skeleton read back differs from the target skeleton")
             if problems:
                 raise ValueError(f"{file_name}: " + "; ".join(problems))
+        lost = missing_morph_targets(customization, done["files"], names["combined"])
+        if lost:
+            raise ValueError("; ".join(lost))
         produced = sorted(path.name for path in staging.iterdir())
         if produced != sorted([*done["files"], names["review"]]):
             raise ValueError(f"unexpected export files: {produced}")
@@ -927,9 +965,14 @@ def export(
         ],
         "fbx_settings": {**settings, "add_leaf_bones": False, "bake_anim": False,
                          "object_types": ["ARMATURE", "MESH"]},
+        "customization": customization,
         "warnings": [] if validated else [
             "Exported from a plan that is not validated. Not a production export."],
     }
+    if customization and customization["status"] == "needs_review":
+        manifest["warnings"].append(
+            "A deformation profile needs review: a parameter has more than one shape key "
+            "for the same part and direction.")
     write_json(target / EXPORT_MANIFEST_NAME, manifest)
     result["export"] = {
         "manifest": f"{EXPORT_DIR}/{EXPORT_MANIFEST_NAME}",
@@ -1010,6 +1053,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     exporter.add_argument("plan", type=Path, help="assembly-plan.json of a validated plan")
     exporter.add_argument("--name", help="character name used in file and mesh names")
+    exporter.add_argument("--workspace", type=Path, action="append", default=[],
+                          help="job workspace with a deformation profile, if not under "
+                               "output_root")
     exporter.add_argument("--allow-unvalidated", action="store_true",
                           help="export a plan whose validation did not pass, marked as such")
     exporter.add_argument("--config", type=Path, help="YAML configuration file")
@@ -1071,12 +1117,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "export":
             if args.allow_unvalidated:
                 config.export.require_validated = False
-            manifest, path = export(args.plan, config, args.name)
+            manifest, path = export(args.plan, config, args.name, args.workspace)
             if not manifest["validated"]:
                 print("NOT VALIDATED: exported from a plan whose validation did not pass. "
                       "Not a production export.")
             print(f"Exported {manifest['name']}: {len(manifest['parts'])} part files, "
                   f"{manifest['combined']['file']}, {manifest['review']['file']}.")
+            custom = manifest["customization"]
+            if custom:
+                supported = [entry["parameter_id"] for entry in custom["parameters"]
+                             if entry["status"] == "supported"]
+                print(f"Customization {custom['status']}: {len(supported)} catalog parameters, "
+                      f"{len(custom['asset_parameters'])} asset parameters.")
             print(f"Export: {path}")
             return 0
         if args.command == "validate":

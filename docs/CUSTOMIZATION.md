@@ -11,7 +11,7 @@ The goal is continuous control of face and body shape by numbers ("jaw length 0.
 - Pose conversion bakes the new pose into every shape key, one key at a time; keys that depend on other keys, and drivers, are not handled ([Pose Conversion](POSE_CONVERSION.md)).
 - Shape-key shapes and values are **tested** to be the same in the source asset, its parts, the assembled file, every exported FBX and the review GLB, and to turn with the arm in pose conversion (`tests/test_blender_shape_keys.py`). This is on small generated assets, in Blender only. The pipeline itself records key names and does not measure shapes, and validation does not look at them.
 - Part records list what each shape key does (vertices moved, longest offset, value in the source).
-- `modularcharacter parameters` writes a deformation profile: every parameter of the shared catalog as supported or unsupported for the asset, with the shape keys that drive it, mapped by rules a person writes ([Customization Parameters](PARAMETERS.md)). Nothing consumes the profile yet.
+- `modularcharacter parameters` writes a deformation profile: every parameter of the shared catalog as supported or unsupported for the asset, with the shape keys that drive it, mapped by rules a person writes ([Customization Parameters](PARAMETERS.md)). `export` carries its bindings into the export manifest; nothing applies them.
 
 ## Design
 

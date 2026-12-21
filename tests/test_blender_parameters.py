@@ -148,3 +148,51 @@ def test_bad_input_is_refused(blender: str, assets: Path, tmp_path: Path,
     part_file.write_bytes(part_file.read_bytes() + b" ")
     assert main(["parameters", str(workspace)]) == 2
     assert "missing or changed" in capsys.readouterr().err
+
+
+def test_export_carries_the_parameters_by_exported_mesh(
+    blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    workspace, config = extract(blender, assets / "humanoid_a_morph.fbx", tmp_path)
+    plan_path = tmp_path / "plan" / "assembly-plan.json"
+    root = ["--output-root", str(tmp_path)]
+    assert main(["plan", str(workspace), "--target", str(workspace),
+                 "--output", str(plan_path)]) == 0
+    assert main(["assemble", str(plan_path), *root, "--blender", blender]) == 0
+    assert main(["validate", str(plan_path), "--blender", blender]) == 0
+
+    # Without a deformation profile the export says nothing about parameters.
+    assert main(["export", str(plan_path), *root, "--blender", blender, "--name", "Hero"]) == 0
+    manifest = read(plan_path.parent / "export" / "export.json")
+    assert errors("export-manifest.schema.json", manifest) == []
+    assert manifest["schema_version"] == "1.1" and manifest["customization"] is None
+
+    assert main(["parameters", str(workspace), "--config", str(config)]) == 0
+    capsys.readouterr()
+    assert main(["export", str(plan_path), *root, "--blender", blender, "--name", "Hero"]) == 0
+    assert "Customization passed: 2 catalog parameters, 2 asset parameters." in \
+        capsys.readouterr().out
+    manifest = read(plan_path.parent / "export" / "export.json")
+    assert errors("export-manifest.schema.json", manifest) == []
+    custom = manifest["customization"]
+    profile = read(workspace / "deformation-profile.json")
+    assert custom["status"] == "passed" and custom["catalog"] == profile["catalog"]
+    assert custom["source_profiles"] == [{
+        "asset_id": workspace.name, "status": "passed",
+        "deformation_profile_id": profile["deformation_profile_id"]}]
+    assert custom["assets_without_profile"] == []
+    supported = {p["parameter_id"]: p["bindings"] for p in custom["parameters"]
+                 if p["status"] == "supported"}
+    assert sorted(supported) == ["height", "shoulder_width"]
+    binding = supported["shoulder_width"][0]
+    assert (binding["mesh_name"], binding["file"], binding["morph_target"]) == (
+        "SK_Hero_Body01", "SK_Hero_Body01.fbx", "Wide")
+    assert [(p["name"], p["bindings"][0]["mesh_name"]) for p in custom["asset_parameters"]] == [
+        ("Bulge", "SK_Hero_Clothing01"), ("Long", "SK_Hero_Clothing01")]
+    assert manifest["warnings"] == []
+
+    # The same profile is found through --workspace when it is not under output_root.
+    elsewhere = ["--output-root", str(tmp_path / "nowhere"), "--workspace", str(workspace)]
+    assert main(["export", str(plan_path), *elsewhere, "--blender", blender,
+                 "--name", "Hero"]) == 0
+    assert read(plan_path.parent / "export" / "export.json")["customization"] == custom

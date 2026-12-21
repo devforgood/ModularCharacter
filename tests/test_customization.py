@@ -184,3 +184,93 @@ def test_profile_id_follows_the_inputs() -> None:
     other_parts = build([part(BODY, ("Tall", 9)), parts[1]], rules)
     assert len({first["deformation_profile_id"], other_rules["deformation_profile_id"],
                 other_parts["deformation_profile_id"]}) == 3
+
+
+# -- a character's parameters, combined for export -------------------------------
+
+OTHER = "asset-" + "b" * 16
+SHIRT = f"part-{'b' * 16}-00000003"
+
+
+def exported(part_id: str, asset: str, mesh: str, sha: str = "1" * 64) -> dict:
+    return {"part_id": part_id, "source_asset_id": asset, "file_sha256": sha,
+            "mesh_name": mesh, "file": mesh + ".fbx"}
+
+
+def profile_of(asset: str, parts: list[dict], rules: list[dict]) -> dict:
+    return build_deformation_profile(parts, load_catalog(), rules, asset_id=asset)
+
+
+def test_profiles_of_several_assets_combine_by_exported_mesh() -> None:
+    from modularcharacter.core.customization.character import combine_profiles
+
+    body = profile_of(ASSET, [part(BODY, ("Wide", 4), ("Blink", 2)), part(FACE, ("Wide", 3))],
+                      [{"match": "wide", "parameter": "shoulder_width"}])
+    shirt = profile_of(OTHER, [part(SHIRT, ("Narrow", 4), ("Blink", 1))],
+                       [{"match": "narrow", "parameter": "shoulder_width",
+                         "direction": "negative"}])
+    parts = [exported(BODY, ASSET, "SK_Hero_Body01"),
+             exported(SHIRT, OTHER, "SK_Hero_Clothing01"),
+             exported("part-" + "c" * 16 + "-00000004", "asset-" + "c" * 16, "SK_Hero_Hair01")]
+    combined = combine_profiles({ASSET: body, OTHER: shirt}, parts)
+    assert combined["status"] == "passed"
+    assert combined["catalog"] == body["catalog"]
+    assert combined["assets_without_profile"] == ["asset-" + "c" * 16]
+    assert [p["deformation_profile_id"] for p in combined["source_profiles"]] == [
+        body["deformation_profile_id"], shirt["deformation_profile_id"]]
+    shoulders = next(p for p in combined["parameters"]
+                     if p["parameter_id"] == "shoulder_width")
+    assert shoulders["status"] == "supported" and shoulders["range"] == [-1.0, 1.0]
+    # The face part is not in this character, so its binding is left out.
+    assert [(b["mesh_name"], b["file"], b["morph_target"], b["direction"])
+            for b in shoulders["bindings"]] == [
+        ("SK_Hero_Body01", "SK_Hero_Body01.fbx", "Wide", "positive"),
+        ("SK_Hero_Clothing01", "SK_Hero_Clothing01.fbx", "Narrow", "negative")]
+    assert len(combined["parameters"]) == len(body["parameters"])
+    assert [(p["name"], [b["mesh_name"] for b in p["bindings"]])
+            for p in combined["asset_parameters"]] == [
+        ("Blink", ["SK_Hero_Body01", "SK_Hero_Clothing01"])]
+
+
+def test_combining_refuses_what_it_cannot_describe() -> None:
+    from modularcharacter.core.customization.character import combine_profiles
+
+    body = profile_of(ASSET, [part(BODY, ("Wide", 4))], [])
+    assert combine_profiles({}, [exported(BODY, ASSET, "SK_A")]) is None
+    assert combine_profiles({OTHER: body}, [exported(BODY, ASSET, "SK_A")]) is None
+    with pytest.raises(ValueError, match="does not describe part"):
+        combine_profiles({ASSET: body}, [exported(BODY, ASSET, "SK_A", sha="2" * 64)])
+    with pytest.raises(ValueError, match="does not describe part"):
+        combine_profiles({ASSET: body}, [exported(FACE, ASSET, "SK_A")])
+    shirt = copy.deepcopy(profile_of(OTHER, [part(SHIRT, ("Wide", 4))], []))
+    shirt["catalog"]["fingerprint"] = "sha256:" + "0" * 64
+    with pytest.raises(ValueError, match="different parameter catalogs"):
+        combine_profiles({ASSET: body, OTHER: shirt},
+                         [exported(BODY, ASSET, "SK_A"), exported(SHIRT, OTHER, "SK_B")])
+
+    review = profile_of(ASSET, [part(BODY, ("Wide", 4), ("Wider", 4))],
+                        [{"match": "wide*", "parameter": "face_width"}])
+    plain = profile_of(OTHER, [part(SHIRT)], [])
+    combined = combine_profiles({ASSET: review, OTHER: plain},
+                                [exported(BODY, ASSET, "SK_A"), exported(SHIRT, OTHER, "SK_B")])
+    assert combined["status"] == "needs_review"
+    assert combine_profiles({OTHER: plain}, [exported(SHIRT, OTHER, "SK_B")])["status"] == \
+        "not_applicable"
+
+
+def test_missing_morph_targets_are_found_in_part_and_combined_files() -> None:
+    from modularcharacter.core.customization.character import (
+        combine_profiles,
+        missing_morph_targets,
+    )
+
+    body = profile_of(ASSET, [part(BODY, ("Wide", 4), ("Blink", 2))],
+                      [{"match": "wide", "parameter": "shoulder_width"}])
+    combined = combine_profiles({ASSET: body}, [exported(BODY, ASSET, "SK_A")])
+    whole = {"meshes": {"SK_A": {"shape_keys": ["Wide", "Blink"]}}}
+    assert missing_morph_targets(combined, {"SK_A.fbx": whole, "SK.fbx": whole}, "SK.fbx") == []
+    assert missing_morph_targets(None, {}, "SK.fbx") == []
+    partial = {"meshes": {"SK_A": {"shape_keys": ["Blink"]}}}
+    assert missing_morph_targets(combined, {"SK_A.fbx": whole, "SK.fbx": partial},
+                                 "SK.fbx") == ["SK.fbx: SK_A has no morph target 'Wide'"]
+    assert len(missing_morph_targets(combined, {}, "SK.fbx")) == 4

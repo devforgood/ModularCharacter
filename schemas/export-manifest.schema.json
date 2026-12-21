@@ -22,7 +22,10 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "assembly_id": {
       "type": "string",
@@ -230,6 +233,260 @@
       "items": {
         "type": "string"
       }
+    },
+    "customization": {
+      "description": "Since 1.1. Customization parameters the exported files support, combined from the deformation profiles of the assets the parts came from; null when none of them has a profile. Every binding's morph target was found in its part file and in the combined file when they were read back. Nothing applies the parameters; this is data for the engine side.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "catalog",
+        "status",
+        "source_profiles",
+        "assets_without_profile",
+        "parameters",
+        "asset_parameters"
+      ],
+      "properties": {
+        "catalog": {
+          "type": "object",
+          "required": [
+            "catalog_id",
+            "version",
+            "fingerprint"
+          ],
+          "properties": {
+            "catalog_id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "fingerprint": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "status": {
+          "description": "The least settled status among the source profiles.",
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "source_profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "asset_id",
+              "deformation_profile_id",
+              "status"
+            ],
+            "properties": {
+              "asset_id": {
+                "type": "string"
+              },
+              "deformation_profile_id": {
+                "type": "string",
+                "pattern": "^deform-[0-9a-f]{16}$"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "assets_without_profile": {
+          "description": "Assets whose parts are in the character and have no deformation profile; their parts follow no parameter.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "parameter_id",
+              "group",
+              "status",
+              "range",
+              "default",
+              "bindings"
+            ],
+            "properties": {
+              "parameter_id": {
+                "type": "string"
+              },
+              "group": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "supported",
+                  "unsupported"
+                ]
+              },
+              "range": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "default": {
+                "type": "number"
+              },
+              "bindings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "source",
+                    "part_id",
+                    "mesh_name",
+                    "file",
+                    "morph_target",
+                    "direction"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "morph_target"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "source_shape_key"
+                      ]
+                    },
+                    "part_id": {
+                      "type": "string"
+                    },
+                    "mesh_name": {
+                      "description": "Name of the exported mesh that carries the morph target.",
+                      "type": "string"
+                    },
+                    "file": {
+                      "description": "The part's FBX file. The combined file carries the same morph target on the same mesh name.",
+                      "type": "string"
+                    },
+                    "morph_target": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "positive",
+                        "negative"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "asset_parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "range",
+              "default",
+              "bindings"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "range": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "default": {
+                "type": "number"
+              },
+              "bindings": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "source",
+                    "part_id",
+                    "mesh_name",
+                    "file",
+                    "morph_target",
+                    "direction"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "morph_target"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "source_shape_key"
+                      ]
+                    },
+                    "part_id": {
+                      "type": "string"
+                    },
+                    "mesh_name": {
+                      "description": "Name of the exported mesh that carries the morph target.",
+                      "type": "string"
+                    },
+                    "file": {
+                      "description": "The part's FBX file. The combined file carries the same morph target on the same mesh name.",
+                      "type": "string"
+                    },
+                    "morph_target": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "positive",
+                        "negative"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "allOf": [
