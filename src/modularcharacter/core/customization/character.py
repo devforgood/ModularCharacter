@@ -14,13 +14,16 @@ _ORDER = ("not_applicable", "passed", "needs_review")
 
 def combine_profiles(
     profiles: Mapping[str, Mapping[str, Any]], parts: Sequence[Mapping[str, Any]],
+    skeleton_profile_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Combine the deformation profiles of the assets a character's parts came from.
 
     `profiles` maps asset IDs to deformation profiles. `parts` are the exported
     parts: {"part_id", "source_asset_id", "file_sha256", "mesh_name", "file"}.
-    Returns None when no part's asset has a profile. Raises ValueError when the
-    profiles cannot describe these parts.
+    Bone bindings are kept only when they were made for `skeleton_profile_id`,
+    the skeleton the character is assembled on. Returns None when no part's
+    asset has a profile. Raises ValueError when the profiles cannot describe
+    these parts.
     """
     used = sorted({part["source_asset_id"] for part in parts} & set(profiles))
     if not used:
@@ -41,7 +44,10 @@ def combine_profiles(
                     f"{part['part_id']} as it was assembled. Run `parameters` on it again.")
 
     def placed(bindings: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        return [{
+        bones = [dict(binding) for binding in bindings
+                 if binding["kind"] == "bone_translation"
+                 and binding["skeleton_profile_id"] == skeleton_profile_id]
+        return bones + [{
             "kind": binding["kind"],
             "source": binding["source"],
             "part_id": binding["part_id"],
@@ -49,7 +55,8 @@ def combine_profiles(
             "file": exported[binding["part_id"]]["file"],
             "morph_target": binding["shape_key"],
             "direction": binding["direction"],
-        } for binding in bindings if binding["part_id"] in exported]
+        } for binding in bindings
+            if binding["kind"] == "morph_target" and binding["part_id"] in exported]
 
     parameters: dict[str, dict[str, Any]] = {}
     own: dict[str, list[dict[str, Any]]] = {}
@@ -65,7 +72,17 @@ def combine_profiles(
                 merged["status"] = "supported"
                 merged["range"] = [min(merged["range"][0], entry["range"][0]),
                                    max(merged["range"][1], entry["range"][1])]
-                merged["bindings"] += bindings
+                for binding in bindings:
+                    same_bone = [other for other in merged["bindings"]
+                                 if other["kind"] == binding["kind"] == "bone_translation"
+                                 and other["bone"] == binding["bone"]]
+                    if same_bone and same_bone[0]["offset"] != binding["offset"]:
+                        raise ValueError(
+                            f"The deformation profiles of {', '.join(used)} move bone "
+                            f"{binding['bone']} differently for {entry['parameter_id']}. "
+                            "Generate them with the same settings.")
+                    if not same_bone:
+                        merged["bindings"].append(binding)
         for entry in profiles[asset]["asset_parameters"]:
             bindings = placed(entry["bindings"])
             if bindings:
@@ -101,7 +118,8 @@ def missing_morph_targets(
         return []
     missing = []
     entries = customization["parameters"] + customization["asset_parameters"]
-    for binding in (b for entry in entries for b in entry["bindings"]):
+    for binding in (b for entry in entries for b in entry["bindings"]
+                    if b["kind"] == "morph_target"):
         for file_name in (binding["file"], combined):
             mesh = files.get(file_name, {}).get("meshes", {}).get(binding["mesh_name"], {})
             if binding["morph_target"] not in mesh.get("shape_keys", []):

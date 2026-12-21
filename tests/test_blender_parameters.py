@@ -196,3 +196,100 @@ def test_export_carries_the_parameters_by_exported_mesh(
     assert main(["export", str(plan_path), *elsewhere, "--blender", blender,
                  "--name", "Hero"]) == 0
     assert read(plan_path.parent / "export" / "export.json")["customization"] == custom
+
+
+BAND = """extraction:
+  category_rules:
+    - {match: body, category: body, applies_to: object}
+    - {match: band, category: clothing, applies_to: object}
+"""
+
+
+def test_bone_parameters_are_generated_measured_and_exported(
+    blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    source = assets / "humanoid_a_band.fbx"
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(BAND, encoding="utf-8")
+    root = ["--output-root", str(tmp_path)]
+    assert main(["extract", str(source), *root, "--blender", blender,
+                 "--config", str(config)]) == 0
+    workspace = tmp_path / ("asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16])
+    parts = records(workspace)
+    capsys.readouterr()
+    assert main(["parameters", str(workspace), "--blender", blender,
+                 "--bone-parameters"]) == 0
+    assert "needs_review, 2 of 13 catalog parameters supported" in capsys.readouterr().out
+    profile = read(workspace / "deformation-profile.json")
+    assert errors("deformation-profile.schema.json", profile) == []
+    assert profile["status"] == "needs_review" and profile["rejected"] == []
+    assert profile["generated"]["parameters"] == ["hip_width", "shoulder_width"]
+    by_id = {p["parameter_id"]: p for p in profile["parameters"]}
+    skeleton_id = parts["Body"]["rig"]["skeleton_profile_id"]
+    shoulders = by_id["shoulder_width"]
+    # Shoulders are 0.18 from the centre line; 15% of that at value 1.
+    assert [(b["joint"], b["offset"], b["skeleton_profile_id"]) for b in shoulders["bindings"]] \
+        == [("left_shoulder", [0.027, 0.0, 0.0], skeleton_id),
+            ("right_shoulder", [-0.027, 0.0, 0.0], skeleton_id)]
+    check = shoulders["generated_check"]
+    assert check["result"] == "passed" and check["joint_error"] <= 1e-5
+    assert check["parts_measured"] == sorted(p["part_id"] for p in parts.values())
+    # The band is 0.2 wide and half of it follows the arm. The worst change is at
+    # value -1, where a 0.2 edge shrinks to 0.173.
+    assert check["affected_parts"] == [parts["Band"]["part_id"]]
+    assert check["max_edge_stretch"] == pytest.approx(0.2 / 0.173, abs=1e-3)
+    assert [b["offset"][0] for b in by_id["hip_width"]["bindings"]] == [0.015, -0.015]
+    assert by_id["hip_width"]["generated_check"]["affected_parts"] == []
+    assert not list(workspace.glob(".bone-parameters-*"))
+    assert errors("manifest.schema.json", read(workspace / "manifest.json")) == []
+
+    # A tighter limit rejects the parameter that stretches the band.
+    tight = tmp_path / "tight.yaml"
+    tight.write_text(BAND + "customization:\n  bone_parameters:\n    enabled: true\n"
+                     "    max_edge_stretch: 1.1\n    accept_generated: true\n", encoding="utf-8")
+    assert main(["parameters", str(workspace), "--blender", blender,
+                 "--config", str(tight)]) == 0
+    assert "'shoulder_width' was rejected: an edge changes length" in capsys.readouterr().out
+    profile = read(workspace / "deformation-profile.json")
+    assert errors("deformation-profile.schema.json", profile) == []
+    assert profile["status"] == "passed"  # what is left was accepted
+    assert [r["parameter_id"] for r in profile["rejected"]] == ["shoulder_width"]
+    assert profile["generated"]["parameters"] == ["hip_width"]
+
+    # Unreviewed generated parameters travel into the export with a warning.
+    assert main(["parameters", str(workspace), "--blender", blender,
+                 "--bone-parameters"]) == 0
+    plan_path = tmp_path / "plan" / "assembly-plan.json"
+    assert main(["plan", str(workspace), "--target", str(workspace),
+                 "--output", str(plan_path)]) == 0
+    assert main(["assemble", str(plan_path), *root, "--blender", blender]) == 0
+    # The band cuts into the body, so this assembly does not validate; that is not
+    # what is tested here.
+    assert main(["export", str(plan_path), *root, "--blender", blender, "--name", "Hero",
+                 "--allow-unvalidated"]) == 0
+    manifest = read(plan_path.parent / "export" / "export.json")
+    assert errors("export-manifest.schema.json", manifest) == []
+    custom = manifest["customization"]
+    assert custom["status"] == "needs_review"
+    assert any("generated parameter was not reviewed" in w for w in manifest["warnings"])
+    exported = {p["parameter_id"]: p["bindings"] for p in custom["parameters"]
+                if p["status"] == "supported"}
+    assert sorted(exported) == ["hip_width", "shoulder_width"]
+    assert exported["shoulder_width"] == shoulders["bindings"]
+    assert manifest["skeleton"]["skeleton_profile_id"] == skeleton_id
+
+
+def test_bone_parameters_need_a_humanoid(blender: str, assets: Path, tmp_path: Path,
+                                         capsys: pytest.CaptureFixture) -> None:
+    source = assets / "fixture.fbx"
+    assert main(["extract", str(source), "--output-root", str(tmp_path),
+                 "--blender", blender]) == 0
+    workspace = tmp_path / ("asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16])
+    capsys.readouterr()
+    assert main(["parameters", str(workspace), "--blender", blender,
+                 "--bone-parameters"]) == 0
+    assert "No bone-driven parameters were generated" in capsys.readouterr().out
+    profile = read(workspace / "deformation-profile.json")
+    assert errors("deformation-profile.schema.json", profile) == []
+    assert profile["generated"]["parameters"] == [] and profile["status"] == "passed"
+    assert all(p["generated_check"] is None for p in profile["parameters"])

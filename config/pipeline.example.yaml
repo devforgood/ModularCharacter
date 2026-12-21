@@ -102,3 +102,14 @@ customization:
   shape_key_rules: []
   #  - {match: "jaw_long*", parameter: jaw_length, direction: positive}
   #  - {match: "jaw_short*", parameter: jaw_length, direction: negative}
+  # Experimental: body parameters that move bones of a humanoid rig. Needs Blender.
+  bone_parameters:
+    enabled: false
+    # How far each joint moves at value 1, as a fraction of its distance from
+    # the centre line. 0 leaves the parameter out. Not calibrated.
+    shoulder_width: 0.15
+    hip_width: 0.15
+    # A parameter that changes an edge's length by more than this factor is rejected.
+    max_edge_stretch: 2.0
+    # Generated parameters need review. Set this after looking at the result.
+    accept_generated: false

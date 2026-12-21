@@ -352,52 +352,14 @@
               "bindings": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "required": [
-                    "kind",
-                    "source",
-                    "part_id",
-                    "mesh_name",
-                    "file",
-                    "morph_target",
-                    "direction"
-                  ],
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "morph_target"
-                      ]
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/morph_binding"
                     },
-                    "source": {
-                      "type": "string",
-                      "enum": [
-                        "source_shape_key"
-                      ]
-                    },
-                    "part_id": {
-                      "type": "string"
-                    },
-                    "mesh_name": {
-                      "description": "Name of the exported mesh that carries the morph target.",
-                      "type": "string"
-                    },
-                    "file": {
-                      "description": "The part's FBX file. The combined file carries the same morph target on the same mesh name.",
-                      "type": "string"
-                    },
-                    "morph_target": {
-                      "type": "string"
-                    },
-                    "direction": {
-                      "type": "string",
-                      "enum": [
-                        "positive",
-                        "negative"
-                      ]
+                    {
+                      "$ref": "#/$defs/bone_binding"
                     }
-                  },
-                  "additionalProperties": false
+                  ]
                 }
               }
             },
@@ -433,52 +395,7 @@
                 "type": "array",
                 "minItems": 1,
                 "items": {
-                  "type": "object",
-                  "required": [
-                    "kind",
-                    "source",
-                    "part_id",
-                    "mesh_name",
-                    "file",
-                    "morph_target",
-                    "direction"
-                  ],
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "morph_target"
-                      ]
-                    },
-                    "source": {
-                      "type": "string",
-                      "enum": [
-                        "source_shape_key"
-                      ]
-                    },
-                    "part_id": {
-                      "type": "string"
-                    },
-                    "mesh_name": {
-                      "description": "Name of the exported mesh that carries the morph target.",
-                      "type": "string"
-                    },
-                    "file": {
-                      "description": "The part's FBX file. The combined file carries the same morph target on the same mesh name.",
-                      "type": "string"
-                    },
-                    "morph_target": {
-                      "type": "string"
-                    },
-                    "direction": {
-                      "type": "string",
-                      "enum": [
-                        "positive",
-                        "negative"
-                      ]
-                    }
-                  },
-                  "additionalProperties": false
+                  "$ref": "#/$defs/morph_binding"
                 }
               }
             },
@@ -507,5 +424,111 @@
       }
     }
   ],
-  "additionalProperties": true
+  "additionalProperties": true,
+  "$defs": {
+    "morph_binding": {
+      "type": "object",
+      "required": [
+        "kind",
+        "source",
+        "part_id",
+        "mesh_name",
+        "file",
+        "morph_target",
+        "direction"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "morph_target"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "source_shape_key"
+          ]
+        },
+        "part_id": {
+          "type": "string"
+        },
+        "mesh_name": {
+          "description": "Name of the exported mesh that carries the morph target.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The part's FBX file. The combined file carries the same morph target on the same mesh name.",
+          "type": "string"
+        },
+        "morph_target": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "positive",
+            "negative"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "bone_binding": {
+      "description": "A bone of the exported skeleton moved sideways: at value v its head is v * offset away from its rest position, in the skeleton's rest frame given by coordinate_system. Children follow; the parent stays.",
+      "type": "object",
+      "required": [
+        "kind",
+        "source",
+        "algorithm_version",
+        "skeleton_profile_id",
+        "bone",
+        "joint",
+        "offset",
+        "coordinate_system",
+        "direction"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "bone_translation"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "generated_from_rig"
+          ]
+        },
+        "algorithm_version": {
+          "type": "string"
+        },
+        "skeleton_profile_id": {
+          "type": "string",
+          "pattern": "^skeleton-[0-9a-f]{16}$"
+        },
+        "bone": {
+          "type": "string"
+        },
+        "joint": {
+          "description": "The landmark the bone starts at.",
+          "type": "string"
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "coordinate_system": {
+          "type": "string",
+          "const": "blender_z_up_neg_y_forward"
+        },
+        "direction": {
+          "type": "string",
+          "const": "both"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

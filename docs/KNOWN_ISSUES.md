@@ -78,3 +78,6 @@ Fingerprint algorithm v1 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 
 ### KI-21 — Exported files have not been imported into Unreal Engine
 [Export](EXPORT.md) writes FBX files with Blender's default axis and scale settings and reads them back in Blender. Whether they import into Unreal 5.9 at the right size and orientation, without an extra root bone, and whether part files are accepted against a shared Skeleton, is unverified. There is no Unreal project, import preset or smoke test in the repository.
+
+### KI-22 — Bone-driven parameters are defined but never applied in an engine
+`parameters --bone-parameters` writes bone translations for shoulder and hip width and measures them in Blender ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). The amounts are uncalibrated, the look is unjudged, and nothing has shown that Unreal can apply the definition as written.

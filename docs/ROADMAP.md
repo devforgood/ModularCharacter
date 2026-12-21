@@ -87,11 +87,11 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Improve seam repair, occlusion, and automated review.
 
 ## Phase 9 — Numeric customization (proposal)
-Design and scope are decided in [Numeric Customization](CUSTOMIZATION.md); the first three items are done; nothing applies a parameter yet. The first implementation is limited to humanoid characters.
+Design and scope are decided in [Numeric Customization](CUSTOMIZATION.md); the first three items are done and the fourth is started; nothing applies a parameter yet. The first implementation is limited to humanoid characters.
 - [x] Test that shape keys survive extraction, pose conversion, assembly and export unchanged (generated assets, Blender only).
 - [x] Common parameter catalog, and a per-asset deformation profile that maps existing shape keys to it by rules (`modularcharacter parameters`, [Customization Parameters](PARAMETERS.md)). Generated assets only.
 - [x] Carry the deformation profile into the export manifest, by exported mesh and morph target name, and check the names in the exported files ([Export](EXPORT.md#customization-parameters)).
-- [ ] Bone-driven body parameters.
+- [~] Bone-driven body parameters. `shoulder_width` and `hip_width` are generated from a humanoid rig as bone translations, measured in Blender and held for review ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). Not applied in any engine; height and build are missing.
 - [ ] Generated and transferred morph targets with checks and review.
 - [ ] Baking a customized character as a derived copy.
 

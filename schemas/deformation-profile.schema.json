@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/deformation-profile.schema.json",
   "title": "ModularCharacter Deformation Profile",
-  "description": "Which customization parameters one asset supports and how, written by `modularcharacter parameters`. Every catalog parameter is listed as supported or unsupported; an unsupported parameter is never forced. Shape keys no rule mapped are listed as asset parameters under their own names. status is passed when the mapping is unambiguous and needs_review when a parameter has several shape keys for the same part and direction; it says nothing about how the shapes look. The profile is independent of any engine. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "description": "Which customization parameters one asset supports and how, written by `modularcharacter parameters`. Every catalog parameter is listed as supported or unsupported; an unsupported parameter is never forced. Shape keys no rule mapped are listed as asset parameters under their own names. status is passed when the mapping is unambiguous and every generated parameter was accepted, and needs_review when a parameter has several shape keys for the same part and direction or a generated parameter has not been reviewed; it says nothing about how the result looks. The profile is independent of any engine. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
   "required": [
     "schema_version",
@@ -24,7 +24,10 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "deformation_profile_id": {
       "type": "string",
@@ -140,79 +143,59 @@
           "bindings": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "kind",
-                "source",
-                "part_id",
-                "shape_key",
-                "direction",
-                "rule",
-                "authored_value",
-                "moved_vertices",
-                "max_offset"
-              ],
-              "properties": {
-                "kind": {
-                  "description": "How the parameter changes the part. Only morph targets exist so far.",
-                  "type": "string",
-                  "enum": [
-                    "morph_target"
-                  ]
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/morph_binding"
                 },
-                "source": {
-                  "description": "Where the deformation data came from. source_shape_key: a shape key of the source asset, kept as it was.",
-                  "type": "string",
-                  "enum": [
-                    "source_shape_key"
-                  ]
-                },
-                "part_id": {
-                  "type": "string",
-                  "pattern": "^part-[0-9a-f]{16}-[0-9a-f]{8}$"
-                },
-                "shape_key": {
+                {
+                  "$ref": "#/$defs/bone_binding"
+                }
+              ]
+            }
+          },
+          "generated_check": {
+            "description": "Since 1.1. What was measured when the generated bindings of this parameter were applied at 1 and -1 to every skinned part; null when the parameter has none.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              },
+              "parts_measured": {
+                "type": "array",
+                "items": {
                   "type": "string"
-                },
-                "direction": {
-                  "description": "positive: the key is applied as the value rises above the default. negative: as it falls below.",
-                  "type": "string",
-                  "enum": [
-                    "positive",
-                    "negative"
-                  ]
-                },
-                "rule": {
-                  "description": "The rule pattern that mapped the key; null for a key no rule matched.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "authored_value": {
-                  "description": "Value of the key in the source asset; null when the part record does not say.",
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "moved_vertices": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "minimum": 0
-                },
-                "max_offset": {
-                  "type": [
-                    "number",
-                    "null"
-                  ],
-                  "minimum": 0
                 }
               },
-              "additionalProperties": false
-            }
+              "affected_parts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "joint_error": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max_edge_stretch": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "edge_stretch_limit": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
@@ -248,78 +231,7 @@
             "type": "array",
             "minItems": 1,
             "items": {
-              "type": "object",
-              "required": [
-                "kind",
-                "source",
-                "part_id",
-                "shape_key",
-                "direction",
-                "rule",
-                "authored_value",
-                "moved_vertices",
-                "max_offset"
-              ],
-              "properties": {
-                "kind": {
-                  "description": "How the parameter changes the part. Only morph targets exist so far.",
-                  "type": "string",
-                  "enum": [
-                    "morph_target"
-                  ]
-                },
-                "source": {
-                  "description": "Where the deformation data came from. source_shape_key: a shape key of the source asset, kept as it was.",
-                  "type": "string",
-                  "enum": [
-                    "source_shape_key"
-                  ]
-                },
-                "part_id": {
-                  "type": "string",
-                  "pattern": "^part-[0-9a-f]{16}-[0-9a-f]{8}$"
-                },
-                "shape_key": {
-                  "type": "string"
-                },
-                "direction": {
-                  "description": "positive: the key is applied as the value rises above the default. negative: as it falls below.",
-                  "type": "string",
-                  "enum": [
-                    "positive",
-                    "negative"
-                  ]
-                },
-                "rule": {
-                  "description": "The rule pattern that mapped the key; null for a key no rule matched.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "authored_value": {
-                  "description": "Value of the key in the source asset; null when the part record does not say.",
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "moved_vertices": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "minimum": 0
-                },
-                "max_offset": {
-                  "type": [
-                    "number",
-                    "null"
-                  ],
-                  "minimum": 0
-                }
-              },
-              "additionalProperties": false
+              "$ref": "#/$defs/morph_binding"
             }
           }
         },
@@ -422,7 +334,233 @@
         }
       },
       "additionalProperties": false
+    },
+    "generated": {
+      "description": "Since 1.1. Settings of the bone-driven parameters generated from the rig, whether a person accepted them, and which parameters have them; null when generation was off.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "settings",
+        "accepted",
+        "parameters"
+      ],
+      "properties": {
+        "settings": {
+          "type": "object"
+        },
+        "accepted": {
+          "type": "boolean"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "rejected": {
+      "description": "Since 1.1. Generated parameters whose check failed. They are not bound.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "parameter_id",
+          "kind",
+          "reason",
+          "check"
+        ],
+        "properties": {
+          "parameter_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "check": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              },
+              "parts_measured": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "affected_parts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "joint_error": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max_edge_stretch": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "edge_stretch_limit": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "morph_binding": {
+      "type": "object",
+      "required": [
+        "kind",
+        "source",
+        "part_id",
+        "shape_key",
+        "direction",
+        "rule",
+        "authored_value",
+        "moved_vertices",
+        "max_offset"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "morph_target"
+        },
+        "source": {
+          "description": "Where the deformation data came from. source_shape_key: a shape key of the source asset, kept as it was.",
+          "type": "string",
+          "enum": [
+            "source_shape_key"
+          ]
+        },
+        "part_id": {
+          "type": "string",
+          "pattern": "^part-[0-9a-f]{16}-[0-9a-f]{8}$"
+        },
+        "shape_key": {
+          "type": "string"
+        },
+        "direction": {
+          "description": "positive: the key is applied as the value rises above the default. negative: as it falls below.",
+          "type": "string",
+          "enum": [
+            "positive",
+            "negative"
+          ]
+        },
+        "rule": {
+          "description": "The rule pattern that mapped the key; null for a key no rule matched.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authored_value": {
+          "description": "Value of the key in the source asset; null when the part record does not say.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "moved_vertices": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "max_offset": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "bone_binding": {
+      "description": "Since 1.1. A bone moved sideways: at value v the head of the bone is v * offset away from its rest position, in the skeleton's rest frame. Children of the bone follow; its parent stays. Generated from the rig, so it needs review before use.",
+      "type": "object",
+      "required": [
+        "kind",
+        "source",
+        "algorithm_version",
+        "skeleton_profile_id",
+        "bone",
+        "joint",
+        "offset",
+        "coordinate_system",
+        "direction"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "bone_translation"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "generated_from_rig"
+          ]
+        },
+        "algorithm_version": {
+          "type": "string"
+        },
+        "skeleton_profile_id": {
+          "type": "string",
+          "pattern": "^skeleton-[0-9a-f]{16}$"
+        },
+        "bone": {
+          "type": "string"
+        },
+        "joint": {
+          "description": "The landmark the bone starts at.",
+          "type": "string"
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "coordinate_system": {
+          "type": "string",
+          "const": "blender_z_up_neg_y_forward"
+        },
+        "direction": {
+          "type": "string",
+          "const": "both"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

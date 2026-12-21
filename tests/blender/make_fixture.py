@@ -115,7 +115,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
-                   body_x: float = 0.0, morph: bool = False) -> None:
+                   body_x: float = 0.0, morph: bool = False, band: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -151,6 +151,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         upper = bone(shoulder, elbow, parent)
         if side == 1:
             left_upper_arm = upper.name
+            chest_name = chest.name
             sleeve_center = (shoulder[0] + 0.14 * dx, 0.0, shoulder[2] + 0.14 * dz)
         fore = bone(elbow, wrist, upper)
         bone(wrist, tip, fore)
@@ -186,6 +187,20 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         tall.value = 0.5
     body.modifiers.new("Armature", "ARMATURE").object = rig
     body.parent = rig
+
+    if band:  # a box across the left shoulder: its inner half follows the chest
+        bpy.ops.mesh.primitive_cube_add(size=0.2, location=(0.18, 0.0, 1.45))
+        strap = bpy.context.active_object
+        strap.name = "Band"
+        cloth = bpy.data.materials.new("Strap")
+        cloth.use_nodes = True
+        strap.data.materials.append(cloth)
+        inner = strap.vertex_groups.new(name=chest_name)
+        outer = strap.vertex_groups.new(name=left_upper_arm)
+        for vertex in strap.data.vertices:
+            (outer if vertex.co.x > 0 else inner).add([vertex.index], 1.0, "REPLACE")
+        strap.modifiers.new("Armature", "ARMATURE").object = rig
+        strap.parent = rig
 
     if sleeve:  # a box that follows the left upper arm only, with shape keys and animation
         bpy.ops.mesh.primitive_cube_add(size=0.1, location=sleeve_center)
@@ -240,6 +255,7 @@ def main() -> None:
         "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
         "humanoid_a_shifted": {"left_arm": 45.0, "body_x": 0.1},
         "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
+        "humanoid_a_band": {"left_arm": 45.0, "band": True},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_down": {"left_arm": 85.0},

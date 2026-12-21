@@ -11,7 +11,7 @@ The goal is continuous control of face and body shape by numbers ("jaw length 0.
 - Pose conversion bakes the new pose into every shape key, one key at a time; keys that depend on other keys, and drivers, are not handled ([Pose Conversion](POSE_CONVERSION.md)).
 - Shape-key shapes and values are **tested** to be the same in the source asset, its parts, the assembled file, every exported FBX and the review GLB, and to turn with the arm in pose conversion (`tests/test_blender_shape_keys.py`). This is on small generated assets, in Blender only. The pipeline itself records key names and does not measure shapes, and validation does not look at them.
 - Part records list what each shape key does (vertices moved, longest offset, value in the source).
-- `modularcharacter parameters` writes a deformation profile: every parameter of the shared catalog as supported or unsupported for the asset, with the shape keys that drive it, mapped by rules a person writes ([Customization Parameters](PARAMETERS.md)). `export` carries its bindings into the export manifest; nothing applies them.
+- `modularcharacter parameters` writes a deformation profile: every parameter of the shared catalog as supported or unsupported for the asset, with the shape keys that drive it, mapped by rules a person writes ([Customization Parameters](PARAMETERS.md)). It can also generate two bone-driven body parameters from a humanoid rig, which stay `needs_review` until accepted. `export` carries its bindings into the export manifest; nothing applies them.
 
 ## Design
 
@@ -96,7 +96,7 @@ Decided by the owner in issue #5. They are directions, not implemented behaviour
 1. Shape keys preserved through extraction, assembly and export — tested (see above).
 2. Parameter catalog and per-asset mapping contract — implemented ([Customization Parameters](PARAMETERS.md)).
 3. Existing shape keys mapped to catalog parameters — implemented, by rules; not tried on real characters.
-4. Bone-driven humanoid body parameters.
+4. Bone-driven humanoid body parameters — started: shoulder and hip width as bone translations, measured in Blender, held for review; not applied in any engine.
 5. Unreal runtime prototype: the same input through plain Skeletal Mesh morph targets and through Mutable, compared.
 6. Face morph targets and transfer of targets to clothing.
 7. Profiles for stylized and non-human characters.

@@ -274,3 +274,160 @@ def test_missing_morph_targets_are_found_in_part_and_combined_files() -> None:
     assert missing_morph_targets(combined, {"SK_A.fbx": whole, "SK.fbx": partial},
                                  "SK.fbx") == ["SK.fbx: SK_A has no morph target 'Wide'"]
     assert len(missing_morph_targets(combined, {}, "SK.fbx")) == 4
+
+
+# -- bone-driven parameters ------------------------------------------------------
+
+SKELETON = "skeleton-" + "d" * 16
+
+
+def rest(x: float, y: float, z: float) -> list[list[float]]:
+    return [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z], [0.0, 0.0, 0.0, 1.0]]
+
+
+def skeleton() -> dict:
+    heads = {"Root": (0, 0, 1.0), "ArmL": (0.2, 0, 1.4), "ArmR": (-0.2, 0, 1.4),
+             "LegL": (0.1, 0, 1.0), "LegR": (-0.1, 0, 1.0), "CtrlL": (0.2, 0, 1.4)}
+    return {"skeleton_profile_id": SKELETON, "bones": [
+        {"name": name, "parent_name": None, "use_deform": name != "CtrlL",
+         "rest_matrix": rest(*head)} for name, head in heads.items()]}
+
+
+def landmarks(**moved) -> list[dict]:
+    places = {"left_shoulder": [0.2, 0.0, 1.4], "right_shoulder": [-0.2, 0.0, 1.4],
+              "left_hip": [0.1, 0.0, 1.0], "right_hip": [-0.1, 0.0, 1.0], **moved}
+    return [{"name": name, "position": position} for name, position in places.items()]
+
+
+def test_bone_bindings_move_mirrored_joints_apart() -> None:
+    from modularcharacter.core.customization.bones import bone_bindings
+
+    bindings, warnings = bone_bindings(landmarks(), skeleton(),
+                                       {"shoulder_width": 0.15, "hip_width": 0.1})
+    assert warnings == []
+    assert [(b["bone"], b["joint"], b["offset"]) for b in bindings["shoulder_width"]] == [
+        ("ArmL", "left_shoulder", [0.03, 0.0, 0.0]),   # the control bone there is not used
+        ("ArmR", "right_shoulder", [-0.03, 0.0, 0.0])]
+    assert [b["offset"][0] for b in bindings["hip_width"]] == [0.01, -0.01]
+    assert all(b["kind"] == "bone_translation" and b["source"] == "generated_from_rig"
+               and b["skeleton_profile_id"] == SKELETON and b["direction"] == "both"
+               for found in bindings.values() for b in found)
+
+    # An amount of 0 leaves a parameter out; a joint with no bone gives a warning.
+    bindings, warnings = bone_bindings(landmarks(left_hip=[0.1, 0.0, 0.5]), skeleton(),
+                                       {"shoulder_width": 0.0, "hip_width": 0.1})
+    assert bindings == {} and "'hip_width' was not generated" in warnings[0]
+    with pytest.raises(ValueError, match="No bone-driven parameter 'height'"):
+        bone_bindings(landmarks(), skeleton(), {"height": 0.1})
+
+
+def measured(**changes) -> dict:
+    return {"joint_error": 0.0, "max_edge_stretch": 1.1, "max_displacement": 0.03,
+            "finite": True, **changes}
+
+
+def test_measurements_decide_which_generated_parameters_are_kept() -> None:
+    from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
+
+    bindings, _warnings = bone_bindings(landmarks(), skeleton(),
+                                        {"shoulder_width": 0.15, "hip_width": 0.1})
+    checks, rejected = judge_measurements(bindings, {
+        BODY: {"shoulder_width": measured(), "hip_width": measured(max_edge_stretch=2.5)},
+        FACE: {"shoulder_width": measured(max_displacement=0.0)},
+    }, 2.0)
+    assert rejected[0]["parameter_id"] == "hip_width"
+    assert "factor of 2.5" in rejected[0]["reason"] and rejected[0]["check"]["result"] == "failed"
+    assert checks == {"shoulder_width": {
+        "parts_measured": sorted([BODY, FACE]), "affected_parts": [BODY], "joint_error": 0.0,
+        "max_edge_stretch": 1.1, "edge_stretch_limit": 2.0, "result": "passed"}}
+    for bad, reason in ((measured(joint_error=0.01), "missed its place"),
+                        (measured(finite=False), "non-finite")):
+        _checks, rejected = judge_measurements(bindings, {BODY: {"shoulder_width": bad}}, 2.0)
+        assert reason in next(r["reason"] for r in rejected
+                              if r["parameter_id"] == "shoulder_width")
+    checks, rejected = judge_measurements(bindings, {}, 2.0)
+    assert checks == {} and all("no skinned part" in r["reason"] for r in rejected)
+
+
+def generated(accepted: bool = False, keep: tuple = ("shoulder_width",)) -> dict:
+    from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
+
+    bindings, warnings = bone_bindings(landmarks(), skeleton(),
+                                       {"shoulder_width": 0.15, "hip_width": 0.1})
+    checks, rejected = judge_measurements(bindings, {BODY: {
+        name: measured(max_edge_stretch=1.1 if name in keep else 9.0) for name in bindings}}, 2.0)
+    return {"settings": {"shoulder_width": 0.15, "hip_width": 0.1, "max_edge_stretch": 2.0},
+            "accepted": accepted, "bindings": bindings, "checks": checks,
+            "rejected": rejected, "warnings": warnings}
+
+
+def build_generated(parts: list[dict], rules: list[dict], made: dict | None) -> dict:
+    profile = build_deformation_profile(parts, load_catalog(), rules, asset_id=ASSET,
+                                        generated=made)
+    stamped = {**profile, "created_at": "2026-01-01T00:00:00+00:00",
+               "tool": {"name": "modularcharacter", "version": "0"}}
+    assert errors("deformation-profile.schema.json", stamped) == []
+    return profile
+
+
+def test_generated_parameters_need_review_until_accepted() -> None:
+    profile = build_generated([part(BODY)], [], generated())
+    assert profile["status"] == "needs_review"
+    assert "have not been reviewed" in profile["warnings"][-1]
+    shoulders = parameter(profile, "shoulder_width")
+    assert shoulders["status"] == "supported" and shoulders["range"] == [-1.0, 1.0]
+    assert [b["bone"] for b in shoulders["bindings"]] == ["ArmL", "ArmR"]
+    assert shoulders["generated_check"]["result"] == "passed"
+    # The rejected parameter is not bound, and says why.
+    assert parameter(profile, "hip_width")["status"] == "unsupported"
+    assert [r["parameter_id"] for r in profile["rejected"]] == ["hip_width"]
+    assert profile["generated"] == {"settings": generated()["settings"], "accepted": False,
+                                    "parameters": ["shoulder_width"]}
+
+    accepted = build_generated([part(BODY)], [], generated(accepted=True))
+    assert accepted["status"] == "passed" and accepted["generated"]["accepted"] is True
+    assert accepted["deformation_profile_id"] != profile["deformation_profile_id"]
+
+    # Generation switched off, or nothing kept, leaves the profile as before.
+    assert build_generated([part(BODY)], [], None)["generated"] is None
+    nothing = build_generated([part(BODY)], [], generated(keep=()))
+    assert nothing["status"] == "not_applicable" and len(nothing["rejected"]) == 2
+
+
+def test_a_parameter_can_have_a_shape_key_and_bones() -> None:
+    profile = build_generated(
+        [part(BODY, ("Broad", 6))], [{"match": "broad", "parameter": "shoulder_width"}],
+        generated(accepted=True))
+    kinds = [b["kind"] for b in parameter(profile, "shoulder_width")["bindings"]]
+    assert kinds == ["morph_target", "bone_translation", "bone_translation"]
+    assert profile["status"] == "passed"
+
+
+def test_export_keeps_bone_bindings_only_for_the_assembled_skeleton() -> None:
+    from modularcharacter.core.customization.character import (
+        combine_profiles,
+        missing_morph_targets,
+    )
+
+    body = build_generated([part(BODY)], [], generated(accepted=True))
+    parts = [exported(BODY, ASSET, "SK_A")]
+    combined = combine_profiles({ASSET: body}, parts, SKELETON)
+    shoulders = next(p for p in combined["parameters"] if p["parameter_id"] == "shoulder_width")
+    assert [(b["kind"], b["bone"], b["offset"]) for b in shoulders["bindings"]] == [
+        ("bone_translation", "ArmL", [0.03, 0.0, 0.0]),
+        ("bone_translation", "ArmR", [-0.03, 0.0, 0.0])]
+    assert missing_morph_targets(combined, {}, "SK.fbx") == []  # bones are not morph targets
+    other = combine_profiles({ASSET: body}, parts, "skeleton-" + "e" * 16)
+    assert all(p["status"] == "unsupported" for p in other["parameters"])
+
+    # Two assets on the same skeleton give the same bones once, unless they disagree.
+    twin = copy.deepcopy(build_deformation_profile(
+        [part(SHIRT)], load_catalog(), [], asset_id=OTHER, generated=generated(accepted=True)))
+    both = [*parts, exported(SHIRT, OTHER, "SK_B")]
+    merged = combine_profiles({ASSET: body, OTHER: twin}, both, SKELETON)
+    assert len(next(p for p in merged["parameters"]
+                    if p["parameter_id"] == "shoulder_width")["bindings"]) == 2
+    next(p for p in twin["parameters"]
+         if p["parameter_id"] == "shoulder_width")["bindings"][0]["offset"] = [0.5, 0.0, 0.0]
+    with pytest.raises(ValueError, match="move bone ArmL differently"):
+        combine_profiles({ASSET: body, OTHER: twin}, both, SKELETON)

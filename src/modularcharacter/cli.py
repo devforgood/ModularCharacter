@@ -31,6 +31,7 @@ from modularcharacter.adapters.blender.runner import (
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.assembly.order import assembly_order, category_findings
 from modularcharacter.core.compatibility.gate import build_plan
+from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
 from modularcharacter.core.customization.character import (
     combine_profiles,
@@ -585,11 +586,63 @@ def plan(
     return result, output
 
 
+def generate_bone_parameters(
+    workspace: Path, parts: list[dict[str, Any]], config: PipelineConfig
+) -> dict[str, Any] | None:
+    """Make bone-driven parameters from the workspace's rig and measure them in Blender."""
+    settings = config.customization.bone_parameters
+    if not settings.enabled:
+        return None
+    recorded = settings.model_dump(exclude={"enabled", "accept_generated"})
+    generated: dict[str, Any] = {"settings": recorded, "accepted": settings.accept_generated,
+                                 "bindings": {}, "checks": {}, "rejected": [], "warnings": []}
+    pose_path = workspace / POSE_PROFILE_NAME
+    landmarks = read_json(pose_path).get("joint_landmarks", []) if pose_path.is_file() else []
+    listed = read_json(workspace / CHARACTER_NAME).get("skeleton_profiles", [])
+    records = sorted({entry["record"] for entry in listed})
+    if not landmarks or len(records) != 1:
+        generated["warnings"].append(
+            "No bone-driven parameters were generated: they need one skeleton whose pose "
+            "profile found the limbs of a humanoid.")
+        return generated
+    amounts = {name: recorded[name] for name in ("shoulder_width", "hip_width")}
+    bindings, warnings = bone_bindings(landmarks, read_json(workspace / records[0]), amounts)
+    generated["warnings"] += warnings
+    if not bindings:
+        return generated
+
+    blender = find_blender(config.blender.executable)
+    job_path = workspace / ".bone-parameters-job.json"
+    result_path = workspace / ".bone-parameters-result.json"
+    write_json(job_path, {
+        "parameters": bindings,
+        "parts": [{"part_id": part["part_id"], "file": str(workspace / part["file"]["path"])}
+                  for part in parts if part["file"]["format"] in ("glb", "fbx")],
+    })
+    try:
+        run_blender_script(
+            blender, script_path("blender_bone_parameters.py"),
+            ["--job", str(job_path), "--result", str(result_path)],
+            timeout_seconds=config.blender.timeout_seconds,
+        )
+        measured = read_json(result_path)["parts"]
+    finally:
+        job_path.unlink(missing_ok=True)
+        result_path.unlink(missing_ok=True)
+    checks, rejected = judge_measurements(bindings, measured, settings.max_edge_stretch)
+    generated.update(bindings=bindings, checks=checks, rejected=rejected)
+    generated["warnings"] += [
+        f"Generated parameter {entry['parameter_id']!r} was rejected: {entry['reason']}."
+        for entry in rejected]
+    return generated
+
+
 def parameters(workspace: Path, config: PipelineConfig) -> tuple[dict[str, Any], Path]:
     """Map the shape keys of a workspace's parts to catalog parameters.
 
     Writes the asset's deformation profile into the workspace and records it in
-    the manifest. Needs no Blender: it reads the part records.
+    the manifest. It reads the part records; Blender is needed only when bone-driven
+    parameters are generated, to measure them on the part files.
     """
     workspace = workspace.expanduser().resolve()
     parts, states = load_workspace_parts(workspace)
@@ -600,10 +653,11 @@ def parameters(workspace: Path, config: PipelineConfig) -> tuple[dict[str, Any],
     manifest = read_json(workspace / MANIFEST_NAME)
     try:
         catalog = load_catalog(config.customization.catalog)
+        generated = generate_bone_parameters(workspace, parts, config)
         profile = build_deformation_profile(
             parts, catalog,
             [rule.model_dump() for rule in config.customization.shape_key_rules],
-            asset_id=manifest["asset_id"],
+            asset_id=manifest["asset_id"], generated=generated,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
@@ -838,7 +892,7 @@ def load_customization(
                 profiles[asset] = read_json(path)
                 break
     try:
-        return combine_profiles(profiles, parts)
+        return combine_profiles(profiles, parts, result.get("target_skeleton_profile_id"))
     except ValueError as error:
         raise UsageError(str(error)) from error
 
@@ -972,7 +1026,7 @@ def export(
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
             "A deformation profile needs review: a parameter has more than one shape key "
-            "for the same part and direction.")
+            "for the same part and direction, or a generated parameter was not reviewed.")
     write_json(target / EXPORT_MANIFEST_NAME, manifest)
     result["export"] = {
         "manifest": f"{EXPORT_DIR}/{EXPORT_MANIFEST_NAME}",
@@ -1027,6 +1081,9 @@ def build_parser() -> argparse.ArgumentParser:
     mapper.add_argument("workspace", type=Path, help="job workspace with extracted parts")
     mapper.add_argument("--config", type=Path, help="YAML configuration file")
     mapper.add_argument("--output-root", type=Path, help="override output_root")
+    mapper.add_argument("--blender", type=Path, help="override blender.executable")
+    mapper.add_argument("--bone-parameters", action="store_true",
+                        help="also generate bone-driven body parameters (needs Blender)")
 
     assembler = commands.add_parser(
         "assemble", help="assemble the parts of a planned assembly plan on their skeleton"
@@ -1091,6 +1148,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Plan: {path}")
             return 0 if result["status"] == "planned" else 1
         if args.command == "parameters":
+            if args.bone_parameters:
+                config.customization.bone_parameters.enabled = True
             profile, path = parameters(args.workspace, config)
             summary = profile["summary"]
             print(f"Deformation profile {profile['deformation_profile_id']}: "

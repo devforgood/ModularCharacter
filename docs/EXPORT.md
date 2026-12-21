@@ -68,12 +68,13 @@ Only a plan with status `validated` is exported ([Validation](VALIDATION.md)). A
 
 ## Customization parameters
 
-If an asset whose parts are in the character has a deformation profile ([Customization Parameters](PARAMETERS.md)), the manifest's `customization` lists what the exported files support: each catalog parameter as supported or unsupported, and for a supported one the exported mesh name, part file, morph target name and direction of every binding. Shape keys no rule mapped are listed under their own names.
+If an asset whose parts are in the character has a deformation profile ([Customization Parameters](PARAMETERS.md)), the manifest's `customization` lists what the exported files support: each catalog parameter as supported or unsupported, and for a supported one the exported mesh name, part file, morph target name and direction of every binding. Shape keys no rule mapped are listed under their own names. A bone-driven parameter is listed with its bones and offsets, if it was made for the skeleton the character is assembled on.
 
 - Profiles are looked for in the workspaces under `output_root` and in any given with `--workspace`. Run `parameters` before `export`.
 - Bindings of parts that are not in the character are left out. Assets without a profile are listed in `assets_without_profile`; their parts follow no parameter.
 - Every bound morph target must be found by name in its part FBX and in the combined FBX when they are read back, or the export fails and keeps nothing. Shapes are not compared here; a [test](DEVELOPMENT.md) does that on generated assets.
 - A profile made for other part files than the assembled ones, or profiles using different catalogs, are refused before anything is written (exit `2`).
+- When two assets on the same skeleton define the same bone-driven parameter, the bones are listed once; if their offsets differ the export is refused.
 - A profile that needs review does not stop the export. `customization.status` is `needs_review` and the manifest carries a warning.
 - `customization` is `null` when no asset has a profile.
 

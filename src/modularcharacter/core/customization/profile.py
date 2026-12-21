@@ -1,8 +1,10 @@
 """Deformation profile of one asset: which parameters it supports and how.
 
-This version maps shape keys the asset already has to catalog parameters by
-rules a person wrote. It generates no shapes and judges none: `passed` means
-the mapping is unambiguous, not that the shapes look right. Standard library only.
+Shape keys the asset already has are mapped to catalog parameters by rules a
+person wrote. Bone-driven parameters generated from the rig may be added. No
+shape is generated or judged: `passed` means the mapping is unambiguous and any
+generated parameter was accepted, not that the result looks right. Standard
+library only.
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from typing import Any
 
 from modularcharacter.core.customization.catalog import catalog_fingerprint
 
-DEFORMATION_PROFILE_SCHEMA_VERSION = "1.0"
+DEFORMATION_PROFILE_SCHEMA_VERSION = "1.1"
 ALGORITHM_VERSION = "shape-key-map-v1"
 DIRECTIONS = ("positive", "negative")
 
@@ -73,16 +75,29 @@ def _binding(part_id: str, key: Mapping[str, Any], direction: str, rule: str | N
 def build_deformation_profile(
     parts: Sequence[Mapping[str, Any]], catalog: Mapping[str, Any],
     rules: Sequence[Mapping[str, Any]], *, asset_id: str,
+    generated: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Map the shape keys of an asset's parts to catalog parameters."""
+    """Map the shape keys of an asset's parts to catalog parameters.
+
+    `generated` describes bone-driven parameters made from the rig:
+    {"settings", "accepted", "bindings": {parameter: [...]}, "checks":
+    {parameter: {...}}, "rejected": [...], "warnings": [...]}. Until accepted,
+    a profile with generated bindings needs review.
+    """
     check_rules(rules, catalog)
+    generated = generated or {}
+    made = {name: list(found) for name, found in generated.get("bindings", {}).items()
+            if name in generated.get("checks", {})}
+    unknown = sorted(set(made) - {parameter["id"] for parameter in catalog["parameters"]})
+    if unknown:
+        raise ValueError("Generated parameters are not in the catalog: " + ", ".join(unknown))
     rules = [{"match": rule["match"], "parameter": rule["parameter"],
               "direction": rule.get("direction", "positive")} for rule in rules]
     parts = sorted(parts, key=lambda part: part["part_id"])
 
     bound: dict[str, list[dict]] = {parameter["id"]: [] for parameter in catalog["parameters"]}
     own: dict[str, list[dict]] = {}
-    ignored, warnings, used_rules = [], [], set()
+    ignored, warnings, used_rules = [], list(generated.get("warnings", [])), set()
     for part in parts:
         for key in part_shape_keys(part):
             if key["moved_vertices"] == 0:
@@ -116,16 +131,19 @@ def build_deformation_profile(
                 warnings.append(
                     f"Parameter {parameter['id']!r} has {len(names)} {slot[1]} shape keys on "
                     f"{slot[0]}: {', '.join(names)}. Decide which one it drives.")
+        bindings = bindings + made.get(parameter["id"], [])
         directions = {binding["direction"] for binding in bindings}
         low, high = parameter["range"]
+        down, up = directions & {"negative", "both"}, directions & {"positive", "both"}
         parameters.append({
             "parameter_id": parameter["id"],
             "group": parameter["group"],
             "status": "supported" if bindings else "unsupported",
-            "range": [float(low) if "negative" in directions else float(parameter["default"]),
-                      float(high) if "positive" in directions else float(parameter["default"])],
+            "range": [float(low) if down else float(parameter["default"]),
+                      float(high) if up else float(parameter["default"])],
             "default": float(parameter["default"]),
             "bindings": bindings,
+            "generated_check": generated.get("checks", {}).get(parameter["id"]),
         })
     for rule in rules:
         if rule["match"] not in used_rules:
@@ -139,12 +157,21 @@ def build_deformation_profile(
         "shape_keys": [key["name"] for key in part_shape_keys(part)],
     } for part in parts]
     has_keys = any(entry["shape_keys"] for entry in listed)
-    status = "not_applicable" if not has_keys else "needs_review" if ambiguous else "passed"
+    accepted = bool(generated.get("accepted"))
+    if made and not accepted:
+        warnings.append("Generated parameters (" + ", ".join(sorted(made)) + ") have not been "
+                        "reviewed. Look at them, then set "
+                        "customization.bone_parameters.accept_generated.")
+    if ambiguous or (made and not accepted):
+        status = "needs_review"
+    else:
+        status = "passed" if has_keys or made else "not_applicable"
 
     catalog_ref = {"catalog_id": catalog["catalog_id"], "version": catalog["version"],
                    "fingerprint": catalog_fingerprint(catalog)}
     identity = json.dumps(
         [asset_id, catalog_ref["fingerprint"], ALGORITHM_VERSION, rules,
+         made, accepted, generated.get("settings"),
          [[entry["part_id"], entry["file_sha256"], part_shape_keys(part)]
           for entry, part in zip(listed, parts, strict=True)]],
         sort_keys=True, separators=(",", ":"))
@@ -161,6 +188,9 @@ def build_deformation_profile(
         "parameters": parameters,
         "asset_parameters": asset_parameters,
         "ignored": ignored,
+        "generated": ({"settings": generated["settings"], "accepted": accepted,
+                       "parameters": sorted(made)} if generated else None),
+        "rejected": list(generated.get("rejected", [])),
         "parts": listed,
         "summary": {
             "catalog_parameters": len(parameters),

@@ -103,11 +103,31 @@ class ShapeKeyRule(_Section):
     direction: Literal["positive", "negative"] = "positive"
 
 
+class BoneParametersConfig(_Section):
+    """Body parameters that move bones of a humanoid rig. Amounts are uncalibrated."""
+
+    enabled: bool = Field(default=False, description="Generate bone-driven parameters.")
+    shoulder_width: float = Field(
+        default=0.15, ge=0, le=0.5,
+        description="How far each shoulder moves at value 1, as a fraction of its distance "
+                    "from the centre line. 0 leaves the parameter out.",
+    )
+    hip_width: float = Field(default=0.15, ge=0, le=0.5)
+    max_edge_stretch: float = Field(
+        default=2.0, ge=1, description="Largest factor an edge may change length by."
+    )
+    accept_generated: bool = Field(
+        default=False,
+        description="Let generated parameters whose checks pass count as passed without review.",
+    )
+
+
 class CustomizationConfig(_Section):
     catalog: Path | None = Field(
         default=None, description="Parameter catalog JSON; the built-in catalog when unset."
     )
     shape_key_rules: list[ShapeKeyRule] = Field(default_factory=list)
+    bone_parameters: BoneParametersConfig = Field(default_factory=BoneParametersConfig)
 
 
 class PipelineConfig(_Section):
