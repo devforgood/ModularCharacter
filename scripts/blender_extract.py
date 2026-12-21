@@ -28,6 +28,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     export_glb,
     load_source,
     rounded,
+    shape_key_details,
 )
 from modularcharacter.core.extraction.parts import make_part_id  # noqa: E402
 from modularcharacter.core.extraction.split import (  # noqa: E402
@@ -277,6 +278,7 @@ def main():
                     [key.name for key in part_object.data.shape_keys.key_blocks]
                     if part_object.data.shape_keys else []
                 ),
+                "shape_key_details": shape_key_details(part_object),
                 "materials": [
                     slot.material.name for slot in part_object.material_slots if slot.material
                 ],

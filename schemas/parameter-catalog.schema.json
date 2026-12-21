@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/parameter-catalog.schema.json",
+  "title": "ModularCharacter Parameter Catalog",
+  "description": "Customization parameters with a common meaning, shared by assets of one body structure. The catalog fixes meaning and range only and requires no mesh structure, shape key or bone; a deformation profile says which parameters an asset supports. The built-in catalog is src/modularcharacter/core/customization/parameter-catalog.json. It is independent of any engine. See docs/CUSTOMIZATION.md.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "catalog_id",
+    "version",
+    "body_structure",
+    "parameters"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "catalog_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "description": "Version of the catalog's content. Changes when a parameter's meaning, range or default changes or a parameter is removed.",
+      "type": "string",
+      "minLength": 1
+    },
+    "body_structure": {
+      "description": "The kind of body the parameters are meant for, such as humanoid.",
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "parameters": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "group",
+          "label",
+          "unit",
+          "range",
+          "default"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "face",
+              "body"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "unit": {
+            "description": "normalized: 0 is the asset as authored; the ends of the range are the full extent an asset supports.",
+            "type": "string",
+            "enum": [
+              "normalized"
+            ]
+          },
+          "range": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "default": {
+            "type": "number"
+          },
+          "positive": {
+            "description": "What a value above the default means.",
+            "type": "string"
+          },
+          "negative": {
+            "description": "What a value below the default means.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -31,6 +31,8 @@ from modularcharacter.adapters.blender.runner import (
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.assembly.order import assembly_order, category_findings
 from modularcharacter.core.compatibility.gate import build_plan
+from modularcharacter.core.customization.catalog import load_catalog
+from modularcharacter.core.customization.profile import build_deformation_profile
 from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
@@ -51,7 +53,7 @@ from modularcharacter.core.rigging.fingerprint import FINGERPRINT_VERSION, profi
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.validation.assembly import evaluate_assembly
 
-MANIFEST_SCHEMA_VERSION = "1.1"
+MANIFEST_SCHEMA_VERSION = "1.2"
 REPORT_SCHEMA_VERSION = "1.3"
 MANIFEST_NAME = "manifest.json"
 INSPECTION_NAME = "inspection.json"
@@ -65,6 +67,7 @@ POSE_PROFILE_NAME = "pose-profile.json"
 DERIVED_DIR = "derived"
 EXPORT_DIR = "export"
 EXPORT_MANIFEST_NAME = "export.json"
+DEFORMATION_PROFILE_NAME = "deformation-profile.json"
 
 
 class UsageError(Exception):
@@ -168,6 +171,9 @@ class Job:
             recorded["blender"]["executable"] = None
             if self.config.output_root.is_absolute():
                 recorded["output_root"] = None
+            catalog = self.config.customization.catalog
+            if catalog is not None and catalog.is_absolute():
+                recorded["customization"]["catalog"] = None
         return recorded
 
     # -- stages -----------------------------------------------------------
@@ -374,6 +380,9 @@ class Job:
         manifest = self.load_manifest()
         # Results of an earlier run do not describe this one, whether or not it succeeds.
         self.remove_recorded_files(manifest, "extraction", PARTS_DIR)
+        # A deformation profile describes the parts it was made from.
+        (self.workspace / DEFORMATION_PROFILE_NAME).unlink(missing_ok=True)
+        manifest["stages"].pop("deformation", None)
         character_path = self.workspace / CHARACTER_NAME
         character = read_json(character_path)
         character["parts"] = []
@@ -570,6 +579,54 @@ def plan(
     output = output.expanduser().resolve()
     write_json(output, result)
     return result, output
+
+
+def parameters(workspace: Path, config: PipelineConfig) -> tuple[dict[str, Any], Path]:
+    """Map the shape keys of a workspace's parts to catalog parameters.
+
+    Writes the asset's deformation profile into the workspace and records it in
+    the manifest. Needs no Blender: it reads the part records.
+    """
+    workspace = workspace.expanduser().resolve()
+    parts, states = load_workspace_parts(workspace)
+    stale = sorted(part_id for part_id, state in states.items() if state != "ok")
+    if stale:
+        raise UsageError("Part files are missing or changed; run `extract` again: "
+                         + ", ".join(stale))
+    manifest = read_json(workspace / MANIFEST_NAME)
+    try:
+        catalog = load_catalog(config.customization.catalog)
+        profile = build_deformation_profile(
+            parts, catalog,
+            [rule.model_dump() for rule in config.customization.shape_key_rules],
+            asset_id=manifest["asset_id"],
+        )
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    profile["created_at"] = now()
+    profile["tool"] = {"name": "modularcharacter", "version": __version__}
+    path = workspace / DEFORMATION_PROFILE_NAME
+    write_json(path, profile)
+
+    manifest["schema_version"] = MANIFEST_SCHEMA_VERSION
+    manifest["stages"]["deformation"] = {
+        "status": "completed",
+        "completed_at": profile["created_at"],
+        "result": profile["status"],
+        "deformation_profile_id": profile["deformation_profile_id"],
+        "catalog": profile["catalog"],
+        "record": DEFORMATION_PROFILE_NAME,
+        "files": [DEFORMATION_PROFILE_NAME],
+    }
+    manifest["tool"] = profile["tool"]
+    manifest["updated_at"] = profile["created_at"]
+    manifest["files"] = {
+        file.relative_to(workspace).as_posix(): sha256_file(file)
+        for file in sorted(workspace.rglob("*"))
+        if file.is_file() and file.name != MANIFEST_NAME
+    }
+    write_json(workspace / MANIFEST_NAME, manifest)
+    return profile, path
 
 
 def find_part_file(entry: dict[str, Any], roots: list[Path]) -> Path:
@@ -920,6 +977,14 @@ def build_parser() -> argparse.ArgumentParser:
     planner.add_argument("--allow-unknown-pose", action="store_true",
                          help="do not reject parts for lacking a pose profile")
 
+    mapper = commands.add_parser(
+        "parameters",
+        help="map the shape keys of extracted parts to customization parameters",
+    )
+    mapper.add_argument("workspace", type=Path, help="job workspace with extracted parts")
+    mapper.add_argument("--config", type=Path, help="YAML configuration file")
+    mapper.add_argument("--output-root", type=Path, help="override output_root")
+
     assembler = commands.add_parser(
         "assemble", help="assemble the parts of a planned assembly plan on their skeleton"
     )
@@ -979,6 +1044,17 @@ def main(argv: list[str] | None = None) -> int:
                           + ", ".join(entry["reason_codes"]))
             print(f"Plan: {path}")
             return 0 if result["status"] == "planned" else 1
+        if args.command == "parameters":
+            profile, path = parameters(args.workspace, config)
+            summary = profile["summary"]
+            print(f"Deformation profile {profile['deformation_profile_id']}: "
+                  f"{profile['status']}, {summary['supported']} of "
+                  f"{summary['catalog_parameters']} catalog parameters supported, "
+                  f"{summary['asset_parameters']} asset parameters.")
+            for warning in profile["warnings"]:
+                print(f"  warning: {warning}")
+            print(f"Profile: {path}")
+            return 0
         if args.command == "assemble":
             if args.format:
                 config.assembly.export_format = args.format

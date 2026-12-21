@@ -91,5 +91,30 @@ def armature_bones(armature) -> list[dict]:
     ]
 
 
+def shape_key_details(obj) -> list[dict]:
+    """What each shape key of a mesh object other than its first, the basis, does.
+
+    moved_vertices counts the vertices the key moves and max_offset is the
+    longest move, in world units.
+    """
+    keys = obj.data.shape_keys
+    if not keys:
+        return []
+    basis = keys.key_blocks[0]
+    scale = obj.matrix_world.to_3x3()
+    details = []
+    for block in keys.key_blocks[1:]:
+        offsets = [(scale @ (point.co - basis.data[index].co)).length
+                   for index, point in enumerate(block.data)]
+        moved = [offset for offset in offsets if offset > 1e-6]
+        details.append({
+            "name": block.name,
+            "value": round(float(block.value), 6),
+            "moved_vertices": len(moved),
+            "max_offset": round(max(moved, default=0.0), 6),
+        })
+    return details
+
+
 def world_matrix(obj) -> list[list[float]]:
     return [rounded(row) for row in obj.matrix_world]

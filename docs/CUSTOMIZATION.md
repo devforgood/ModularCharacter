@@ -1,6 +1,6 @@
 # Numeric Customization (design)
 
-**Status: design, not implemented.** The direction and scope were decided by the owner in [issue #5](https://github.com/devforgood/ModularCharacter/issues/5) on 2026-12-21 and are recorded under [Decisions](#decisions). No customization code or schema exists. The only implemented item is a test that shape keys survive the existing pipeline. Schema names and fields below are sketches, not contracts.
+**Status: design, not implemented.** The direction and scope were decided by the owner in [issue #5](https://github.com/devforgood/ModularCharacter/issues/5) on 2026-12-21 and are recorded under [Decisions](#decisions). Two things are implemented: a test that shape keys survive the existing pipeline, and the parameter catalog with the per-asset deformation profile that maps existing shape keys to it ([Customization Parameters](PARAMETERS.md)). Everything else here is design; record fields described here that those schemas do not have are sketches.
 
 The goal is continuous control of face and body shape by numbers ("jaw length 0.3", "shoulder width −0.2"), in addition to swapping parts.
 
@@ -10,7 +10,8 @@ The goal is continuous control of face and body shape by numbers ("jaw length 0.
 - Extraction keeps shape keys on parts, whole objects and material regions alike ([Extraction](EXTRACTION.md)).
 - Pose conversion bakes the new pose into every shape key, one key at a time; keys that depend on other keys, and drivers, are not handled ([Pose Conversion](POSE_CONVERSION.md)).
 - Shape-key shapes and values are **tested** to be the same in the source asset, its parts, the assembled file, every exported FBX and the review GLB, and to turn with the arm in pose conversion (`tests/test_blender_shape_keys.py`). This is on small generated assets, in Blender only. The pipeline itself records key names and does not measure shapes, and validation does not look at them.
-- No record describes what a shape key means, its range, or which parts it applies to.
+- Part records list what each shape key does (vertices moved, longest offset, value in the source).
+- `modularcharacter parameters` writes a deformation profile: every parameter of the shared catalog as supported or unsupported for the asset, with the shape keys that drive it, mapped by rules a person writes ([Customization Parameters](PARAMETERS.md)). Nothing consumes the profile yet.
 
 ## Design
 
@@ -44,7 +45,9 @@ Assets with neither shape keys, facial bones nor landmarks get body parameters o
 
 Changing the body with a morph target leaves clothing and hair where they were. Each part worn over a changed region needs a target with the same parameter name. That target can be transferred from the body by nearest-surface correspondence in Blender, then checked for intersections with the existing [validation](VALIDATION.md) measurements at several parameter values. This is the hardest part of the feature and overlaps with garment fitting (roadmap Phase 8). Bone-driven parameters avoid it, which is why they come first. A result that includes clothing is not accepted until the transferred target or a separate fitting has been checked; a body change is never assumed to reach clothing by itself.
 
-## Records (sketch)
+## Records
+
+The catalog and the deformation profile exist (`schemas/parameter-catalog.schema.json`, `schemas/deformation-profile.schema.json`), with morph targets from source shape keys as the only kind of binding. Presets and bake records are sketches.
 
 | Record | Holds |
 |---|---|
@@ -91,8 +94,8 @@ Decided by the owner in issue #5. They are directions, not implemented behaviour
 ## Order of work
 
 1. Shape keys preserved through extraction, assembly and export — tested (see above).
-2. Parameter catalog and per-asset mapping contract (schemas).
-3. Existing shape keys mapped to catalog parameters.
+2. Parameter catalog and per-asset mapping contract — implemented ([Customization Parameters](PARAMETERS.md)).
+3. Existing shape keys mapped to catalog parameters — implemented, by rules; not tried on real characters.
 4. Bone-driven humanoid body parameters.
 5. Unreal runtime prototype: the same input through plain Skeletal Mesh morph targets and through Mutable, compared.
 6. Face morph targets and transfer of targets to clothing.

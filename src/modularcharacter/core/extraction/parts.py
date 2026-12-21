@@ -12,7 +12,7 @@ from typing import Any
 
 from modularcharacter.core.formats import COORDINATE_FRAME, COORDINATE_SYSTEM, PART_CATEGORIES
 
-PART_SCHEMA_VERSION = "1.0"
+PART_SCHEMA_VERSION = "1.1"
 _PART_HASH_LENGTH = 8
 
 
@@ -214,6 +214,7 @@ def build_part_record(
             "texture_refs": texture_refs,
             "vertex_groups": list(raw.get("vertex_groups", [])),
             "shape_keys": list(raw.get("shape_keys", [])),
+            "shape_key_details": list(raw.get("shape_key_details", [])),
             "materials": materials,
         },
         "rig": {

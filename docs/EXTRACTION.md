@@ -40,6 +40,7 @@ data/output/asset-<16 hex digits>/
   pose-profile.json  pose profile of the asset (schemas/pose-profile.schema.json)
   skeletons/         one skeleton profile per distinct armature (schemas/skeleton-profile.schema.json)
   character.json     character record, listing the parts (schemas/character.schema.json)
+  deformation-profile.json   only after `parameters` (schemas/deformation-profile.schema.json)
   parts/
     part-<asset>-<8 hex digits>.glb    the part
     part-<asset>-<8 hex digits>.json   its part record (schemas/part.schema.json)
@@ -51,8 +52,8 @@ Running `extract` again replaces the parts of the previous run in that workspace
 
 ## What a part keeps
 
-- Geometry in its source position and pose: parts are not moved, rescaled or re-posed. Pose normalization is designed to run on the whole asset before extraction ([Pose Normalization](POSE_NORMALIZATION.md)) but is not implemented, so extraction works on the source asset as imported. `pose_profile_id`, `transform.pose` and `rig.pose` are null. Bounds and `matrix_world` in the record are in Blender's frame (Z up, -Y forward).
-- UV layers, material assignment, vertex groups and shape keys.
+- Geometry in its source position and pose: parts are not moved, rescaled or re-posed. A rigged T-pose asset is the exception: it is converted first and its parts are cut from the converted copy (see [Pose](#pose)). Bounds and `matrix_world` in the record are in Blender's frame (Z up, -Y forward).
+- UV layers, material assignment, vertex groups and shape keys. The record lists what each shape key does (`attributes.shape_key_details`: vertices moved, longest offset, value in the source).
 - The armature that deforms it, written into the same part file, so skin weights stay usable.
 - The names of its materials and the textures wired into them.
 

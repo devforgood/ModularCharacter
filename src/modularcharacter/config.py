@@ -97,6 +97,19 @@ class ExportConfig(_Section):
     mesh_smooth_type: Literal["OFF", "FACE", "EDGE"] = "FACE"
 
 
+class ShapeKeyRule(_Section):
+    match: str = Field(min_length=1, description="Case-insensitive glob on the shape key name.")
+    parameter: str = Field(min_length=1, description="Parameter ID from the catalog.")
+    direction: Literal["positive", "negative"] = "positive"
+
+
+class CustomizationConfig(_Section):
+    catalog: Path | None = Field(
+        default=None, description="Parameter catalog JSON; the built-in catalog when unset."
+    )
+    shape_key_rules: list[ShapeKeyRule] = Field(default_factory=list)
+
+
 class PipelineConfig(_Section):
     output_root: Path = Path("data/output")
     blender: BlenderConfig = Field(default_factory=BlenderConfig)
@@ -107,6 +120,7 @@ class PipelineConfig(_Section):
     assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
     validation: ValidationConfig = Field(default_factory=ValidationConfig)
     export: ExportConfig = Field(default_factory=ExportConfig)
+    customization: CustomizationConfig = Field(default_factory=CustomizationConfig)
 
 
 def parse_config(data: object) -> PipelineConfig:

@@ -92,3 +92,13 @@ export:
   deform_bones_only: true
   # Smoothing information written to FBX: OFF, FACE or EDGE.
   mesh_smooth_type: FACE
+
+customization:
+  # Parameter catalog JSON. Unset uses the built-in humanoid catalog.
+  # catalog: my-catalog.json
+  # Shape keys the asset already has, mapped to catalog parameters by name. The
+  # first matching rule wins; match is a case-insensitive glob. A key no rule
+  # matches stays available under its own name.
+  shape_key_rules: []
+  #  - {match: "jaw_long*", parameter: jaw_length, direction: positive}
+  #  - {match: "jaw_short*", parameter: jaw_length, direction: negative}

@@ -19,7 +19,8 @@
       "type": "string",
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "asset_id": {
@@ -335,6 +336,56 @@
                 "string",
                 "null"
               ]
+            }
+          },
+          "additionalProperties": true
+        },
+        "deformation": {
+          "description": "Since 1.2. Written by `modularcharacter parameters`; removed when parts are extracted again.",
+          "type": "object",
+          "required": [
+            "status",
+            "completed_at",
+            "result",
+            "deformation_profile_id",
+            "record",
+            "files"
+          ],
+          "properties": {
+            "status": {
+              "description": "completed: the stage ran and its outputs are listed. failed: it ran, its outputs were discarded and `error` says why. not_run: the stage did not run.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "not_run"
+              ]
+            },
+            "completed_at": {
+              "type": "string"
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "not_run",
+                "passed",
+                "needs_review",
+                "failed",
+                "not_applicable"
+              ]
+            },
+            "deformation_profile_id": {
+              "type": "string",
+              "pattern": "^deform-[0-9a-f]{16}$"
+            },
+            "record": {
+              "type": "string"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "additionalProperties": true

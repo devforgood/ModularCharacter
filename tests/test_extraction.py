@@ -236,7 +236,7 @@ def test_record_is_valid_and_keeps_provenance() -> None:
         file_sha256="1" * 64,
     )
     assert schema_errors(record) == []
-    assert record["schema_version"] == "1.0"
+    assert record["schema_version"] == "1.1"
     assert record["source_asset_id"] == "asset-0123456789abcdef"
     assert record["source_objects"] == ["Suit"]
     assert record["source_file_sha256"] == "0" * 64

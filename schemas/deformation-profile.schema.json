@@ -1,0 +1,428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/deformation-profile.schema.json",
+  "title": "ModularCharacter Deformation Profile",
+  "description": "Which customization parameters one asset supports and how, written by `modularcharacter parameters`. Every catalog parameter is listed as supported or unsupported; an unsupported parameter is never forced. Shape keys no rule mapped are listed as asset parameters under their own names. status is passed when the mapping is unambiguous and needs_review when a parameter has several shape keys for the same part and direction; it says nothing about how the shapes look. The profile is independent of any engine. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "deformation_profile_id",
+    "asset_id",
+    "catalog",
+    "algorithm_version",
+    "rules",
+    "status",
+    "parameters",
+    "asset_parameters",
+    "ignored",
+    "parts",
+    "summary",
+    "warnings",
+    "created_at",
+    "tool"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "deformation_profile_id": {
+      "type": "string",
+      "pattern": "^deform-[0-9a-f]{16}$"
+    },
+    "asset_id": {
+      "type": "string",
+      "pattern": "^asset-[0-9a-f]{16}$"
+    },
+    "catalog": {
+      "type": "object",
+      "required": [
+        "catalog_id",
+        "version",
+        "fingerprint"
+      ],
+      "properties": {
+        "catalog_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "algorithm_version": {
+      "type": "string"
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "match",
+          "parameter",
+          "direction"
+        ],
+        "properties": {
+          "match": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "positive",
+              "negative"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "not_run",
+        "passed",
+        "needs_review",
+        "failed",
+        "not_applicable"
+      ]
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "parameter_id",
+          "group",
+          "status",
+          "range",
+          "default",
+          "bindings"
+        ],
+        "properties": {
+          "parameter_id": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "unsupported"
+            ]
+          },
+          "range": {
+            "description": "The part of the catalog range this asset can reach. Both ends equal the default when unsupported.",
+            "allOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            ]
+          },
+          "default": {
+            "type": "number"
+          },
+          "bindings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "source",
+                "part_id",
+                "shape_key",
+                "direction",
+                "rule",
+                "authored_value",
+                "moved_vertices",
+                "max_offset"
+              ],
+              "properties": {
+                "kind": {
+                  "description": "How the parameter changes the part. Only morph targets exist so far.",
+                  "type": "string",
+                  "enum": [
+                    "morph_target"
+                  ]
+                },
+                "source": {
+                  "description": "Where the deformation data came from. source_shape_key: a shape key of the source asset, kept as it was.",
+                  "type": "string",
+                  "enum": [
+                    "source_shape_key"
+                  ]
+                },
+                "part_id": {
+                  "type": "string",
+                  "pattern": "^part-[0-9a-f]{16}-[0-9a-f]{8}$"
+                },
+                "shape_key": {
+                  "type": "string"
+                },
+                "direction": {
+                  "description": "positive: the key is applied as the value rises above the default. negative: as it falls below.",
+                  "type": "string",
+                  "enum": [
+                    "positive",
+                    "negative"
+                  ]
+                },
+                "rule": {
+                  "description": "The rule pattern that mapped the key; null for a key no rule matched.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "authored_value": {
+                  "description": "Value of the key in the source asset; null when the part record does not say.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "moved_vertices": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "max_offset": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "asset_parameters": {
+      "description": "Shape keys of this asset that no rule mapped, by key name.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "range",
+          "default",
+          "bindings"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "range": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "default": {
+            "type": "number"
+          },
+          "bindings": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "source",
+                "part_id",
+                "shape_key",
+                "direction",
+                "rule",
+                "authored_value",
+                "moved_vertices",
+                "max_offset"
+              ],
+              "properties": {
+                "kind": {
+                  "description": "How the parameter changes the part. Only morph targets exist so far.",
+                  "type": "string",
+                  "enum": [
+                    "morph_target"
+                  ]
+                },
+                "source": {
+                  "description": "Where the deformation data came from. source_shape_key: a shape key of the source asset, kept as it was.",
+                  "type": "string",
+                  "enum": [
+                    "source_shape_key"
+                  ]
+                },
+                "part_id": {
+                  "type": "string",
+                  "pattern": "^part-[0-9a-f]{16}-[0-9a-f]{8}$"
+                },
+                "shape_key": {
+                  "type": "string"
+                },
+                "direction": {
+                  "description": "positive: the key is applied as the value rises above the default. negative: as it falls below.",
+                  "type": "string",
+                  "enum": [
+                    "positive",
+                    "negative"
+                  ]
+                },
+                "rule": {
+                  "description": "The rule pattern that mapped the key; null for a key no rule matched.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "authored_value": {
+                  "description": "Value of the key in the source asset; null when the part record does not say.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "moved_vertices": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "max_offset": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "ignored": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "part_id",
+          "shape_key",
+          "reason"
+        ],
+        "properties": {
+          "part_id": {
+            "type": "string"
+          },
+          "shape_key": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "no_effect: the key moves no vertex of this part.",
+            "type": "string",
+            "enum": [
+              "no_effect"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "part_id",
+          "file_sha256",
+          "shape_keys"
+        ],
+        "properties": {
+          "part_id": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "shape_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "catalog_parameters",
+        "supported",
+        "unsupported",
+        "asset_parameters",
+        "bindings",
+        "ignored"
+      ],
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

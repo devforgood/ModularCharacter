@@ -15,7 +15,10 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "part_id": {
       "type": "string",
@@ -198,6 +201,36 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "shape_key_details": {
+          "description": "Since 1.1. What each shape key other than the first (the basis) does: the vertices it moves and its longest offset in world units, and the value it had in the source.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "value",
+              "moved_vertices",
+              "max_offset"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              },
+              "moved_vertices": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_offset": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
           }
         }
       },

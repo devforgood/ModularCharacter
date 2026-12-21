@@ -1,0 +1,191 @@
+{
+  "schema_version": "1.0",
+  "catalog_id": "modularcharacter-humanoid",
+  "version": "1.0",
+  "body_structure": "humanoid",
+  "description": "Parameters with a common meaning for humanoid characters. A value is a normalized amount: 0 is the asset as authored, 1 and -1 are the full extent the asset supports in each direction. The catalog fixes meaning only; an asset's deformation profile says which parameters it supports and how.",
+  "parameters": [
+    {
+      "id": "face_width",
+      "group": "face",
+      "label": "Face width",
+      "description": "Width of the face across the cheeks.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "wider",
+      "negative": "narrower"
+    },
+    {
+      "id": "jaw_width",
+      "group": "face",
+      "label": "Jaw width",
+      "description": "Width of the jaw at its corners.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "wider",
+      "negative": "narrower"
+    },
+    {
+      "id": "jaw_length",
+      "group": "face",
+      "label": "Jaw length",
+      "description": "Distance from the mouth down to the chin.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "longer",
+      "negative": "shorter"
+    },
+    {
+      "id": "cheekbone_height",
+      "group": "face",
+      "label": "Cheekbone height",
+      "description": "Vertical position of the cheekbones.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "higher",
+      "negative": "lower"
+    },
+    {
+      "id": "nose_height",
+      "group": "face",
+      "label": "Nose height",
+      "description": "How far the nose stands out from the face.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "more prominent",
+      "negative": "flatter"
+    },
+    {
+      "id": "nose_width",
+      "group": "face",
+      "label": "Nose width",
+      "description": "Width of the nose at the nostrils.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "wider",
+      "negative": "narrower"
+    },
+    {
+      "id": "eye_spacing",
+      "group": "face",
+      "label": "Eye spacing",
+      "description": "Distance between the eyes.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "further apart",
+      "negative": "closer together"
+    },
+    {
+      "id": "eye_size",
+      "group": "face",
+      "label": "Eye size",
+      "description": "Size of the eye openings.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "larger",
+      "negative": "smaller"
+    },
+    {
+      "id": "height",
+      "group": "body",
+      "label": "Height",
+      "description": "Overall standing height.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "taller",
+      "negative": "shorter"
+    },
+    {
+      "id": "shoulder_width",
+      "group": "body",
+      "label": "Shoulder width",
+      "description": "Distance between the shoulders.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "wider",
+      "negative": "narrower"
+    },
+    {
+      "id": "hip_width",
+      "group": "body",
+      "label": "Hip width",
+      "description": "Width of the hips.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "wider",
+      "negative": "narrower"
+    },
+    {
+      "id": "muscle",
+      "group": "body",
+      "label": "Muscle",
+      "description": "Muscle mass over the whole body.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "more muscular",
+      "negative": "less muscular"
+    },
+    {
+      "id": "body_fat",
+      "group": "body",
+      "label": "Body fat",
+      "description": "Body fat over the whole body.",
+      "unit": "normalized",
+      "range": [
+        -1.0,
+        1.0
+      ],
+      "default": 0.0,
+      "positive": "heavier",
+      "negative": "leaner"
+    }
+  ]
+}
