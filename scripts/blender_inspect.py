@@ -156,15 +156,7 @@ def main():
             raise SystemExit("Input file not found: " + str(source))
         if source.suffix.lower() not in SUPPORTED:
             raise SystemExit("Unsupported input format: " + source.suffix)
-        if source.suffix.lower() == ".fbx":
-            bpy.ops.import_scene.fbx(filepath=str(source), use_anim=True)
-        elif source.suffix.lower() == ".obj":
-            if hasattr(bpy.ops.wm, "obj_import"):
-                bpy.ops.wm.obj_import(filepath=str(source))
-            else:
-                bpy.ops.import_scene.obj(filepath=str(source))
-        else:
-            bpy.ops.import_scene.gltf(filepath=str(source))
+        import_asset(source)
     scene_objects = list(bpy.context.scene.objects)
     meshes = [o for o in scene_objects if o.type == "MESH"]
     armatures = [o for o in scene_objects if o.type == "ARMATURE"]
