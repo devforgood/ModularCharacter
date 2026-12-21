@@ -57,8 +57,8 @@ Present today:
 docs/         Architecture, pipeline, model, roadmap and development documentation
 schemas/      JSON schemas for inspection reports, and drafts for character and part metadata
 scripts/      Blender entry points (currently the asset inspector)
-src/          Python package; only empty `core` and `core.inspection` namespaces so far
-tests/        Schema tests and Blender end-to-end tests
+src/          Python package; `core.inspection` holds the inspection logic that does not need Blender
+tests/        Unit tests, schema tests and Blender end-to-end tests
 ```
 
 Planned, not created yet:
@@ -73,7 +73,7 @@ AI adapters, Blender integration modules and exporters described in the architec
 
 ## Development status
 
-Early Phase 1. The only working functionality is a Blender background-mode asset inspector that imports FBX/OBJ/GLB/glTF assets and writes a JSON report without modifying the source. It is tested end to end against Blender 4.5 LTS with a generated asset, has known limitations, and has not been validated on real character assets yet; every later pipeline stage is design only.
+Phase 1 (asset inspection) is implemented. A Blender background-mode inspector imports FBX/OBJ/GLB/glTF assets and writes a JSON report on meshes, topology, materials, textures, rig, shape keys and animation without modifying the source; a report can be converted into a character record. It is tested end to end against Blender 4.5 LTS with a generated asset and has not been validated on real character assets yet. Every later pipeline stage is design only.
 
 ## Getting started
 

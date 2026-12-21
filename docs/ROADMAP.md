@@ -9,20 +9,21 @@ Defects and documentation gaps found in review are tracked in [Known Issues](KNO
 - [x] Define module boundaries and data-flow.
 - [x] Add CI for Python linting and unit tests (`.github/workflows/python-ci.yml`).
 - [x] Add schemas and schema validation. `character`, `part` and `inspection-report` schemas are checked by `tests/test_schemas.py`. Configuration validation moves to Phase 2, where the first configuration is introduced.
-- [~] Add Blender headless smoke-test workflow. `tests/test_blender_inspector.py` passes locally on Blender 4.5.18; the `blender` CI job that runs it has not had its first run on GitHub yet.
+- [x] Add Blender headless smoke-test workflow. The `blender` CI job runs `tests/test_blender_inspector.py` on a pinned Blender download.
 - [x] Choose a single source of truth for dependencies: `pyproject.toml`; `requirements.txt` only installs from it.
 
 ## Phase 1 — Asset inspection
-- [~] Define supported Blender version and runtime matrix. Blender 4.5.18 LTS is the tested version; other 4.x releases and 5.x are untested.
-- [x] Build headless import harness for FBX, OBJ, and GLB. `scripts/blender_inspect.py` imports all three into an empty scene, covered by the Blender tests.
-- [~] Generate JSON inspection reports. Reports are written and validated against `schemas/inspection-report.schema.json`; converting a report into a character record is not defined yet (KI-2).
-- [~] Detect mesh islands, materials, UVs, armatures, vertex groups, and transforms. Implemented; rotation is unreliable for glTF imports (KI-3), island and boundary counts are misleading for glTF (KI-13), and several fields listed in [Pipeline Stage 1](PIPELINE.md#stage-1--inspection) are not collected yet (KI-4).
-- [~] Add representative test fixtures with clear redistribution rights. A generated cube-and-two-bone asset (`tests/blender/make_fixture.py`) covers the mechanics; no realistic character asset is available yet.
-- [ ] Validate the Phase 2 configuration format once it exists (moved from Phase 0).
-- [ ] Move reusable inspection logic into `src/modularcharacter/core/inspection` and cover it with unit tests. The package is currently an empty namespace.
-- [ ] Run the [first validation checklist](ASSET_INSPECTOR.md#first-validation-checklist) against a real rigged character asset and record the result. Only the generated fixture has been inspected so far.
+- [~] Define supported Blender version and runtime matrix. Blender 4.5.18 LTS is tested on Windows and Linux; other 4.x releases and 5.x are untested (KI-7).
+- [x] Build headless import harness for FBX, OBJ, and GLB. `scripts/blender_inspect.py` imports all three into an empty scene.
+- [x] Generate JSON inspection reports, validated against `schemas/inspection-report.schema.json`, and convert them into character records (`modularcharacter.core.inspection.record`).
+- [x] Detect mesh islands, materials, textures, UVs, armatures, vertex groups, shape keys, actions, and transforms. Remaining gaps are listed in KI-4.
+- [x] Move inspection logic that does not need Blender into `src/modularcharacter/core/inspection`, with unit tests.
+- [~] Add representative test fixtures with clear redistribution rights. A generated asset (`tests/blender/make_fixture.py`) covers the mechanics; no realistic character asset is available yet (KI-14).
+- [ ] Run the [first validation checklist](ASSET_INSPECTOR.md#first-validation-checklist) against a real rigged character asset and record the result (KI-14).
 
 ## Phase 2 — Baseline extraction
+- [ ] Introduce the pipeline configuration format and validate it (moved from Phase 0).
+- [ ] Reconcile the part taxonomy and add nesting to the part schema before writing part records (KI-9, KI-10).
 - [ ] Extract already-separated objects.
 - [ ] Extract by material assignment.
 - [ ] Preserve UVs, material slots, transforms, and provenance.
@@ -61,4 +62,4 @@ A milestone is complete only when it has:
 - license review for new third-party dependencies
 - a sample output and known limitations
 
-By this definition Phase 1 is **not** complete: the inspector has automated tests, but no validation run against a real character asset and no sample output.
+By this definition Phase 1 is **not** complete: the inspector is implemented and tested, but it has not been run against a real character asset, so there is no sample output and its limitations on real data are unknown.

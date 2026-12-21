@@ -4,6 +4,7 @@
 
 - Blender 4.x. The script uses Blender's bundled Python API and requires no extra packages inside Blender. Blender 4.5.18 LTS is the tested version; other releases are untested.
 - `blender` must be on `PATH`, or replace `blender` in the commands below with the full path to `blender.exe`.
+- Run the script from a checkout of this repository. It imports helper modules from `src/`.
 - Python 3.10+ is used for the repository's separate tests and developer tools.
 
 ## Inspect FBX, OBJ, GLB or glTF
@@ -26,38 +27,77 @@ For a Blender project, pass it as Blender's startup file:
 blender --background "D:\Assets\character.blend" --python-exit-code 1 --python scripts/blender_inspect.py -- --output "data\output\reports\character.json"
 ```
 
-Write reports under `data\output\`, which git ignores. Other paths under `data\` are not ignored, and a report contains the absolute path of the source file.
+Write reports under `data\output\`, which git ignores. Other paths under `data\` are not ignored.
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--input PATH` | none | File to import. Omit it to inspect the scene Blender already has open. |
+| `--output PATH` | required | Where to write the JSON report. |
+| `--weld-tolerance N` | `1e-5` | Distance in scene units below which vertices count as one for the welded topology counts. `0` merges only exactly equal positions. |
+| `--include-absolute-paths` | off | Record absolute paths of the source file and its textures. Off by default because reports are meant to be shared and absolute paths usually contain a user name. |
 
 ## Report contents
 
-- Source filename, format and SHA-256 for imported source files.
-- Blender version and scene object, mesh, armature and material counts. The material count covers materials assigned to scene objects only.
-- Per-object hierarchy, transforms, dimensions and world-space bounds.
-- Mesh vertex/edge/polygon counts and connected polygon-island count.
-- UV layers, color attributes, vertex groups and armature modifiers.
-- Boundary and non-manifold edge diagnostics.
-- Material name, viewport color and Principled BSDF base color, roughness and metallic defaults; modifiers, constraints and armature bone hierarchy.
-- Warnings for missing UVs, materials or armature binding.
+The layout is defined by `schemas/inspection-report.schema.json` (report schema version 1.1).
 
-The source asset is not saved or overwritten. The JSON report is written to the requested output path.
+| Key | Contents |
+|---|---|
+| `source` | File name, format, SHA-256, and optionally the absolute path |
+| `blender` | Blender version that produced the report |
+| `scene` | Unit system and scale, coordinate frame, and object, mesh, armature and material counts |
+| `objects` | One entry per scene object; see below |
+| `images` | Image textures used by the materials: name, file name, pixel size, whether packed, color space |
+| `actions` | Animation actions: name and frame range |
+| `warnings` | Missing UVs, materials or armature binding, images that failed to load |
 
-Top-level report keys: `schema_version`, `generated_at`, `source`, `blender`, `scene`, `objects`, `warnings`. The layout is defined by `schemas/inspection-report.schema.json`. It is a raw inspection result, not a character record (`schemas/character.schema.json`); the conversion between the two does not exist yet ([Known Issues](KNOWN_ISSUES.md), KI-2).
+Each object has its name, type, parent, transform, world-space bounds (meshes only), materials, modifiers, constraints and assigned action. The transform is given as local location and scale, `rotation_mode`, local rotation as both XYZ Euler angles and a quaternion derived from the transform, and `matrix_world`.
+
+Mesh objects add vertex, edge and polygon counts, UV layers, color attributes, vertex groups, shape keys, armature modifiers, and topology counts. Armature objects add the bone hierarchy. Materials list their viewport color, Principled BSDF base color, roughness and metallic defaults, and the image textures wired into them with the input each one feeds.
+
+`material_count` counts materials assigned to scene objects only.
+
+### Raw and welded topology
+
+Topology is reported twice:
+
+- `connected_component_count`, `boundary_edge_count` and `non_manifold_edge_count` describe the mesh exactly as imported.
+- `welded` holds the same counts after merging vertices that share a position.
+
+They differ when a format duplicates vertices. glTF stores a separate vertex wherever UVs or normals are discontinuous, so a closed cube arrives from a GLB as 6 islands with 24 boundary edges, while its welded counts are 1 island and 0 boundary edges, the same as from FBX or OBJ. Use the welded counts to compare assets across formats.
+
+### Coordinates
+
+All positions and transforms are in Blender's frame: Z up, -Y forward, right-handed, as recorded in `scene.coordinate_frame`. Importers convert the source file into this frame, each in its own way. The OBJ importer, for example, puts a 90° X rotation on every object. Compare `matrix_world` and `bounds_world` across formats, not the local rotation values.
+
+## Convert a report into a character record
+
+The report is a raw inspection result. The stable metadata entry for a source asset is a character record (`schemas/character.schema.json`):
+
+```powershell
+python -m modularcharacter.core.inspection.record "data\output\reports\character.json" --output "data\output\characters\character.json" --license "CC0-1.0"
+```
+
+The record's `asset_id` is derived from the source SHA-256, so the same file always gets the same ID. Pass `--asset-id` to choose one yourself; this is required for a scene that was never saved to a file. `--license` records the license of the source asset.
+
+The source asset is never saved or overwritten.
 
 ## Current limitations
 
-Defects, with details and suggested fixes in [Known Issues](KNOWN_ISSUES.md):
+Tracked in [Known Issues](KNOWN_ISSUES.md):
 
-- For glTF, `connected_component_count` and `boundary_edge_count` reflect the format's split vertices, not the surface: a closed cube is reported as 6 islands (KI-13).
-- `rotation_euler` is not meaningful for objects that use quaternion rotation, which is what Blender's glTF importer produces (KI-3).
-- Texture references, image dimensions, shape keys, animation actions and axis conventions are not reported (KI-4).
-- `source.path` is an absolute local path (KI-5).
+- The source file's own axis convention and unit are not recorded, bounds exist only for meshes, and actions are listed without what they animate (KI-4).
+- Only a generated test asset has been inspected so far, not real characters (KI-14).
+- Only Blender 4.5.18 is tested (KI-7).
 
 By design:
 
 - The inspector does not semantically identify face, hair, body or clothing.
 - Connected components are polygon islands, not semantic body-part labels.
 - Boundary/non-manifold edge counts are diagnostic hints, not a quality verdict.
-- OBJ generally does not contain skeleton or skin-weight information.
+- Welding snaps positions to a grid of the tolerance size. It merges duplicated vertices; it does not close gaps, and two vertices closer than the tolerance can stay separate if a grid line falls between them.
+- OBJ generally does not contain skeleton, skin-weight, shape-key or animation information.
 - Blender importer operators may vary by release; OBJ import has a compatibility fallback.
 - A `.blend` file must be opened as Blender's startup file, not supplied with `--input`.
 
@@ -65,6 +105,7 @@ By design:
 
 1. Run against one representative rigged FBX.
 2. Confirm mesh and armature counts against Blender's Outliner, and that no startup-scene objects (`Cube`, `Camera`, `Light`) appear in the report.
-3. Check UV, material and vertex-group data for each mesh.
-4. Review warnings and the JSON report.
-5. Keep the source file unchanged and retain its SHA-256 with the report.
+3. Check UV, material, texture and vertex-group data for each mesh.
+4. Compare raw and welded topology counts, and check that the welded counts match what you expect from the model.
+5. Review warnings and the JSON report.
+6. Keep the source file unchanged and retain its SHA-256 with the report.

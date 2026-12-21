@@ -1,0 +1,94 @@
+"""Mesh topology diagnostics over plain index data.
+
+A polygon is a sequence of vertex indices. Nothing here depends on Blender.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Sequence
+
+Edge = tuple[int, int]
+Polygon = Sequence[int]
+
+
+def polygon_edges(polygon: Polygon) -> Iterator[Edge]:
+    """Yield the edges of a polygon as (low, high) vertex index pairs.
+
+    Edges whose two ends are the same vertex are skipped; they appear when
+    welding collapses part of a polygon.
+    """
+    count = len(polygon)
+    for position in range(count):
+        first = polygon[position]
+        second = polygon[(position + 1) % count]
+        if first != second:
+            yield (first, second) if first < second else (second, first)
+
+
+def topology_stats(polygons: Iterable[Polygon]) -> dict[str, int]:
+    """Count polygon islands, boundary edges and non-manifold edges.
+
+    Two polygons belong to the same island when they share an edge. Sharing
+    only a vertex does not connect them. A boundary edge is used by exactly one
+    polygon, a non-manifold edge by more than two.
+    """
+    polygon_list = list(polygons)
+    parent = list(range(len(polygon_list)))
+
+    def find(index: int) -> int:
+        root = index
+        while parent[root] != root:
+            root = parent[root]
+        while parent[index] != root:
+            parent[index], index = root, parent[index]
+        return root
+
+    edge_owner: dict[Edge, int] = {}
+    edge_uses: dict[Edge, int] = {}
+    for index, polygon in enumerate(polygon_list):
+        for edge in set(polygon_edges(polygon)):
+            edge_uses[edge] = edge_uses.get(edge, 0) + 1
+            owner = edge_owner.setdefault(edge, index)
+            if owner != index:
+                root_a, root_b = find(owner), find(index)
+                if root_a != root_b:
+                    parent[root_b] = root_a
+
+    return {
+        "connected_component_count": len({find(index) for index in range(len(polygon_list))}),
+        "boundary_edge_count": sum(1 for uses in edge_uses.values() if uses == 1),
+        "non_manifold_edge_count": sum(1 for uses in edge_uses.values() if uses > 2),
+    }
+
+
+def weld_by_position(
+    positions: Sequence[Sequence[float]], tolerance: float
+) -> list[int]:
+    """Map each vertex to the index of a welded vertex shared by co-located vertices.
+
+    Positions are snapped to a grid of size `tolerance`, so vertices at the same
+    place always merge. Vertices closer than `tolerance` but on opposite sides of
+    a grid line do not; this is meant for duplicated vertices, not for closing gaps.
+    A tolerance of zero or less merges only exactly equal positions.
+    """
+    welded_index: dict[tuple, int] = {}
+    mapping: list[int] = []
+    for position in positions:
+        if tolerance > 0:
+            key = tuple(round(value / tolerance) for value in position)
+        else:
+            key = tuple(position)
+        mapping.append(welded_index.setdefault(key, len(welded_index)))
+    return mapping
+
+
+def welded_topology_stats(
+    polygons: Iterable[Polygon], positions: Sequence[Sequence[float]], tolerance: float
+) -> dict[str, float | int]:
+    """Topology counts after welding vertices by position."""
+    mapping = weld_by_position(positions, tolerance)
+    welded = [tuple(mapping[index] for index in polygon) for polygon in polygons]
+    return {
+        "tolerance": tolerance,
+        "vertex_count": len(set(mapping)),
+        **topology_stats(welded),
+    }

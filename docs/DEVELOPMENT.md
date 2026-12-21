@@ -32,7 +32,7 @@ CI (`.github/workflows/python-ci.yml`) runs these steps in the `quality` job on 
 
 ## Blender tests
 
-`tests/test_blender_inspector.py` generates a small rigged asset inside Blender (`tests/blender/make_fixture.py`), exports it as FBX, GLB, OBJ and `.blend`, runs the inspector on each, and checks the reports, including against `schemas/inspection-report.schema.json`.
+`tests/test_blender_inspector.py` generates a small rigged asset inside Blender (`tests/blender/make_fixture.py`), exports it as FBX, GLB, OBJ and `.blend`, runs the inspector on each, and checks the reports, including against `schemas/inspection-report.schema.json`. The asset has a skinned cube with a shape key, a rotated textured plane, a two-bone armature and an action, so each reported field has something to find.
 
 These tests are skipped when Blender is not found. To run them, put `blender` on `PATH` or point `BLENDER_BIN` at the executable:
 
@@ -54,7 +54,9 @@ The repository has code for two different interpreters:
 | `src/modularcharacter/` | Your virtual environment | Declared dependencies only; never `bpy` |
 | `scripts/blender_*.py` | Blender's bundled Python | `bpy`, `mathutils`, and the standard library only |
 
-Blender's Python does not see the virtual environment, so Blender scripts cannot rely on `pydantic`, `PyYAML`, or the installed `modularcharacter` package unless the script adds `src/` to `sys.path` itself. Keep logic that does not need `bpy` in `src/` so it can be unit-tested without Blender.
+Blender's Python does not see the virtual environment, so Blender scripts cannot rely on `pydantic`, `PyYAML`, or the installed `modularcharacter` package. `scripts/blender_inspect.py` adds `src/` to `sys.path` and imports `modularcharacter.core.inspection` from there, which is why that package must stay standard-library only.
+
+Keep logic that does not need `bpy` in `src/` so it can be unit-tested without Blender. The Blender script should only read data out of `bpy` and hand plain lists and dictionaries to it.
 
 ## Local data
 
@@ -71,5 +73,6 @@ Do not commit an asset, texture, or model weight unless its license clearly allo
 When behavior changes, update in the same change:
 
 - [Asset Inspector Quickstart](ASSET_INSPECTOR.md) if the command line or report contents changed.
+- `schemas/inspection-report.schema.json` and `REPORT_SCHEMA_VERSION` in the script if the report layout changed.
 - [Roadmap](ROADMAP.md) checkboxes, using `[~]` with a note for partial work.
 - [Known Issues](KNOWN_ISSUES.md): remove fixed entries, add newly found ones.

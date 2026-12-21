@@ -52,14 +52,15 @@ PART = {
 }
 
 REPORT = {
-    "schema_version": "1.0",
+    "schema_version": "1.1",
     "generated_at": "2026-12-21T00:00:00+00:00",
-    "source": {"file_name": "hero.fbx", "path": "hero.fbx", "format": "fbx", "sha256": "0" * 64},
+    "source": {"file_name": "hero.fbx", "path": None, "format": "fbx", "sha256": "0" * 64},
     "blender": {"version": "4.5.18 LTS"},
     "scene": {
         "name": "Scene",
         "unit_system": "METRIC",
         "scale_length": 1.0,
+        "coordinate_frame": {"up_axis": "Z", "forward_axis": "-Y", "handedness": "right"},
         "object_count": 1,
         "mesh_count": 0,
         "armature_count": 0,
@@ -71,15 +72,26 @@ REPORT = {
             "type": "EMPTY",
             "parent": None,
             "location_local": [0.0, 0.0, 0.0],
+            "rotation_mode": "XYZ",
             "rotation_euler": [0.0, 0.0, 0.0],
+            "rotation_quaternion": [1.0, 0.0, 0.0, 0.0],
             "scale": [1.0, 1.0, 1.0],
+            "matrix_world": [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
             "dimensions_world": [0.0, 0.0, 0.0],
             "bounds_world": None,
             "materials": [],
             "modifiers": [],
             "constraints": [],
+            "action": None,
         }
     ],
+    "images": [],
+    "actions": [],
     "warnings": ["No mesh objects were found."],
 }
 

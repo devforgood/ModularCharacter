@@ -1,62 +1,33 @@
 # Known Issues
 
-Defects, inconsistencies, and open decisions found by reviewing the repository on 2026-12-21. Each entry states what is wrong, why it matters, and the suggested fix. Remove an entry when the fix is merged.
+Defects, inconsistencies, and open decisions. Each entry states what is wrong, why it matters, and the suggested fix. Remove an entry when the fix is merged; numbers are not reused, so gaps are entries that were fixed.
 
-KI-3 comes from reading the code and has not been reproduced in Blender yet. Reproduce it before and after fixing it.
+## Inspector limitations
 
-## Inspector defects
+### KI-4 — Inspection fields still missing
 
-### KI-2 — No defined path from an inspection report to a character record
+- The source file's own axis convention and unit are not recorded. Blender's importers convert every file into Blender's frame (Z up, -Y forward) before the inspector sees it, so `scene.coordinate_frame` describes the report, not the source. Recovering the original convention needs format-specific parsing outside Blender (for example the FBX `GlobalSettings` block).
+- Bounds are reported only for mesh objects.
+- Actions are listed by name and frame range only. Which bones or properties an action animates is not recorded.
+- Only image textures wired into a material's node tree are found. Texture files that sit next to the asset but are not referenced by a material are not listed.
 
-The report now has its own schema, `schemas/inspection-report.schema.json`, and the Blender tests validate real reports against it. What is still missing is the step that turns a report into a character record (`schemas/character.schema.json`): nothing assigns `asset_id`, and the mapping from the report's `scene` and `objects` into the record's `inspection` object is not defined or implemented. Both documents also use the version string `"1.0"` although they are versioned independently.
+### KI-14 — Not validated on real character assets
 
-Suggested fix: define the mapping in `src/modularcharacter/core/inspection`, decide how `asset_id` is derived (for example from the source SHA-256), and test it with a report produced by the Blender tests.
+Every test uses a generated asset: a cube, a plane, and a two-bone armature. It exercises each code path but says little about real exports, which bring multiple UV sets, many materials, deep bone hierarchies, namespaces, non-uniform scale, and importer quirks. On a generated 328k-triangle mesh the inspector ran in under 10 seconds including Blender startup; real character performance has not been measured.
 
-### KI-3 — Rotation is wrong for objects not in Euler mode
-
-The report writes `rotation_euler` regardless of the object's `rotation_mode`. Blender's glTF importer sets objects to quaternion rotation, in which case `rotation_euler` does not describe the object's orientation. The report also has no world transform, only local location, rotation, and scale.
-
-Suggested fix: record `rotation_mode` and `matrix_world` (or a decomposed world transform), and treat the Euler value as informational.
-
-### KI-4 — Stage 1 fields that are not collected
-
-[Pipeline Stage 1](PIPELINE.md#stage-1--inspection) lists these, and the script does not collect them:
-
-- texture references and image dimensions
-- shape keys
-- animation actions
-- axis conventions (only unit system and scale length are recorded)
-
-Bounds are reported only for mesh objects.
-
-### KI-5 — Reports contain absolute local paths
-
-`source.path` is the resolved absolute path of the input, which usually includes the local user name. Reports are meant to be kept with provenance records and may be shared.
-
-Suggested fix: store the path relative to the job workspace, or make the absolute path opt-in.
-
-### KI-6 — Minor
-
-- Every unrigged mesh gets its own "has no armature modifier" warning in addition to the scene-level one, which is noisy for static assets.
-- `_edge_polygon_counts` runs twice per mesh; on large meshes this doubles the cost of the topology diagnostics.
-
-### KI-13 — Topology counts are misleading for glTF
-
-glTF stores a separate vertex wherever UVs or normals are discontinuous, and Blender imports those vertices unmerged. A closed cube exported to GLB comes back as six unconnected quads: the inspector reports `connected_component_count` 6 instead of 1 and counts every edge as a boundary edge. The same asset as FBX or OBJ reports 1 component and no boundary edges. The numbers are a correct description of the imported mesh but not of the surface, so they cannot be compared across formats or used as-is for the Stage 3 connected-component heuristics.
-
-Suggested fix: report a second set of counts computed after welding vertices by position (with a tolerance), next to the raw counts.
+Suggested fix: obtain a small set of characters with clear redistribution rights (see the evaluation protocol in [AI model policy](AI_MODELS.md)), run the [first validation checklist](ASSET_INSPECTOR.md#first-validation-checklist), and record the results.
 
 ## Testing and CI gaps
 
-### KI-7 — Inspection logic cannot be unit-tested without Blender
+### KI-7 — Only one Blender version is tested
 
-`tests/test_blender_inspector.py` now runs the inspector in a real Blender against a generated rigged asset in FBX, GLB, OBJ and `.blend` form, locally and in the `blender` CI job. All logic still lives in the Blender script, so every test needs Blender, and only one Blender version (4.5.18 LTS) is exercised. The `blender` CI job was written without being run on GitHub; confirm its first run.
+The Blender tests run on Blender 4.5.18 LTS, on Windows locally and on Linux in CI. Other 4.x releases and Blender 5.x are untested, and the script uses operators and properties that change between releases (`use_nodes`, the OBJ importer, glTF import options).
 
-Suggested fix: move logic that does not need `bpy` (hashing, component counting over plain index data, report assembly) into `src/modularcharacter/core/inspection`, and add a second Blender version to the CI matrix once the supported range is decided.
+Suggested fix: decide the supported range, then add those versions to the `blender` CI job as a matrix.
 
 ### KI-8 — Declared runtime dependencies are not used
 
-`pydantic` and `PyYAML` are runtime dependencies, but no code imports them yet. Remove them or start using them when the first models and configuration land.
+`pydantic` and `PyYAML` are runtime dependencies, but no code imports them yet. The inspection package is deliberately standard-library only so that Blender's Python can import it. Remove the two dependencies or start using them when the first configuration lands in Phase 2.
 
 ## Documentation and schema inconsistencies
 
