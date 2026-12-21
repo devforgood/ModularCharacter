@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/pose-profile.schema.json",
+  "title": "ModularCharacter Pose Profile",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "pose_profile_id",
+    "source_asset_id",
+    "source_asset_sha256",
+    "rig_status",
+    "source_pose",
+    "target_pose",
+    "normalization_method",
+    "status",
+    "algorithm_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "pose_profile_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_asset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_asset_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "derived_asset_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "derived_asset_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "rig_status": {
+      "type": "string",
+      "enum": [
+        "rigged",
+        "unrigged",
+        "partial",
+        "invalid",
+        "unknown"
+      ]
+    },
+    "source_pose": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_pose": {
+      "type": "string",
+      "const": "a_pose"
+    },
+    "normalization_method": {
+      "type": "string",
+      "enum": [
+        "bone_transform",
+        "mesh_deformation",
+        "manual",
+        "none"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "planned",
+        "processing",
+        "pass",
+        "review",
+        "failed"
+      ]
+    },
+    "coordinate_frame": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "joint_landmarks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "position",
+          "confidence"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/$defs/vector3"
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "overall_confidence": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "confidence_policy_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tool_versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "model_provenance": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "model_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checkpoint_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "license_reference": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "rigging_performed": {
+      "type": "boolean"
+    },
+    "weight_generation_performed": {
+      "type": "boolean"
+    },
+    "bind_pose_baked": {
+      "type": "boolean"
+    },
+    "source_skeleton_profile_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "output_skeleton_profile_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "preservation": {
+      "type": "object",
+      "properties": {
+        "uvs": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "preserved",
+            "changed",
+            "lost",
+            "not_applicable",
+            null
+          ]
+        },
+        "materials": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "preserved",
+            "changed",
+            "lost",
+            "not_applicable",
+            null
+          ]
+        },
+        "shape_keys": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "preserved",
+            "changed",
+            "lost",
+            "not_applicable",
+            null
+          ]
+        },
+        "weights": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "preserved",
+            "changed",
+            "lost",
+            "not_applicable",
+            null
+          ]
+        },
+        "topology": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "preserved",
+            "changed",
+            "lost",
+            "not_applicable",
+            null
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "symmetry": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pass",
+            "review",
+            "fail",
+            null
+          ]
+        },
+        "distortion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pass",
+            "review",
+            "fail",
+            null
+          ]
+        },
+        "self_intersection": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pass",
+            "review",
+            "fail",
+            null
+          ]
+        },
+        "weight_integrity": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pass",
+            "review",
+            "fail",
+            "not_applicable",
+            null
+          ]
+        },
+        "deformation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pass",
+            "review",
+            "fail",
+            "not_applicable",
+            null
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "algorithm_version": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "$defs": {
+    "vector3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    }
+  },
+  "additionalProperties": true
+}
