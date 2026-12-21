@@ -210,6 +210,7 @@ def test_glb_parts_of_an_ordinary_mesh_are_still_accepted(
               CATCH_ALL + "  export_format: glb\nassembly:\n  export_format: glb\n")
     assert [path.suffix for path in run.part_files] == [".glb"]
     assert run.files["assembled"].suffix == ".glb"
+    run.check()
     source = run.measured["source"]
     assert_same_topology(source, run.measured["assembled"], "assembled")
     assert_same_topology(source, run.measured["combined fbx"], "combined fbx")
