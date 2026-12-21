@@ -14,6 +14,7 @@ from pathlib import Path
 import bpy
 import numpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -28,15 +29,20 @@ from modularcharacter.core.pose.classify import classify_rest_pose  # noqa: E402
 from modularcharacter.core.rigging.cape import chain_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import build_skeleton_profile  # noqa: E402
 
-# What the motion of CapeLibrary.cpp is doing, by the second it starts.
-PHASES = (("stand", 0.5), ("run", 1.0), ("stop", 3.0), ("bow", 4.5), ("rise", 6.0),
-          ("turn", 7.0), ("settle", 8.5))
-PICTURES = {"stand": 0.9, "run": 2.7, "stop": 3.3, "bow": 5.7, "turn": 7.3, "end": 9.4}
+# What the motion of CapeLibrary.cpp does without an animation: from, to, and a moment
+# worth a picture, in seconds.
+PHASES = [{"name": name, "start": start, "end": end, "picture": picture}
+          for name, start, end, picture in (
+              ("stand", 0.5, 1.0, 0.9), ("run", 1.0, 3.0, 2.7), ("stop", 3.0, 4.5, 3.3),
+              ("bow", 4.5, 6.0, 5.7), ("rise", 6.0, 7.0, 6.9), ("turn", 7.0, 8.5, 7.3),
+              ("settle", 8.5, 9.6, 9.4))]
 # What differs from the defaults in CapeLibrary.h. A skirt hangs around the legs and has
-# no room to swing in; a raised thigh parts its chains; and light or free to swing far
-# out it comes through the cape in a quick turn.
+# no room to swing in; light or free to swing far out behind it comes through the cape in
+# a quick turn; and in front a knee parts its chains and stays outside unless they are tied
+# to the thigh.
 SETTINGS = {"cape": {}, "skirt": {"inward": 10.0, "inward_below": 10.0, "outward": 35.0,
-                                  "mass": 3.0, "angular_damping": 8.0, "tie_slack": 0.35}}
+                                  "mass": 3.0, "angular_damping": 8.0, "tie_slack": 0.35,
+                                  "outward_in_front": 70.0, "leg_slack": 0.06}}
 
 
 def scene():
@@ -85,6 +91,7 @@ def prepare(export: Path, work: Path) -> None:
     roles["spine"] = spine
     (work / "job.json").write_text(json.dumps(
         {"name": manifest["name"], "fbx": str(fbx.resolve()), "roles": roles,
+         "arms": sorted((found["arm_bones"] or {}).values()),
          "cloths": [{"name": name, "chain_roots": found_roots,
                      "closed": name.startswith("skirt"),
                      "settings": SETTINGS[name.rstrip("0123456789")]}
@@ -95,6 +102,39 @@ def prepare(export: Path, work: Path) -> None:
 def points(path: Path) -> numpy.ndarray:
     """Unreal's centimetres, Y flipped, as Blender's metres."""
     return numpy.fromfile(path, dtype=numpy.float32).reshape(-1, 3) * (0.01, -0.01, 0.01)
+
+
+class Cover:
+    """Counts the vertices of the legs that cloth hides at rest and no longer does."""
+
+    DIRECTIONS = [Vector((numpy.cos(turn), numpy.sin(turn), lift)).normalized()
+                  for turn in numpy.linspace(0.0, 2.0 * numpy.pi, 16, endpoint=False)
+                  for lift in (0.0, 0.5)]
+
+    def __init__(self, mesh, rest: numpy.ndarray, share: numpy.ndarray, legs: set[str]) -> None:
+        self.faces = [tuple(polygon.vertices) for polygon in mesh.data.polygons]
+        names = {group.index: group.name for group in mesh.vertex_groups}
+        follow = [index for index, vertex in enumerate(mesh.data.vertices)
+                  if share[index] < 0.01 and vertex.groups
+                  and names[max(vertex.groups, key=lambda g: g.weight).group] in legs]
+        self.hidden = follow[::max(1, len(follow) // 1500)]
+        self.hidden = [index for index, open_ways in zip(
+            self.hidden, self.open_ways(rest), strict=True) if open_ways == 0]
+
+    def open_ways(self, shape: numpy.ndarray) -> list[int]:
+        """For each vertex looked at, in how many directions nothing lies before it."""
+        surface = BVHTree.FromPolygons([Vector(point) for point in shape], self.faces)
+        found = []
+        for index in self.hidden:
+            at = Vector(shape[index])
+            found.append(sum(surface.ray_cast(at + 0.002 * way, way)[0] is None
+                             for way in self.DIRECTIONS))
+        return found
+
+    def uncovered(self, shape: numpy.ndarray) -> float:
+        """The share that can be seen from at least a quarter of all around."""
+        ways = self.open_ways(shape)
+        return sum(way >= len(self.DIRECTIONS) / 4 for way in ways) / max(len(ways), 1)
 
 
 def measure(work: Path) -> None:
@@ -145,6 +185,12 @@ def measure(work: Path) -> None:
     rate = unreal["frames_per_second"]
     result = {"name": job["name"], "skeleton_size": round(size, 4), "cloth_vertices": int((share > 0.9).sum()),
               "physics_asset": unreal["physics_asset"]}
+    plan = job.get("phases", PHASES)
+    legs = {name for key in ("left_thigh", "left_calf", "right_thigh", "right_calf")
+            for name in job["roles"][key]}
+    cover = Cover(mesh, rest, share, legs)
+    # A clip carries the character away; it is drawn, and its cape followed, from the hips.
+    root = unreal["bones"].index(unreal_name(job["hips"], bone=True)) if "hips" in job else None
     for label in unreal["frames"]:
         frames, paths = [], []
         for number in range(unreal["frames"][label]):
@@ -155,28 +201,35 @@ def measure(work: Path) -> None:
             change = numpy.where(longer, abs(after - before), 0.0) / size
             each = {name: round(float(change[of].max(initial=0.0)), 4)
                     for name, of in belongs.items()}
-            paths.append(numpy.array([joints[index] for index in tips.values()]))
+            hips = joints[root] * (1.0, 1.0, 0.0) if root is not None else numpy.zeros(3)
+            paths.append(numpy.array([joints[index] for index in tips.values()]) - hips)
             frames.append({"time": round(number / rate, 3),
                            "largest_change": round(float(change.max()), 4),
                            "by_cloth": each,
-                           "long_changes": int((change > 0.03).sum())})
-            for picture, moment in PICTURES.items():
+                           "long_changes": int((change > 0.03).sum()),
+                           "uncovered": round(cover.uncovered(shape), 4)
+                           if label == "simulated" and number % 3 == 0 else None})
+            for phase in plan:
+                moment = phase.get("picture", (phase["start"] + phase["end"]) / 2)
                 if label == "simulated" and number == round(moment * rate):
-                    keep(mesh, shape, share, numpy.unique(edges[change > 0.03]),
-                         work / f"{picture}.blend")
+                    keep(mesh, shape - hips, share, numpy.unique(edges[change > 0.03]),
+                         work / f"{phase['name']}.blend")
         moved = numpy.array(paths)
         speed = numpy.linalg.norm(numpy.diff(moved, axis=0), axis=2) * rate
         phases = {}
-        for (phase, start), end in zip(PHASES, [*(p[1] for p in PHASES[1:]), 99.0], strict=True):
+        for phase in plan:
+            start, end = phase["start"], phase["end"]
             chosen = [index for index, frame in enumerate(frames) if start <= frame["time"] < end]
             if not chosen:
                 continue
             offset = moved[chosen] - moved[round(0.9 * rate)]
-            phases[phase] = {
+            phases[phase["name"]] = {
                 "largest_change": max(frames[i]["largest_change"] for i in chosen),
                 "by_cloth": {name: max(frames[i]["by_cloth"][name] for i in chosen)
                              for name in belongs},
                 "long_changes": max(frames[i]["long_changes"] for i in chosen),
+                "uncovered": max((frames[i]["uncovered"] for i in chosen
+                                  if frames[i]["uncovered"] is not None), default=None),
                 "depth_cm": max(depth for index, depth in enumerate(unreal["depths_cm"][label])
                                 if start <= index / 60 < end),
                 "crossed": max(number for index, number in enumerate(unreal["crossed"][label])

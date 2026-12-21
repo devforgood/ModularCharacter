@@ -74,10 +74,10 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 
 ## Phase 7 — Unreal Engine 5.9
 - [~] FBX export/import presets and naming conventions. `modularcharacter export` writes part and combined FBX files with fixed settings and `SK_<Name>_<Category><NN>` names ([Export](EXPORT.md)). The files import into Unreal 5.9 with default settings; no import preset exists.
-- [~] Validate shared Skeleton + Leader Pose first. Skinned vertices match Blender for posed bones ([results](UNREAL_VERIFICATION.md#results)); not tried with animation.
+- [~] Validate shared Skeleton + Leader Pose first. Skinned vertices match Blender for posed bones ([results](UNREAL_VERIFICATION.md#results)); with animation only the cloth was measured.
 - [ ] Use Copy Pose only for independent animation/physics requirements.
 - [ ] Evaluate Skeletal Mesh Merge as a later optimization.
-- [~] Add UE import/animation smoke-test project. `unreal/` and `tools/verify_unreal.py` import exports and compare them with Blender ([Unreal Import Verification](UNREAL_VERIFICATION.md)). `tools/try_cape.py` simulates cape and skirt bones in a scripted motion. No animation yet, and not in CI.
+- [~] Add UE import/animation smoke-test project. `unreal/` and `tools/verify_unreal.py` import exports and compare them with Blender ([Unreal Import Verification](UNREAL_VERIFICATION.md)). `tools/try_cape.py` simulates cape and skirt bones in a scripted motion. It plays animation clips too. Not in CI.
 - [ ] Prototype Unreal Mutable as an optional assembly/customization backend and compare it with the separate-mesh path ([proposal](UNREAL_MUTABLE.md)); not a dependency until its acceptance criteria pass.
 
 ## Phase 8 — Cross-skeleton expansion

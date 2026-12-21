@@ -6,6 +6,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "CapeLibrary.generated.h"
 
+class UAnimSequence;
 class UPhysicsAsset;
 class USkeletalMesh;
 
@@ -21,6 +22,10 @@ struct FCapeTrialBones
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	TArray<FName> Spine;
+
+	/** Physics steps to a frame of 1/60 s, as a project's physics substepping gives. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	int32 Substeps = 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	FName LeftThigh;
@@ -56,17 +61,45 @@ struct FCapeSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	float Outward = 70.f;
 
-	/** The same towards the body. */
+	/** The same for a chain straight in front, where a thigh lifts it; in between it goes from one to the other. Below 0 it is the same as Outward. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float OutwardInFront = -1.f;
+
+	/** How far the joints further down bend away from the body. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float OutwardBelow = 25.f;
+
+	/** How far a chain's root may swing towards the body. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	float Inward = 70.f;
 
-	/** The same for the joints further down; away from the body they bend up to 25. */
+	/** The same for the joints further down. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	float InwardBelow = 25.f;
+
+	/** Of the vertices around a bone of the body, the share its capsule covers. The thickest cloth's value counts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float BodyCovered = 0.75f;
 
 	/** Half the thickness of a cape box as a share of the skeleton's height. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
 	float HalfThickness = 0.01f;
+
+	/** How far a bone may swing sideways and twist, in degrees; a chain's root half as far again to the side. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float Sideways = 10.f;
+
+	/**
+	 * How far the chains in front may drift from the thigh behind them, as a share of the skeleton's height; below 0
+	 * they are not tied to it. Collision alone does not hold a skirt: a knee thrust between two chains parts them and
+	 * ends up outside. Less than the thigh is thick, and the chain cannot change sides.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float LegSlack = -1.f;
+
+	/** Width of a box as a share of the distance between chains. Above 1 the boxes overlap and leave no gap for a leg. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
+	float BoxWidth = 0.8f;
 
 	/** Of each box, in kg. A heavy skirt pushes a light cape aside and not the other way round. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cape")
@@ -136,7 +169,7 @@ public:
 	static bool BuildCapePhysics(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const TArray<FCapeCloth>& Cloths);
 
 	/**
-	 * Run the trial motion at 60 steps a second with the cape simulated, and write every EveryNth step the skinned
+	 * Run an animation, or without one the trial motion, at 60 steps a second with the cape simulated, and write every EveryNth step the skinned
 	 * vertices (frame_<n>.f32) and the bone positions (bones_<n>.f32, reference skeleton order) in component space.
 	 * With bSimulate off the cape follows its parent bone rigidly. Without a folder nothing is written. Returns the
 	 * number of steps written, or that would have been; Depths gets for each step how deep the cape's boxes reach
@@ -144,6 +177,6 @@ public:
 	 * have come through a box of another.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cape")
-	static int32 RunCapeTrial(USkeletalMesh* Mesh, UPhysicsAsset* Asset, const FCapeTrialBones& Bones, bool bSimulate,
+	static int32 RunCapeTrial(USkeletalMesh* Mesh, UPhysicsAsset* Asset, UAnimSequence* Animation, const FCapeTrialBones& Bones, bool bSimulate,
 		int32 EveryNth, const FString& Folder, TArray<float>& Depths, TArray<int32>& Crossed);
 };

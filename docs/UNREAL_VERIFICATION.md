@@ -58,14 +58,15 @@ The physics asset (`UCapeLibrary::BuildCapePhysics`):
 
 | Setting | Cape | Skirt |
 |---|---|---|
-| Swing of the root away from the body, towards it | 70, 70 degrees | 35, 10 |
+| Swing of the root away from the body, towards it | 70, 70 degrees | 35 behind to 70 in front, 10 |
 | Swing of the other bones | 25, 25 | 25, 10 |
 | Drift between chains | 10% | 35% |
 | Mass of a box | 0.5 kg | 3 kg |
+| Drift of the front chains from the thigh | not tied | 6% of the skeleton's height |
 
 As light and as free as the cape, the skirt came through it from inside in the turn, six boxes at once. With these settings none did.
 
-Run on 2026-12-21, cape and skirt together, largest over each phase:
+Run on 2026-12-21, cape and skirt together, before the front chains were tied to the thighs, largest over each phase:
 
 | Phase | g1: longest stretch | Edges over 3% | In the body | g3: longest stretch | Edges over 3% |
 |---|---|---|---|---|---|
@@ -78,10 +79,36 @@ Run on 2026-12-21, cape and skirt together, largest over each phase:
 
 Stretch is the change of an edge's length as a share of the skeleton's height, "in the body" how far the middle of a box reaches into a capsule. In pictures the cape flies back in the run, swings forward and is caught by the body at the stop and follows the back in the bow; the legs push the skirt ahead of them; both hang as before at the end. Before cape and sleeve were [cut apart](POSE_CONVERSION.md#cutting-cloth-free), the cloth between them stretched by 9.0% in the run on g1.
 
-- g3 is not as clean as g1: 58 edges of its skirt stretch in the run. They have not been looked at.
+- g3 is not as clean as g1: 58 edges of its skirt stretch in the run.
 - `FPhysAssetCreateParams` creates bodies that collide with nothing unless `bDisableCollisionsByDefault` is turned off. With it on, the cape swung through the body.
 
-**Not tried:** a running game, an animation instead of the scripted motion, the RigidBody animation node, which takes the same physics asset and costs less than simulating in the world, frame rates other than 60, and the cost itself. The capsules follow the bones' thickness, not armour.
+### With animation clips
+
+```powershell
+python tools\try_cape.py --motion motion.json --blender <blender.exe> --engine <UE_5.9> <export dir>
+```
+
+The motion file lists clips to play one after the other; its form is described in `scripts/blender_clip_motion.py`. The clips must be made for a rig with the same bone names, such as Mixamo's for a Mixamo rig. Blender puts them on the character, whose rest pose and proportions may differ, and Unreal imports the result as an animation sequence and plays it. Travel stays in the hips. Without a skinned mesh in the file Unreal drops the rotation of the armature object, and the character lies on its back; the script adds a triangle to each bone.
+
+Run on 2026-12-21 with Mixamo's Longbow Locomotion Pack, which is not in the repository, 23 seconds, largest over each phase:
+
+| Phase | g1: longest stretch | Legs bare, chains not tied | Legs bare, tied | g3: longest stretch |
+|---|---|---|---|---|
+| Idle | 1.9% | 1% | 0% | 3.8% |
+| Walk | 1.9% | 0% | 0% | 5.7% |
+| Run | 3.6% | 8% | 5% | 16.1% |
+| Stop | 2.8% | 7% | 0% | 7.3% |
+| Turn 90 degrees | 2.7% | 5% | 0% | 5.5% |
+| Crouched walk | 4.7% | 9% | 3% | 12.7% |
+| Idle | 3.2% | 8% | 0% | 6.4% |
+
+"Legs bare" is the share of the leg's vertices that cloth hides at rest and that can be seen from a quarter of all around.
+
+The scripted motion had not shown this: a knee thrust forward between two chains of the skirt parted them, came out in front, and stayed there. Thicker thighs, boxes without gaps, wider joint limits and up to eight physics steps a frame did not help. Tying the front chains to the thigh by less than the thigh is thick did.
+
+What is left: boxes of the skirt still reach up to 12 cm into the thigh in the crouch, and two or three come through the cape where the crouching thigh lifts the skirt's side. In pictures both are hard to see.
+
+**Not tried:** a running game, the RigidBody animation node, which takes the same physics asset and costs less than simulating in the world, frame rates other than 60, and the cost itself. The capsules follow the bones' thickness, not armour.
 
 # Manual procedure
 

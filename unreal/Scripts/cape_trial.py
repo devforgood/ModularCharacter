@@ -14,7 +14,7 @@ import unreal
 
 sys.path[:0] = [str(Path(__file__).resolve().parent),
                 str(Path(__file__).resolve().parents[2] / "src")]
-from interchange import import_fbx, skeletal_meshes  # noqa: E402
+from interchange import import_animation, import_fbx, skeletal_meshes  # noqa: E402
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
 
@@ -56,14 +56,19 @@ def trial(work):
     bones = unreal.CapeTrialBones()
     bones.set_editor_property("chain_roots", roots)
     bones.set_editor_property("spine", roles["spine"])
+    bones.set_editor_property("substeps", job.get("substeps", 1))
     for key in ("left_thigh", "left_calf", "right_thigh", "right_calf"):
         bones.set_editor_property(key, roles[key][0])
     counts, depths, crossed = {}, {}, {}
+    animation = None
+    if (work / "motion.fbx").is_file():
+        animation = import_animation(work / "motion.fbx", f"{folder}/Motion",
+                                     mesh.get_editor_property("skeleton"))
     for label, simulate in (("simulated", True), ("rigid", False)):
         out = work / label
         out.mkdir()
         counts[label], found, crossed[label] = unreal.CapeLibrary.run_cape_trial(
-            mesh, asset, bones, simulate, EVERY, str(out))
+            mesh, asset, animation, bones, simulate, EVERY, str(out))
         crossed[label] = list(crossed[label])
         depths[label] = [round(depth, 3) for depth in found]
     names, _, _ = unreal.VerifyLibrary.get_reference_bones(mesh)
