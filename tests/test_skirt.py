@@ -7,18 +7,26 @@ import pytest
 
 from modularcharacter.core.rigging.cape import chain_row
 from modularcharacter.core.rigging.cut import cloth_faces
-from modularcharacter.core.rigging.skirt import CHAINS, SEGMENTS, build_skirt, find_skirt
+from modularcharacter.core.rigging.skirt import (
+    CHAINS,
+    SEGMENTS,
+    build_skirt,
+    find_opening,
+    find_skirt,
+    free_legs,
+)
 
 SIZE, HIP = 1.6, 1.0
 
 
 def tube(radius: float, top: float, bottom: float, *, x: float = 0.0, around: int = 48,
-         rows: int = 17, steps: int | None = None) -> tuple[list, list]:
-    """A round tube, or with `steps` only that much of one."""
+         rows: int = 17, steps: int | None = None, start: int = 0) -> tuple[list, list]:
+    """A round tube, or with `steps` only that much of one, from `start` to the left."""
     steps = around if steps is None else steps
     positions = [(x + radius * math.sin(2 * math.pi * s / around),
                   -radius * math.cos(2 * math.pi * s / around),
-                  top + (bottom - top) * r / (rows - 1)) for r in range(rows) for s in range(steps)]
+                  top + (bottom - top) * r / (rows - 1))
+                 for r in range(rows) for s in range(start, start + steps)]
     neighbours = [set() for _ in positions]
     for r in range(rows):
         for s in range(steps):
@@ -95,6 +103,67 @@ def test_chains_go_around_from_the_front_to_the_left() -> None:
         assert sum(new.values()) == pytest.approx(1.0) and "thigh" not in new
         if positions[index][2] < 0.8:
             assert all(name.startswith("skirt_") for name in new)
+
+
+def coat(**options) -> tuple[list, list]:
+    """The skirts of a coat, open for 60 degrees to either side of the front."""
+    return tube(0.3, 1.04, 0.5, steps=33, start=8, **options)
+
+
+def test_the_skirts_of_an_open_coat_are_a_skirt_without_what_is_in_the_opening() -> None:
+    skirts = coat()
+    belt = tube(0.2, 0.95, 0.8, steps=9, start=44, rows=5)  # in front, as far out as cloth
+    trousers = [tube(0.09, 1.04, 0.1, x=side * 0.1) for side in (1, -1)]
+    found = find(*joined(skirts, belt, *trousers))
+    assert found == set(range(len(skirts[0])))
+    # A front edge that folds in is still cloth; a pouch that touches the lining is not.
+    fold = tube(0.23, 0.8, 0.5, steps=2, start=8, rows=9)
+    pouch = tube(0.225, 0.9, 0.86, steps=2, start=10, rows=3)
+    positions, neighbours = joined(skirts, fold, pouch)
+    first, last = len(skirts[0]), len(skirts[0]) + len(fold[0])
+    for row in range(9):
+        neighbours[first + 2 * row].add((row + 7) * 33)
+        neighbours[(row + 7) * 33].add(first + 2 * row)
+    neighbours[last].add(4 * 33 + 3)
+    neighbours[4 * 33 + 3].add(last)
+    assert find(positions, neighbours) == set(range(last))
+    opening = find_opening(found, skirts[0], size=SIZE, axis_y=0.0, hip_z=HIP)
+    assert [math.degrees(angle) for angle in opening] == pytest.approx([-60.0, 60.0])
+
+
+def test_a_train_that_does_not_reach_the_front_is_not() -> None:
+    assert find(*tube(0.3, 1.04, 0.5, steps=21, start=14)) == set()
+
+
+def test_chains_of_an_open_coat_go_from_edge_to_edge() -> None:
+    positions, _ = coat()
+    built = build_skirt(range(len(positions)), positions, [{"thigh": 1.0}] * len(positions),
+                        size=SIZE, axis_y=0.0, hip_z=HIP, parent="hips", limb_bones={"thigh"},
+                        taken={"hips", "thigh"})
+    assert not built["closed"]
+    heads = {bone["name"]: bone["head"] for bone in built["bones"]}
+    side, front = 0.3 * math.sin(math.radians(60.0)), -0.15
+    assert heads["skirt_01_01"][:2] == pytest.approx([side, front], abs=0.01)
+    assert heads["skirt_08_01"][:2] == pytest.approx([-side, front], abs=0.01)
+    for index, new in built["weights"].items():  # neither edge follows the other
+        x, _, z = positions[index]
+        assert sum(new.values()) == pytest.approx(1.0)
+        if abs(x) > 0.1 and z < 0.8:
+            assert all((int(name.split("_")[1]) <= 4) == (x > 0) for name in new)
+
+
+def test_a_boot_that_followed_the_skirt_a_little_follows_its_leg() -> None:
+    boot, near = tube(0.1, 0.6, 0.1, x=0.1)
+    weights = [{"calf": 0.7, "hips": 0.2, "thigh": 0.1} if x > 0.15 else {"calf": 1.0}
+               for x, _, _ in boot]
+    freed = free_legs([], boot, near, [0.1] * len(boot), weights, size=SIZE, hip_z=HIP,
+                      legs={"thigh", "calf"})
+    assert set(freed) == {index for index, point in enumerate(boot) if point[0] > 0.15}
+    assert all(new["calf"] == pytest.approx(1.0) for index, new in freed.items()
+               if boot[index][2] < 0.6)
+    clean = [{"calf": 1.0}] * len(boot)
+    assert free_legs([], boot, near, [0.1] * len(boot), clean, size=SIZE, hip_z=HIP,
+                     legs={"thigh", "calf"}) == {}
 
 
 def test_a_cut_gives_each_face_to_one_side() -> None:

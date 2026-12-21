@@ -129,7 +129,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
                    body_x: float = 0.0, morph: bool = False, band: bool = False, cape: bool | str = False,
-                   skirt: bool = False,
+                   skirt: bool | str = False,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
@@ -265,13 +265,14 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         strap.parent = rig
 
     if skirt:  # a tube around both legs, skinned to them, and one surface with the boots
+        # "open" leaves out a third of it in front, as a coat does
         around, rows, points, faces = 32, 9, [], []
         for row in range(rows):
             for step in range(around):
                 turn = 2 * math.pi * step / around
                 points.append((0.3 * math.sin(turn), -0.3 * math.cos(turn), 1.04 - 0.06 * row))
         for row in range(rows - 1):
-            for step in range(around):
+            for step in range(5, 27) if skirt == "open" else range(around):
                 after = (step + 1) % around
                 faces.append((row * around + step, row * around + after,
                               (row + 1) * around + after, (row + 1) * around + step))
@@ -302,6 +303,13 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                 if value > 0:
                     group = dress.vertex_groups.get(name) or dress.vertex_groups.new(name=name)
                     group.add([index], value, "REPLACE")
+        if skirt == "open":  # the points in front that no face uses
+            work = bmesh.new()
+            work.from_mesh(data)
+            bmesh.ops.delete(work, geom=[v for v in work.verts if not v.link_faces],
+                             context="VERTS")
+            work.to_mesh(data)
+            work.free()
         dress.modifiers.new("Armature", "ARMATURE").object = rig
         dress.parent = rig
 
@@ -394,6 +402,7 @@ def main() -> None:
         "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
         "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True},
         "humanoid_t_skirt": {"left_arm": 0.0, "skirt": True},
+        "humanoid_a_coat": {"left_arm": 45.0, "skirt": "open"},
         "humanoid_down": {"left_arm": 85.0},
         "humanoid_uneven": {"left_arm": 45.0, "right_arm": 0.0},
         "humanoid_a_plain": {"left_arm": 45.0, "clavicles": False},

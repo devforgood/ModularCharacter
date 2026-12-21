@@ -77,12 +77,13 @@ class PoseConfig(_Section):
     )
     cape_bones: bool = Field(
         default=False,
-        description="When converting, give a cape hanging behind the character bone chains "
+        description="Give a cape hanging behind the character bone chains "
         "of its own. The skeleton is then no longer the source's.",
     )
     skirt_bones: bool = Field(
         default=False,
-        description="When converting, give a skirt around both legs bone chains of its own. "
+        description="Give a skirt around both legs, or a coat open in front, bone chains of its own, "
+        "also in an asset already in A-pose. "
         "The skeleton is then no longer the source's.",
     )
     accept_converted: bool = Field(

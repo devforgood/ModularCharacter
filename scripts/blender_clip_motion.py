@@ -7,8 +7,10 @@ is JSON:
      "clips": [{"file": "walk.fbx", "name": "walk", "repeat": 3},
                {"file": "turn left.fbx", "name": "turn", "turn": 90}]}
 
-`turn` is by how many degrees to its left a clip leaves the character turned. The rigs
-must have the same bone names; their rest poses and proportions may differ. Each bone
+`turn` is by how many degrees to its left a clip leaves the character turned. Where the
+rigs name their bones differently, `bones` says which of the clips' bones goes to which
+of the character's, {"Hips": "pelvis"}; an entry whose bone the character does not have
+is not used. Their rest poses and proportions may differ. Each bone
 gets the turn the clip gives it against the source's rest pose. The limbs are first laid
 along the source's, because a character converted to A-pose rests with its arms down.
 Travel stays in the hips. Writes motion.fbx and adds the phases to job.json.
@@ -50,6 +52,13 @@ class Rest:
         self.turn = {bone.name: (world @ bone.matrix_local).to_quaternion()
                      for bone in armature.data.bones}
         self.head = {bone.name: world @ bone.head_local for bone in armature.data.bones}
+
+    def rename(self, names: dict[str, str]) -> None:
+        self.order = [names.get(name, name) for name in self.order]
+        self.parent = {names.get(name, name): names.get(parent, parent)
+                       for name, parent in self.parent.items()}
+        self.turn = {names.get(name, name): turn for name, turn in self.turn.items()}
+        self.head = {names.get(name, name): head for name, head in self.head.items()}
 
     def along(self, name: str, common: set[str]) -> Vector | None:
         """From a bone to the farthest child both rigs have."""
@@ -100,7 +109,15 @@ def main() -> None:
         if obj != armature:
             bpy.data.objects.remove(obj)
     target = Rest(armature)
+    names = {theirs: ours for theirs, ours in motion.get("bones", {}).items()
+             if ours in target.head and theirs in source.head}
+    source.rename(names)
+    clips = {file: [(at, {names.get(name, name): turn for name, turn in turns.items()})
+                    for at, turns in frames] for file, frames in clips.items()}
     common = set(source.order) & set(target.order)
+    if not common:
+        raise SystemExit("The clips and the character share no bone names; "
+                         "say in the motion file under \"bones\" which are the same.")
     hips = next(name for name in target.order if name in common)
     if target.parent[hips] is not None:
         raise SystemExit("The character's hips are not the root of its skeleton.")

@@ -55,6 +55,7 @@ from modularcharacter.core.inspection.record import (
     character_record_from_report,
 )
 from modularcharacter.core.pose.profile import (
+    TARGET_POSE,
     build_conversion_profile,
     build_pose_profile,
     conversion_profile_id,
@@ -313,18 +314,22 @@ class Job:
         """Classify the pose and, where turning the arms is enough, convert a copy to A-pose.
 
         Returns the job the later stages continue with, which is this one or the
-        job of the converted asset, and the pose profile.
+        job of the converted asset, and the pose profile. An asset in A-pose already
+        keeps its pose; a copy is made only when cloth in it gets bones of its own.
         """
         profile = self.classify_pose(report)
         arm_bones = profile["parameters"].get("arm_bones")
-        if (self.pose_profile is not None or not self.config.pose.convert
-                or not profile["parameters"].get("convertible")):
+        settings = self.config.pose
+        as_it_is = profile["source_pose"] == TARGET_POSE and profile["status"] == "passed"
+        wanted = (settings.cape_bones or settings.skirt_bones if as_it_is
+                  else profile["parameters"].get("convertible"))
+        if self.pose_profile is not None or not settings.convert or not wanted:
             return self, profile
 
-        settings = self.config.pose
+        target = None if as_it_is else settings.target_arm_angle
         angles = profile["parameters"]["arm_angles"]
         new_id = derived_asset_id(conversion_profile_id(
-            profile, settings.target_arm_angle, settings.repair_stray_weights,
+            profile, target, settings.repair_stray_weights,
             settings.cape_bones, settings.skirt_bones))
         relative = f"{DERIVED_DIR}/{new_id}.blend"
         derived_file = self.workspace / relative
@@ -338,7 +343,7 @@ class Job:
             "repair_stray_weights": settings.repair_stray_weights,
             "cape_bones": settings.cape_bones,
             "skirt_bones": settings.skirt_bones,
-            "rotations": [
+            "rotations": [] if as_it_is else [
                 # About +Y a positive angle turns +X down, so the right arm turns the other way.
                 {"bone": arm_bones["left"],
                  "degrees": settings.target_arm_angle - angles["left"]},
@@ -355,11 +360,18 @@ class Job:
                 "--result", str(result_path), "--review-file", str(review_file),
             ])
             conversion = read_json(result_path)
+            if as_it_is and not any((conversion.get(kind) or {}).get("bones")
+                                    for kind in ("cape", "skirt")):
+                derived_file.unlink(missing_ok=True)
+                profile["warnings"].append(
+                    "No cloth was found that needs bones of its own; the asset was left as it is.")
+                self.record_pose(profile, [])
+                return self, profile
             derived = Job(
                 derived_file, self.config, asset_id=new_id,
                 derived_from={"asset_id": self.asset_id, "sha256": self.sha256,
                               "pose_profile_id": conversion_profile_id(
-                                  profile, settings.target_arm_angle,
+                                  profile, target,
                                   settings.repair_stray_weights, settings.cape_bones,
                                   settings.skirt_bones)},
             )
@@ -382,7 +394,7 @@ class Job:
             derived_sha256=derived.sha256,
             derived_skeleton=skeletons[0] if len(skeletons) == 1 else None,
             conversion=conversion,
-            target_arm_angle=settings.target_arm_angle,
+            target_arm_angle=target,
             max_edge_stretch=settings.max_edge_stretch,
             tear_limits=self.config.deformation.model_dump(),
             accept_converted=settings.accept_converted,
@@ -1458,8 +1470,10 @@ def main(argv: list[str] | None = None) -> int:
             job, records = job.extract()
             warned = sum(1 for record in records if record["warnings"])
             if job is not source_job:
-                print(f"Asset {source_job.asset_id} was converted to A-pose; parts were "
-                      f"extracted from the derived asset.")
+                done = ("given bones for its cloth" if job.pose_profile["source_pose"]
+                        == TARGET_POSE else "converted to A-pose")
+                print(f"Asset {source_job.asset_id} was {done}; parts were extracted from "
+                      f"the derived asset.")
             print(f"Asset {job.asset_id}: {len(records)} parts, {warned} with warnings.")
             print(f"Pose: {job.pose['label']}, profile {job.pose['status']}.")
         conversion_review = source_job.workspace / REVIEW_DIR / "pose_conversion.blend"

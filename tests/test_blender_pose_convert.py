@@ -391,3 +391,36 @@ def test_a_skirt_is_cut_free_and_gets_bones_of_its_own(
         assert cut["bounds_world"][corner] == pytest.approx(
             plain["bounds_world"][corner], abs=1e-4)
     assert results[False][2]["torn_poses"] and results[True][2]["torn_poses"] == []
+
+
+def test_a_coat_in_a_pose_gets_bones_and_keeps_the_pose(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction:\n  category_rules:\n"
+                      "    - {match: '*', category: body, applies_to: object}\n"
+                      "pose: {accept_converted: true, skirt_bones: true}\n", encoding="utf-8")
+    rooted = ["--output-root", str(tmp_path), "--blender", blender, "--config", str(config)]
+    source = assets / "humanoid_a_coat.fbx"
+    assert main(["extract", str(source), *rooted]) == 0
+    profile = read(tmp_path / asset_id(source) / "pose-profile.json")
+    assert errors("pose-profile.schema.json", profile) == []
+    assert (profile["source_pose"], profile["result_pose"]) == ("a_pose", "a_pose")
+    assert profile["status"] == "passed", profile["warnings"]
+    parameters = profile["parameters"]
+    assert parameters["target_arm_angle"] is None and parameters["max_edge_stretch"] == \
+        pytest.approx(1.0, abs=1e-3)
+    assert parameters["arm_angles"] == pytest.approx(parameters["source_arm_angles"], abs=0.01)
+    heads = {bone["name"]: bone["head"] for bone in parameters["skirt"]["bones"]}
+    assert len(heads) == 24
+    # The first chain at the left edge of the opening, the last at the right one.
+    assert heads["skirt_01_01"][0] > 0.2 and heads["skirt_08_01"][0] < -0.2
+    assert heads["skirt_01_01"][1] < -0.1 and heads["skirt_08_01"][1] < -0.1
+
+    # Without such cloth there is nothing to make a copy for.
+    plain = assets / "humanoid_a.fbx"
+    assert main(["extract", str(plain), *rooted]) == 0
+    kept = read(tmp_path / asset_id(plain) / "pose-profile.json")
+    assert kept["derived_asset_id"] is None and kept["status"] == "passed"
+    assert any("left as it is" in warning for warning in kept["warnings"])
+    assert not list((tmp_path / asset_id(plain)).glob("derived/*"))

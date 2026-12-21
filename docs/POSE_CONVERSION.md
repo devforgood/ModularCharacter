@@ -45,7 +45,9 @@ What was found is in the profile under `parameters.stray_weights`. By default no
 
 **`pose.repair_stray_weights: true`** takes the weight off, in the derived copy only. What a vertex has on other bones is scaled up to its old total; a vertex with less than half of its weight left takes the average of its neighbours. Other vertices keep their weights exactly. The profile then says `preservation.weights: changed`, gives the number of vertices, and has another ID, so repaired and unrepaired copies do not mix. The distortion check runs on the result as always.
 
-The distances were set on five rigs ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). The repair only runs as part of a conversion: an asset already in A-pose is not examined.
+The distances were set on five rigs ([Results on Real Characters](REAL_CHARACTER_RESULTS.md)). An asset already in A-pose is only examined when a copy of it is made for its cloth, see below.
+
+An asset **already in A-pose** keeps its pose. With `pose.cape_bones` or `pose.skirt_bones` on, a copy of it is made in the same way, without turning anything (`target_arm_angle` is null), if a cape or skirt is found; stray weights are then repaired too, if that is on. Otherwise it is left as it is and the profile says so.
 
 ## Cape bones
 
@@ -59,11 +61,13 @@ The profile lists the bones under `parameters.cape`, says `preservation.weights:
 
 ## Skirt bones
 
-A skirt skinned to the legs is pulled apart down the middle when they part. **`pose.skirt_bones: true`** does for a skirt, of cloth or of armour, what `cape_bones` does for a cape (`skirt-chains-v2`, `src/modularcharacter/core/rigging/skirt.py`).
+A skirt skinned to the legs is pulled apart down the middle when they part. **`pose.skirt_bones: true`** does for a skirt, of cloth or of armour, what `cape_bones` does for a cape (`skirt-chains-v3`, `src/modularcharacter/core/rigging/skirt.py`).
 
 1. **Find it.** The skirt is the largest connected part below the hips that stays 6.5% of the skeleton's height away from every bone line, reaches at least 80% of the way around the body, and crosses the space between the legs in front and behind, which trousers do not. It follows the legs with at least 20% of its weight; one that follows them less has bones of its own already. Down to the hem, where the outline shrinks, everything on the outermost surface belongs to it, also where it lies close to a thigh; what lies within half the outline is between the legs and does not.
-2. **Bones.** Eight chains of three bones, `skirt_<chain>_<bone>`, the first in front and on towards the character's left, hang on the bone both legs hang on.
+   A coat that is **open in front** counts too, when the opening is 45° to 170° wide around the front. In and beside the opening the outermost surface is trousers and belts, so there only the ring itself is taken, without what lies close to a leg.
+2. **Bones.** Eight chains of three bones, `skirt_<chain>_<bone>`, the first in front and on towards the character's left, hang on the bone both legs hang on. In an open coat the first chain is at the left edge of the opening and the last at the right one, and neither edge follows the other.
 3. **Weights.** As for the cape. At the waist too the skirt lets go of the legs.
+4. **Free the legs.** Weights computed by distance do not stop at the skirt: the outside of a boot under it can follow the hips a little, and shows as spikes once the skirt swings away. Patches below the hips that follow the legs by 50 to 98%, with nothing but leg around them, take the weights of that leg. `parameters.skirt.freed_leg_vertices` gives their number.
 
 Without physics in the engine the skirt hangs still and a raised leg comes through it.
 

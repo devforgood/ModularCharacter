@@ -171,6 +171,14 @@ The armpits and shoulders needed nothing of their own: what tore there was the c
 
 The three still end `needs_review`, for these few edges, for open edges in the source mesh and for weights that do not add up to 1. No skirt was found on Eleanor, the witch or the swordswoman, whose skirt has bones already.
 
+Freeing the legs (`skirt-chains-v3`) changed 303 vertices of g1 and 131 of g3 and left the numbers above as they were or a little better: no bone tears g1 any more. A first version that freed every mixed vertex near a leg made the left thigh worse on both, 0.05, where cloth between the legs ran on into the patch.
+
+## Skirt bones on an open coat
+
+`Eleanor2` is a character in a generated pirate outfit (TRELLIS.2, 190,117 vertices, coat, trousers, boots and belts in one surface) on a 3ds Max biped rig, in A-pose already. The coat was skinned half to the thighs and half to the pelvis. The opening was found at 61 degrees to either side; 60,475 vertices follow 24 new bones, 171 edges were cut, and 2,847 vertices of boots and trousers that had 8 to 17% of their weight on the pelvis were given back to the legs. Before that the boots' cuffs came out as spikes in a crouch.
+
+It ends `needs_review`: the collar, sleeves and neck of the source tear when the neck turns (119 edges, 0.055), hair and body intersect the outfit, and the meshes have open edges. None of that is in the coat.
+
 ## Textures of g1 to g3
 
 The three FBX files name their textures by one absolute path in the output folder of the generator. Another character was generated into that folder a day later, so every picture of them showed the wrong textures. Of twelve generated files still on disk one has g1's UV coordinates, triangle for triangle; its textures were put beside the FBX files with a [texture list](EXTRACTION.md#textures-that-the-asset-names-wrongly). In Blender and rendered in Unreal 5.9 the character now looks as it was generated.

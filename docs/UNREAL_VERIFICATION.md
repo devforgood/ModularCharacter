@@ -52,7 +52,7 @@ For characters converted with [`pose.cape_bones`](POSE_CONVERSION.md#cape-bones)
 The physics asset (`UCapeLibrary::BuildCapePhysics`):
 
 - a flat simulated box for each bone, jointed along its chain;
-- ties between neighbouring chains, at the lower end of each box, that let them drift by a share of their distance; a skirt's last chain is tied to its first;
+- ties between neighbouring chains, at the lower end of each box, that let them drift by a share of their distance; a closed skirt's last chain is tied to its first, an open coat's is not;
 - kinematic capsules for the body, as thick as three quarters of the mesh around the bone, and no thicker than leaves the cloth free at rest;
 - linear damping of 1.5 on the boxes in place of air. Without it a cape hangs straight down at any steady speed.
 
@@ -88,7 +88,7 @@ Stretch is the change of an edge's length as a share of the skeleton's height, "
 python tools\try_cape.py --motion motion.json --blender <blender.exe> --engine <UE_5.9> <export dir>
 ```
 
-The motion file lists clips to play one after the other; its form is described in `scripts/blender_clip_motion.py`. The clips must be made for a rig with the same bone names, such as Mixamo's for a Mixamo rig. Blender puts them on the character, whose rest pose and proportions may differ, and Unreal imports the result as an animation sequence and plays it. Travel stays in the hips. Without a skinned mesh in the file Unreal drops the rotation of the armature object, and the character lies on its back; the script adds a triangle to each bone.
+The motion file lists clips to play one after the other; its form is described in `scripts/blender_clip_motion.py`. Where the clips' rig names its bones differently, `bones` in the motion file says which is which. Blender puts them on the character, whose rest pose and proportions may differ, and Unreal imports the result as an animation sequence and plays it. Travel stays in the hips. Without a skinned mesh in the file Unreal drops the rotation of the armature object, and the character lies on its back; the script adds a triangle to each bone.
 
 Run on 2026-12-21 with Mixamo's Longbow Locomotion Pack, which is not in the repository, 23 seconds, largest over each phase:
 
@@ -107,6 +107,19 @@ Run on 2026-12-21 with Mixamo's Longbow Locomotion Pack, which is not in the rep
 The scripted motion had not shown this: a knee thrust forward between two chains of the skirt parted them, came out in front, and stayed there. Thicker thighs, boxes without gaps, wider joint limits and up to eight physics steps a frame did not help. Tying the front chains to the thigh by less than the thigh is thick did.
 
 What is left: boxes of the skirt still reach up to 12 cm into the thigh in the crouch, and two or three come through the cape where the crouching thigh lifts the skirt's side. In pictures both are hard to see.
+
+**A coat open in front**, run on 2026-12-22 with the same clips on a character with a 3ds Max biped rig (`Eleanor2`, see [Results on Real Characters](REAL_CHARACTER_RESULTS.md)):
+
+| Phase | Longest stretch | In the body | Legs bare |
+|---|---|---|---|
+| Idle | 0.3% | 0 cm | 1% |
+| Walk | 0.4% | 0 cm | 3% |
+| Run | 1.0% | 0.4 cm | 3% |
+| Stop | 0.7% | 0.2 cm | 1% |
+| Turn 90 degrees | 0.4% | 0 cm | 2% |
+| Crouched walk | 0.8% | 2.5 cm | 3% |
+
+It needs no settings of its own. A knee goes out through the opening, and the front edges follow the thighs. The stretch does not show cloth that was wrongly left with the legs: a version that cut a strip off both front edges had nearly the same. Look at the pictures.
 
 **Not tried:** a running game, the RigidBody animation node, which takes the same physics asset and costs less than simulating in the world, frame rates other than 60, and the cost itself. The capsules follow the bones' thickness, not armour.
 

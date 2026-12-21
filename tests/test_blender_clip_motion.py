@@ -60,3 +60,24 @@ def test_a_clip_for_a_t_pose_rig_plays_on_a_character_in_a_pose(
     assert hips["40"][1] - hips["0"][1] == pytest.approx(-4.0, abs=0.01)
     assert hips["51"][0] - hips["40"][0] == pytest.approx(1.0, abs=0.01)
     assert hips["51"][1] == pytest.approx(hips["40"][1], abs=0.01)
+
+
+def test_bones_the_rigs_name_differently_are_matched_by_the_motion_file(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    """The left arm's clip put on the right arm: only the names decide."""
+    run(blender, TOOL, "make", str(assets / "humanoid_t.fbx"), str(tmp_path / "raise.fbx"),
+        LEFT_ARM)
+    (tmp_path / "job.json").write_text(json.dumps(
+        {**JOB, "fbx": str(assets / "humanoid_t.fbx")}), encoding="utf-8")
+    (tmp_path / "motion.json").write_text(json.dumps({
+        "directory": ".", "rest": str(assets / "humanoid_t.fbx"),
+        "bones": {LEFT_ARM: "Bone14", "Bone14": LEFT_ARM, "Bone11": "not there"},
+        "clips": [{"file": "raise.fbx", "name": "first", "repeat": 4}]}), encoding="utf-8")
+    run(blender, REPO_ROOT / "scripts" / "blender_clip_motion.py", "--work", str(tmp_path),
+        "--motion", str(tmp_path / "motion.json"))
+    run(blender, TOOL, "read", str(tmp_path / "motion.fbx"), str(tmp_path / "read.json"), "40")
+    frame = json.loads((tmp_path / "read.json").read_text(encoding="utf-8"))["40"]
+    left, right = (frame[elbow][2] - frame[arm][2] for arm, elbow in (
+        (LEFT_ARM, LEFT_ELBOW), ("Bone14", "Bone15")))
+    assert abs(left) < 0.02 and abs(right) > 0.25

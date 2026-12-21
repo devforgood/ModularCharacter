@@ -174,7 +174,7 @@ def derived_asset_id(profile_id: str) -> str:
     return "asset-" + hashlib.sha256(("derived|" + profile_id).encode("utf-8")).hexdigest()[:16]
 
 
-def conversion_profile_id(base: Mapping[str, Any], target_arm_angle: float,
+def conversion_profile_id(base: Mapping[str, Any], target_arm_angle: float | None,
                           repair_stray_weights: bool = False, cape_bones: bool = False,
                           skirt_bones: bool = False) -> str:
     key = f"{base['pose_profile_id']}|bone_transform|{target_arm_angle!r}"
@@ -193,12 +193,13 @@ def build_conversion_profile(
     derived_sha256: str,
     derived_skeleton: Mapping[str, Any] | None,
     conversion: Mapping[str, Any],
-    target_arm_angle: float,
+    target_arm_angle: float | None,
     max_edge_stretch: float,
     tear_limits: Mapping[str, float] | None = None,
     accept_converted: bool,
 ) -> dict[str, Any]:
-    """Pose profile of an asset whose arms were turned to the target pose.
+    """Pose profile of an asset whose arms were turned to the target pose, or, with a
+    `target_arm_angle` of None, that was in it and only got bones for its cloth.
 
     `base` is the profile of the source asset, `conversion` what
     scripts/blender_pose_convert.py reported, `derived_skeleton` the skeleton

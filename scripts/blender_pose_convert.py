@@ -42,7 +42,7 @@ from modularcharacter.core.rigging.cape import (  # noqa: E402
     strongest,
 )
 from modularcharacter.core.rigging.cut import FREE_SHARE, cloth_faces  # noqa: E402
-from modularcharacter.core.rigging.skirt import build_skirt, find_skirt  # noqa: E402
+from modularcharacter.core.rigging.skirt import build_skirt, find_skirt, free_legs  # noqa: E402
 from modularcharacter.core.rigging.stray import (  # noqa: E402
     distance_to_segments,
     find_stray_patches,
@@ -331,21 +331,26 @@ def add_skirt(armature, meshes, limbs: list[dict]) -> dict:
         positions = [tuple(point) for point in world_points(obj)]
         neighbours = joined_vertices(obj, positions)
         weights = bone_weights(obj, rig.parents)
+        distances = [distance_to_segments(point, rig.segments) for point in positions]
+        others = [index for index, vertex in enumerate(weights)
+                  if limb_share(vertex, rig.arms) > 0.5 or limb_share(vertex, chains) > 0.01]
         skirt = find_skirt(
-            positions, neighbours,
-            [distance_to_segments(point, rig.segments) for point in positions],
+            positions, neighbours, distances,
             [limb_share(vertex, rig.legs) for vertex in weights],
-            size=rig.size, axis_y=rig.hip(1), hip_z=rig.hip(2),
-            exclude=[index for index, vertex in enumerate(weights)
-                     if limb_share(vertex, rig.arms) > 0.5 or limb_share(vertex, chains) > 0.01])
+            size=rig.size, axis_y=rig.hip(1), hip_z=rig.hip(2), exclude=others)
         if skirt and (best is None or len(skirt) > len(best[1])):
-            best = (obj, skirt, positions, weights)
+            best = (obj, skirt, positions, neighbours, distances, weights, others)
     if best is None:
         return dict(NOTHING_FOUND)
-    obj, skirt, positions, weights = best
-    return lay_chains(armature, obj, weights, build_skirt(
+    obj, skirt, positions, neighbours, distances, weights, others = best
+    freed = free_legs(skirt, positions, neighbours, distances, weights, size=rig.size,
+                      hip_z=rig.hip(2), legs=rig.legs, exclude=others)
+    set_bone_weights(obj, weights, freed)
+    weights = [freed.get(index, vertex) for index, vertex in enumerate(weights)]
+    return {**lay_chains(armature, obj, weights, build_skirt(
         skirt, positions, weights, size=rig.size, axis_y=rig.hip(1), hip_z=rig.hip(2),
-        parent=holders.pop(), limb_bones=rig.arms | rig.legs, taken=rig.parents))
+        parent=holders.pop(), limb_bones=rig.arms | rig.legs, taken=rig.parents)),
+        "freed_leg_vertices": len(freed)}
 
 
 def stray_weights(armature, meshes, limbs: list[dict], repair: bool) -> dict:

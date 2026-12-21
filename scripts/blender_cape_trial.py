@@ -45,6 +45,19 @@ SETTINGS = {"cape": {}, "skirt": {"inward": 10.0, "inward_below": 10.0, "outward
                                   "outward_in_front": 70.0, "leg_slack": 0.06}}
 
 
+# Chains further apart than this around the body, in degrees, have an opening between them.
+OPENING = 75.0
+
+
+def closed(armature, roots: list[str]) -> bool:
+    """Whether chains go all the way around the bone they hang on."""
+    bones = [armature.data.bones[root] for root in roots]
+    middle = armature.matrix_world @ bones[0].parent.head_local
+    angles = sorted(numpy.degrees(numpy.arctan2(at.x, -at.y)) for at in (
+        armature.matrix_world @ bone.head_local - middle for bone in bones))
+    return bool(max(numpy.diff([*angles, angles[0] + 360.0])) < OPENING)
+
+
 def scene():
     armature, = (obj for obj in bpy.data.objects if obj.type == "ARMATURE")
     mesh = max((obj for obj in bpy.data.objects if obj.type == "MESH"),
@@ -93,7 +106,7 @@ def prepare(export: Path, work: Path) -> None:
         {"name": manifest["name"], "fbx": str(fbx.resolve()), "roles": roles,
          "arms": sorted((found["arm_bones"] or {}).values()),
          "cloths": [{"name": name, "chain_roots": found_roots,
-                     "closed": name.startswith("skirt"),
+                     "closed": name.startswith("skirt") and closed(armature, found_roots),
                      "settings": SETTINGS[name.rstrip("0123456789")]}
                     for name, found_roots in cloths.items()]}, indent=1),
         encoding="utf-8")
