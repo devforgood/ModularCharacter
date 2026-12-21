@@ -89,7 +89,7 @@ The conversion stops, and the asset stays as it is, when:
 - **The shape is ordinary skinning.** Whatever the rig's weights do at 45° is what gets baked, including volume loss at the shoulder.
 - **A converted skeleton does not match a native A-pose one.** In the test fixtures the converted T-pose rig and the same rig built in A-pose have equal structural fingerprints and different bind-pose fingerprints, although their joints coincide: the bones' own axes differ after being turned. Converted parts therefore assemble with each other, not with parts from an asset that was authored in A-pose. See KI-20.
 - **Custom normals are kept as stored** and may not suit the new shape; the profile carries a warning.
-- **Shape keys** are baked one at a time at full value. Keys that depend on other keys, and drivers, are not handled.
+- **Shape keys** are baked one at a time at full value; a test checks that an offset along the arm turns with the arm. Keys that depend on other keys, and drivers, are not handled.
 - **Animation is dropped** from the derived asset.
 - **The derived file is a `.blend`** and is rewritten, with a different file hash, on every run.
 - Tested on generated rigs imported from FBX with Blender 4.5.18. No real character has been converted.

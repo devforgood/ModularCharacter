@@ -139,7 +139,7 @@ The manifest stores the settings each run used. Machine-specific paths (the Blen
 - Cut edges from a material split are reported, not closed or capped.
 - GLB parts keep every bone influence of a vertex, not only the four strongest. A consumer limited to four will drop the rest itself.
 - A material split keeps faces. Loose vertices and edges that belong to no face are dropped, and the polygon count check does not see them.
-- Re-importing the parts is tested for polygon counts, UV layers, material assignment, bounds, open edges, skin groups and shape keys. Custom split normals and shape-key shapes after a material split are not compared with the source.
+- Re-importing the parts is tested for polygon counts, UV layers, material assignment, bounds, open edges, skin groups and shape keys. Shape-key shapes are compared with the source for object parts and for material regions (`tests/test_blender_shape_keys.py`): each region keeps every key of its mesh, including keys that move none of its vertices. Custom split normals are not compared with the source.
 - Parts that share an armature each carry their own copy of it.
 - `.blend` part files contain the part as library data that must be appended or linked; it is not placed in a scene.
 - Verified only on a generated test asset and Blender 4.5.18.

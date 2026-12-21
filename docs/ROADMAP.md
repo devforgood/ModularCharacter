@@ -78,6 +78,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Use Copy Pose only for independent animation/physics requirements.
 - [ ] Evaluate Skeletal Mesh Merge as a later optimization.
 - [ ] Add UE import/animation smoke-test project.
+- [ ] Prototype Unreal Mutable as an optional assembly/customization backend and compare it with the separate-mesh path ([proposal](UNREAL_MUTABLE.md)); not a dependency until its acceptance criteria pass.
 
 ## Phase 8 — Cross-skeleton expansion
 - [ ] Admit approved `compatible` profile aliases after deformation validation.
@@ -86,9 +87,9 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Improve seam repair, occlusion, and automated review.
 
 ## Phase 9 — Numeric customization (proposal)
-Design only; see [Numeric Customization](CUSTOMIZATION.md). Not scheduled until the open questions there are decided.
-- [ ] Test that shape keys survive extraction, assembly and export unchanged.
-- [ ] Deformation profile schema and mapping of existing shape keys to parameters.
+Design and scope are decided in [Numeric Customization](CUSTOMIZATION.md); only the first item is done. The first implementation is limited to humanoid characters.
+- [x] Test that shape keys survive extraction, pose conversion, assembly and export unchanged (generated assets, Blender only).
+- [ ] Common parameter catalog, and a per-asset deformation profile that maps existing shape keys to it.
 - [ ] Bone-driven body parameters.
 - [ ] Generated and transferred morph targets with checks and review.
 - [ ] Baking a customized character as a derived copy.

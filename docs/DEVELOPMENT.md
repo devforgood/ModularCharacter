@@ -42,6 +42,7 @@ The Blender tests generate a small rigged asset inside Blender (`tests/blender/m
 - `tests/test_blender_pose_convert.py` converts a T-pose rig and checks the derived asset, its workspace, the baked mesh, the review gate and the fallback when Blender fails.
 - `tests/test_validation.py` covers the verdict for every check on made-up measurements; `tests/test_blender_validate.py` validates assembled fixtures, including parts that intersect and a mesh weighted to nineteen bones (which catches an exporter dropping influences).
 - `tests/test_export_naming.py` covers export names; `tests/test_blender_export.py` exports a validated assembly, inspects a part FBX, and covers the refusal of unvalidated plans and failed runs.
+- `tests/test_blender_shape_keys.py` compares shape-key shapes (moved positions and offsets, measured by `tests/blender/measure_shape_keys.py`) between a source asset and its parts, its converted copy, the assembled file and every exported file.
 - `tests/test_blender_skeleton.py` profiles the skeletons of rig variants (same rig, moved bone, renamed bone, helper bone) and checks which fingerprints change.
 - `tests/test_blender_extraction.py` runs `modularcharacter extract` on each format, checks the records against the schemas, and imports the extracted part files again to confirm they contain what the records say.
 

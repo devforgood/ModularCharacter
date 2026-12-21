@@ -61,7 +61,7 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 - A single-material mesh containing several things (a body with painted-on clothes, a head joined to a torso) stays one part until Phase 3 segmentation.
 - GLB part and assembly files are written with every bone influence. Until this was fixed the exporter's default kept only the four strongest weights per vertex, silently changing the skinning of any vertex with more. FBX and `.blend` output never had the limit. A consumer that supports only four influences will reduce them itself.
 - Boundary edges opened by a material split are counted (`geometry.cut_boundary_edge_count`) but not closed.
-- A material split drops loose vertices and edges, and does not verify that custom normals and shape-key shapes match the source.
+- A material split drops loose vertices and edges, and does not verify that custom normals match the source. Shape-key shapes are compared in tests on a generated asset only; the pipeline itself records key names and does not measure shapes.
 - The only loss check that runs on every extraction is the polygon count. Part files are re-imported and compared in the test suite, not in the pipeline.
 - Categories come only from user-written name rules; unmatched parts are `unknown` and flagged for review.
 - FBX and BLEND part files refer to the source's texture files by path; the files are not copied into the job workspace. GLB parts embed their textures.

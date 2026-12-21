@@ -3,13 +3,13 @@
 - **Status:** Proposed — pending an Unreal Engine 5.9 prototype and feature verification
 - **Date:** 2026-12-21
 - **Decision scope:** Runtime/editor character assembly and customization
-- **Related docs:** [Architecture](../ARCHITECTURE.md), [Pipeline](../PIPELINE.md), [Roadmap](../ROADMAP.md), [Numeric Customization](../CUSTOMIZATION.md)
+- **Related docs:** [Architecture](ARCHITECTURE.md), [Pipeline](PIPELINE.md), [Roadmap](ROADMAP.md), [Numeric Customization](CUSTOMIZATION.md)
 
 ## Context
 
 ModularCharacter is a local-first factory that inspects, extracts, normalizes, validates, and exports reusable character parts. Blender/Python owns source-asset processing. Unreal Engine owns engine import, animation setup, runtime part swapping, and performance-specific assembly.
 
-The current MVP deliberately assembles accepted same-skeleton parts as separate meshes. The project also has a numeric-customization proposal, but shape-key preservation, morph generation/transfer, and body-parameter mapping are not yet implemented.
+The current MVP deliberately assembles accepted same-skeleton parts as separate meshes. The project also has a numeric-customization proposal, but morph generation/transfer and body-parameter mapping are not yet implemented. Shape-key preservation through extraction, assembly and FBX export is covered by tests on generated assets in Blender; it is unverified in Unreal.
 
 Unreal Engine Mutable (the Customizable Object system) may provide an engine-native way to define combinations of meshes, materials, textures, and deformation/customization parameters. It is a promising candidate for the final assembly/customization stage, but it does not replace source-asset understanding or preparation.
 

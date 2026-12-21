@@ -48,6 +48,8 @@ Running `export` again replaces the directory. Assembling the plan again deletes
 
 Every bone influence of a vertex is written; FBX has no limit of four.
 
+Shape keys are written as they are, with their current values, into the FBX files and the review GLB. A test compares their shapes with the source asset; the export itself does not check them.
+
 ## Checks
 
 Files are written to a staging directory. Each FBX is imported again into an empty scene, and the export is kept only when every file:

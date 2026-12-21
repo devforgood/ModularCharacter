@@ -122,7 +122,7 @@ def test_mesh_followed_the_arm_and_kept_its_data(run: Run) -> None:
     reach = 0.14 * math.cos(math.radians(45.0))
     assert center == pytest.approx([0.18 + reach, 0.0, 1.45 - reach], abs=1e-3)
     assert sleeve["mesh"]["vertex_count"] == 8 and sleeve["mesh"]["polygon_count"] == 6
-    assert sleeve["mesh"]["shape_keys"] == ["Basis", "Bulge"]
+    assert sleeve["mesh"]["shape_keys"] == ["Basis", "Bulge", "Long"]
     assert sleeve["mesh"]["uv_layers"] and sleeve["mesh"]["weighted_vertex_count"] == 8
     stretch = {mesh["name"]: mesh["max_edge_stretch"]
                for mesh in run.profile["parameters"]["meshes"]}

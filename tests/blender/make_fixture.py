@@ -115,7 +115,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
-                   body_x: float = 0.0) -> None:
+                   body_x: float = 0.0, morph: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -169,10 +169,25 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     vertex_indices = [vertex.index for vertex in body.data.vertices]
     for name in names:
         body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(names), "REPLACE")
+    if morph:  # two shape keys, one of them not at rest, and a second material on one face
+        trim = bpy.data.materials.new("Trim")
+        trim.use_nodes = True
+        body.data.materials.append(trim)
+        body.data.polygons[0].material_index = 1
+        body.shape_key_add(name="Basis")
+        wide = body.shape_key_add(name="Wide")
+        for point in wide.data:
+            if point.co.x > 0:
+                point.co.x += 0.05
+        tall = body.shape_key_add(name="Tall")
+        for index, point in enumerate(tall.data):
+            if point.co.z > 0:
+                point.co.z += 0.02 * (index + 1)
+        tall.value = 0.5
     body.modifiers.new("Armature", "ARMATURE").object = rig
     body.parent = rig
 
-    if sleeve:  # a box that follows the left upper arm only, with a shape key and animation
+    if sleeve:  # a box that follows the left upper arm only, with shape keys and animation
         bpy.ops.mesh.primitive_cube_add(size=0.1, location=sleeve_center)
         cuff = bpy.context.active_object
         cuff.name = "Sleeve"
@@ -185,6 +200,10 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         bulge = cuff.shape_key_add(name="Bulge")
         for point in bulge.data:
             point.co.y *= 2.0
+        longer = cuff.shape_key_add(name="Long")  # along the arm when the arm is level
+        for point in longer.data:
+            if point.co.x > 0:
+                point.co.x += 0.03
         cuff.modifiers.new("Armature", "ARMATURE").object = rig
         cuff.parent = rig
         rig.keyframe_insert("location", frame=1)
@@ -220,6 +239,7 @@ def main() -> None:
         "humanoid_a": {"left_arm": 45.0},
         "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
         "humanoid_a_shifted": {"left_arm": 45.0, "body_x": 0.1},
+        "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_down": {"left_arm": 85.0},
@@ -231,6 +251,8 @@ def main() -> None:
         bpy.ops.export_scene.fbx(filepath=str(out_dir / f"{name}.fbx"), add_leaf_bones=False)
     build_humanoid(left_arm=45.0)
     bpy.ops.export_scene.gltf(filepath=str(out_dir / "humanoid_a.glb"), export_format="GLB")
+    build_humanoid(left_arm=45.0, sleeve=True, morph=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / "humanoid_a_morph.blend"))
 
 
 if __name__ == "__main__":
