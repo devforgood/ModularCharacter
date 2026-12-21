@@ -1,121 +1,204 @@
-"""Inspect the currently opened Blender scene and write a JSON report.
-
-Run:
-  blender --background input.fbx --python scripts/blender_inspect.py -- --output report.json
-
-This script is intentionally read-only: it does not modify or save the source scene.
-"""
-
+"""Blender background-mode character asset inspector."""
 from __future__ import annotations
-
+import argparse
+import hashlib
 import json
 import sys
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
 import bpy
 from mathutils import Vector
 
+SUPPORTED = {".fbx", ".obj", ".glb", ".gltf"}
 
-def _parse_output_path() -> Path:
-    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    if "--output" not in args:
-        raise SystemExit("Missing required argument: --output <path>")
-    index = args.index("--output")
-    if index + 1 >= len(args):
-        raise SystemExit("Missing value after --output")
-    return Path(args[index + 1]).expanduser().resolve()
+def arguments():
+    raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    args, unknown = parser.parse_known_args(raw)
+    if unknown:
+        raise SystemExit("Unknown arguments: " + " ".join(unknown))
+    return args
 
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-def _object_bounds(obj: bpy.types.Object) -> dict[str, list[float]] | None:
+def import_asset(path: Path):
+    ext = path.suffix.lower()
+    if ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=str(path), use_anim=True)
+    elif ext == ".obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=str(path))
+        else:
+            bpy.ops.import_scene.obj(filepath=str(path))
+    elif ext in {".glb", ".gltf"}:
+        bpy.ops.import_scene.gltf(filepath=str(path))
+    else:
+        raise ValueError("Unsupported input: " + ext)
+
+def bounds(obj):
     if obj.type != "MESH":
         return None
-    corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+    points = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
     return {
-        "min": [min(v[i] for v in corners) for i in range(3)],
-        "max": [max(v[i] for v in corners) for i in range(3)],
+        "min": [round(min(p[i] for p in points), 6) for i in range(3)],
+        "max": [round(max(p[i] for p in points), 6) for i in range(3)],
     }
 
+def component_count(mesh):
+    if not mesh.polygons:
+        return 0
+    edge_polygons = defaultdict(list)
+    for polygon in mesh.polygons:
+        for edge_index in polygon.edge_indices:
+            edge_polygons[edge_index].append(polygon.index)
+    adjacency = defaultdict(set)
+    for indices in edge_polygons.values():
+        for index in indices:
+            adjacency[index].update(other for other in indices if other != index)
+    visited = set()
+    count = 0
+    for polygon in mesh.polygons:
+        if polygon.index in visited:
+            continue
+        count += 1
+        queue = deque([polygon.index])
+        visited.add(polygon.index)
+        while queue:
+            current = queue.popleft()
+            for neighbor in adjacency[current]:
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append(neighbor)
+    return count
 
-def inspect_object(obj: bpy.types.Object) -> dict[str, Any]:
-    item: dict[str, Any] = {
+def material_info(material):
+    if material is None:
+        return None
+    result = {
+        "name": material.name,
+        "use_nodes": material.use_nodes,
+        "diffuse_color": [round(float(v), 5) for v in material.diffuse_color],
+    }
+    if material.use_nodes and material.node_tree:
+        node = next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if node:
+            result["principled"] = {
+                "base_color": list(node.inputs["Base Color"].default_value),
+                "roughness": float(node.inputs["Roughness"].default_value),
+                "metallic": float(node.inputs["Metallic"].default_value),
+            }
+    return result
+
+def inspect_object(obj) -> dict[str, Any]:
+    item = {
         "name": obj.name,
         "type": obj.type,
         "parent": obj.parent.name if obj.parent else None,
-        "location": list(obj.location),
-        "rotation_euler": list(obj.rotation_euler),
-        "scale": list(obj.scale),
-        "dimensions": list(obj.dimensions),
-        "materials": [
-            slot.material.name if slot.material else None for slot in obj.material_slots
-        ],
-        "bounds_world": _object_bounds(obj),
+        "location_local": [round(float(v), 6) for v in obj.location],
+        "rotation_euler": [round(float(v), 6) for v in obj.rotation_euler],
+        "scale": [round(float(v), 6) for v in obj.scale],
+        "dimensions_world": [round(float(v), 6) for v in obj.dimensions],
+        "bounds_world": bounds(obj),
+        "materials": [material_info(s.material) for s in obj.material_slots],
+        "modifiers": [{"name": m.name, "type": m.type} for m in obj.modifiers],
+        "constraints": [{"name": c.name, "type": c.type} for c in obj.constraints],
     }
-
     if obj.type == "MESH":
         mesh = obj.data
         item["mesh"] = {
+            "data_name": mesh.name,
             "vertex_count": len(mesh.vertices),
             "edge_count": len(mesh.edges),
             "polygon_count": len(mesh.polygons),
+            "connected_component_count": component_count(mesh),
             "uv_layers": [layer.name for layer in mesh.uv_layers],
+            "color_attributes": [attr.name for attr in mesh.color_attributes],
             "vertex_groups": [group.name for group in obj.vertex_groups],
             "material_slot_count": len(obj.material_slots),
+            "armature_modifiers": [
+                m.object.name if m.object else None for m in obj.modifiers if m.type == "ARMATURE"
+            ],
+            "non_manifold_edge_count": sum(1 for edge in mesh.edges if not edge.is_manifold),
         }
     elif obj.type == "ARMATURE":
         item["armature"] = {
             "bone_count": len(obj.data.bones),
             "bones": [
-                {
-                    "name": bone.name,
-                    "parent": bone.parent.name if bone.parent else None,
-                    "use_deform": bone.use_deform,
-                }
-                for bone in obj.data.bones
+                {"name": b.name, "parent": b.parent.name if b.parent else None,
+                 "use_deform": b.use_deform}
+                for b in obj.data.bones
             ],
         }
-
     return item
 
-
-def main() -> None:
-    output_path = _parse_output_path()
-    scene = bpy.context.scene
-    objects = [inspect_object(obj) for obj in scene.objects]
-
-    mesh_objects = [obj for obj in scene.objects if obj.type == "MESH"]
-    armatures = [obj for obj in scene.objects if obj.type == "ARMATURE"]
-
+def main():
+    args = arguments()
+    source = args.input.expanduser().resolve() if args.input else None
+    if source:
+        if not source.is_file():
+            raise SystemExit("Input file not found: " + str(source))
+        if source.suffix.lower() not in SUPPORTED:
+            raise SystemExit("Unsupported input format: " + source.suffix)
+        if source.suffix.lower() == ".fbx":
+            bpy.ops.import_scene.fbx(filepath=str(source), use_anim=True)
+        elif source.suffix.lower() == ".obj":
+            if hasattr(bpy.ops.wm, "obj_import"):
+                bpy.ops.wm.obj_import(filepath=str(source))
+            else:
+                bpy.ops.import_scene.obj(filepath=str(source))
+        else:
+            bpy.ops.import_scene.gltf(filepath=str(source))
+    scene_objects = list(bpy.context.scene.objects)
+    meshes = [o for o in scene_objects if o.type == "MESH"]
+    armatures = [o for o in scene_objects if o.type == "ARMATURE"]
+    warnings = []
+    if not meshes:
+        warnings.append("No mesh objects were found.")
+    if not armatures:
+        warnings.append("No armature objects were found; asset may be static or unrigged.")
+    for obj in meshes:
+        if not obj.data.uv_layers:
+            warnings.append("Mesh '" + obj.name + "' has no UV layers.")
+        if not obj.material_slots:
+            warnings.append("Mesh '" + obj.name + "' has no material slots.")
+        if not any(m.type == "ARMATURE" and m.object for m in obj.modifiers):
+            warnings.append("Mesh '" + obj.name + "' has no armature modifier.")
     report = {
         "schema_version": "1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source_blend": bpy.data.filepath or None,
-        "blender_version": bpy.app.version_string,
-        "scene": {
-            "name": scene.name,
-            "unit_system": scene.unit_settings.system,
-            "scale_length": scene.unit_settings.scale_length,
-            "object_count": len(scene.objects),
-            "mesh_count": len(mesh_objects),
-            "armature_count": len(armatures),
+        "source": {
+            "file_name": source.name if source else (Path(bpy.data.filepath).name or None),
+            "path": str(source) if source else (bpy.data.filepath or None),
+            "format": source.suffix.lower().lstrip(".") if source else "blend",
+            "sha256": sha256_file(source) if source else None,
         },
-        "objects": objects,
-        "warnings": [],
+        "blender": {"version": bpy.app.version_string},
+        "scene": {
+            "name": bpy.context.scene.name,
+            "unit_system": bpy.context.scene.unit_settings.system,
+            "scale_length": bpy.context.scene.unit_settings.scale_length,
+            "object_count": len(scene_objects),
+            "mesh_count": len(meshes),
+            "armature_count": len(armatures),
+            "material_count": len(bpy.data.materials),
+        },
+        "objects": [inspect_object(o) for o in scene_objects],
+        "warnings": sorted(set(warnings)),
     }
-
-    if not mesh_objects:
-        report["warnings"].append("No mesh objects were found in the scene.")
-    if not armatures:
-        report["warnings"].append("No armature objects were found in the scene.")
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(
-        json.dumps(report, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    print(f"Inspection report written: {output_path}")
-
+    output = args.output.expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print("Inspection report written: " + str(output))
+    print(f"Objects: {len(scene_objects)}, meshes: {len(meshes)}, armatures: {len(armatures)}")
 
 if __name__ == "__main__":
     main()
