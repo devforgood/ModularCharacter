@@ -117,7 +117,7 @@ For each mesh the profile records the verdict (`parameters.meshes[].tears`) and 
 
 When a mesh is torn, the conversion also writes `review/pose_conversion.blend` in the source asset's workspace and `pose` and `extract` print its path: every torn mesh, in its converted shape, coloured by edge change as described under [Validation](VALIDATION.md#pose-deformation). The profile names it in `parameters.review_file` and the manifest lists it with the stage's files. `tools/render_views.py --color-attribute edge_change` draws it.
 
-Not checked: self-intersection, and deformation in representative poses. Both are `not_run`.
+Not checked: self-intersection, and deformation in representative poses. Both are `not_run`. Nor whether the mesh fits its skeleton: a character whose arm mesh stops short of its hand bone converts as its weights say and passes ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)).
 
 A failed check leaves the derived asset in place for inspection with a `needs_review` profile and the reasons.
 

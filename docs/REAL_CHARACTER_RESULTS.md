@@ -157,7 +157,26 @@ The share is limited to 0.5% because long hair on the swordswoman reaches 0.30%.
 
 With these limits, through the commands: g1 to g3 convert and pass with repaired weights, g1 without the repair is refused, and the bend test passes Eleanor and the swordswoman. It still holds g1 to g3 for review, rightly: when the spine bends, the upper cape follows the back and the lower cape the hips and legs, and the cloth between them tears by 0.15 to 0.17. That needs bones for the cape; see the next section. The witch was measured, not run through the commands: she has an unskinned part.
 
-## Cape bones on g1 to g3
+## The limits on seven more characters
+
+Run on 2026-12-22 with Blender 5.3.0 (issue #8): six Mixamo characters downloaded from Mixamo (Castle Guard 01 and 02, Peasant Girl, Peasant Man, Pirate, Prisoner) and X Bot, none of them used to set the limits. All rest in T-pose; each went through `extract` with `pose.accept_converted: true`, then `plan`, `assemble` and `validate`, with the default limits. Every review file was drawn and looked at; so were the conversions that passed.
+
+| Character | Edges | Conversion | Bend test | Judged by eye |
+|---|---|---|---|---|
+| Castle Guard 01 | 4,729 | torn: 7 edges, 0.045 | passed | **sound**: an armpit fold between breastplate and shoulder plate; the edges shrink by a factor of 10 to 12, from 0.05 to 0.005 of the height |
+| Castle Guard 02 | 4,650 | passed | torn: a thigh, 1 edge, 0.033 | damaged: the tabard between the legs stretches with the raised thigh |
+| Peasant Girl | 5,330 | passed | torn: a thigh, 1 edge, 0.044, and 3 far | damaged: the long skirt follows the leg, its hem tears and the boots come through |
+| Peasant Man | — | passed | passed | sound |
+| Pirate | 35,924 | torn: 2 edges, 0.074 | torn: a shoulder, 2 edges, 0.052 | damaged: the side of the cape follows the arm and is dragged down with it, as on g1 |
+| Prisoner | — | passed | passed | converted as its weights say; the source is lopsided (below) |
+| X Bot | — | passed | passed | sound |
+
+All seven end `needs_review` in validation for other reasons: open edges in the source mesh (six), and X Bot's two meshes cutting into each other in 9,431 face pairs (its joints lie inside its surface, as in sample B).
+
+- Four of the five meshes held for review are damaged, and no conversion that passed was. The one false alarm is a mesh of 4,700 edges whose median edge is 0.025 of the height, eight times longer than on Pirate: a fold that shrinks a long edge by a factor of ten changes its length by more than a dense mesh's edges can. Damage changes length in both directions too (Pirate's cape edges shrink by 1.6), so shrinking is not the sign. One case does not set a rule; the limits are unchanged.
+- Prisoner's right arm mesh ends 0.46 from the middle while its hand bone is at 0.74, and the mesh has no vertex group for that hand. The conversion turned both upper arms by 45 degrees as asked and passed; the arms look different because the mesh does. Nothing checks a mesh against its skeleton (KI-18).
+- The skirt, tabard and cape held for review are what `pose.skirt_bones` and `pose.cape_bones` are for; those runs had both off.
+
 
 With `pose.cape_bones` on as well, 20 bones are added under the upper spine and 16,721 vertices follow them (18,234 on g3). Largest change of length when a bone turns 30 degrees, on g1:
 

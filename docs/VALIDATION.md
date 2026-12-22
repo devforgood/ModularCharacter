@@ -42,7 +42,7 @@ How many times longer or shorter an edge became does not separate damage from a 
 - farther than `far_distance` (0.25) from the joint that turned, where no fold is expected, one gains or loses more than `max_far_length_change` (0.0075), or
 - more than `max_far_fraction` (0.5%) of the mesh's edges are such edges that far away.
 
-The settings are the `deformation` section of the configuration file and apply to pose conversion and to validation. The measurements they rest on are in [Results on Real Characters](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits).
+The settings are the `deformation` section of the configuration file and apply to pose conversion and to validation. The measurements they rest on are in [Results on Real Characters](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits). Checked afterwards on seven more characters that took no part in setting them ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)): of five meshes held for review, four were damaged by eye and one was a sound armpit fold on a low-polygon mesh, where edges are long; none of the conversions that passed showed damage. The limits were not changed for that one case.
 
 The worst pose is also described (`measurements.pose`):
 
