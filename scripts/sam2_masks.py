@@ -231,19 +231,21 @@ def main() -> None:
         picture = numpy.array(Image.open(view_dir / f"{view}_color.png").convert("RGB"))
         if picture.shape[:2] != (size, size):
             raise SystemExit(f"The render of {view} is not {size}x{size}.")
+        # Every way of saying where to look that was given; what they ask for adds up.
+        prompts = []
         if detector:
             judged = detector.detect(picture, face_map(view_dir / f"{view}_faces.npy.gz"))
             detections.extend({"view": view, **entry} for entry in judged)
-            prompts = [{"label": entry["label"], "source": "text", "points": [],
-                        "box": entry["box"], "phrase": entry["phrase"],
-                        "detection_score": entry["score"]}
-                       for entry in judged if entry["dropped"] is None]
-        elif job.get("seeds") is not None:
-            prompts = prompts_from_seeds(face_map(view_dir / f"{view}_faces.npy.gz"),
-                                         job["seeds"])
-        else:
-            prompts = [{**prompt, "source": "prompts"}
-                       for prompt in job["prompts"].get(view, [])]
+            prompts += [{"label": entry["label"], "source": "text", "points": [],
+                         "box": entry["box"], "phrase": entry["phrase"],
+                         "detection_score": entry["score"]}
+                        for entry in judged if entry["dropped"] is None]
+        if job.get("seeds") is not None:
+            prompts += prompts_from_seeds(face_map(view_dir / f"{view}_faces.npy.gz"),
+                                          job["seeds"])
+        if job.get("prompts") is not None:
+            prompts += [{**prompt, "source": "prompts"}
+                        for prompt in job["prompts"].get(view, [])]
         if not prompts:
             skipped.append(view)
             continue

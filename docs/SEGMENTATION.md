@@ -48,6 +48,9 @@ python -m modularcharacter segment "D:\Assets\character.fbx" --sam2-seeds seeds.
 # 라벨별 낱말을 주면 로컬 Grounding DINO가 상자를 찾고 SAM 2가 그 안에 마스크를 그린다
 python -m modularcharacter segment "D:\Assets\character.fbx" --sam2-text words.json --unmasked-label unknown
 
+# 낱말이 못 찾은 곳은 점·상자나 시드로 보탠다 (셋을 함께 줄 수 있다)
+python -m modularcharacter segment "D:\Assets\character.fbx" --sam2-text words.json --sam2-prompts points.json --unmasked-label unknown
+
 # 정제한 뒤, 복사본에서 경계를 따라 면을 자른다
 python -m modularcharacter segment "D:\Assets\character.fbx" --labels labels.json --boundary-refine cut
 
@@ -90,7 +93,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 | 파일 | 내용 |
 | --- | --- |
-| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.6) |
+| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.7) |
 | `masks/` | SAM 2가 그린 마스크와 `masks.json` (SAM 2를 썼을 때만; 실행할 때마다 지워진다 |
 | `face-features.json` | 대상 오브젝트의 면별 측정값과 면 사이 연결 |
 | `labels-input.json` | 받은 라벨. 마스크에서 만든 경우 면별 확률도 들어 있다. |
@@ -169,7 +172,7 @@ $env:SAM2_CHECKPOINT = "$PWD\models\sam2\sam2.1_hiera_small.pt"
 | `--sam2-config` | 모델 설정 이름. 체크포인트 파일 이름이 `sam2.1_hiera_{tiny,small,base_plus,large}` 등 알려진 것이면 생략 |
 | `--sam2-device` | `auto`(기본: CUDA가 있으면 CUDA), `cuda`, `cpu` |
 
-`--sam2-seeds`, `--sam2-prompts`, `--sam2-text`, `--masks`, `--labels`, `--vertex-group`은 한 번에 하나만 쓴다. Python, 체크포인트, 모델 폴더를 찾지 못하면 아무것도 하지 않고 종료 코드 2로 끝난다.
+`--sam2-text`, `--sam2-seeds`, `--sam2-prompts`는 함께 줄 수 있고, 각각이 요청한 마스크가 모두 더해진다. 낱말로 이름 붙일 수 있는 부위를 찾고, 낱말이 못 찾거나 틀린 곳(맨살, 전체에 맞아 버려진 갑옷 등)을 점이나 시드로 보태는 식이다. 같은 곳을 서로 다른 라벨로 요청하면 그 면은 시점 충돌로 남는다. 모델을 쓰는 것과 `--masks`, `--labels`, `--vertex-group`은 한 번에 하나만 쓴다. Python, 체크포인트, 모델 폴더를 찾지 못하면 아무것도 하지 않고 종료 코드 2로 끝난다.
 
 ### 시드 면 (`--sam2-seeds`)
 
@@ -215,7 +218,7 @@ Grounding DINO의 코드와 이 모델은 Apache 2.0으로 배포된다(모델 �
 
 ### 남는 기록
 
-SAM 2가 그린 마스크는 `masks/<방향>_<라벨>_<번호>.png`로 남고, SAM 2가 매긴 점수가 그 마스크의 confidence가 된다. 보고서의 `model`은 체크포인트 이름이고, `vision.adapter`는 `sam2`, `vision.model`에 설정 이름, 체크포인트의 파일 이름·크기·SHA-256, Python·torch·sam2·numpy 버전, 장치와 GPU 이름, 추론 시간, 프롬프트 파일의 해시, 마스크마다 쓴 점·상자(낱말로 찾았으면 그 낱말과 검출 점수)가 들어간다. 낱말을 썼으면 `vision.model.grounding`에 모델 폴더 이름, `config.json`과 가중치 파일의 SHA-256, transformers 버전, 모델에 준 글, 임계값, 그리고 찾은 상자 전부(쓴 것과 버린 것)가 들어간다.
+SAM 2가 그린 마스크는 `masks/<방향>_<라벨>_<번호>.png`로 남고, SAM 2가 매긴 점수가 그 마스크의 confidence가 된다. 보고서의 `model`은 체크포인트 이름이고, `vision.adapter`는 `sam2`, `vision.model`에 설정 이름, 체크포인트의 파일 이름·크기·SHA-256, Python·torch·sam2·numpy 버전, 장치와 GPU 이름, 추론 시간, 프롬프트 파일의 해시(`prompt_source`; 여러 파일을 함께 주었으면 나머지는 `additional_prompt_sources`), 마스크마다 어느 파일에서 나온 요청인지(`source`)와 쓴 점·상자(낱말로 찾았으면 그 낱말과 검출 점수)가 들어간다. 낱말을 썼으면 `vision.model.grounding`에 모델 폴더 이름, `config.json`과 가중치 파일의 SHA-256, transformers 버전, 모델에 준 글, 임계값, 그리고 찾은 상자 전부(쓴 것과 버린 것)가 들어간다.
 
 SAM 2가 실패하거나(메모리 부족, 깨진 체크포인트 등) 마스크를 하나도 내지 못하면 실행은 `failed`로 끝난다(단계 `vision`이 `failed`, 종료 코드 1). 라벨 파일은 쓰지 않는다. "마스크 없음"을 "의상 없음"으로 읽지 않기 위해서다.
 
@@ -497,6 +500,8 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 - 융합 결과: 라벨을 받은 면적 23%(몸 3.8%, 의상 19.3%), 시점끼리 충돌한 면적 1.1%. 정제 뒤 몸 21.5%, 의상 59.6%, 미정 18.9%. 판정은 `needs_review`(`unknown_area_too_large`, `too_much_inferred_without_evidence`, `boundary_branches`, `non_manifold_edges`, `low_confidence`), 신뢰도 0.0. 모델 추론 47초, 전체 약 100초.
 
 낱말은 이름 붙일 수 있는 부위만 찾는다. 맨살 전체나 "갑옷이 아닌 나머지"는 찾지 못하므로, 이 결과는 검토와 보완(시드나 마스크 추가)의 출발점이지 완성된 분할이 아니다.
+
+같은 낱말에 손으로 찍은 점·상자 7개(앞: 배와 허벅지의 맨살, 가슴 갑옷 / 뒤: 망토, 엉덩이의 맨살)를 `--sam2-prompts`로 함께 주었다. 앞의 가슴 갑옷(SAM 점수 0.85)과 배, 뒤의 망토(0.94)와 맨살(0.90)이 칠해졌고, 앞 허벅지 둘은 점수 0.72~0.81로 일부만 잡혔다. 라벨을 받은 면적 23% → 27%(몸 7.4%, 의상 19.8%), 정제 뒤 몸 23.3%, 의상 67.7%, 미정 8.9%. 판정은 여전히 `needs_review`, 신뢰도 0.0이다. 점을 두 시점에만 찍었고, 어느 시점에서도 보이지 않는 면이 26%이기 때문이다. 이것도 눈으로 본 평가이다.
 
 단색으로 칠한 생성 메시(원통 모양)에서는 통하지 않았다. `red cloth`와 `skin`이 대부분 메시 전체에 맞아 버려졌고, 정제 후 IoU는 몸 0.57, 의상 0.62였다. 검출기는 사람처럼 보이지 않는 형상에서 부위를 찾지 못한다. 그래서 낱말 경로에는 정답과 비교한 수치가 없다.
 

@@ -93,3 +93,29 @@ def test_words_become_boxes_and_boxes_become_masks(blender: str, tmp_path: Path)
     assert used and len(used) == len(report["vision"]["masks"])
     assert all(prompt["phrase"] in ("red cloth", "skin") and prompt["box"]
                for prompt in report["vision"]["model"]["prompts"])
+
+
+def test_seeds_and_points_are_asked_about_in_one_run(blender: str, tmp_path: Path) -> None:
+    python, checkpoint = os.environ.get("SAM2_PYTHON"), os.environ.get("SAM2_CHECKPOINT")
+    if not python or not checkpoint or not Path(python).is_file() \
+            or not Path(checkpoint).is_file():
+        pytest.skip("SAM 2 is not set up here; set SAM2_PYTHON and SAM2_CHECKPOINT.")
+    source, points = tmp_path / "character.blend", tmp_path / "points.json"
+    made = subprocess.run(
+        [blender, "--background", "--python-exit-code", "1", "--python",
+         str(ROOT / "tests" / "blender" / "make_segmentation_fixture.py"), "--", str(source),
+         "--paint"], capture_output=True, text=True, timeout=300, check=False)
+    assert made.returncode == 0, made.stdout + made.stderr
+    points.write_text(json.dumps({"front": [{"label": "clothing", "box": [40, 40, 200, 200]}]}),
+                      encoding="utf-8")
+    main(["segment", str(source), "--output-root", str(tmp_path / "out"), "--views", "4",
+          "--view-size", "256", "--sam2-seeds", str(tmp_path / "labels-seeds.json"),
+          "--sam2-prompts", str(points), "--unmasked-label", "unknown"])
+    workspace = next((tmp_path / "out").iterdir()) / "segmentation"
+    report = json.loads((workspace / "segmentation-report.json").read_text(encoding="utf-8"))
+    model = report["vision"]["model"]
+    assert model["prompt_source"]["kind"] == "seeds"
+    assert [source["kind"] for source in model["additional_prompt_sources"]] == ["prompts"]
+    kinds = [prompt["source"] for prompt in model["prompts"]]
+    assert kinds.count("prompts") == 1 and kinds.count("seeds") >= 4
+    assert len(kinds) == len(report["vision"]["masks"])

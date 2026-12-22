@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.6"
+      "const": "1.7"
     },
     "created_at": {
       "type": "string",
@@ -1368,7 +1368,8 @@
                   "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
                 }
-              }
+              },
+              "description": "The first of the files that said where to look, in the order text, seeds, prompts."
             },
             "views_without_prompts": {
               "type": "array",
@@ -1422,6 +1423,15 @@
                     ],
                     "minimum": 0,
                     "maximum": 1
+                  },
+                  "source": {
+                    "enum": [
+                      "text",
+                      "seeds",
+                      "prompts",
+                      null
+                    ],
+                    "description": "Which kind of file this mask was asked for by."
                   }
                 }
               }
@@ -1548,6 +1558,36 @@
                         "description": "Why no mask was asked for in this box; null when one was."
                       }
                     }
+                  }
+                }
+              }
+            },
+            "additional_prompt_sources": {
+              "type": "array",
+              "description": "The other such files, when several were given together. Absent when there was one.",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "file_name",
+                  "sha256"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "prompts",
+                      "seeds",
+                      "text"
+                    ]
+                  },
+                  "file_name": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
                   }
                 }
               }

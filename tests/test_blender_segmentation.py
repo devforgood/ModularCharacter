@@ -936,4 +936,41 @@ def test_words_are_handed_to_the_detector_and_what_it_found_is_reported(
     assert [entry["dropped"] for entry in found["detections"]] == [
         None, "not_a_phrase_asked_for"]
     assert all(set(prompt) == {"file", "points", "box", "seed_pixel_count", "phrase",
-                               "detection_score"} for prompt in model["prompts"])
+                               "detection_score", "source"} for prompt in model["prompts"])
+    assert "additional_prompt_sources" not in model
+
+
+def test_words_seeds_and_points_given_together_all_reach_the_model(
+        blender: str, character: Path, tmp_path: Path, monkeypatch) -> None:
+    from modularcharacter import segment_cli
+    asked = {}
+
+    def run_sam2(python, script, job, *rest, **more):
+        asked.update(job)
+        return sam2_stand_in(blender, character)(python, script, job, *rest, **more)
+
+    monkeypatch.setattr(segment_cli.sam2, "run_sam2", run_sam2)
+    words, points, detector = tmp_path / "words.json", tmp_path / "points.json", tmp_path / "d"
+    words.write_text(json.dumps({"clothing": ["sleeve"]}), encoding="utf-8")
+    points.write_text(json.dumps({"front": [{"label": "body", "points": [[5, 6, 1]]}]}),
+                      encoding="utf-8")
+    detector.mkdir()
+    (detector / "config.json").write_text("{}", encoding="utf-8")
+    code, workspace = run(character, tmp_path / "out", "--sam2-prompts", str(points),
+                          "--sam2-text", str(words), "--grounding-model", str(detector),
+                          *sam2_arguments(character, tmp_path))
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == [] and report["status"] == "completed"
+    assert asked["grounding"]["phrases"] == {"sleeve": "clothing"}
+    assert set(asked["seeds"]) == {"body", "clothing", "accessory"}
+    assert asked["prompts"] == {"front": [{"label": "body", "points": [[5, 6, 1]], "box": None}]}
+    model = report["vision"]["model"]
+    seeds = character.parent / "labels-seeds.json"
+    assert model["prompt_source"] == {"kind": "text", "file_name": "words.json",
+                                      "sha256": digest(words)}
+    assert model["additional_prompt_sources"] == [
+        {"kind": "seeds", "file_name": "labels-seeds.json", "sha256": digest(seeds)},
+        {"kind": "prompts", "file_name": "points.json", "sha256": digest(points)}]
+    # A model's masks and labels given another way still do not go together.
+    assert run(character, tmp_path / "out", "--labels", str(seeds),
+               *sam2_arguments(character, tmp_path))[0] == 2
