@@ -84,11 +84,13 @@ class OptimizationError(RuntimeError):
     """A solver could not finish or made the labelling worse."""
 
 
-def fill_unknown(graph: FaceGraph, labels: Sequence[str]) -> tuple[list[str], list[int]]:
+def fill_unknown(graph: FaceGraph, labels: Sequence[str],
+                 held: Sequence[bool] | None = None) -> tuple[list[str], list[int]]:
     """Give each unlabelled face the label of the nearest labelled face it is joined to.
 
     Returns the labelling and the faces that were filled. Faces of a component
-    with no labelled face stay `unknown`.
+    with no labelled face stay `unknown`, and so do `held` faces: ones whose
+    being unknown is itself the answer (a shell a vote or a person left open).
     """
     filled = list(labels)
     queue = deque(face for face, label in enumerate(filled) if label != UNKNOWN)
@@ -97,7 +99,7 @@ def fill_unknown(graph: FaceGraph, labels: Sequence[str]) -> tuple[list[str], li
         face = queue.popleft()
         for index in graph.neighbors[face]:
             other = graph.other(index, face)
-            if filled[other] == UNKNOWN:
+            if filled[other] == UNKNOWN and not (held and held[other]):
                 filled[other] = filled[face]
                 inferred.append(other)
                 queue.append(other)
@@ -448,8 +450,11 @@ def refine_labels(
     probabilities: Sequence[Mapping[str, float] | None] | None = None,
     material_indices: Sequence[int] | None = None,
     parameters: RefinementParameters | None = None,
+    held: Sequence[bool] | None = None,
 ) -> dict:
     """Smooth a labelling. Returns the labels and a record of what was done.
+
+    `held` faces must be unknown and stay unknown; nothing is filled across them.
 
     status: `refined`, `unchanged` (nothing to improve, or solver `none`),
     `no_labels` (nothing is labelled) or `kept_original` (the solver failed; the
@@ -475,7 +480,10 @@ def refine_labels(
     if parameters.solver == "none":
         return {"labels": list(labels), "refinement": record}
 
-    filled, inferred = fill_unknown(graph, labels)
+    if held is not None and any(flag and label != UNKNOWN
+                                for flag, label in zip(held, labels, strict=True)):
+        raise ValueError("Only unknown faces can be held unknown.")
+    filled, inferred = fill_unknown(graph, labels, held)
     assignment = [active.index(label) if label in active else -1 for label in filled]
     distance = boundary_distance(graph, filled, parameters.max_shift)
     pinned = [distance[face] > parameters.max_shift for face in range(graph.face_count)]

@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.0",
+  "character": "Guardian",
+  "source": {
+    "file_name": "Guardian.fbx",
+    "sha256": "869a8ba3b83ce5dad1e9926ac6e04833808fc47f4ec1a13529e4ac25f26d57f3",
+    "archive": "sexy-guardian-woman-model-18.zip",
+    "archive_path": "source/Guardian.fbx",
+    "archive_sha256": "85e834d3d8fabeb38d0cb1bcfe425972f9b20cd9b8d9068bd5b3c091cd4bfb69",
+    "origin": "third-party download (Sketchfab), not redistributed"
+  },
+  "textures": {
+    "folder": "../textures",
+    "by_stem": true
+  },
+  "joined_object": "Guardian_joined",
+  "rules": [
+    {
+      "object": "body",
+      "label": "body",
+      "note": "bare body"
+    },
+    {
+      "object": "head",
+      "material": "face",
+      "label": "body",
+      "note": "head: face"
+    },
+    {
+      "object": "head",
+      "material": "hair",
+      "label": "body",
+      "note": "head: hair"
+    },
+    {
+      "object": "head",
+      "material": "eyelash",
+      "label": "body",
+      "note": "head: eyelash"
+    },
+    {
+      "object": "head",
+      "material": "eyeline",
+      "label": "body",
+      "note": "head: eyeline"
+    },
+    {
+      "object": "head",
+      "material": "pupill",
+      "label": "body",
+      "note": "head: pupill"
+    },
+    {
+      "object": "head",
+      "material": "eye_tr",
+      "label": "body",
+      "note": "head: eye_tr"
+    },
+    {
+      "object": "head",
+      "material": "hairdeco",
+      "label": "accessory",
+      "note": "hair ornament"
+    },
+    {
+      "object": "hand",
+      "label": "clothing",
+      "note": "arm wraps and gloves over the body's arms"
+    },
+    {
+      "object": "foot",
+      "label": "clothing",
+      "note": "boots"
+    },
+    {
+      "object": "cloak",
+      "label": "clothing",
+      "note": "fur cloak"
+    },
+    {
+      "object": "lower",
+      "label": "clothing",
+      "note": "loincloth"
+    },
+    {
+      "object": "inner",
+      "label": "clothing",
+      "note": "underwear"
+    },
+    {
+      "object": "sho",
+      "label": "clothing",
+      "note": "belt and straps"
+    },
+    {
+      "object": "upper",
+      "label": "clothing",
+      "note": "breast armour"
+    },
+    {
+      "object": "onehandaxe",
+      "label": "accessory",
+      "note": "axe in hand"
+    },
+    {
+      "object": "onehandaxe_in",
+      "label": "accessory",
+      "note": "axe on the back"
+    },
+    {
+      "object": "shield",
+      "label": "accessory",
+      "note": "shield on the back"
+    },
+    {
+      "object": "shield_in",
+      "label": "accessory",
+      "note": "shield, second copy"
+    }
+  ],
+  "exclude": [
+    {
+      "object": "dummy",
+      "reason": "no faces"
+    }
+  ],
+  "provenance": {
+    "method": "author_objects",
+    "description": "The author modelled the character as separate objects; each face's reference label is the label of the object (and where given, the material) it came from.",
+    "labelled_by": "assistant (development), from per-object renders",
+    "labelled_on": "2026-12-22",
+    "confirmed_by_owner": false
+  }
+}

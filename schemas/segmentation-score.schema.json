@@ -1,0 +1,716 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/segmentation-score.schema.json",
+  "title": "Segmentation score",
+  "description": "A segmentation compared, face by face and by area, with reference labels it was not shown (modularcharacter segment-score).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "object",
+    "face_count",
+    "reference",
+    "segmentation",
+    "stages"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "object": {
+      "type": "string"
+    },
+    "face_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "asset_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "reference": {
+      "type": "object",
+      "required": [
+        "file",
+        "sha256",
+        "provenance"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "provenance": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Who decided the reference labels and how; see data/ground_truth/segmentation."
+        }
+      }
+    },
+    "segmentation": {
+      "type": "object",
+      "required": [
+        "method",
+        "status",
+        "review_required",
+        "confidence",
+        "report_sha256"
+      ]
+    },
+    "stages": {
+      "type": "object",
+      "required": [
+        "evidence",
+        "refined",
+        "cut"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "file",
+            "scored"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "scored": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "score_version": {
+              "type": "string"
+            },
+            "face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scored_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "labelled_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "unknown_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "wrong_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "wrong_share_of_labelled": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "accuracy": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "mean_iou": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "reference_area_ratio",
+                  "precision",
+                  "recall",
+                  "iou"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reference_area_ratio": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "precision": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "recall": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "iou": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            },
+            "confusion_area_ratio": {
+              "type": "object",
+              "description": "Reference label to given label, as shares of the scored area.",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "boundary": {
+              "type": "object",
+              "required": [
+                "rings",
+                "reference_length",
+                "predicted_length",
+                "precision",
+                "recall",
+                "f_score"
+              ],
+              "properties": {
+                "rings": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "reference_length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "predicted_length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "precision": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "recall": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "f_score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "shells": {
+              "type": "object",
+              "required": [
+                "count",
+                "mixed_in_reference",
+                "entirely_right",
+                "entirely_right_area_ratio",
+                "with_a_wrong_label"
+              ]
+            }
+          }
+        },
+        "refined": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "file",
+            "scored"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "scored": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "score_version": {
+              "type": "string"
+            },
+            "face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scored_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "labelled_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "unknown_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "wrong_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "wrong_share_of_labelled": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "accuracy": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "mean_iou": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "reference_area_ratio",
+                  "precision",
+                  "recall",
+                  "iou"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reference_area_ratio": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "precision": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "recall": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "iou": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            },
+            "confusion_area_ratio": {
+              "type": "object",
+              "description": "Reference label to given label, as shares of the scored area.",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "boundary": {
+              "type": "object",
+              "required": [
+                "rings",
+                "reference_length",
+                "predicted_length",
+                "precision",
+                "recall",
+                "f_score"
+              ],
+              "properties": {
+                "rings": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "reference_length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "predicted_length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "precision": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "recall": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "f_score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "shells": {
+              "type": "object",
+              "required": [
+                "count",
+                "mixed_in_reference",
+                "entirely_right",
+                "entirely_right_area_ratio",
+                "with_a_wrong_label"
+              ]
+            }
+          }
+        },
+        "cut": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "file",
+            "scored"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "scored": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "score_version": {
+              "type": "string"
+            },
+            "face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scored_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "labelled_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "unknown_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "wrong_area_ratio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "wrong_share_of_labelled": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "accuracy": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "mean_iou": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "reference_area_ratio",
+                  "precision",
+                  "recall",
+                  "iou"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reference_area_ratio": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "precision": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "recall": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "iou": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            },
+            "confusion_area_ratio": {
+              "type": "object",
+              "description": "Reference label to given label, as shares of the scored area.",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "boundary": {
+              "type": "object",
+              "required": [
+                "rings",
+                "reference_length",
+                "predicted_length",
+                "precision",
+                "recall",
+                "f_score"
+              ],
+              "properties": {
+                "rings": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "reference_length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "predicted_length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "precision": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "recall": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "f_score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "shells": {
+              "type": "object",
+              "required": [
+                "count",
+                "mixed_in_reference",
+                "entirely_right",
+                "entirely_right_area_ratio",
+                "with_a_wrong_label"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

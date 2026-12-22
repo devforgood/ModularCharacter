@@ -1,0 +1,97 @@
+{
+  "schema_version": "1.0",
+  "character": "Nova",
+  "source": {
+    "file_name": "Nova-1.fbx",
+    "sha256": "bc7d271616f65ec3f299246739c5c72241d7d1850bc1dfbf372364978e4f9295",
+    "archive": "nova.zip",
+    "archive_path": "source/Nova-1.fbx",
+    "archive_sha256": "828cad80d425047b11362c81c260842339afe8c17572fbcc346c409f2a94c2eb",
+    "origin": "third-party download (Sketchfab), not redistributed"
+  },
+  "textures": {
+    "folder": "../textures",
+    "by_stem": true
+  },
+  "joined_object": "Nova_joined",
+  "rules": [
+    {
+      "object": "mesh7",
+      "label": "body",
+      "note": "bare body (material Nude_0001)"
+    },
+    {
+      "object": "mesh12",
+      "label": "body",
+      "note": "face"
+    },
+    {
+      "object": "mesh13",
+      "label": "body",
+      "note": "hair"
+    },
+    {
+      "object": "mesh1",
+      "label": "body",
+      "note": "eyes"
+    },
+    {
+      "object": "mesh2",
+      "label": "body",
+      "note": "eye surface"
+    },
+    {
+      "object": "mesh3",
+      "label": "body",
+      "note": "eyeliner"
+    },
+    {
+      "object": "mesh0",
+      "label": "clothing",
+      "note": "long gloves (material Hand_0001)"
+    },
+    {
+      "object": "mesh5",
+      "label": "clothing",
+      "note": "chest piece, mask, thigh straps (material customizing)"
+    },
+    {
+      "object": "mesh6",
+      "label": "clothing",
+      "note": "bodice (material upper)"
+    },
+    {
+      "object": "mesh8",
+      "label": "clothing",
+      "note": "boots"
+    },
+    {
+      "object": "mesh9",
+      "label": "clothing",
+      "note": "skirt cloth (Cloak_0001)"
+    },
+    {
+      "object": "mesh10",
+      "label": "clothing",
+      "note": "skirt cloth (Cloak)"
+    },
+    {
+      "object": "mesh11",
+      "label": "clothing",
+      "note": "shoulder armour and trim (Sho_0001)"
+    },
+    {
+      "object": "mesh4",
+      "label": "clothing",
+      "note": "head ornament (Hel_0001)"
+    }
+  ],
+  "exclude": [],
+  "provenance": {
+    "method": "author_objects",
+    "description": "The author modelled the character as separate objects; each face's reference label is the label of the object (and where given, the material) it came from.",
+    "labelled_by": "assistant (development), from per-object renders",
+    "labelled_on": "2026-12-22",
+    "confirmed_by_owner": false
+  }
+}

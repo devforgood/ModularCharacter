@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "character": "Spartan",
+  "source": {
+    "file_name": "rigged_for_ue4_-_spartan_-_free.glb",
+    "sha256": "e47b5f379e391555ee4447f0adc1848b3b92013be8a0be8dbded77f316f1ccdf",
+    "origin": "third-party download (Sketchfab), not redistributed"
+  },
+  "joined_object": "Spartan_joined",
+  "rules": [
+    {
+      "object": "Object_7",
+      "label": "body",
+      "note": "bare body (material Body)"
+    },
+    {
+      "object": "Object_13",
+      "label": "clothing",
+      "note": "kilt and arm guards (material Pants)"
+    },
+    {
+      "object": "Object_15",
+      "label": "clothing",
+      "note": "cross strap"
+    },
+    {
+      "object": "Object_17",
+      "label": "clothing",
+      "note": "greaves (material Leg_guard)"
+    },
+    {
+      "object": "Object_19",
+      "label": "clothing",
+      "note": "cloth over the hip (material Blanket)"
+    },
+    {
+      "object": "Object_21",
+      "label": "clothing",
+      "note": "helmet"
+    },
+    {
+      "object": "Object_11",
+      "label": "accessory",
+      "note": "sword"
+    },
+    {
+      "object": "Object_9",
+      "label": "accessory",
+      "note": "shield"
+    }
+  ],
+  "exclude": [],
+  "provenance": {
+    "method": "author_objects",
+    "description": "The author modelled the character as separate objects; each face's reference label is the label of the object (and where given, the material) it came from.",
+    "labelled_by": "assistant (development), from per-object renders",
+    "labelled_on": "2026-12-22",
+    "confirmed_by_owner": false
+  }
+}

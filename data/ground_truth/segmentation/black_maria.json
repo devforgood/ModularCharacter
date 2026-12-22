@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "character": "Black Maria",
+  "source": {
+    "file_name": "BlackMaria.fbx",
+    "sha256": "2e54a5e13df5e6dfb3e32f2b6a640606ee726caa223f08847e3866ca3375f6f5",
+    "archive": "black-maria.zip",
+    "archive_path": "source/BlackMaria.fbx",
+    "archive_sha256": "488c249304b3075baa159b0eeb4520b89cad3217d0b06480e123f5be4390ab34",
+    "origin": "third-party download (Sketchfab), not redistributed"
+  },
+  "textures": {
+    "folder": "../textures",
+    "images": {
+      "T_PC_BlackMaria_ArmorsetC_000_A_BC.dds": "T_PC_BlackMaria_ArmorsetC_000_A_BC.png",
+      "T_PC_BlackMaria_ArmorsetC_000_A_BC.png": "T_PC_BlackMaria_ArmorsetC_000_A_BC.png",
+      "T_PC_BlackMaria_ArmorsetC_000_A_N.dds": "T_PC_BlackMaria_ArmorsetC_000_A_N.png",
+      "T_PC_BlackMaria_ArmorsetC_000_A_N.png": "T_PC_BlackMaria_ArmorsetC_000_A_N.png",
+      "T_PC_BlackMaria_ArmorsetC_000_B_BC.dds": "T_PC_BlackMaria_ArmorsetC_000_B_BC.png",
+      "T_PC_BlackMaria_ArmorsetC_000_B_BC.png": "T_PC_BlackMaria_ArmorsetC_000_B_BC.png",
+      "T_PC_BlackMaria_ArmorsetC_000_B_N.dds": "T_PC_BlackMaria_ArmorsetC_000_B_N.png",
+      "T_PC_BlackMaria_ArmorsetC_000_B_N.png": "T_PC_BlackMaria_ArmorsetC_000_B_N.png",
+      "T_PC_BlackMaria_BodyA_000_BC.dds": "T_PC_BlackMaria_BodyA_000_BC.png",
+      "T_PC_BlackMaria_BodyA_000_BC.png": "T_PC_BlackMaria_BodyA_000_BC.png",
+      "T_PC_BlackMaria_HeadA_000_BC.dds": "T_PC_BlackMaria_HeadA_000_BC.png",
+      "T_PC_BlackMaria_HeadA_000_BC.png": "T_PC_BlackMaria_HeadA_000_BC.png",
+      "T_PC_Hari_A01_CH.dds": "T_PC_Hari_A01_CH.png",
+      "T_PC_Hari_A01_CH.png": "T_PC_Hari_A01_CH.png",
+      "T_PC_Hari_A01_N.dds": "T_PC_Hari_A01_N.png",
+      "T_PC_Hari_A01_N.png": "T_PC_Hari_A01_N.png"
+    }
+  },
+  "joined_object": "BlackMaria_joined",
+  "rules": [
+    {
+      "object": "SK_PC_BlackMaria_ArmorsetC_000.002",
+      "label": "body",
+      "note": "skin: head, torso, arms, legs"
+    },
+    {
+      "object": "SK_PC_BlackMaria_ArmorsetC_000.003",
+      "label": "body",
+      "note": "hair (hair counts as body for segmentation)"
+    },
+    {
+      "object": "SK_PC_BlackMaria_ArmorsetC_000.004",
+      "label": "body",
+      "note": "teeth"
+    },
+    {
+      "object": "SK_PC_BlackMaria_ArmorsetC_000.001",
+      "label": "clothing",
+      "note": "stockings and puff sleeves"
+    },
+    {
+      "object": "SK_PC_BlackMaria_ArmorsetC_000.005",
+      "label": "clothing",
+      "note": "bodysuit, ear headband, collar, cuffs, shoes"
+    }
+  ],
+  "exclude": [],
+  "provenance": {
+    "method": "author_objects",
+    "description": "The author modelled the character as separate objects; each face's reference label is the label of the object it came from.",
+    "labelled_by": "assistant (development), from per-object renders",
+    "labelled_on": "2026-12-22",
+    "confirmed_by_owner": false
+  }
+}

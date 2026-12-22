@@ -132,7 +132,8 @@ def test_shells_are_listed_with_size_place_and_vertex_group() -> None:
 
 def test_the_file_to_fill_in_names_every_shell_and_labels_none() -> None:
     template = shell_label_template("Hero", COMPONENTS)
-    assert template == {"schema_version": "1.0", "object": "Hero", "face_count": 7,
+    assert template == {"schema_version": "1.1", "object": "Hero", "unit": "welded",
+                        "face_count": 7,
                         "shell_count": 3, "shells": {"0": "unknown", "1": "unknown",
                                                      "2": "unknown"}}
     with pytest.raises(LabelError, match="labels no shell"):
@@ -220,3 +221,16 @@ def test_vote_parameters_and_sizes_are_checked() -> None:
     with pytest.raises(ValueError):
         shell_vote(fused("body", "body"), [0], [1.0, 1.0])
 
+
+
+def test_a_shell_label_file_is_read_only_for_the_shells_it_numbers() -> None:
+    raw = shell_label_template("Hero", COMPONENTS, "raw")
+    raw["shells"]["0"] = "body"
+    with pytest.raises(LabelError, match="numbers raw shells; this run uses welded"):
+        labels_from_shells(raw, COMPONENTS)
+    assert labels_from_shells(raw, COMPONENTS, "raw")["labelled_shell_count"] == 1
+    # Files written before the unit was recorded are of welded shells.
+    older = {"shells": {"0": "body"}}
+    assert labels_from_shells(older, COMPONENTS)["labelled_shell_count"] == 1
+    with pytest.raises(LabelError, match="numbers welded shells"):
+        labels_from_shells(older, COMPONENTS, "raw")

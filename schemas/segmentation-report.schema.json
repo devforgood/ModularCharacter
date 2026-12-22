@@ -240,6 +240,13 @@
       "type": "number",
       "minimum": 0
     },
+    "shell_unit": {
+      "enum": [
+        "welded",
+        "raw"
+      ],
+      "description": "What a shell is for the shell options: welded pieces join where vertices lie at the same positions, raw pieces only where faces share vertices. Absent in reports written before it existed (welded)."
+    },
     "objects": {
       "type": "array",
       "items": {

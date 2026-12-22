@@ -24,7 +24,8 @@ from modularcharacter.adapters.blender.runner import (
 )
 from modularcharacter.adapters.vision import sam2
 from modularcharacter.core.segmentation.shells import (
-    labels_from_shells, list_shells, shell_evidence, shell_label_template, shell_vote,
+    SHELL_UNITS, labels_from_shells, list_shells, shell_evidence, shell_label_template,
+    shell_vote,
 )
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
@@ -34,7 +35,7 @@ from modularcharacter.core.segmentation.confidence import (
     ConfidenceParameters, mean_margin, score_segmentation,
 )
 from modularcharacter.core.segmentation.labels import (
-    LABEL_FILE_VERSION, LABELS, LabelError, check_labels, parse_label_data, read_label_file,
+    LABEL_FILE_VERSION, LABELS, UNKNOWN, LabelError, check_labels, parse_label_data, read_label_file,
 )
 from modularcharacter.core.segmentation.fusion import (
     VIEW_SETS, FusionParameters, fuse_views, refinement_evidence, view_directions,
@@ -128,6 +129,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--shell-evidence", action="store_true", help=(
         "Give the faces no view decided the label of their shell, where what the views "
         "show of that shell is nearly all labelled alike. An inference, off by default."))
+    parser.add_argument("--shell-unit", choices=SHELL_UNITS, default="welded", help=(
+        "What a shell is for --list-shells, --shell-labels, --shell-vote and "
+        "--shell-evidence: 'welded' joins pieces that touch at the same positions, "
+        "'raw' keeps the pieces the mesh's own faces connect. Pieces modelled apart "
+        "and placed against each other (a suit on a body) are one welded shell."))
     parser.add_argument("--unmasked-label", choices=LABELS, default="body", help=(
         "With --masks: what a visible pixel outside every mask of its view says."))
     parser.add_argument("--solver", choices=[name.replace("_", "-") for name in SOLVERS],
@@ -411,6 +417,7 @@ def main(argv: list[str] | None = None) -> int:
                    "boundary_reconstruction": "pending" if cutting else "not_requested",
                    "separation": "pending" if separating else "not_requested"},
         "weld_tolerance": args.weld_tolerance,
+        "shell_unit": args.shell_unit,
         "objects": [], "target_object": None, "label_source": None,
         "label_counts": None, "components": None, "refinement": None, "boundary": None,
         "review_thresholds": None, "views": None, "vision": None, "evidence": None,
@@ -487,12 +494,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         target = choose_object(dump["objects"], args.object, named_in_file, groups)
         graph = graphs[target["name"]]
+        shell_components = graph.components(raw_only=args.shell_unit == "raw")
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return finish("failed", [str(error)], code=2)
     report["target_object"] = target["name"]
 
     evidence = None
+    held = None   # faces that must stay unknown through refinement
     if rendering:
         result_path = workspace / ".views.json"
         try:
@@ -562,7 +571,7 @@ def main(argv: list[str] | None = None) -> int:
             report["model"] = model["checkpoint"].stem
         if args.list_shells:
             try:
-                components = graph.components()
+                components = shell_components
                 job_path.write_text(json.dumps({
                     "shell_pictures": True, "view_dir": str(view_dir),
                     "output_dir": str(shell_dir), "size": args.view_size,
@@ -587,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
                 "source_sha256": source_hash, "shell_count": len(listed),
                 "picture_directory": SHELL_DIR, "shells": listed})
             _write(workspace / names["shell_labels"],
-                   shell_label_template(target["name"], components))
+                   shell_label_template(target["name"], components, args.shell_unit))
             report["shell_listing"] = {
                 "file": names["shells"], "label_template": names["shell_labels"],
                 "picture_directory": SHELL_DIR, "shell_count": len(listed),
@@ -643,13 +652,13 @@ def main(argv: list[str] | None = None) -> int:
             report["evidence"] = {**fused["summary"], "views_without_masks": silent}
             if args.shell_vote:
                 # The person who asked says every shell is one thing; the views say which.
-                voted = shell_vote(fused, graph.components(), graph.areas)
+                voted = shell_vote(fused, shell_components, graph.areas)
                 fused = {**fused, "labels": voted["labels"],
                          "probabilities": voted["probabilities"]}
                 report["evidence"]["shell_vote"] = {
                     **voted["summary"], "label_file": names["voted"]}
                 _write(workspace / names["voted"], {
-                    **shell_label_template(target["name"], graph.components()),
+                    **shell_label_template(target["name"], shell_components, args.shell_unit),
                     "shells": {str(number): label
                                for number, label in voted["by_shell"].items()}})
                 left = (voted["summary"]["shell_count"]
@@ -660,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"unknown; complete {names['voted']} and give it with --shell-labels.")
             if args.shell_evidence:
                 # Not an observation: what the views say of a shell, said of all of it.
-                by_shell = shell_evidence(fused, graph.components(), graph.areas)
+                by_shell = shell_evidence(fused, shell_components, graph.areas)
                 fused = {**fused, "labels": by_shell["labels"],
                          "probabilities": by_shell["probabilities"]}
                 report["evidence"]["shells"] = by_shell["summary"]
@@ -671,13 +680,17 @@ def main(argv: list[str] | None = None) -> int:
                         "have their label from their shell, not from a view.")
             report["stages"]["evidence_fusion"] = "completed"
             given = {"labels": fused["labels"], "probabilities": refinement_evidence(fused)}
+            if args.shell_vote:
+                # A shell the vote left open stays open: refinement does not fill it.
+                held = [label == UNKNOWN for label in fused["labels"]]
             raw_probabilities = fused["probabilities"]
             report["label_source"] = {
                 "kind": "views", "file_name": None, "sha256": None, "has_probabilities": True,
                 "vertex_groups": None, "default_label": None, "conflicting_face_count": None}
         elif args.shell_labels:
-            by_shell = labels_from_shells(label_data, graph.components())
+            by_shell = labels_from_shells(label_data, shell_components, args.shell_unit)
             given = {"labels": by_shell["labels"], "probabilities": None}
+            held = [label == UNKNOWN for label in by_shell["labels"]]
             report["label_source"] = {
                 "kind": "shells", "file_name": label_path.name, "sha256": label_hash,
                 "has_probabilities": False, "vertex_groups": None, "default_label": None,
@@ -725,7 +738,7 @@ def main(argv: list[str] | None = None) -> int:
         **({"probabilities": given["probabilities"]} if masks else {})}, indent=None)
 
     result = segment_mesh(graph, given["labels"], given["probabilities"],
-                          target["material_indices"], parameters, ReviewThresholds())
+                          target["material_indices"], parameters, ReviewThresholds(), held)
     refined = result.pop("labels")
     report.update({key: result[key] for key in ("label_counts", "components", "refinement",
                                                 "boundary", "review_thresholds",

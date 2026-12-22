@@ -543,3 +543,14 @@ def test_bad_input_is_refused_before_blender_is_needed(tmp_path: Path, capsys) -
     assert main([str(source), *root]) == 2                                  # no Blender there
     assert not (tmp_path / "out").exists()
     assert "error:" in capsys.readouterr().err
+
+
+def test_faces_held_unknown_are_neither_filled_nor_filled_across() -> None:
+    graph = graph_of(grid(6, 1, triangles=False))   # six quads in a row
+    labels = ["body", "unknown", "unknown", "unknown", "unknown", "clothing"]
+    held = [False, False, True, True, False, False]
+    refined = refinement.refine_labels(graph, labels, held=held)["labels"]
+    assert refined[2:4] == ["unknown", "unknown"]
+    assert refined[1] == "body" and refined[4] == "clothing"
+    with pytest.raises(ValueError, match="Only unknown faces"):
+        refinement.refine_labels(graph, labels, held=[True] + [False] * 5)

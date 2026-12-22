@@ -118,15 +118,16 @@ def segment_mesh(
     material_indices: Sequence[int] | None = None,
     parameters: RefinementParameters | None = None,
     thresholds: ReviewThresholds | None = None,
+    held: Sequence[bool] | None = None,
 ) -> dict:
-    """Refine a labelling of a mesh and report on it.
+    """Refine a labelling of a mesh and report on it. `held` faces stay unknown.
 
     Returns `labels` (refined), `label_counts`, `components`, `refinement`,
     `boundary` and `review_reasons`. An empty list of reasons means the labelling
     held up; it does not mean the labels are right.
     """
     thresholds = thresholds or ReviewThresholds()
-    result = refine_labels(graph, labels, probabilities, material_indices, parameters)
+    result = refine_labels(graph, labels, probabilities, material_indices, parameters, held)
     refined, record = result["labels"], result["refinement"]
     before, after = boundary_metrics(graph, labels), boundary_metrics(graph, refined)
     counts_after = label_counts(refined, graph.areas)

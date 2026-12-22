@@ -24,7 +24,10 @@ from dataclasses import asdict, dataclass
 
 from modularcharacter.core.segmentation.labels import LABELS, UNKNOWN, LabelError
 
-SHELL_LABEL_FILE_VERSION = "1.0"
+SHELL_LABEL_FILE_VERSION = "1.1"   # 1.1 adds "unit"; a file without it is of welded shells
+# What a shell is: "welded" pieces join where their vertices lie at the same positions,
+# "raw" pieces only where the mesh's faces share vertices.
+SHELL_UNITS = ("welded", "raw")
 
 LISTED_SHELLS = 20
 OUTCOMES = ("supported", "nothing_to_support", "not_observed_enough", "not_decided_enough",
@@ -147,14 +150,17 @@ def list_shells(components: Sequence[int], areas: Sequence[float],
     } for number, entry in sorted(found.items())]
 
 
-def shell_label_template(object_name: str, components: Sequence[int]) -> dict:
+def shell_label_template(object_name: str, components: Sequence[int],
+                         unit: str = "welded") -> dict:
     """A shell label file with every shell unknown, for a person to fill in."""
     return {"schema_version": SHELL_LABEL_FILE_VERSION, "object": object_name,
+            "unit": unit,
             "face_count": len(components), "shell_count": len(set(components)),
             "shells": {str(number): UNKNOWN for number in sorted(set(components))}}
 
 
-def labels_from_shells(data: object, components: Sequence[int]) -> dict:
+def labels_from_shells(data: object, components: Sequence[int],
+                       unit: str = "welded") -> dict:
     """A label per face from a label per shell.
 
     `{"shells": {"0": "body", "3": "clothing"}}`, with optional `face_count` and
@@ -164,6 +170,9 @@ def labels_from_shells(data: object, components: Sequence[int]) -> dict:
     """
     if not isinstance(data, dict) or not isinstance(data.get("shells"), dict):
         raise LabelError('A shell label file holds {"shells": {"<number>": "<label>"}}.')
+    if data.get("unit", "welded") != unit:
+        raise LabelError(f"The shell label file numbers {data.get('unit', 'welded')} shells; "
+                         f"this run uses {unit} shells (--shell-unit).")
     numbers = set(components)
     for key, expected in (("face_count", len(components)), ("shell_count", len(numbers))):
         if data.get(key) is not None and data[key] != expected:
