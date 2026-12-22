@@ -1,58 +1,185 @@
 # ModularCharacter
 
-**A local-first factory for extracting, normalizing, and recombining 3D character parts.**
+**A local-first pipeline that takes existing 3D characters apart into reusable parts and puts new characters together from them, for Unreal Engine 5.9.**
 
-ModularCharacter turns existing FBX/OBJ/GLB/glTF character assets into reusable parts and assembles new characters for Unreal Engine 5.9. The workflow targets unknown topology, object organization, materials, and rigging states.
+Status: a working prototype on generated test assets, run on a handful of real characters. **No real character has yet gone through the whole pipeline and been approved.** What works, what does not and what comes next are listed below.
 
-## Product decisions
-- **Skeleton policy: Hybrid / preserve-first.** Keep each source skeleton and weights by default. Convert to a versioned project canonical skeleton only through explicit bone mapping, rest/bind transform conversion, weight transfer, and deformation validation.
-- **First automated assembly: Same-skeleton only.** The MVP accepts parts with matching, versioned structural and bind-pose fingerprints. It does not silently retarget unrelated rigs.
-- **Pose normalization: Rigged + Unrigged.** Normalize both skinned and static character meshes toward A-pose. Preserve rigged sources; estimate landmarks and deform unrigged meshes, with optional downstream auto-rigging. Low-confidence cases require review. This is a planned capability, not implemented yet.
-- **Automation: Full as a goal.** Confidence, provenance, diagnostics, and review artifacts remain visible; uncertain results fail closed.
-- **Runtime target: Unreal Engine 5.9.** Blender/Python owns asset preparation. Unreal owns engine import, animation setup, runtime part swapping, and performance-specific assembly. Unreal Mutable is proposed as an optional assembly/customization backend; it is not yet integrated or validated. See [Unreal Mutable Integration Proposal](docs/UNREAL_MUTABLE.md).
+## The problem
 
-## Pipeline
-`Ingest → Inspect → Classify → Pose Normalize → Segment → Extract → Normalize → Skeleton Profile → Compatibility Gate → Assemble → Validate → Export`
+Character assets bought or downloaded as FBX, OBJ or GLB come in every possible state: one mesh or twenty, body and clothes joined or separate, one material or many, T-pose or A-pose, rigged on one of many skeletons or not rigged at all. Reusing the jacket of one character on the body of another means, by hand: cutting the mesh, keeping UVs, weights and normals intact, checking that both use the same skeleton, putting them together, finding where they cut into each other, and exporting something the engine accepts.
 
-Pose normalization works on the whole character before it is cut into parts. Until it is implemented, extraction runs directly on the source asset.
+ModularCharacter automates those steps as far as they can be automated safely, and says so when they cannot:
 
-## Part taxonomy
-Canonical top-level categories are `head`, `hair`, `body`, `clothing`, `accessory`, and `unknown`. Use `subcategory` for face, armor, footwear, gloves, facial hair, and similar refinements. See [schemas/part.schema.json](schemas/part.schema.json).
+- **The source is never changed.** Every step writes a derived copy and records the hash of what it read.
+- **Uncertain results fail closed.** A part that cannot be shown to fit is rejected with a reason code, not silently adjusted. "Needs review" is a normal outcome.
+- **Everything runs on this machine.** No asset is sent to a service. AI models are optional, replaceable, installed separately and never required.
+- **Every claim is measured.** Each stage writes a JSON report that validates against a schema in [schemas/](schemas/), and re-reads its own output to check what it kept.
 
-## Design principles
-1. Inspect before modifying; preserve source assets.
-2. Deterministic geometry first; AI-assisted inference for ambiguous regions.
-3. Preserve source skeletons unless explicit validated conversion is requested.
-4. Fail closed when skeleton or extraction compatibility is unknown.
-5. Record confidence, provenance, decisions, warnings, and validation.
-6. Keep AI models replaceable; review code, weights, and dataset licenses independently.
+## How it works
 
-## Technology
-Blender + Python for inspection and mesh processing; optional local AI adapters; JSON Schema contracts; Unreal Engine 5.9 for final import/runtime modular-character behavior. Unreal Mutable is under evaluation as a possible downstream customization/assembly backend. No AI model is mandatory until license, hardware, and measured quality are verified.
+`Inspect → Pose → (Segment) → Extract → Plan → Assemble → Validate → Export → Unreal`
 
-## Repository status
-Phase 1 inspection is implemented: Blender background inspection, topology diagnostics, file hashing, report-to-character conversion, unit tests, and Blender end-to-end fixtures. Material refinement Phase 1 adds material inventory and a non-destructive `worn_leather` PBR profile (`python -m modularcharacter material inspect|refine`); local ComfyUI texture refinement remains planned for Phase 2. See [Material Refinement](docs/MATERIAL_REFINEMENT.md).
+| Stage | Command | What it does | Details |
+| --- | --- | --- | --- |
+| Inspect | `inspect` | Reads an asset in headless Blender and reports objects, topology, materials, rig, shape keys | [Asset Inspector](docs/ASSET_INSPECTOR.md) |
+| Pose | `pose` | Finds arms and legs of a rigged humanoid without bone names, labels the rest pose, converts T-pose to A-pose in a copy | [Classification](docs/POSE_CLASSIFICATION.md), [Conversion](docs/POSE_CONVERSION.md) |
+| Segment | `segment` | For a single mesh holding body and clothes: labels faces, cuts along the boundary, writes one part per label | [Segmentation](docs/SEGMENTATION.md) (Korean) |
+| Extract | `extract` | Writes each mesh object, or each material region, as a part file with a part record | [Extraction](docs/EXTRACTION.md) |
+| Plan | `plan` | The compatibility gate: compares parts with a target skeleton by fingerprint and writes an assembly plan | [Compatibility Gate](docs/COMPATIBILITY.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md) |
+| Assemble | `assemble` | Puts accepted parts from one or several assets on one shared skeleton, as separate meshes | [Assembly](docs/ASSEMBLY.md) |
+| Validate | `validate` | Checks structure, weights and materials, poses the character and looks for parts cutting into each other | [Validation](docs/VALIDATION.md) |
+| Export | `export` | Writes FBX files for Unreal and a review GLB, with an export manifest | [Export](docs/EXPORT.md) |
+| Unreal | `tools/verify_unreal.py` | Imports the export into Unreal Engine 5.9 and compares the result with Blender | [Unreal Verification](docs/UNREAL_VERIFICATION.md) |
 
-Phase 2 deterministic extraction is implemented: `python -m modularcharacter extract` writes each mesh object, or each material region of a mesh, as a separate part file with a schema-validated part record, topology and weight diagnostics, and a job manifest. Skeleton profiling is implemented for source rigs: every armature gets a profile with versioned structural and bind-pose fingerprints ([Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md)), and skinned parts record the fingerprints of their skeleton. The compatibility gate is implemented: `python -m modularcharacter plan` compares extracted parts with a target skeleton and writes an assembly plan that accepts exact matches only and gives a reason code for every rejection ([Compatibility Gate](docs/COMPATIBILITY.md)). Parts need a passed pose profile: `python -m modularcharacter pose` (also run by `extract`) labels the rest pose of a fully rigged humanoid and passes assets that are already in A-pose ([Pose Classification](docs/POSE_CLASSIFICATION.md)). A rigged asset in T-pose, or with its arms between T-pose and A-pose, is converted to A-pose in a derived copy, which then needs review before its parts are accepted ([Pose Conversion](docs/POSE_CONVERSION.md)). Assets in any other pose (bent elbows, arms along the body), and unrigged assets, are rejected. `python -m modularcharacter assemble` puts the parts of an accepted plan, from one or several source assets, on one shared skeleton as separate meshes ([Assembly](docs/ASSEMBLY.md)); it places parts where they were authored and does no fitting. `python -m modularcharacter validate` then checks the assembled file's structure, weights and materials, poses it, and looks for parts that cut into each other ([Validation](docs/VALIDATION.md)). `python -m modularcharacter export` writes a validated assembly as FBX files and a review GLB with an export manifest ([Export](docs/EXPORT.md)); `python tools/verify_unreal.py` imports them into Unreal Engine 5.9 and compares the result with Blender ([Unreal Import Verification](docs/UNREAL_VERIFICATION.md)). `python -m modularcharacter parameters` maps an asset's existing shape keys to a shared catalog of customization parameters and writes a deformation profile ([Customization Parameters](docs/PARAMETERS.md)); `export` lists them in its manifest by exported mesh and morph target, and `python -m modularcharacter customize` applies a preset of values to an exported character in Blender and writes a checked preview. No engine applies them yet.
+Beside the main line:
 
-`python -m modularcharacter segment` analyses a mesh that holds body and clothing in one object and smooths face labels given for it, measuring how ragged their boundary is before and after ([Segmentation](docs/SEGMENTATION.md), in Korean). It can render the asset from several directions and turn masks drawn over those renders into face labels. On request it cuts the faces along the boundary, in a copy, so that the boundary runs smoother. With `--separate` it writes one part file per label, checks each against the source on reading it again, and writes part records. Run inside a job workspace (`--job-workspace`), the parts carry the asset's pose profile and `plan` reads them from the workspace's `segmentation` folder; the gate rejects a part whose segmentation needs review. The masks can be drawn by a SAM 2 model installed locally (optional; neither the model nor PyTorch is a dependency), prompted with points, boxes or a few labelled faces, or with words per label that a local Grounding DINO (also optional) turns into boxes; the three can be given together. Nothing decides by itself what is clothing.
+| Area | Command | What it does | Details |
+| --- | --- | --- | --- |
+| Customization | `parameters`, `customize` | Maps existing shape keys to a shared catalog of parameters, applies presets to an exported character in a checked Blender preview | [Parameters](docs/PARAMETERS.md), [Design](docs/CUSTOMIZATION.md) |
+| Materials | `material inspect`, `material refine`, … | Material inventory, profile-driven PBR changes in a copy, optional repainting by a local ComfyUI, baking | [Material Refinement](docs/MATERIAL_REFINEMENT.md) |
 
-None of this has been validated on a real production character. Classification, segmentation of joined meshes, conversion of other poses and the unrigged route, canonical skeleton conversion, part fitting, and animation in Unreal Engine remain planned.
+All commands are `python -m modularcharacter <command>`. They exit with 0 when done, 1 when the result failed or needs review, 2 when the input was wrong.
 
-See [Architecture](docs/ARCHITECTURE.md), [Pipeline](docs/PIPELINE.md), [Pose Normalization](docs/POSE_NORMALIZATION.md), [Pose Classification](docs/POSE_CLASSIFICATION.md), [Pose Conversion](docs/POSE_CONVERSION.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md), [Compatibility Gate](docs/COMPATIBILITY.md), [Assembly](docs/ASSEMBLY.md), [Validation](docs/VALIDATION.md), [Export](docs/EXPORT.md), [Numeric Customization](docs/CUSTOMIZATION.md) (design, mostly not implemented), [Customization Parameters](docs/PARAMETERS.md), [Unreal Import Verification](docs/UNREAL_VERIFICATION.md) (run on 5.9.0), [Unreal Mutable Integration Proposal](docs/UNREAL_MUTABLE.md) (proposed, not implemented), [Results on Real Characters](docs/REAL_CHARACTER_RESULTS.md) (partial pass, nothing approved), [Roadmap](docs/ROADMAP.md), [Known Issues](docs/KNOWN_ISSUES.md), [Extraction](docs/EXTRACTION.md), [Asset Inspector](docs/ASSET_INSPECTOR.md), and [Development Guide](docs/DEVELOPMENT.md).
+## Quick start
 
-## Development
+Needs Python 3.10 or newer and Blender 4.5 LTS (set `BLENDER_BIN` or put `blender` on `PATH`).
+
 ```powershell
 python -m pip install -e ".[dev]"
+
+# Look at an asset
+python -m modularcharacter inspect "D:\Assets\character.fbx"
+
+# Take it apart: one part per material region, with pose profile and skeleton profile
+python -m modularcharacter extract "D:\Assets\character.fbx" --mode materials
+
+# Check the parts against a skeleton (here: its own); the gate writes an assembly plan
+python -m modularcharacter plan data\output\asset-<id> --target data\output\asset-<id>
+
+# Assemble what the plan accepts, check it, export it
+python -m modularcharacter assemble data\output\assemblies\assembly-<id>\assembly-plan.json
+python -m modularcharacter validate data\output\assemblies\assembly-<id>\assembly-plan.json
+python -m modularcharacter export data\output\assemblies\assembly-<id>\assembly-plan.json --name Hero
+```
+
+Everything about one asset goes to `data/output/asset-<id>/`, where `<id>` comes from the hash of the source file: reports, part files, part records, profiles and a `manifest.json` that lists every stage that ran and its result. An assembly, which can take parts from several assets, gets a folder of its own under `data/output/assemblies/`. Each stage's page describes its options.
+
+For a character whose body and clothes are one mesh:
+
+```powershell
+# Draw the asset from 8 directions, then give masks drawn over those pictures
+python -m modularcharacter segment "D:\Assets\character.fbx" --render-views
+python -m modularcharacter segment "D:\Assets\character.fbx" --masks "D:\Assets\masks" --boundary-refine cut --separate
+```
+
+### Optional local models
+
+Nothing below is a dependency; the package itself imports neither PyTorch nor any model. Models live in a Python environment of their own and are started as a separate process. Set-up is in [Segmentation](docs/SEGMENTATION.md).
+
+| Model | Used for | Asked by |
+| --- | --- | --- |
+| SAM 2 | Drawing masks over the view renders | points and boxes, or a few labelled faces |
+| Grounding DINO | Finding where to draw from words such as "boots" | words given per label |
+| ComfyUI (local server) | Repainting a base colour texture inside a material's own texels | a workflow file |
+
+No model decides what is clothing. A person says so, with points, seed faces or words; the models outline it; geometry and checks decide what is kept.
+
+## What works today
+
+Measured by about 800 automated tests, most of them running real Blender on generated assets, plus the runs on real characters recorded in [Results on Real Characters](docs/REAL_CHARACTER_RESULTS.md).
+
+- **Inspection** of FBX (also the old 6.1 format), OBJ, GLB/glTF and BLEND, with raw and welded topology diagnostics.
+- **Extraction** by object or by material, with UVs, weights, shape keys, custom normals and materials compared against the source after writing.
+- **Skeleton profiles** with versioned structural and bind-pose fingerprints, and a **compatibility gate** that accepts exact matches only and names the reason for every rejection.
+- **Pose**: classification of a humanoid's rest pose and conversion from T-pose (or between T and A) to A-pose in a derived copy, with deformation limits calibrated on five real characters.
+- **Assembly** of skinned parts from several assets on one skeleton, **validation** of the result, and **export** to FBX that Unreal Engine 5.9 imports with skinning that matches Blender for posed bones.
+- **Segmentation of a single mesh**: multi-view renders with a pixel-to-face map, fusion of masks from several views, graph-cut refinement of the labels, cutting faces along the boundary, separation into parts with every attribute checked, a confidence score, and the hand-over of those parts to `plan` and `assemble`. Masks can come from files, from SAM 2, or from Grounding DINO plus SAM 2.
+- **Customization parameters** mapped from existing shape keys, carried into the export manifest, and previewed with presets in Blender.
+- **Material refinement**: inventory, five PBR profiles, baking and a validation command.
+
+## What does not work yet
+
+The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The ones that matter most:
+
+- **Nothing is approved on a real character.** Eight third-party samples run through inspection, pose and extraction; none ends as an accepted automatic assembly. Sample files are not in the repository.
+- **Limits are uncalibrated.** Validation limits, segmentation parameters and the segmentation confidence score were set on generated meshes. Only the pose deformation limits were calibrated on real data.
+- **Segmentation always needs review on a real character.** On the one tried, words and hand-placed points gave a label to 27 % of the surface; 26 % of it is hidden from every view; non-manifold edges alone send it to review. There is no recorded way for a person to approve a reviewed result.
+- **The gate is strict on purpose.** The same rig saved through GLB instead of FBX is rejected (fingerprint v2 is planned). Parts on different skeletons are never combined.
+- **Assembly does no fitting.** Parts are placed where they were authored. A garment made for another body shape will cut into the body, and validation will say so.
+- **Only rigged humanoids in T-pose or A-pose.** Other poses and unrigged meshes are rejected.
+- **Unreal** imports and skins the export; runtime part swapping, animation set-up and Mutable are not built.
+- **ComfyUI repainting** has only been run against a stand-in server.
+
+## What comes next
+
+In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
+
+### 1. Finish single-mesh segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13))
+
+- Evidence for faces no camera sees. The real character tried is made of 63 separate shells, and every hidden face belongs to a shell that is mostly visible; using that structure is the next experiment.
+- True labels for at least one real character, so that the quality of masks from models can be measured, not judged by eye.
+- A recorded approval step for results sent to review. How that should work is a decision for the project owner.
+- Phase 5: validation on real characters and calibration of the parameters and of the confidence bands.
+
+### 2. Calibrate on real data ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8), [issue #6](https://github.com/devforgood/ModularCharacter/issues/6))
+
+- Take real characters through plan, assemble, validate and export, and set the validation limits from what is measured. Limits are not loosened to make a test pass.
+
+### 3. Skeleton fingerprint v2 ([issue #7](https://github.com/devforgood/ModularCharacter/issues/7))
+
+- Recognise the same rig across file formats and scales, as a new fingerprint version beside the exact one, without weakening the current gate.
+
+### 4. Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)) and material refinement ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11))
+
+- Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Not started.
+- Run the existing ComfyUI path against a real server and image model.
+
+### 5. Customization ([issue #5](https://github.com/devforgood/ModularCharacter/issues/5))
+
+- Bone-driven height and build, generated and transferred morph targets, baking a customized character. Clothing is not assumed to follow body changes.
+
+### 6. Unreal Engine 5.9
+
+- Leader Pose part swapping at runtime, animation checks, and an evaluation of Mutable as an optional backend ([proposal](docs/UNREAL_MUTABLE.md)).
+
+### Later
+
+- Unrigged characters (landmark estimation, auto-rigging), poses other than T and A, a canonical skeleton with explicit conversion, combining parts across skeletons, and fitting garments to other body shapes.
+
+## Product decisions
+
+- **Skeleton policy: hybrid, preserve first.** Each source skeleton and its weights are kept. Conversion to a project skeleton happens only through explicit, validated mapping.
+- **First automated assembly: same skeleton only.** Parts need matching structural and bind-pose fingerprints. Unrelated rigs are not silently retargeted.
+- **A pose profile is required for assembly** ([issue #4](https://github.com/devforgood/ModularCharacter/issues/4)). `--allow-unknown-pose` exists for diagnosis only; a plan made with it is not a production result.
+- **Automation is the goal, not the claim.** Confidence, provenance and review artifacts stay visible.
+- **Runtime target: Unreal Engine 5.9.** Blender and Python prepare assets; Unreal owns import, animation and runtime part swapping.
+
+Parts fall into six categories: `head`, `hair`, `body`, `clothing`, `accessory`, `unknown`, with a `subcategory` for refinements such as armor or footwear ([part schema](schemas/part.schema.json)).
+
+## Repository layout
+
+| Path | Holds |
+| --- | --- |
+| `src/modularcharacter/core/` | The logic, standard library only: no Blender, no numpy |
+| `src/modularcharacter/adapters/` | Running Blender, local vision models and ComfyUI |
+| `scripts/` | Code that runs inside Blender (`blender_*.py`) or inside the model environment (`sam2_masks.py`) |
+| `schemas/` | JSON Schema contracts for every report and record |
+| `config/` | Example pipeline settings, material profiles, a ComfyUI workflow |
+| `tools/`, `unreal/` | Unreal Engine import verification and its project |
+| `tests/` | Unit tests, and Blender tests that build their own assets |
+| `docs/` | One page per stage; start with [Architecture](docs/ARCHITECTURE.md) and [Pipeline](docs/PIPELINE.md) |
+
+## Development
+
+```powershell
+python -m pip install -e ".[dev]"
+python -m compileall -q scripts
 ruff check .
 pytest
 ```
-To run the pipeline on an asset (needs Blender 4.5 LTS; set `BLENDER_BIN` or put `blender` on `PATH`):
-```powershell
-python -m modularcharacter extract "D:\Assets\character.fbx" --mode materials
-python -m modularcharacter plan data\output\asset-<id> --target data\output\asset-<id>
-```
-Output goes to `data/output/asset-<id>/`. See [Extraction](docs/EXTRACTION.md) for options and [Asset Inspector Quickstart](docs/ASSET_INSPECTOR.md) for the report.
+
+Tests that need Blender are skipped when it is not found; tests that need a local model are skipped unless its environment variables are set. CI runs both the plain suite and the Blender suite on Blender 4.5.18. See the [Development Guide](docs/DEVELOPMENT.md).
 
 ## License
-The repository license must be selected before public distribution of implementation code or acceptance of external contributions. Third-party assets, models, weights, and datasets retain their own licenses.
+
+No license has been chosen yet; one must be selected before the code is redistributed or outside contributions are accepted. Third-party assets, models, weights and datasets keep their own licenses and are not part of this repository.
