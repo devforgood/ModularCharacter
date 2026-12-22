@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.10"
+      "const": "1.11"
     },
     "created_at": {
       "type": "string",
@@ -2906,6 +2906,62 @@
           "type": "integer",
           "minimum": 0,
           "description": "Shells some view shows. The others have no picture."
+        }
+      }
+    },
+    "non_manifold_edges": {
+      "type": "object",
+      "description": "Present once there are labels: where the edges that more than two faces share (after welding) lie, by the refined labels of their faces. It describes; the verdict does not depend on it.",
+      "required": [
+        "edge_count",
+        "within_label",
+        "between_labels",
+        "shell_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "edge_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "within_label": {
+          "type": "object",
+          "required": [
+            "body",
+            "clothing",
+            "accessory",
+            "unknown"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "clothing": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "accessory": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unknown": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "Edges whose faces all have this label."
+        },
+        "between_labels": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Edges at which faces of different labels meet."
+        },
+        "shell_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Shells that hold such an edge."
         }
       }
     }

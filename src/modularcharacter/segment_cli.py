@@ -50,7 +50,7 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.10"
+REPORT_SCHEMA_VERSION = "1.11"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
@@ -729,7 +729,7 @@ def main(argv: list[str] | None = None) -> int:
     refined = result.pop("labels")
     report.update({key: result[key] for key in ("label_counts", "components", "refinement",
                                                 "boundary", "review_thresholds",
-                                                "review_reasons")})
+                                                "review_reasons", "non_manifold_edges")})
     if masks:
         result["review_reasons"] += evidence_review_reasons(
             evidence["views"], report["evidence"], ReviewThresholds())

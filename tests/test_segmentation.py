@@ -18,7 +18,7 @@ from modularcharacter.core.segmentation.labels import (
     load_label_file, parse_label_data,
 )
 from modularcharacter.core.segmentation.pipeline import (
-    ReviewThresholds, analyze_mesh, component_purity, segment_mesh,
+    ReviewThresholds, analyze_mesh, component_purity, non_manifold_summary, segment_mesh,
 )
 from modularcharacter.core.segmentation.refinement import (
     RefinementParameters, fill_unknown, minimum_cut, pair_weights, refine_labels,
@@ -98,6 +98,23 @@ def test_an_edge_used_by_three_faces_is_counted_and_links_them_all() -> None:
     graph = build_face_graph(positions, [(0, 1, 2), (1, 0, 3), (0, 1, 4)])
     assert graph.non_manifold_edge_count == 1
     assert len(graph.links) == 3
+    assert graph.non_manifold_edges == [(0, 1, 2)]
+
+
+def test_non_manifold_edges_are_placed_by_the_labels_around_them() -> None:
+    # Two fins, each an edge shared by three faces, in pieces apart from each other.
+    positions = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1),
+                 (5, 0, 0), (6, 0, 0), (5, 1, 0), (5, -1, 0), (5, 0, 1)]
+    graph = build_face_graph(positions, [(0, 1, 2), (1, 0, 3), (0, 1, 4),
+                                         (5, 6, 7), (6, 5, 8), (5, 6, 9)])
+    assert non_manifold_summary(graph, ["clothing"] * 3 + ["body"] * 3) == {
+        "edge_count": 2, "between_labels": 0, "shell_count": 2,
+        "within_label": {"body": 1, "clothing": 1, "accessory": 0, "unknown": 0}}
+    mixed = non_manifold_summary(graph, ["clothing", "body", "clothing"] + ["unknown"] * 3)
+    assert mixed["between_labels"] == 1 and mixed["within_label"]["unknown"] == 1
+    found = segment_mesh(graph, ["clothing"] * 3 + ["body"] * 3)
+    assert found["non_manifold_edges"]["edge_count"] == 2
+    assert "non_manifold_edges" in found["review_reasons"]     # described, not excused
 
 
 # --- labels -------------------------------------------------------------------

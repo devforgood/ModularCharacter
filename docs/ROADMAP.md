@@ -41,7 +41,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [~] Evidence for faces no view shows. An optional inference from shells (`--shell-evidence`) labels the hidden side of a piece whose seen side is nearly all one label; 3.4 % of the area on one real character. Nothing looks at hidden faces.
 - [x] Labels given per shell: a list and a picture of every shell (`--list-shells`) and a label file per shell (`--shell-labels`). On one real character of 63 shells it gave a complete labelling, used since as the reference that model masks are measured against (clothing IoU 0.54 to 0.78).
 - [x] For meshes built of shells, decide a shell's label from the masks instead of filling faces in from neighbours (`--shell-vote`): 35 of 63 shells decided on one real character, none wrongly; the rest left for a person.
-- [ ] A recorded way for a person to approve a segmentation that was sent to review.
+- [ ] A recorded way for a person to approve a segmentation that was sent to review. This and the same gap for converted poses are what stops the one real character taken through `segment --separate` from reaching `assemble`: its parts pass every check and the gate rejects them for `pose_not_validated` and `segmentation_needs_review`.
 - [x] Confidence score and bands for a segmentation (issue #13, section 8), uncalibrated; a result below the threshold needs review (`--confidence-threshold`).
 - [ ] Validation on real characters and calibration (issue #13, Phase 5).
 - [ ] Confidence thresholds, provenance, and review artifacts.

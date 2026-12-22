@@ -41,6 +41,8 @@ class FaceGraph:
     boundary_edge_count: int = 0
     non_manifold_edge_count: int = 0
     curvature: list[float] = field(default_factory=list)
+    # the faces at each edge that more than two faces share, after welding
+    non_manifold_edges: list[tuple[int, ...]] = field(default_factory=list)
 
     def other(self, link_index: int, face: int) -> int:
         link = self.links[link_index]
@@ -107,6 +109,7 @@ def build_face_graph(
             continue
         if len(faces) > 2:
             graph.non_manifold_edge_count += 1
+            graph.non_manifold_edges.append(tuple(face for face, _ in faces))
         length = distance(place[edge[0]], place[edge[1]])
         for position, (first, first_raw) in enumerate(faces):
             for second, second_raw in faces[position + 1:]:

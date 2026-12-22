@@ -93,7 +93,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 | 파일 | 내용 |
 | --- | --- |
-| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.10) |
+| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.11) |
 | `masks/` | SAM 2가 그린 마스크와 `masks.json` (SAM 2를 썼을 때만; 실행할 때마다 지워진다) |
 | `shells.json`, `shells/`, `shell-labels.json` | 껍질 목록, 껍질마다 그림 한 장, 채워 넣을 껍질 라벨 파일 (`--list-shells`를 썼을 때만; 실행할 때마다 지워진다) |
 | `face-features.json` | 대상 오브젝트의 면별 측정값과 면 사이 연결 |
@@ -593,6 +593,16 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 | 낱말 + 점 7개, 껍질 투표 | 57.4% | 0.0% | 1.00 | 0.49 |
 
 껍질 투표는 틀린 라벨을 없애는 대신 모르는 것을 모른다고 남긴다(면적 42.6% 미정, 판정 `needs_review`). 남은 28개 껍질은 사람이 그림을 보고 채운다. 63개를 모두 보는 대신 28개만 보면 된다. 의상 IoU가 낮은 것은 틀려서가 아니라 아직 라벨이 없는 의상 껍질이 많아서이다. 기준 라벨이 껍질 단위로 만들어졌으므로 이 비교는 껍질 투표에 유리하다는 점도 감안해야 한다.
+
+### 실제 캐릭터를 분리와 계획까지
+
+같은 캐릭터를 `extract`로 작업 폴더를 만들고(T-포즈라 A-포즈 복사본이 만들어진다), 그 복사본을 `--job-workspace`, `--shell-labels`(위의 기준 라벨), `--separate`로 분할했다. 껍질 번호는 복사본에서도 같았다(몸 3,162면이 일치).
+
+- 파츠 둘이 쓰였다: 몸 3,162면, 의상 11,404면. 껍질 경계에서 나뉘므로 **열린 모서리 0개**, 자른 면 0개. 두 파츠 모두 이름·변환·아마추어·면·위치·가중치·셰이프 키·면 모서리·UV·커스텀 노멀·색·재질·라벨 검사를 통과했다. 8초.
+- 판정은 `needs_review`(`non_manifold_edges`, `low_confidence`), 신뢰도 0.5.
+- `plan`은 두 파츠를 모두 거절했다: `pose_not_validated`(A-포즈 변환 결과가 검토 대기)와 `segmentation_needs_review`. **둘 다 설계대로이며, 사람이 검토 결과를 승인해 기록하는 절차가 없어서 여기서 멈춘다.** 조립·검증·내보내기는 실행하지 못했다.
+
+보고서의 `non_manifold_edges`는 비다양체 모서리(용접 후 면 셋 이상이 공유하는 모서리)가 라벨에 대해 어디에 있는지 적는다. 이 캐릭터의 30개는 **모두 의상 껍질 2개 안에 있고, 서로 다른 라벨이 만나는 곳에는 하나도 없다**(`between_labels` 0). 몸 파츠에는 없다. 이 항목은 설명일 뿐 판정을 바꾸지 않는다. 그런 모서리가 있으면 여전히 전체가 검토로 간다.
 
 ### 실제 캐릭터
 

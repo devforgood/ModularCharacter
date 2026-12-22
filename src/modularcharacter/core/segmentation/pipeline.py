@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from modularcharacter.core.inspection.topology import topology_stats, weld_by_position
 from modularcharacter.core.segmentation.boundary import boundary_metrics, irregularity_change
 from modularcharacter.core.segmentation.graph import FaceGraph, build_face_graph, component_summary
-from modularcharacter.core.segmentation.labels import UNKNOWN, label_counts
+from modularcharacter.core.segmentation.labels import LABELS, UNKNOWN, label_counts
 from modularcharacter.core.segmentation.refinement import RefinementParameters, refine_labels
 
 LISTED_COMPONENTS = 20
@@ -88,6 +88,29 @@ def component_purity(graph: FaceGraph, labels: Sequence[str]) -> dict:
     }
 
 
+def non_manifold_summary(graph: FaceGraph, labels: Sequence[str]) -> dict:
+    """Where the edges that more than two faces share lie, by the labels of their faces.
+
+    Such an edge inside one label goes into one part whole, as the source has it.
+    One where two labels meet is where a separation has to choose, and where
+    labels smoothed over the surface are least to be trusted. This describes;
+    it does not excuse: the verdict does not depend on it.
+    """
+    within = dict.fromkeys(LABELS, 0)
+    between = 0
+    shells = set()
+    numbers = graph.components()
+    for faces in graph.non_manifold_edges:
+        found = {labels[face] for face in faces}
+        shells.add(numbers[faces[0]])
+        if len(found) == 1:
+            within[found.pop()] += 1
+        else:
+            between += 1
+    return {"edge_count": len(graph.non_manifold_edges), "within_label": within,
+            "between_labels": between, "shell_count": len(shells)}
+
+
 def segment_mesh(
     graph: FaceGraph,
     labels: Sequence[str],
@@ -130,6 +153,7 @@ def segment_mesh(
         "components": {"before": component_purity(graph, labels),
                        "after": component_purity(graph, refined)},
         "refinement": record,
+        "non_manifold_edges": non_manifold_summary(graph, refined),
         "boundary": {"before": before, "after": after,
                      "irregularity_change": irregularity_change(before, after)},
         "review_thresholds": thresholds.as_dict(),
