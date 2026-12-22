@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             "ai_stage": "not_requested" if getattr(args, "mode", None) != "full" else "not_implemented",
         }
         (workspace / "material-manifest.json").write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"Material {args.action}: {manifest['status']}")
         print(f"Report: {report_path}")
         if args.action == "refine":
