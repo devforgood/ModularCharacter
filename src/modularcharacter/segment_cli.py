@@ -1,11 +1,12 @@
 """CLI for segmentation of a single mesh into body and clothing labels.
 
-Phases 1 to 3 of issue #13. The labels are given by a file, by vertex groups, or
+Phases 1 to 4 of issue #13. The labels are given by a file, by vertex groups, or
 by masks drawn over renders of the asset from several directions; this smooths
 them over the face graph and measures the boundary before and after. On request
 the faces along the boundary are cut, in a copy of the asset, so that it runs
-smoother than the mesh's edges allow. The mesh is not separated into parts, and
-no model runs here: the masks come from outside.
+smoother than the mesh's edges allow, and the mesh is written as one part file
+per label, each checked against the source on being read again. No model runs
+here: the masks come from outside.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
+from modularcharacter.core.extraction.parts import build_part_record, make_part_id
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.segmentation.labels import (
@@ -34,13 +36,19 @@ from modularcharacter.core.segmentation.pipeline import (
     ReviewThresholds, analyze_mesh, evidence_review_reasons, segment_mesh,
 )
 from modularcharacter.core.segmentation.reconstruction import plan_cut
+from modularcharacter.core.rigging.fingerprint import profiles_from_report
 from modularcharacter.core.segmentation.refinement import SOLVERS, RefinementParameters
+from modularcharacter.core.segmentation.separation import (
+    EXTRACTION_METHOD, finish_part_record, part_segmentation,
+)
 
-REPORT_SCHEMA_VERSION = "1.2"
+REPORT_SCHEMA_VERSION = "1.3"
 VIEW_DIR = "views"
+PARTS_DIR = "parts"
+MANIFEST_NAME = "manifest.json"
+MANIFEST_SCHEMA_VERSION = "1.3"   # the one modularcharacter.cli writes
 MASK_OFF_TARGET_WARNING = 0.2   # share of a mask's pixels that show nothing of the object
 REPORT_NAME = "segmentation-report.json"
-NOT_IMPLEMENTED = ("separation",)
 PLAN_SUMMARY = ("parameters", "pairs", "boundary", "label_counts", "faces_cut",
                 "faces_relabelled", "vertices_added", "max_displacement")
 _DEFAULTS = RefinementParameters()
@@ -87,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
         "that the boundaries run smoother. No vertex is moved."))
     parser.add_argument("--cut-shape-keys", action="store_true", help=(
         "Allow --boundary-refine cut on a mesh that has shape keys."))
+    parser.add_argument("--separate", action="store_true", help=(
+        "Write one part file per label, from the cut copy when there is one, and "
+        "check each against the source. Open edges are left open."))
     parser.add_argument("--weld-tolerance", type=float, default=1e-5,
                         help="Distance below which vertices count as one place.")
     return parser
@@ -147,6 +158,39 @@ def face_features(target: dict, graph) -> dict:
     }
 
 
+def record_in_manifest(workspace: Path, report: dict) -> bool:
+    """Note this run in the manifest of the job workspace around `workspace`, if
+    there is one for the same asset. Returns whether there was."""
+    path = workspace.parent / MANIFEST_NAME
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        if manifest.get("asset_id") != report["asset_id"] or not isinstance(
+                manifest.get("stages"), dict) or not isinstance(manifest.get("files"), dict):
+            return False
+    except (OSError, json.JSONDecodeError):
+        return False
+    prefix = workspace.name + "/"
+    files = {prefix + path.relative_to(workspace).as_posix(): sha256_file(path)
+             for path in sorted(workspace.rglob("*")) if path.is_file()}
+    separation = report["separation"] or {}
+    manifest["schema_version"] = MANIFEST_SCHEMA_VERSION
+    manifest["stages"]["segmentation"] = {
+        "status": "failed" if report["status"] == "failed" else "completed",
+        "completed_at": report["created_at"], "result": report["status"],
+        "review_required": report["review_required"],
+        "blender_version": report["environment"]["blender_version"],
+        "report": prefix + REPORT_NAME,
+        "target_object": report["target_object"],
+        "part_count": len(separation.get("parts") or []),
+        "files": sorted(files)}
+    manifest["files"] = dict(sorted({
+        **{name: digest for name, digest in manifest["files"].items()
+           if not name.startswith(prefix)}, **files}.items()))
+    manifest["updated_at"] = report["created_at"]
+    _write(path, manifest)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     """Exit codes: 0 analysed or completed, 1 failed or a person must look, 2 bad input."""
     args = build_parser().parse_args(argv)
@@ -188,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     source_hash = sha256_file(source)
     asset_id = "asset-" + source_hash[:16]
     workspace = args.output_root.expanduser().resolve() / asset_id / "segmentation"
-    view_dir = workspace / VIEW_DIR
+    view_dir, parts_dir = workspace / VIEW_DIR, workspace / PARTS_DIR
     masks: list[dict] = []
     if args.masks:
         try:
@@ -201,6 +245,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     workspace.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(view_dir, ignore_errors=True)
+    shutil.rmtree(parts_dir, ignore_errors=True)
     names = {"features": "face-features.json", "input": "labels-input.json",
              "refined": "labels-refined.json", "cut": "segmented.blend",
              "cut_labels": "labels-segmented.json"}
@@ -208,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         (workspace / name).unlink(missing_ok=True)
     labelled = bool(groups or label_path or masks)
     cutting = labelled and args.boundary_refine == "cut"
+    separating = labelled and args.separate
     report: dict = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -226,12 +272,12 @@ def main(argv: list[str] | None = None) -> int:
                    "refinement": "pending" if labelled else "not_requested",
                    "boundary_measurement": "pending" if labelled else "not_requested",
                    "boundary_reconstruction": "pending" if cutting else "not_requested",
-                   **dict.fromkeys(NOT_IMPLEMENTED, "not_implemented")},
+                   "separation": "pending" if separating else "not_requested"},
         "weld_tolerance": args.weld_tolerance,
         "objects": [], "target_object": None, "label_source": None,
         "label_counts": None, "components": None, "refinement": None, "boundary": None,
         "review_thresholds": None, "views": None, "vision": None, "evidence": None,
-        "reconstruction": None,
+        "reconstruction": None, "separation": None,
         # There is nothing yet to base a confidence on; none is made up.
         "confidence": None,
         "review_required": True, "review_reasons": [], "warnings": [], "files": {},
@@ -245,10 +291,13 @@ def main(argv: list[str] | None = None) -> int:
                 report["stages"][stage] = "not_run"
         report["files"] = {name: sha256_file(workspace / name) for name in names.values()
                            if (workspace / name).is_file()}
-        if view_dir.is_dir():
-            report["files"].update({f"{VIEW_DIR}/{path.name}": sha256_file(path)
-                                    for path in sorted(view_dir.iterdir()) if path.is_file()})
+        for directory in (view_dir, parts_dir):
+            if directory.is_dir():
+                report["files"].update({
+                    f"{directory.name}/{path.name}": sha256_file(path)
+                    for path in sorted(directory.iterdir()) if path.is_file()})
         _write(workspace / REPORT_NAME, report)
+        record_in_manifest(workspace, report)
         print(f"Segment: {status}")
         for message in messages:
             print(f"  {message}")
@@ -425,7 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         "schema_version": LABEL_FILE_VERSION, "object": target["name"],
         "face_count": graph.face_count, "labels": refined}, indent=None)
 
-    cut_message = None
+    cut_message, cut_labels = None, None
     if cutting:
         plan = plan_cut(target["positions"], target["polygons"], refined, args.weld_tolerance)
         outcome = {"method": "cut", "status": plan["status"], "reasons": list(plan["reasons"]),
@@ -453,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
                 if applied["status"] == "applied":
                     outcome.update(output=names["cut"], polygon_count=applied["polygon_count"],
                                    vertex_count=applied["vertex_count"])
+                    cut_labels = applied["labels"]
                     _write(workspace / names["cut_labels"], {
                         "schema_version": LABEL_FILE_VERSION, "object": target["name"],
                         "face_count": len(applied["labels"]), "labels": applied["labels"],
@@ -482,6 +532,107 @@ def main(argv: list[str] | None = None) -> int:
         }.get(outcome["status"], f"Boundary cut {outcome['status']}: "
                                  + ", ".join(outcome["reasons"]))
 
+    separation_message = None
+    if separating:
+        base = names["cut"] if cut_labels is not None else "source"
+        outcome = {"status": "failed", "reasons": [], "base": base, "base_face_count": None,
+                   "part_polygon_count": None, "parts": [], "not_checked": None}
+        report["separation"] = outcome
+        base_path = workspace / names["cut"] if cut_labels is not None else source
+        part_ids = {label: make_part_id(asset_id, EXTRACTION_METHOD, target["name"], label)
+                    for label in LABELS}
+        staging = workspace / ".parts"
+        shutil.rmtree(staging, ignore_errors=True)
+        result_path, inspection_path = workspace / ".parts.json", workspace / ".inspection.json"
+        try:
+            # The part records name the skeleton by its fingerprints, as extraction's do.
+            run_blender_script(
+                blender, script_path("blender_inspect.py"),
+                [*([] if source.suffix.lower() == ".blend" else ["--input", str(source)]),
+                 "--output", str(inspection_path), "--weld-tolerance", repr(args.weld_tolerance)],
+                startup_file=source if source.suffix.lower() == ".blend" else None)
+            inspection = json.loads(inspection_path.read_text(encoding="utf-8"))
+            job_path.write_text(json.dumps({
+                "object": target["name"], "labels": cut_labels or refined,
+                "output_dir": str(staging), "part_ids": part_ids,
+                "weld_tolerance": args.weld_tolerance}), encoding="utf-8")
+            run_blender_script(blender, script, [
+                "--action", "separate", "--input", str(base_path), "--output", str(result_path),
+                "--job", str(job_path)])
+            separated = json.loads(result_path.read_text(encoding="utf-8"))
+            polygons = sum(part["geometry"]["polygon_count"] for part in separated["parts"])
+            outcome.update(status=separated["status"], reasons=separated["failed_checks"],
+                           base_face_count=separated["base_face_count"],
+                           part_polygon_count=polygons, not_checked=separated["not_checked"])
+            if separated["status"] == "separated" and polygons != separated["base_face_count"]:
+                outcome.update(status="rolled_back", reasons=["faces_lost"])
+            if outcome["status"] != "separated":
+                result["review_reasons"].append("separation_not_completed")
+            elif any(part["label"] == "unknown" for part in separated["parts"]):
+                # Faces nobody could name were set apart, not approved.
+                result["review_reasons"].append("unknown_part")
+            textures = {material["name"]: material.get("textures", [])
+                        for entry in inspection["objects"] for material in entry["materials"]
+                        if material}
+            profiles = profiles_from_report(inspection, asset_id)
+            records = []
+            for part in separated["parts"]:
+                file_name = part["file"]["name"]
+                listed = {key: part[key] for key in ("label", "part_id", "object_name")}
+                listed.update(
+                    file=None, record=None, polygon_count=part["geometry"]["polygon_count"],
+                    vertex_count=part["geometry"]["vertex_count"],
+                    cut_boundary_edge_count=part["geometry"]["cut_boundary_edge_count"],
+                    source_boundary_edge_count=part["source_boundary_edge_count"],
+                    checks=part["checks"])
+                outcome["parts"].append(listed)
+                if outcome["status"] != "separated":
+                    continue
+                listed.update(file=f"{PARTS_DIR}/{file_name}",
+                              record=f"{PARTS_DIR}/{part['part_id']}.json")
+                part["file"] = {"path": listed["file"], "format": part["file"]["format"]}
+                records.append(finish_part_record(
+                    build_part_record(
+                        part, asset_id=asset_id, source=inspection["source"],
+                        unit_scale=inspection["scene"].get("scale_length"),
+                        material_textures=textures, skeleton_profiles=profiles,
+                        file_sha256=sha256_file(staging / file_name)),
+                    part_segmentation(
+                        label=part["label"], method=report["method"], model=report["model"],
+                        source_object=target["name"], label_source=report["label_source"]["kind"],
+                        boundary_refinement="cut" if cut_labels is not None else "none",
+                        base=base, source_boundary_edge_count=part["source_boundary_edge_count"],
+                        review_reasons=result["review_reasons"], checks=part["checks"],
+                        not_checked=separated["not_checked"])))
+            if records:
+                parts_dir.mkdir(parents=True, exist_ok=True)
+                for found in records:
+                    (staging / Path(found["file"]["path"]).name).replace(
+                        workspace / found["file"]["path"])
+                    _write(parts_dir / f"{found['part_id']}.json", found)
+        except (BlenderRunError, OSError, json.JSONDecodeError, KeyError, ValueError) as error:
+            shutil.rmtree(parts_dir, ignore_errors=True)
+            outcome.update(status="failed", reasons=["blender_error"], parts=[])
+            if "separation_not_completed" not in result["review_reasons"]:
+                result["review_reasons"].append("separation_not_completed")
+            report["warnings"].append(f"The mesh could not be separated: {error}")
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+            for path in (job_path, result_path, inspection_path):
+                path.unlink(missing_ok=True)
+        if sha256_file(source) != source_hash:
+            report["source"]["unchanged"] = False
+            shutil.rmtree(parts_dir, ignore_errors=True)
+            return finish("failed", ["The source file changed while it was separated."])
+        report["stages"]["separation"] = (
+            "completed" if outcome["status"] == "separated" else "failed")
+        separation_message = (
+            "Parts: " + ", ".join(f"{part['label']} {part['polygon_count']} faces "
+                                  f"({part['cut_boundary_edge_count']} edges opened)"
+                                  for part in outcome["parts"]) + f". In {parts_dir}"
+            if outcome["status"] == "separated" else
+            f"Separation {outcome['status']}: " + ", ".join(outcome["reasons"]))
+
     record, boundary = result["refinement"], result["boundary"]
     messages = [
         f"Object {target['name']}: {graph.face_count} faces, "
@@ -493,6 +644,8 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if cut_message:
         messages.append(cut_message)
+    if separation_message:
+        messages.append(separation_message)
     if record["error"]:
         messages.append(f"The given labels were kept: {record['error']}")
     if result["review_reasons"]:

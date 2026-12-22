@@ -72,7 +72,7 @@ from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.core.validation.assembly import evaluate_assembly
 
-MANIFEST_SCHEMA_VERSION = "1.2"
+MANIFEST_SCHEMA_VERSION = "1.3"
 REPORT_SCHEMA_VERSION = "1.3"
 MANIFEST_NAME = "manifest.json"
 INSPECTION_NAME = "inspection.json"

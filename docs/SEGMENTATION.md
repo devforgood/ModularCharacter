@@ -1,12 +1,13 @@
-# 단일 메시 의상 분할 (Phase 1~3)
+# 단일 메시 의상 분할 (Phase 1~4)
 
-[이슈 #13](https://github.com/devforgood/ModularCharacter/issues/13)의 다섯 단계 중 **Phase 1, Phase 2에서 모델 실행을 뺀 부분, Phase 3이 구현되어 있다.** 하나의 메시 오브젝트 안에 몸과 의상이 함께 들어 있을 때,
+[이슈 #13](https://github.com/devforgood/ModularCharacter/issues/13)의 다섯 단계 중 **Phase 1, Phase 2에서 모델 실행을 뺀 부분, Phase 3, Phase 4가 구현되어 있다.** 하나의 메시 오브젝트 안에 몸과 의상이 함께 들어 있을 때,
 
 1. 면(Face)마다 주어진 `body` / `clothing` / `accessory` 라벨을 면 인접 그래프 위에서 다듬고, 라벨 경계가 얼마나 톱니 모양인지를 정제 전후로 측정한다 (Phase 1).
 2. 에셋을 여러 방향에서 렌더링하고 픽셀마다 어느 면이 보이는지 기록한 뒤, 그 렌더 위에 그려진 마스크를 면 라벨로 되돌려 여러 시점의 증거를 합친다 (Phase 2).
 3. 요청하면 에셋의 복사본에서 경계를 따라 면을 잘라, 메시의 변만으로는 낼 수 없는 매끄러운 경계를 만든다 (Phase 3).
+4. 요청하면 라벨마다 파츠 파일 하나씩으로 메시를 나누고, 저장한 파츠를 다시 열어 원본이 가진 것을 그대로 가졌는지 검사한 뒤 파츠 레코드를 쓴다 (Phase 4).
 
-**하지 않는 것:** **AI 모델을 실행하지 않는다.** SAM 2와 Grounding DINO 어댑터는 없으며, 마스크는 사람이나 저장소 밖의 도구가 그린 PNG 파일로 받는다. 메시를 Body / Clothing 파츠로 나누지 않는다. 정점을 옮기지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본이다. 기존 `extract`(오브젝트/재질 기준 추출)는 그대로이며 이 명령과 연결되어 있지 않다.
+**하지 않는 것:** **AI 모델을 실행하지 않는다.** SAM 2와 Grounding DINO 어댑터는 없으며, 마스크는 사람이나 저장소 밖의 도구가 그린 PNG 파일로 받는다. 정점을 옮기지 않는다. 분리로 열린 경계를 막거나 메우지 않고, 의상 아래의 몸을 지우지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본과 라벨별 파츠 파일·파츠 레코드이다. 기존 `extract`(오브젝트/재질 기준 추출)의 동작은 그대로이다. **이 명령이 쓴 파츠는 아직 `plan` / `assemble`이 읽지 않는다**([알려진 한계](#알려진-한계)).
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
@@ -14,7 +15,7 @@
 | 2 | 다중 시점 렌더링과 면 ID 매핑, 마스크 파일 어댑터, 시점 증거 융합 | 구현됨 (이 문서) |
 | 2 | SAM 2 / Grounding DINO 어댑터 (로컬 모델 추론) | 미구현 |
 | 3 | 경계 재구성: 경계 곡선 스무딩, 경계 면의 국소 분할, 속성 보존 검사와 되돌리기 | 구현됨 (이 문서) |
-| 4 | Body / Clothing 메시 분리와 속성 보존 검증 | 미구현 |
+| 4 | Body / Clothing 메시 분리, 속성 보존 검증, 파츠 레코드 | 구현됨 (이 문서). 조립 단계와의 연결은 미구현 |
 | 5 | 실제 캐릭터 검증과 임계값 보정 | 미구현 |
 
 ## 명령
@@ -40,6 +41,9 @@ python -m modularcharacter segment "D:\Assets\character.fbx" --masks "D:\Assets\
 
 # 정제한 뒤, 복사본에서 경계를 따라 면을 자른다
 python -m modularcharacter segment "D:\Assets\character.fbx" --labels labels.json --boundary-refine cut
+
+# 라벨마다 파츠 파일로 나눈다 (경계를 잘랐으면 잘린 복사본에서)
+python -m modularcharacter segment "D:\Assets\character.fbx" --labels labels.json --boundary-refine cut --separate
 ```
 
 Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX/OBJ/GLB/glTF와 `.blend`이다. 원본 파일은 읽기만 하며, 읽은 뒤 해시가 그대로인지 확인해 `source.unchanged`에 적는다.
@@ -62,6 +66,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 | `--max-island-faces` | 4 | 이 수 이하의 고립된 면 무리는 주변 라벨로 바꾼다. 0이면 그대로 둔다. |
 | `--boundary-refine` | `none` | `cut`이면 복사본에서 경계를 따라 면을 자른다. |
 | `--cut-shape-keys` | | 셰이프 키가 있는 메시도 자르도록 허용한다. |
+| `--separate` | | 라벨마다 파츠 파일 하나씩으로 나누고 검사한다. |
 | `--weld-tolerance` | 1e-5 | 같은 자리로 보는 정점 사이 거리. |
 | `--output-root` | `data/output/segmentation` | |
 
@@ -71,11 +76,13 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 | 파일 | 내용 |
 | --- | --- |
-| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.2) |
+| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.3) |
 | `face-features.json` | 대상 오브젝트의 면별 측정값과 면 사이 연결 |
 | `labels-input.json` | 받은 라벨. 마스크에서 만든 경우 면별 확률도 들어 있다. |
 | `segmented.blend` | `--boundary-refine cut`이 적용됐을 때: 경계의 면이 잘린 에셋 복사본 |
 | `labels-segmented.json` | 그 복사본의 면 순서에 맞춘 라벨과, 면마다 원본의 어느 면에서 나왔는지 |
+| `parts/<part_id>.blend` | `--separate`가 통과했을 때: 한 라벨의 면만 가진 메시 오브젝트와 그 Armature |
+| `parts/<part_id>.json` | 그 파츠의 레코드 (`schemas/part.schema.json`, 1.3) |
 | `views/<방향>_color.png` | 렌더. 마스크는 이 그림 위에 그린다. |
 | `views/<방향>_faces.npy.gz` | 픽셀마다 보이는 면 번호 (gzip으로 압축한 NumPy 배열. -1 없음, -2 다른 오브젝트. 행은 아래에서 위로) |
 | `views/<방향>_depth.npy.gz` | 픽셀마다 표면의 깊이 |
@@ -209,6 +216,56 @@ E(L) = Σ_i D_i(L_i) + smoothness × Σ_(i,j) w_ij × [L_i ≠ L_j]
 
 절단을 요청했는데 적용되지 않았으면(`rejected`, `skipped`, `rolled_back`, `failed`) 검토 사유 `boundary_cut_not_applied`가 붙고 종료 코드가 1이다. 정제된 라벨 파일은 그대로 남는다. 잘린 메시에는 면 속성 `mc_segment_label`(0 body, 1 clothing, 2 accessory, 3 unknown)과 `mc_source_face`, 정점 속성 `mc_plan_vertex`가 추가된다.
 
+## 파츠 분리 (`--separate`)
+
+최종 라벨(경계를 잘랐으면 잘린 복사본 `segmented.blend`의 라벨, 아니면 원본의 정제된 라벨)마다 파츠 파일 하나를 쓴다. 면이 하나도 없는 라벨은 파츠가 없다.
+
+1. **분리.** 오브젝트를 복사해 그 라벨이 아닌 면을 지운다. 재질 슬롯은 쓰이지 않는 것까지 순서 그대로 두고, 정점 그룹, 셰이프 키, Armature 모디파이어, 부모 관계도 그대로 둔다. 오브젝트 이름은 `<원본 이름>.<라벨>`이다.
+2. **열린 경계는 그대로 둔다.** 다른 라벨의 면과 붙어 있던 변은 파츠에서 열린 변이 된다. 막지도 메우지도 않으며, 의상 아래의 몸도 지우지 않는다. 같은 자리의 정점을 하나로 본(welded) 기준으로, 분리 때문에 열린 변(`cut_boundary_edge_count`)과 원본에서 이미 열려 있던 변(`source_boundary_edge_count`)을 따로 센다.
+3. **`unknown` 면은 버리지 않는다.** 별도 파츠(`category: unknown`)로 쓰고, 그 실행 전체를 검토 대상으로 돌린다(`unknown_part`).
+4. **검증.** 파츠 파일을 모두 쓴 뒤 **하나씩 다시 열어** 분리 전 메시와 비교한다. 하나라도 어긋나면 모든 파츠 파일을 지우고 `rolled_back`으로 보고한다. 파츠들의 면 수 합이 분리 전 면 수와 다를 때도 같다.
+5. **파츠 레코드.** 통과하면 `extract`가 쓰는 것과 같은 형식의 레코드를 쓴다. 원본 에셋을 한 번 더 검사해 스켈레톤 지문을 채운다.
+
+| 검사 | 통과 조건 |
+| --- | --- |
+| `names` | 정점 그룹, UV 레이어, 셰이프 키, 재질 슬롯의 이름과 순서, Armature, 커스텀 노멀 유무가 같다 |
+| `transform` | 오브젝트의 월드 행렬이 같다 |
+| `armature` | Armature의 본 이름, 부모, deform 여부, rest 행렬이 같다 |
+| `faces` | 파츠의 면이 정확히 그 라벨의 면이고, 정점이 정확히 그 면들의 정점이다 (각각 한 번씩) |
+| `positions` / `weights` / `shape_keys` | 정점마다 위치, 모든 정점 그룹의 가중치, 모든 셰이프 키 좌표가 같다 (1e-5) |
+| `face_corners` | 면마다 모서리가 분리 전 면의 모서리와 같은 순서(감김 방향)이다 |
+| `uvs` | 모든 UV 레이어의 면 모서리 좌표가 같다 |
+| `custom_normals` | 커스텀 노멀이 있을 때, 면 모서리마다 분리 전 노멀과 2도 이내 |
+| `colors` | 정점 또는 면 모서리 도메인의 색 속성 값이 같다 |
+| `materials` | 모든 면의 재질 번호가 같다 |
+| `labels` | 파츠의 모든 면이 그 라벨이다 |
+
+그 밖의 사용자 속성과 변에 붙은 데이터는 **검사하지 않는다**(`separation.not_checked`). 면을 지우면 경계 정점에서 Blender가 계산하는 노멀이 달라져 커스텀 노멀이 틀어지므로, 분리 직후 분리 전 값으로 다시 써 넣고 저장된 파일에서 다시 읽어 검사한다.
+
+파츠 메시에는 추적용 속성이 남는다: 면의 `mc_segment_label`(라벨 번호), `mc_source_face`(원본의 면 번호), `mc_base_face`와 정점의 `mc_base_vertex`(분리 전 메시의 번호. 경계를 자르지 않았으면 원본과 같다).
+
+### 파츠 레코드
+
+`parts/<part_id>.json`은 `schemas/part.schema.json`(1.3)을 따른다. `part_id`는 에셋, 오브젝트 이름, 라벨에서 정해지므로 같은 입력이면 같다. `extract`의 레코드와 다른 점:
+
+| 필드 | 값 |
+| --- | --- |
+| `category` | 라벨 그대로 (`body`, `clothing`, `accessory`, `unknown`). `category_source.method`는 `segmentation` |
+| `extraction` | `method: segmentation`, `object_name`, `label` |
+| `geometry.cut_boundary_edge_count` | 분리 때문에 열린 변 수 (재질 분할과 같은 필드를 쓴다) |
+| `segmentation.method` / `model` | 보고서의 `method`(`topology_only`, `multi_view_masks`)와 `model`(항상 null) |
+| `segmentation.label`, `source_object`, `label_source` | 라벨, 라벨이 붙었던 원본 오브젝트, 라벨의 출처(`file`, `vertex_groups`, `views`) |
+| `segmentation.boundary_refinement`, `base` | 경계를 잘랐는지(`cut` / `none`), 무엇에서 분리했는지(`segmented.blend` / `source`) |
+| `segmentation.source_boundary_edge_count` | 분리 전부터 열려 있던 변 수 |
+| `segmentation.review_required`, `review_reasons` | 보고서의 검토 사유. `unknown` 파츠에는 `unknown_label`이 더해진다 |
+| `segmentation.preservation` | 검사 결과(`passed`), 수행한 검사 이름, 검사하지 않은 것 |
+| `segmentation.confidence` | 항상 null. 신뢰도 점수는 아직 계산하지 않는다 |
+| `pose_profile_id`, `compatibility` | 포즈는 분류하지 않았으므로 null, 호환성은 `unknown` |
+
+### 작업 폴더의 manifest
+
+`--output-root`가 `extract` 등이 쓰는 작업 폴더의 루트(기본 `data/output`)와 같으면 결과는 그 에셋의 작업 폴더 안 `segmentation/`에 놓인다. 그 폴더에 같은 에셋의 `manifest.json`이 이미 있으면, 실행할 때마다 `stages.segmentation`(상태, 보고서 경로, 파츠 수, 파일 목록)과 `files`의 `segmentation/` 항목을 갱신한다(manifest 스키마 1.3). 다른 단계의 기록은 건드리지 않는다. manifest가 없으면 만들지 않는다.
+
 ## 경계 지표
 
 경계는 라벨이 다른 두 면이 공유하는 변(welded 기준)의 집합이다. 보고서의 `boundary.before` / `boundary.after`에 다음을 적는다.
@@ -235,8 +292,10 @@ confidence 점수는 아직 없다. `confidence`는 항상 `null`이고 지어�
 | `views_disagree` | 시점끼리 라벨이 엇갈리는 면적이 2%를 넘는다 |
 | `face_map_mismatch` | 렌더와 픽셀-면 지도의 실루엣이 1% 넘게 다른 시점이 있다 |
 | `boundary_cut_not_applied` | `--boundary-refine cut`을 요청했으나 적용되지 않았다 |
+| `separation_not_completed` | `--separate`를 요청했으나 파츠가 남지 않았다 (검사 실패로 되돌림, 또는 Blender 실패) |
+| `unknown_part` | `unknown` 라벨의 면이 남아 따로 파츠로 쓰였다 |
 
-**이 임계값과 정제 파라미터는 모두 생성한 메시 하나에서 정한 값이며 실제 캐릭터로 보정되지 않았다.** `completed`는 라벨링이 이 검사를 통과했다는 뜻일 뿐, 라벨이 옳다는 뜻이 아니다. 파츠가 만들어지지 않으므로 이 단계에서 자동 승인되는 것은 없다.
+**이 임계값과 정제 파라미터는 모두 생성한 메시 하나에서 정한 값이며 실제 캐릭터로 보정되지 않았다.** `completed`는 라벨링이 이 검사를 통과했다는 뜻일 뿐, 라벨이 옳다는 뜻이 아니다. `--separate`로 쓴 파츠 레코드는 이 판정을 그대로 물려받고(`segmentation.review_required`, `review_reasons`), 호환성은 다른 파츠와 같이 `unknown`으로 시작한다. 이 단계가 파츠를 조립용으로 승인하는 일은 없다.
 
 ## 측정 결과
 
@@ -287,6 +346,8 @@ confidence 점수는 아직 없다. `confidence`는 항상 `null`이고 지어�
 
 2048픽셀 10방향에서도 2,582면(18%)은 한 픽셀도 보이지 않는다. 겹친 의상 아래, 팔 안쪽, 머리카락 안쪽 면이다. **기본 설정으로는 면의 3분의 1 이상이 증거 없이 이웃 라벨을 받게 되고, 그 면적이 5%를 넘으면 검토 대상이 된다.** 위 숫자는 면 수 기준이며 면적 기준으로는 재지 않았다.
 
+같은 캐릭터에 본 정점 그룹 네 개(엉덩이·척추)를 `clothing` 대신으로 주고 `--boundary-refine cut --separate`를 실행했을 때: 184면이 잘려 14,750면이 되었고, body 11,622면과 clothing 3,128면 두 파츠로 나뉘었으며 각각 226개의 변이 열렸다. 커스텀 노멀을 포함한 모든 보존 검사를 통과했고 전체 10초가 걸렸다. 이 메시에는 non-manifold 변이 있어 결과는 `needs_review`였다. 노멀을 다시 써 넣는 처리를 끄고 돌리면 두 파츠에서 면 모서리 438개와 483개가 최대 61도와 96도 틀어져 검사가 실패하고 파츠가 지워졌다. **파츠를 눈으로 확인하지 않았고, 라벨이 의상이 아니므로 분할 품질에 대해서는 아무것도 말해 주지 않는다.**
+
 정제 단계는 같은 캐릭터에서 분석과 정제가 3.5초에 끝났고, 이 오브젝트는 raw 73개, welded 63개 조각이며 welded 기준 non-manifold 변이 30개였다. 라벨로는 본 정점 그룹을 대신 넣었으므로 분할 품질에 대해서는 아무것도 말해 주지 않는다.
 
 실행 환경: Blender 4.5.18 LTS(내장 Python 3.11), 저장소 Python 3.14, Windows. 모델·GPU는 쓰지 않았다.
@@ -294,11 +355,11 @@ confidence 점수는 아직 없다. `confidence`는 항상 `null`이고 지어�
 ## 테스트
 
 ```powershell
-pytest tests/test_segmentation.py tests/test_segmentation_fusion.py tests/test_segmentation_reconstruction.py   # Blender 없이
+pytest tests/test_segmentation.py tests/test_segmentation_fusion.py tests/test_segmentation_reconstruction.py tests/test_segmentation_separation.py   # Blender 없이
 pytest -m blender tests/test_blender_segmentation.py
 ```
 
-이슈가 요구한 픽스처 가운데 다루는 것: 한 오브젝트 안의 떨어진 조각, 한 표면으로 이어진 몸/의상, 같은 재질, 고르지 않은 폴리곤 크기와 톱니 경계, 얇은 의상(끈, 늘어진 끝), UV 이음매와 여러 UV 레이어, 재질 슬롯, 리깅된 메시, 셰이프 키와 사용자 속성(재고 조사만), 낮은 폴리곤 밀도, 다른 오브젝트에 의한 가림과 시점 불일치, 쓸 수 없는 마스크 입력, 해법 실패, 커스텀 노멀, 경계 절단의 되돌리기. 다루지 않는 것: 겨드랑이·목처럼 실제 인체 형상의 경계, 모델 어댑터의 미설치·추론 실패(어댑터가 없음).
+이슈가 요구한 픽스처 가운데 다루는 것: 한 오브젝트 안의 떨어진 조각, 한 표면으로 이어진 몸/의상, 같은 재질, 고르지 않은 폴리곤 크기와 톱니 경계, 얇은 의상(끈, 늘어진 끝), UV 이음매와 여러 UV 레이어, 재질 슬롯, 리깅된 메시, 셰이프 키와 사용자 속성(재고 조사만), 낮은 폴리곤 밀도, 다른 오브젝트에 의한 가림과 시점 불일치, 쓸 수 없는 마스크 입력, 해법 실패, 커스텀 노멀, 경계 절단의 되돌리기, 파츠 분리와 그 되돌리기, `unknown` 파츠. 분리된 파츠는 도구 자신의 검사와 별개로, 면을 정점 위치로 짝지어 UV·재질·가중치·셰이프 키를 비교하는 스크립트(`tests/blender/check_part.py`)로도 확인한다. 다루지 않는 것: 겨드랑이·목처럼 실제 인체 형상의 경계, 모델 어댑터의 미설치·추론 실패(어댑터가 없음).
 
 ## 알려진 한계
 
@@ -307,7 +368,10 @@ pytest -m blender tests/test_blender_segmentation.py
 - 방향 이름은 캐릭터가 -Y를 본다고 가정한다. 다른 방향을 보는 에셋에서도 동작하지만 이름이 실제 방향과 맞지 않는다.
 - 렌더는 원본 재질 그대로 Cycles로 그린다. 텍스처 경로가 깨진 에셋은 분홍색으로 나온다.
 - 면 지도는 순수 Python 루프로 삼각형을 하나씩 래스터화한다. 면 14,566개, 2048픽셀, 10방향에서 전체 93초였다.
-- 라벨로 메시를 Body / Clothing 파츠로 나누는 기능이 없다(Phase 4). `extract`와 파츠 레코드의 `segmentation` 항목은 바뀌지 않았다.
+- **분리한 파츠는 조립에 쓸 수 없다.** `plan` / `assemble`은 `extract`가 만든 작업 폴더의 파츠만 읽고, 이 명령은 포즈를 분류하지 않으므로 파츠 레코드에 Pose Profile이 없다(이슈 #4의 기본 정책에 따라 그런 파츠는 조립 대상이 아니다). 포즈 정규화를 거친 에셋을 분할해 조립까지 잇는 경로는 구현되지 않았다.
+- 파츠 파일은 `.blend`만 쓴다. FBX/GLB로 내보낸 파츠의 보존은 검사하지 않았다.
+- 분리 검사는 색 속성 외의 사용자 속성과 변 데이터(sharp, crease, seam)를 보지 않는다. 파츠의 재질 슬롯은 쓰이지 않는 것도 남아 있다.
+- 의상 아래의 몸은 그대로 남고, 분리로 열린 경계는 열려 있다. 의상과 몸 사이의 관통이나 틈은 재지 않는다.
 - 경계 절단은 경계가 변 평균 길이 이내로만 움직인다. 라벨 자체가 한 줄 넘게 어긋난 곳은 고치지 못한다. 경계가 끝나거나 갈라지는 곳과 얇은 영역 둘레는 그대로 남는다.
 - 절단으로 생긴 면은 n각형일 수 있고(한 변에 정점이 추가된 이웃 면), 모양이 길쭉할 수 있다. 면의 종횡비는 재지 않는다. 면적이 평균의 1만분의 1보다 작은 조각만 거부한다.
 - 절단 검사는 색 속성과 그 밖의 사용자 속성을 보지 않는다. 절단된 메시의 변형(스키닝) 품질은 확인하지 않았다.

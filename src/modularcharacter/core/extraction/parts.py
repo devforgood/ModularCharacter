@@ -12,7 +12,7 @@ from typing import Any
 
 from modularcharacter.core.formats import COORDINATE_FRAME, COORDINATE_SYSTEM, PART_CATEGORIES
 
-PART_SCHEMA_VERSION = "1.2"
+PART_SCHEMA_VERSION = "1.3"
 _PART_HASH_LENGTH = 8
 
 

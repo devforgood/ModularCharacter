@@ -20,7 +20,8 @@
       "enum": [
         "1.0",
         "1.1",
-        "1.2"
+        "1.2",
+        "1.3"
       ]
     },
     "asset_id": {
@@ -380,6 +381,71 @@
             },
             "record": {
               "type": "string"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        },
+        "segmentation": {
+          "type": "object",
+          "description": "Written by `modularcharacter segment` when its workspace lies inside this job workspace (schema 1.3). The details are in the segmentation report.",
+          "required": [
+            "status",
+            "completed_at",
+            "result",
+            "review_required",
+            "report",
+            "files"
+          ],
+          "properties": {
+            "status": {
+              "description": "completed: the stage ran and its outputs are listed. failed: it ran, its outputs were discarded and `error` says why. not_run: the stage did not run.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "not_run"
+              ]
+            },
+            "completed_at": {
+              "type": "string"
+            },
+            "result": {
+              "enum": [
+                "analyzed",
+                "rendered",
+                "completed",
+                "needs_review",
+                "failed"
+              ],
+              "description": "The status of the segmentation report."
+            },
+            "review_required": {
+              "type": "boolean"
+            },
+            "blender_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "report": {
+              "type": "string"
+            },
+            "target_object": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "part_count": {
+              "type": "integer",
+              "minimum": 0
             },
             "files": {
               "type": "array",

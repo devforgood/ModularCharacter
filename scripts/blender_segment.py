@@ -6,8 +6,10 @@ Run inside Blender; see docs/SEGMENTATION.md. Nothing is saved back to the asset
 graph is built from. `views` draws the asset from several directions, works out
 which face of one object each pixel shows, and counts for every face the pixels
 that masks given for those views cover. `cut` applies a planned cut along the
-label boundaries to a copy of the asset and checks what the copy kept. The graph, the fusion of the views, the
-label refinement and the boundary measurements are in
+label boundaries to a copy of the asset and checks what the copy kept.
+`separate` writes one part file per label and checks, on reading each again,
+what it kept. The graph, the fusion of the views, the label refinement, the
+boundary measurements and the plans of the cut and of the separation are in
 src/modularcharacter/core/segmentation and run without Blender.
 """
 from __future__ import annotations
@@ -26,7 +28,13 @@ from mathutils import Euler, Vector
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from modularcharacter.adapters.blender.scene import load_source, world_matrix  # noqa: E402
+from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    armature_bones, load_part_file, load_source, reset_to_empty_scene, shape_key_details,
+    world_matrix,
+)
+from modularcharacter.core.segmentation.separation import (  # noqa: E402
+    EXTRACTION_METHOD, plan_separation,
+)
 
 GROUP_WEIGHT = 0.5   # a vertex belongs to a label's group from this weight up
 # Attributes Blender keeps for itself; everything else on a mesh is somebody's data.
@@ -40,11 +48,14 @@ def arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--action", choices=["dump", "views", "cut"], default="dump")
+    parser.add_argument("--action", choices=["dump", "views", "cut", "separate"],
+                        default="dump")
     parser.add_argument("--job", type=Path, help=(
         'dump: {"vertex_groups": {group: label}, "default_label": label}; '
         'views: {"object", "directions", "size", "samples", "output_dir", "masks"}; '
-        'cut: {"object", "plan", "output", "normal_tolerance_degrees"}'))
+        'cut: {"object", "plan", "output", "normal_tolerance_degrees"}; '
+        'separate: {"object", "labels", "output_dir", "part_ids", "weld_tolerance", '
+        '"tiny_island_polygons", "normal_tolerance_degrees"}'))
     return parser.parse_args(raw)
 
 
@@ -635,6 +646,247 @@ def cut(job: dict) -> dict:
             "source_faces": integer_attribute(obj.data, SOURCE_ATTRIBUTE, "FACE").tolist()}
 
 
+BASE_FACE_ATTRIBUTE = "mc_base_face"       # per face: its polygon in the mesh it was cut from
+BASE_VERTEX_ATTRIBUTE = "mc_base_vertex"   # per vertex: its vertex in that mesh
+SEPARATION_NOT_CHECKED = ["other attributes", "edge data"]
+
+
+def other_state(obj) -> dict:
+    """What a separation must keep besides what `mesh_state` reads."""
+    mesh = obj.data
+    colors = {}
+    for attribute in mesh.color_attributes:
+        values = numpy.empty(len(attribute.data) * 4, dtype=numpy.float64)
+        attribute.data.foreach_get("color", values)
+        colors[attribute.name] = (attribute.domain, values.reshape(-1, 4))
+    armature = next((modifier.object for modifier in obj.modifiers
+                     if modifier.type == "ARMATURE" and modifier.object is not None), None)
+    return {"colors": colors, "matrix_world": world_matrix(obj),
+            "bones": armature_bones(armature) if armature else None}
+
+
+def cut_out(obj, labels: list[int], label: int):
+    """A copy of `obj` that holds the faces of one label and nothing else of the mesh.
+
+    Material slots, vertex groups, shape keys and modifiers stay as they are.
+    """
+    copy = obj.copy()
+    copy.data = obj.data.copy()
+    for collection in obj.users_collection:
+        collection.objects.link(copy)
+    bm = bmesh.new()
+    bm.from_mesh(copy.data)
+    layers = {name: domain.layers.int.get(name) or domain.layers.int.new(name)
+              for name, domain in ((BASE_VERTEX_ATTRIBUTE, bm.verts),
+                                   (BASE_FACE_ATTRIBUTE, bm.faces),
+                                   (SOURCE_ATTRIBUTE, bm.faces), (LABEL_ATTRIBUTE, bm.faces))}
+    # A mesh that was not cut is the source itself, face for face.
+    from_source = SOURCE_ATTRIBUTE in obj.data.attributes
+    for index, vertex in enumerate(bm.verts):
+        vertex[layers[BASE_VERTEX_ATTRIBUTE]] = index
+    doomed = []
+    for index, face in enumerate(bm.faces):
+        face[layers[BASE_FACE_ATTRIBUTE]] = index
+        face[layers[LABEL_ATTRIBUTE]] = labels[index]
+        if not from_source:
+            face[layers[SOURCE_ATTRIBUTE]] = index
+        if labels[index] != label:
+            doomed.append(face)
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    bm.to_mesh(copy.data)
+    bm.free()
+    copy.data.update()
+    copy.name = f"{obj.name}.{LABEL_ORDER[label]}"
+    return copy
+
+
+def base_corners(before: dict, mesh) -> tuple[numpy.ndarray, list[str]]:
+    """For every face corner of a part, the corner of the base mesh it was, and
+    what does not fit: a corner the base face lacks, or a face wound otherwise."""
+    face_of = integer_attribute(mesh, BASE_FACE_ATTRIBUTE, "FACE")
+    vertex_of = integer_attribute(mesh, BASE_VERTEX_ATTRIBUTE, "POINT")
+    found = numpy.full(len(mesh.loops), -1, dtype=numpy.int64)
+    findings = []
+    for polygon in mesh.polygons:
+        start, size = before["polygons"][int(face_of[polygon.index])]
+        where = {int(before["loop_vertices"][loop]): loop for loop in range(start, start + size)}
+        loops = [where.get(int(vertex_of[vertex]), -1) for vertex in polygon.vertices]
+        if len(loops) != size or -1 in loops:
+            findings.append(f"face {polygon.index} has other corners than base face "
+                            f"{int(face_of[polygon.index])}")
+            continue
+        if any((loop - loops[0]) % size != step for step, loop in enumerate(loops)):
+            findings.append(f"face {polygon.index} is wound otherwise than base face "
+                            f"{int(face_of[polygon.index])}")
+        found[list(polygon.loop_indices)] = loops
+    return found, findings
+
+
+def compare_part(before: dict, other: dict, obj, label: int, faces: list[int],
+                 normal_tolerance: float) -> dict:
+    """Every check of what a part kept of the mesh it was cut from."""
+    after, mesh = mesh_state(obj), obj.data
+    now = other_state(obj)
+    checks = {"names": _check([f"{name}: {before['names'][name]} became {after['names'][name]}"
+                               for name in before["names"]
+                               if before["names"][name] != after["names"][name]]),
+              "transform": _check([] if now["matrix_world"] == other["matrix_world"] else
+                                  [f"the object's world matrix became {now['matrix_world']}"]),
+              "armature": _check([] if now["bones"] == other["bones"] else
+                                 ["the bones of the armature are not the ones the source had"])}
+    names = {attribute.name for attribute in mesh.attributes}
+    missing = sorted({BASE_FACE_ATTRIBUTE, BASE_VERTEX_ATTRIBUTE, LABEL_ATTRIBUTE,
+                      SOURCE_ATTRIBUTE} - names)
+    if missing:
+        checks["faces"] = _check([f"the part lacks the attribute {name}" for name in missing])
+        return checks
+    face_of = integer_attribute(mesh, BASE_FACE_ATTRIBUTE, "FACE")
+    vertex_of = integer_attribute(mesh, BASE_VERTEX_ATTRIBUTE, "POINT")
+    wanted_vertices = sorted({int(before["loop_vertices"][loop]) for face in faces
+                              for loop in range(before["polygons"][face][0],
+                                                sum(before["polygons"][face]))})
+    findings = []
+    if sorted(face_of.tolist()) != faces:
+        findings.append(f"{len(face_of)} faces; the {len(faces)} of the label expected, each once")
+    if sorted(vertex_of.tolist()) != wanted_vertices:
+        findings.append(f"{len(vertex_of)} vertices; the {len(wanted_vertices)} of those faces "
+                        "expected, each once")
+    checks["faces"] = _check(findings)
+    if findings:
+        return checks
+
+    def worst(name: str, found: numpy.ndarray, wanted: numpy.ndarray) -> list[str]:
+        gap = float(numpy.abs(found - wanted).max()) if len(found) else 0.0
+        return [f"{name}: off by up to {gap:.6g}"] if gap > TOLERANCE else []
+
+    checks["positions"] = _check(worst("position", after["positions"],
+                                       before["positions"][vertex_of]))
+    checks["weights"] = _check(worst("weight", after["weights"], before["weights"][vertex_of]))
+    checks["shape_keys"] = _check([
+        finding for name, values in before["shape_keys"].items() if name in after["shape_keys"]
+        for finding in worst(f"shape key {name}", after["shape_keys"][name], values[vertex_of])])
+    loops, findings = base_corners(before, mesh)
+    checks["face_corners"] = _check(findings)
+    if findings:
+        return checks
+    checks["uvs"] = _check([
+        finding for name, values in before["corners"].items()
+        if name.startswith("uv:") and name in after["corners"]
+        for finding in worst(f"UV layer {name[3:]}", after["corners"][name], values[loops])])
+    if "normal" in before["corners"]:
+        if "normal" not in after["corners"]:
+            checks["custom_normals"] = _check(["the part has no custom normals"])
+        else:
+            cosine = numpy.clip((after["corners"]["normal"] * before["corners"]["normal"][loops])
+                                .sum(axis=1), -1.0, 1.0)
+            off = numpy.degrees(numpy.arccos(cosine))
+            off = off[off > normal_tolerance]
+            checks["custom_normals"] = _check(
+                [f"{len(off)} face corners turned by up to {off.max():.3f} degrees"]
+                if len(off) else [])
+    findings = []
+    for name, (domain, values) in other["colors"].items():
+        if name not in now["colors"] or now["colors"][name][0] != domain:
+            findings.append(f"{name}: missing or on another domain")
+        elif domain in ("POINT", "CORNER"):
+            findings += worst(f"color attribute {name}", now["colors"][name][1],
+                              values[vertex_of if domain == "POINT" else loops])
+        else:
+            findings.append(f"{name}: on the domain {domain}, which is not compared")
+    checks["colors"] = _check(findings)
+    checks["materials"] = _check([
+        f"face {index} from base face {int(face)}" for index, face in enumerate(face_of)
+        if after["material_indices"][index] != before["material_indices"][int(face)]])
+    labels = integer_attribute(mesh, LABEL_ATTRIBUTE, "FACE")
+    checks["labels"] = _check([f"face {index}" for index in numpy.flatnonzero(labels != label)])
+    return checks
+
+
+def separate(job: dict) -> dict:
+    """Write one part file per label; read each again and say what it kept."""
+    # The part files are written and described as the extraction's are.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from blender_extract import (
+        describe_geometry, describe_rig, describe_transform, discard, export_part,
+    )
+    obj = bpy.data.objects.get(job["object"])
+    if obj is None or obj.type != "MESH":
+        raise SystemExit(f"No mesh object named {job['object']}.")
+    mesh = obj.data
+    if len(mesh.polygons) != len(job["labels"]):
+        raise SystemExit("The mesh is not the one the labels are for.")
+    labels = [LABEL_ORDER.index(name) for name in job["labels"]]
+    before, other = mesh_state(obj), other_state(obj)
+    matrix = numpy.array(obj.matrix_world, dtype=numpy.float64)
+    world = before["positions"] @ matrix[:3, :3].T + matrix[:3, 3]
+    planned = plan_separation(world.tolist(), [list(polygon.vertices) for polygon in mesh.polygons],
+                              job["labels"], job["weld_tolerance"])
+    normal_tolerance = job.get("normal_tolerance_degrees", NORMAL_TOLERANCE_DEGREES)
+    output_dir = Path(job["output_dir"])
+    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        bpy.ops.file.pack_all()
+    except RuntimeError as error:   # a texture that is not there cannot be packed
+        print(f"Not every image could be packed: {error}")
+
+    parts = []
+    for plan in planned:
+        label = LABEL_ORDER.index(plan["label"])
+        part = cut_out(obj, labels, label)
+        if "normal" in before["corners"]:
+            # Taking faces away changes the normals custom ones are stored against;
+            # they are put back from the source's and read again from the part file.
+            loops, findings = base_corners(before, part.data)
+            if not findings:
+                part.data.normals_split_custom_set(before["corners"]["normal"][loops].tolist())
+        part_id = job["part_ids"][plan["label"]]
+        file_name = part_id + ".blend"
+        export_part(part, output_dir / file_name, "blend")
+        parts.append({
+            "part_id": part_id, "label": plan["label"], "object_name": part.name,
+            "extraction": {"method": EXTRACTION_METHOD, "object_name": obj.name,
+                           "material_name": None, "label": plan["label"]},
+            "file": {"name": file_name, "format": "blend"},
+            "geometry": describe_geometry(part, job["weld_tolerance"],
+                                          job.get("tiny_island_polygons", 4),
+                                          plan["cut_boundary_edge_count"]),
+            "source_boundary_edge_count": plan["source_boundary_edge_count"],
+            "transform": describe_transform(obj),
+            "uv_layers": [layer.name for layer in part.data.uv_layers],
+            "vertex_groups": [group.name for group in part.vertex_groups],
+            "shape_keys": ([key.name for key in part.data.shape_keys.key_blocks]
+                           if part.data.shape_keys else []),
+            "shape_key_details": shape_key_details(part),
+            "materials": [slot.material.name for slot in part.material_slots if slot.material],
+            "rig": describe_rig(part),
+            "faces": plan["faces"],
+        })
+        discard(part)
+
+    # Every part is judged by what its file holds. This discards the scene, so
+    # it comes after everything was written and described.
+    failed = []
+    for part in parts:
+        reset_to_empty_scene()
+        meshes = [found for found in load_part_file(output_dir / part["file"]["name"])
+                  if found.type == "MESH" and found.data.polygons]
+        if len(meshes) != 1:
+            part["checks"] = {"faces": _check([f"the file holds {len(meshes)} meshes with faces"])}
+        else:
+            part["checks"] = compare_part(before, other, meshes[0],
+                                          LABEL_ORDER.index(part["label"]), part.pop("faces"),
+                                          normal_tolerance)
+        part.pop("faces", None)
+        failed += [f"{part['label']}:{name}" for name, check in sorted(part["checks"].items())
+                   if check["result"] == "failed"]
+    if failed:   # parts that lost something are not kept, nor the ones beside them
+        for part in parts:
+            (output_dir / part["file"]["name"]).unlink(missing_ok=True)
+    return {"status": "rolled_back" if failed else "separated", "failed_checks": failed,
+            "base_face_count": len(labels), "parts": parts,
+            "not_checked": SEPARATION_NOT_CHECKED}
+
+
 def main() -> None:
     args = arguments()
     job = json.loads(args.job.read_text(encoding="utf-8")) if args.job else {}
@@ -647,6 +899,11 @@ def main() -> None:
         args.output.write_text(json.dumps({
             "blender": bpy.app.version_string, **cut(job)}), encoding="utf-8")
         print(f"Segmentation cut: {args.output}")
+        return
+    if args.action == "separate":
+        args.output.write_text(json.dumps({
+            "blender": bpy.app.version_string, **separate(job)}), encoding="utf-8")
+        print(f"Segmentation parts: {args.output}")
         return
     if args.action == "views":
         args.output.write_text(json.dumps({

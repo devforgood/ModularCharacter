@@ -171,7 +171,7 @@ def test_an_assembled_glb_that_loses_a_triangle_stops_the_assembly(
     assert main(["extract", str(source), *rooted]) == 0
     workspace = workspace_of(tmp_path, source)
     record = read(next((workspace / "parts").glob("part-*.json")))
-    assert record["schema_version"] == "1.2"
+    assert record["schema_version"] == "1.3"
     assert record["geometry"]["triangulated"] == {
         "triangle_count": 13, "boundary_edge_count": 0, "non_manifold_edge_count": 3}
     plan_path = tmp_path / "plan" / "assembly-plan.json"

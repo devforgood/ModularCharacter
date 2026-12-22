@@ -36,7 +36,9 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [~] Multi-view renders and projection of 2D masks to mesh surfaces (issue #13, Phase 2). Done: orthographic renders from 4, 8 or 10 directions with a pixel-to-face map, masks read from PNG files, fusion of the views into per-face probabilities that respects visibility. Not done: the SAM 2 and Grounding DINO adapters, so no model makes the masks.
 - [ ] Evaluate replaceable local AI candidates on licensed character fixtures.
 - [x] Boundary reconstruction (issue #13, Phase 3): the boundary is smoothed as a curve and the faces along it are cut in a derived copy, with checks of what the copy kept and rollback (`--boundary-refine cut`).
-- [ ] Separation into body and clothing parts with attribute checks, validation on real characters (issue #13, Phases 4 and 5).
+- [x] Separation into one part file per label (issue #13, Phase 4): open edges left open and counted apart from the source's, every part read again and compared with the source (names, transform, bones, positions, weights, shape keys, UVs, custom normals, colour attributes, materials) with rollback, part records with an extended `segmentation` object (part schema 1.3), a note in the job manifest (`--separate`).
+- [ ] Use of segmented parts in `plan` / `assemble`: segmentation of a pose-normalized asset, pose profile on the part records.
+- [ ] Validation on real characters and calibration (issue #13, Phase 5).
 - [ ] Confidence thresholds, provenance, and review artifacts.
 - [ ] Test joined body/clothing, face/hair boundaries, and layered garments.
 

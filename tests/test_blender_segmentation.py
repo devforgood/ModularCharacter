@@ -1,7 +1,7 @@
 """End-to-end tests of `modularcharacter segment` on a generated Blender asset.
 
-These check the topology-only path and the path from masks over view renders
-of issue #13. No model runs and no real character is involved: the masks are
+These check the topology-only path, the path from masks over view renders, the
+cut along the boundary and the separation into parts of issue #13. No model runs and no real character is involved: the masks are
 painted from the known labels by tests/blender/make_view_masks.py.
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ pytestmark = pytest.mark.blender
 ROOT = Path(__file__).resolve().parents[1]
 MAKE_FIXTURE = ROOT / "tests" / "blender" / "make_segmentation_fixture.py"
 MAKE_MASKS = ROOT / "tests" / "blender" / "make_view_masks.py"
+CHECK_PART = ROOT / "tests" / "blender" / "check_part.py"
 SIZE = 256
 
 
@@ -77,7 +78,7 @@ def test_analysis_alone_describes_the_mesh_and_changes_nothing(
         "refinement": "not_requested", "boundary_measurement": "not_requested",
         "multi_view_rendering": "not_requested", "vision": "not_requested",
         "evidence_fusion": "not_requested", "boundary_reconstruction": "not_requested",
-        "separation": "not_implemented"}
+        "separation": "not_requested"}
     assert report["environment"]["blender_version"]
     assert [entry["name"] for entry in report["objects"]] == ["Character"]
     found = report["objects"][0]
@@ -517,3 +518,209 @@ def test_custom_normals_are_put_back_and_a_failed_check_rolls_the_cut_back(
     assert result["status"] == "rolled_back" and result["failed_checks"] == ["custom_normals"]
     assert "face corners turned" in result["checks"]["custom_normals"]["findings"][0]
     assert not output.exists()
+
+
+# --- separation into parts -------------------------------------------------------
+
+PART_CHECKS = {"names", "transform", "armature", "faces", "positions", "weights", "shape_keys",
+               "face_corners", "uvs", "colors", "materials", "labels"}
+
+
+def part_errors(record: dict) -> list[str]:
+    schema = read(ROOT / "schemas" / "part.schema.json")
+    return [error.message for error in Draft202012Validator(schema).iter_errors(record)]
+
+
+def test_the_mesh_is_separated_into_parts_that_keep_what_the_source_had(
+        blender: str, character: Path, tmp_path: Path) -> None:
+    before = digest(character)
+    labels = character.parent / "labels-ragged.json"
+    code, workspace = run(character, tmp_path, "--labels", str(labels), "--separate")
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 0 and report["status"] == "completed" and digest(character) == before
+    assert report["stages"]["separation"] == "completed"
+    found = report["separation"]
+    assert (found["status"], found["reasons"], found["base"]) == ("separated", [], "source")
+    assert found["base_face_count"] == found["part_polygon_count"] == 920
+    assert found["not_checked"]
+    refined = read(workspace / "labels-refined.json")["labels"]
+    assert [part["label"] for part in found["parts"]] == ["body", "clothing", "accessory"]
+    source_mesh = report["objects"][0]
+    opened = {}
+    for part in found["parts"]:
+        label = part["label"]
+        assert part["polygon_count"] == refined.count(label)
+        assert part["object_name"] == f"Character.{label}"
+        assert set(part["checks"]) == PART_CHECKS       # no custom normals in this mesh
+        assert all(check == {"result": "passed", "findings": []}
+                   for check in part["checks"].values())
+        for name in (part["file"], part["record"]):
+            assert report["files"][name] == digest(workspace / name)
+        opened[label] = part["cut_boundary_edge_count"]
+
+        record = read(workspace / part["record"])
+        assert part_errors(record) == []
+        assert record["schema_version"] == "1.3" and record["category"] == label
+        assert record["part_id"] == part["part_id"]
+        assert record["file"] == {"path": part["file"], "format": "blend",
+                                  "sha256": digest(workspace / part["file"])}
+        assert record["source_file_sha256"] == before
+        assert record["extraction"] == {"method": "segmentation", "object_name": "Character",
+                                        "material_name": None, "label": label}
+        assert record["geometry"]["polygon_count"] == part["polygon_count"]
+        assert record["geometry"]["cut_boundary_edge_count"] == part["cut_boundary_edge_count"]
+        assert (record["geometry"]["boundary_edge_count"]
+                == part["cut_boundary_edge_count"] + part["source_boundary_edge_count"])
+        kept = record["segmentation"]
+        assert (kept["label"], kept["method"], kept["label_source"]) == (
+            label, "topology_only", "file")
+        assert (kept["base"], kept["boundary_refinement"]) == ("source", "none")
+        assert not kept["review_required"] and kept["confidence"] is None
+        assert kept["preservation"]["result"] == "passed"
+        assert record["rig"]["status"] == "skinned" and record["rig"]["armature_id"] == "Rig"
+        assert record["rig"]["weight_status"] == "valid"
+        assert record["rig"]["skeleton_fingerprint"].startswith("sha256:")
+        # Told apart is not cleared for assembly: that is the gate's to say.
+        assert record["compatibility"]["class"] == "unknown"
+        assert record["attributes"]["shape_keys"] == ["Basis", "Wider"]
+        assert record["attributes"]["uv_layers"] == ["UVMap", "Lightmap"]
+        assert record["attributes"]["material_refs"] == ["Skin_And_Cloth", "Metal"]
+
+        # The part file is an asset like any other: the tool reads it again ...
+        code, again = run(workspace / part["file"], tmp_path / f"again-{label}")
+        assert code == 0
+        mesh = read(again / "segmentation-report.json")["objects"][0]
+        assert mesh["name"] == part["object_name"]
+        assert mesh["polygon_count"] == part["polygon_count"]
+        assert mesh["vertex_count"] == part["vertex_count"]
+        for name in ("uv_layers", "color_attributes", "vertex_groups", "shape_keys"):
+            assert mesh["attributes"][name] == source_mesh["attributes"][name]
+        assert mesh["armature"] == "Rig" and mesh["materials"] == source_mesh["materials"]
+        assert mesh["analysis"]["welded"]["boundary_edge_count"] == (
+            part["cut_boundary_edge_count"] + part["source_boundary_edge_count"])
+        # ... and a comparison that knows nothing of the tool's bookkeeping agrees.
+        result = tmp_path / f"check-{label}.json"
+        blender_script(blender, CHECK_PART, str(character), str(workspace / part["file"]),
+                       "Character", label, str(workspace / "labels-refined.json"), str(result))
+        assert read(result) == {"face_count": part["polygon_count"],
+                                "object": part["object_name"], "differences": []}
+    # Nothing was closed: body and clothing are open along the same edges.
+    assert opened["body"] == opened["clothing"] > 0 and opened["accessory"] == 0
+
+    # A later run that does not separate leaves no parts behind.
+    code, workspace = run(character, tmp_path, "--labels", str(labels))
+    report = read(workspace / "segmentation-report.json")
+    assert code == 0 and report["separation"] is None
+    assert report["stages"]["separation"] == "not_requested"
+    assert not (workspace / "parts").exists()
+    assert not any(name.startswith("parts/") for name in report["files"])
+
+
+def test_parts_are_cut_from_the_copy_whose_boundary_was_cut(
+        character: Path, tmp_path: Path) -> None:
+    code, workspace = run(character, tmp_path, "--labels",
+                          str(character.parent / "labels-ragged.json"),
+                          "--boundary-refine", "cut", "--cut-shape-keys", "--separate")
+    report = read(workspace / "segmentation-report.json")
+    assert code == 0 and schema_errors(report) == []
+    cut, found = report["reconstruction"], report["separation"]
+    assert cut["status"] == "applied" and found["status"] == "separated"
+    assert found["base"] == "segmented.blend"
+    assert found["base_face_count"] == found["part_polygon_count"] == cut["polygon_count"]
+    assert sum(part["vertex_count"] for part in found["parts"]) > cut["vertex_count"]
+    cut_labels = read(workspace / "labels-segmented.json")["labels"]
+    for part in found["parts"]:
+        assert part["polygon_count"] == cut_labels.count(part["label"])
+        assert all(check["result"] == "passed" for check in part["checks"].values())
+        record = read(workspace / part["record"])
+        assert part_errors(record) == []
+        assert record["segmentation"]["base"] == "segmented.blend"
+        assert record["segmentation"]["boundary_refinement"] == "cut"
+
+
+def test_faces_without_a_label_become_a_part_a_person_must_look_at(
+        character: Path, tmp_path: Path) -> None:
+    labels = read(character.parent / "labels-truth.json")
+    labels["labels"][400:420] = ["unknown"] * 20
+    given = tmp_path / "labels.json"
+    given.write_text(json.dumps(labels), encoding="utf-8")
+    code, workspace = run(character, tmp_path / "out", "--labels", str(given),
+                          "--solver", "none", "--separate")
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    found = report["separation"]
+    assert found["status"] == "separated" and found["part_polygon_count"] == 920
+    unknown = next(part for part in found["parts"] if part["label"] == "unknown")
+    assert unknown["polygon_count"] == 20
+    record = read(workspace / unknown["record"])
+    assert part_errors(record) == [] and record["category"] == "unknown"
+    assert record["segmentation"]["review_required"]
+    assert "unknown_label" in record["segmentation"]["review_reasons"]
+    # Whatever sent the run to review is on every part of it.
+    assert code == 1 and report["status"] == "needs_review"
+    assert report["review_reasons"] == ["unknown_part"]     # too few to trip the area limit
+    for part in found["parts"]:
+        kept = read(workspace / part["record"])["segmentation"]
+        assert kept["review_required"]
+        assert set(report["review_reasons"]) <= set(kept["review_reasons"])
+
+
+def test_parts_that_lost_something_are_not_kept(blender: str, tmp_path: Path) -> None:
+    source = tmp_path / "normals.blend"
+    blender_script(blender, MAKE_FIXTURE, str(source), "--no-shape-keys", "--custom-normals")
+    code, workspace = run(source, tmp_path / "out", "--labels",
+                          str(tmp_path / "labels-truth.json"), "--separate")
+    report = read(workspace / "segmentation-report.json")
+    assert code == 0 and schema_errors(report) == []
+    for part in report["separation"]["parts"]:
+        assert set(part["checks"]) == PART_CHECKS | {"custom_normals"}
+        assert part["checks"]["custom_normals"] == {"result": "passed", "findings": []}
+
+    # The same separation with a tolerance no stored normal can meet: the check
+    # fails and no part file is left, not even of the parts beside it.
+    job, parts = tmp_path / "job.json", tmp_path / "strict"
+    labels = read(tmp_path / "labels-truth.json")["labels"]
+    job.write_text(json.dumps({
+        "object": "Character", "labels": labels, "output_dir": str(parts),
+        "part_ids": {label: f"part-{label}" for label in ("body", "clothing", "accessory")},
+        "weld_tolerance": 1e-5, "normal_tolerance_degrees": -1.0}), encoding="utf-8")
+    blender_script(blender, ROOT / "scripts" / "blender_segment.py", "--action", "separate",
+                   "--input", str(source), "--output", str(tmp_path / "result.json"),
+                   "--job", str(job))
+    result = read(tmp_path / "result.json")
+    assert result["status"] == "rolled_back"
+    assert result["failed_checks"] == ["body:custom_normals", "clothing:custom_normals",
+                                       "accessory:custom_normals"]
+    assert list(parts.iterdir()) == []
+
+
+def test_a_job_workspace_around_it_records_the_segmentation(
+        blender: str, character: Path, tmp_path: Path) -> None:
+    assert main(["inspect", str(character), "--output-root", str(tmp_path),
+                 "--blender", blender]) == 0
+    job = tmp_path / ("asset-" + digest(character)[:16])
+    before = read(job / "manifest.json")
+    code, workspace = run(character, tmp_path, "--labels",
+                          str(character.parent / "labels-truth.json"), "--separate")
+    assert code == 0 and workspace.parent == job
+    manifest = read(job / "manifest.json")
+    schema = read(ROOT / "schemas" / "manifest.schema.json")
+    assert list(Draft202012Validator(schema).iter_errors(manifest)) == []
+    assert manifest["schema_version"] == "1.3"
+    report = read(workspace / "segmentation-report.json")
+    stage = manifest["stages"]["segmentation"]
+    assert (stage["status"], stage["result"], stage["review_required"]) == (
+        "completed", "completed", False)
+    assert stage["report"] == "segmentation/segmentation-report.json"
+    assert stage["part_count"] == 3 and stage["target_object"] == "Character"
+    assert set(stage["files"]) == {"segmentation/segmentation-report.json"} | {
+        f"segmentation/{name}" for name in report["files"]}
+    for name in stage["files"]:
+        assert manifest["files"][name] == digest(job / name)
+    # What the job had recorded stays as it was.
+    for name, stages in before["stages"].items():
+        assert manifest["stages"][name] == stages
+    for name, found in before["files"].items():
+        assert manifest["files"][name] == found
+

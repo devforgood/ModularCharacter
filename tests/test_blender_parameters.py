@@ -57,7 +57,7 @@ def test_parts_record_what_their_shape_keys_do(blender: str, assets: Path,
     workspace, _config = extract(blender, assets / "humanoid_a_morph.fbx", tmp_path)
     parts = records(workspace)
     assert all(errors("part.schema.json", record) == [] for record in parts.values())
-    assert parts["Body"]["schema_version"] == "1.2"
+    assert parts["Body"]["schema_version"] == "1.3"
     assert parts["Body"]["attributes"]["shape_key_details"] == [
         {"name": "Wide", "value": 0.0, "moved_vertices": 4, "max_offset": 0.05},
         {"name": "Tall", "value": 0.5, "moved_vertices": 4, "max_offset": 0.16}]
