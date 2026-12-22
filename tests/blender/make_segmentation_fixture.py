@@ -1,7 +1,10 @@
 """Build the segmentation test asset: one mesh object holding a body, clothes on
 the same surface and in the same material, and a separate accessory.
 
-Usage: blender --background --python make_segmentation_fixture.py -- <out.blend>
+Usage: blender --background --python make_segmentation_fixture.py -- <out.blend> [--shield]
+
+With --shield a second mesh object stands in front of the character and hides
+part of it from the front.
 
 Beside the file it writes labels-truth.json and labels-ragged.json, labellings of
 the object's faces. The mesh itself comes from tests/segmentation_meshes.py.
@@ -82,6 +85,12 @@ def main() -> None:
     for index, item in enumerate(attribute.data):
         item.value = index / len(mesh.polygons)
     mesh.color_attributes.new("Tint", "BYTE_COLOR", "CORNER")
+
+    if "--shield" in sys.argv:
+        shield = bpy.data.meshes.new("Shield")
+        shield.from_pydata([(-0.3, -0.5, 0.9), (0.3, -0.5, 0.9), (0.3, -0.5, 1.5),
+                            (-0.3, -0.5, 1.5)], [], [(0, 1, 2, 3)])
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new("Shield", shield))
 
     output.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(output))

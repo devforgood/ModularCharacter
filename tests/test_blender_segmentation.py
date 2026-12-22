@@ -1,7 +1,8 @@
 """End-to-end tests of `modularcharacter segment` on a generated Blender asset.
 
-These check the topology-only path of issue #13. No model runs and no real
-character is involved.
+These check the topology-only path and the path from masks over view renders
+of issue #13. No model runs and no real character is involved: the masks are
+painted from the known labels by tests/blender/make_view_masks.py.
 """
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ from segmentation_meshes import strap_faces, tube
 pytestmark = pytest.mark.blender
 ROOT = Path(__file__).resolve().parents[1]
 MAKE_FIXTURE = ROOT / "tests" / "blender" / "make_segmentation_fixture.py"
+MAKE_MASKS = ROOT / "tests" / "blender" / "make_view_masks.py"
+SIZE = 256
 
 
 def read(path: Path) -> dict:
@@ -70,7 +73,8 @@ def test_analysis_alone_describes_the_mesh_and_changes_nothing(
     assert report["stages"] == {
         "mesh_analysis": "completed", "label_input": "not_requested",
         "refinement": "not_requested", "boundary_measurement": "not_requested",
-        "multi_view_rendering": "not_implemented", "vision": "not_implemented",
+        "multi_view_rendering": "not_requested", "vision": "not_requested",
+        "evidence_fusion": "not_requested",
         "boundary_reconstruction": "not_implemented", "separation": "not_implemented"}
     assert report["environment"]["blender_version"]
     assert [entry["name"] for entry in report["objects"]] == ["Character"]
@@ -201,3 +205,188 @@ def test_an_earlier_result_does_not_outlive_a_new_run(character: Path, tmp_path:
     assert code == 0 and (workspace / "labels-refined.json").is_file()
     assert run(character, tmp_path)[0] == 0
     assert sorted(path.name for path in workspace.iterdir()) == ["segmentation-report.json"]
+
+
+# --- views and masks -----------------------------------------------------------
+
+def blender_script(blender: str, script: Path, *arguments: str) -> None:
+    result = subprocess.run(
+        [blender, "--background", "--python-exit-code", "1", "--python", str(script),
+         "--", *arguments], capture_output=True, text=True, timeout=300, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.fixture(scope="module")
+def rendered(character: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The workspace after `--render-views`, kept apart so that later runs do not clear it."""
+    root = tmp_path_factory.mktemp("segmentation_views")
+    code, workspace = run(character, root, "--render-views", "--view-size", str(SIZE))
+    assert code == 0
+    return workspace
+
+
+def paint(blender: str, rendered: Path, character: Path, output: Path, *more: str) -> Path:
+    blender_script(blender, MAKE_MASKS, str(rendered / "views"),
+                   str(character.parent / "labels-truth.json"), str(output), *more)
+    return output
+
+
+def segment_with(character: Path, root: Path, masks: Path, *more: str) -> tuple[int, dict, Path]:
+    code, workspace = run(character, root, "--masks", str(masks), "--view-size", str(SIZE), *more)
+    return code, read(workspace / "segmentation-report.json"), workspace
+
+
+def test_views_are_drawn_and_every_pixel_is_mapped_to_a_face(
+        character: Path, rendered: Path, tmp_path: Path) -> None:
+    report = read(rendered / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert report["status"] == "rendered" and not report["review_required"]
+    assert report["method"] == "topology_only" and report["target_object"] == "Character"
+    assert report["stages"]["multi_view_rendering"] == "completed"
+    assert report["stages"]["vision"] == "not_requested"
+    assert report["source"]["unchanged"]
+    views = report["views"]
+    assert (views["size"], views["camera"], views["engine"]) == (SIZE, "orthographic", "CYCLES")
+    names = [view["name"] for view in views["views"]]
+    assert names == ["front", "back", "left", "right", "front_left", "front_right",
+                     "back_left", "back_right"]
+    for view in views["views"]:
+        # The render a mask is drawn on and the face map show the same silhouette.
+        assert view["silhouette_mismatch"] < 0.005, view["name"]
+        assert view["visible_face_count"] > 400 and view["other_object_pixel_count"] == 0
+        assert view["target_pixel_count"] > 0.15 * SIZE * SIZE
+        for name in view["files"].values():
+            assert report["files"][f"views/{name}"] == digest(rendered / "views" / name)
+    assert len(report["files"]) == 3 * 8
+    # Drawing again gives the same face maps, so masks drawn once stay valid.
+    code, again = run(character, tmp_path, "--render-views", "--view-size", str(SIZE))
+    assert code == 0
+    for name in names:
+        assert digest(again / "views" / f"{name}_faces.npy.gz") == \
+            digest(rendered / "views" / f"{name}_faces.npy.gz")
+
+
+def test_perfect_masks_give_back_the_true_face_labels(
+        blender: str, character: Path, rendered: Path, tmp_path: Path) -> None:
+    before = digest(character)
+    masks = paint(blender, rendered, character, tmp_path / "masks")
+    code, report, workspace = segment_with(character, tmp_path / "out", masks)
+    assert code == 0 and digest(character) == before
+    assert schema_errors(report) == []
+    assert report["status"] == "completed" and report["method"] == "multi_view_masks"
+    assert report["model"] is None and report["confidence"] is None
+    assert report["label_source"]["kind"] == "views"
+    for stage in ("multi_view_rendering", "vision", "evidence_fusion", "refinement"):
+        assert report["stages"][stage] == "completed"
+    vision = report["vision"]
+    assert vision["adapter"] == "mask_files" and len(vision["masks"]) >= 8
+    for mask in vision["masks"]:
+        assert mask["sha256"] == digest(masks / mask["file"])
+        assert mask["pixels_off_target"] == 0 and mask["confidence"] == 1.0
+    evidence = report["evidence"]
+    assert evidence["view_count"] == 8 and evidence["views_without_masks"] == []
+    assert evidence["unobserved_face_count"] == 0 and evidence["conflicting_face_count"] == 0
+    truth = read(character.parent / "labels-truth.json")["labels"]
+    given = read(workspace / "labels-input.json")
+    assert given["labels"] == truth
+    assert len(given["probabilities"]) == len(truth)
+    assert read(workspace / "labels-refined.json")["labels"] == truth
+
+    # The fused labels are a label file: given back, they need no views.
+    code, _ = run(character, tmp_path / "out", "--labels", str(workspace / "labels-input.json"))
+    again = read(workspace / "segmentation-report.json")
+    assert code == 0 and again["label_source"]["has_probabilities"]
+    assert again["views"] is None and not (workspace / "views").exists()
+
+
+def test_careless_masks_are_refined_and_sent_to_review(
+        blender: str, character: Path, rendered: Path, tmp_path: Path) -> None:
+    masks = paint(blender, rendered, character, tmp_path / "masks", "--noise", "4")
+    code, report, workspace = segment_with(character, tmp_path / "out", masks)
+    assert schema_errors(report) == []
+    truth = read(character.parent / "labels-truth.json")["labels"]
+    areas = read(workspace / "face-features.json")["area"]
+    given = read(workspace / "labels-input.json")["labels"]
+    refined = read(workspace / "labels-refined.json")["labels"]
+    before, after = label_iou(given, truth, areas), label_iou(refined, truth, areas)
+    assert given != truth
+    assert after["clothing"] >= 0.9 and after["clothing"] > before["clothing"]
+    assert report["boundary"]["after"]["irregularity"] < report["boundary"]["before"]["irregularity"]
+    assert all(refined[face] == "clothing" for face in strap_faces(tube()))
+    assert report["evidence"]["conflicting_face_count"] > 0
+    # Views that contradict each other are not accepted on the solver's word.
+    assert code == 1 and report["status"] == "needs_review"
+    assert "views_disagree" in report["review_reasons"]
+
+
+def test_a_view_that_contradicts_the_others_is_reported(
+        blender: str, character: Path, rendered: Path, tmp_path: Path) -> None:
+    masks = paint(blender, rendered, character, tmp_path / "masks", "--lie", "back")
+    code, report, _ = segment_with(character, tmp_path / "out", masks)
+    assert code == 1 and "views_disagree" in report["review_reasons"]
+    assert report["evidence"]["conflicting_area_ratio"] > 0.3
+
+
+def test_views_without_masks_do_not_vote(
+        blender: str, character: Path, rendered: Path, tmp_path: Path) -> None:
+    masks = paint(blender, rendered, character, tmp_path / "masks", "--only", "front")
+    code, report, workspace = segment_with(character, tmp_path / "out", masks)
+    evidence = report["evidence"]
+    assert evidence["view_count"] == 1 and len(evidence["views_without_masks"]) == 7
+    # Half the tube faces away from the one view with masks. It is not called
+    # body for that; it is unknown, and that much unknown is not accepted.
+    assert evidence["unobserved_area_ratio"] > 0.3
+    given = read(workspace / "labels-input.json")
+    assert given["labels"].count("unknown") == evidence["unobserved_face_count"]
+    assert given["probabilities"].count(None) >= evidence["unobserved_face_count"]
+    assert code == 1 and "too_much_inferred_without_evidence" in report["review_reasons"]
+
+    silent = paint(blender, rendered, character, tmp_path / "all", )
+    code, report, _ = segment_with(character, tmp_path / "out", silent,
+                                   "--unmasked-label", "unknown")
+    # With the rest left unsaid, only what the masks cover is labelled.
+    assert report["label_counts"]["before"]["body"]["face_count"] == 0
+    assert report["evidence"]["undecided_face_count"] > 300
+    assert code == 1
+
+
+def test_masks_that_do_not_fit_the_views_are_refused(
+        blender: str, character: Path, rendered: Path, tmp_path: Path) -> None:
+    small = paint(blender, rendered, character, tmp_path / "small", "--size", "64")
+    code, workspace = run(character, tmp_path / "out", "--masks", str(small),
+                          "--view-size", str(SIZE))
+    assert code == 2 and not workspace.exists()
+    top = paint(blender, rendered, character, tmp_path / "top", "--only", "front")
+    (top / "front_clothing.png").rename(top / "top_clothing.png")
+    assert run(character, tmp_path / "out", "--masks", str(top), "--view-size", str(SIZE))[0] == 2
+    assert run(character, tmp_path / "out", "--masks", str(tmp_path / "none"))[0] == 2
+    inside = paint(blender, rendered, character, rendered / "views" / "mine", "--only", "front")
+    assert run(character, rendered.parents[1], "--masks", str(inside),
+               "--view-size", str(SIZE))[0] == 2
+    assert (rendered / "views" / "front_faces.npy.gz").is_file()   # refused before clearing
+
+
+def test_another_object_in_front_hides_faces_from_that_view(
+        blender: str, rendered: Path, tmp_path: Path) -> None:
+    shielded = tmp_path / "shielded.blend"
+    blender_script(blender, MAKE_FIXTURE, str(shielded), "--shield")
+    # Two mesh objects now: the one to label must be named.
+    assert run(shielded, tmp_path / "out", "--render-views", "--view-size", str(SIZE))[0] == 2
+    code, workspace = run(shielded, tmp_path / "out", "--render-views", "--object", "Character",
+                          "--view-size", str(SIZE))
+    assert code == 0
+    open_views = {view["name"]: view
+                  for view in read(rendered / "segmentation-report.json")["views"]["views"]}
+    views = {view["name"]: view
+             for view in read(workspace / "segmentation-report.json")["views"]["views"]}
+    assert views["front"]["other_object_pixel_count"] > 0
+    assert views["front"]["silhouette_mismatch"] < 0.005
+    assert views["front"]["visible_face_count"] < 0.7 * open_views["front"]["visible_face_count"]
+    # From behind the shield hides nothing of the character.
+    assert views["back"]["visible_face_count"] >= 0.95 * open_views["back"]["visible_face_count"]
+    # A mask over the whole front picture reaches only the faces the front shows.
+    masks = paint(blender, workspace, shielded, tmp_path / "masks", "--only", "front")
+    code, report, _ = segment_with(shielded, tmp_path / "out", masks, "--object", "Character")
+    assert schema_errors(report) == []
+    assert report["evidence"]["observed_face_count"] <= views["front"]["visible_face_count"]
+    assert report["evidence"]["unobserved_area_ratio"] > 0.5

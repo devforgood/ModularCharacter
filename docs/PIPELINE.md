@@ -38,7 +38,7 @@ Status: implemented for rigged humanoids in A-pose or T-pose. `modularcharacter 
 ## Stage 4 — Segmentation
 Evidence order: object/collection boundaries; material/texture clues; topology; armature/vertex groups; optional local AI; review. Each mask records source mesh, domain (object/face/vertex/point), coordinate frame, method, confidence, and model provenance. A semantic mask is not automatically a valid independent mesh.
 
-Status: for a mesh object that holds body and clothing together, `modularcharacter segment` smooths face labels that are given to it and measures their boundary ([Segmentation](SEGMENTATION.md), in Korean; issue #13, Phase 1 of five). It does not make the labels and does not cut the mesh. Nothing else of this stage exists.
+Status: for a mesh object that holds body and clothing together, `modularcharacter segment` smooths face labels that are given to it and measures their boundary, and can take the labels from masks drawn over renders from several directions ([Segmentation](SEGMENTATION.md), in Korean; issue #13, Phases 1 and 2 of five). No model makes the masks and the mesh is not cut. Nothing else of this stage exists.
 
 ## Stage 5 — Extraction
 Create derived meshes and preserve transforms, UVs, material indices, normals/smoothing, shape keys where feasible, vertex groups/weights, and source correspondence. Report open boundaries, non-manifold edges, fragments, overlaps, and lost attributes. Begin with already-separated objects and material-assigned regions before AI-generated cuts.

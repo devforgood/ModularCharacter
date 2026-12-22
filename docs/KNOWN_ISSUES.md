@@ -105,12 +105,14 @@ Eight real rigged characters were run through every command ([Results on Real Ch
 - Extraction, assembly and export each read their files again and compare triangle counts and open and non-manifold edges. Vertex positions, weights, UVs and normals are compared across stages in tests only (`tests/test_blender_mesh_preservation.py`), not in a run.
 - Conversion and validation write a coloured review file when a limit is exceeded ([Validation](VALIDATION.md#pose-deformation)). Nobody has yet gone through the samples with them to say which exceedances are damage; that is issue #8.
 
-### KI-25 — Segmentation of a single mesh stops at refined labels (issue #13)
-Phase 1 of five is implemented ([Segmentation](SEGMENTATION.md), in Korean): `modularcharacter segment` analyses a mesh, smooths `body` / `clothing` / `accessory` face labels given by a file or by vertex groups, and measures the boundary before and after.
-- Nothing produces the labels. No renders, no SAM 2 or Grounding DINO adapter, no fusion of views.
+### KI-25 — Segmentation of a single mesh stops at refined labels, and no model runs (issue #13)
+Phase 1 and the part of Phase 2 that needs no model are implemented ([Segmentation](SEGMENTATION.md), in Korean): `modularcharacter segment` analyses a mesh, smooths `body` / `clothing` / `accessory` face labels and measures the boundary before and after. The labels come from a file, from vertex groups, or from mask pictures drawn over renders of the asset from 4, 8 or 10 directions, which are mapped back to faces and fused.
+- No model produces the masks. There is no SAM 2 or Grounding DINO adapter; neither is installed where this was written, so none could be run.
+- Many faces are never seen. On one real character (14,566 faces) 62 % of the faces show in at least 4 pixels with 8 views at 768 pixels, 79 % with 10 views at 2048, and 18 % show in no pixel at all. Unseen faces take their neighbours' label and that much inference sends the result to review.
+- The masks used in tests are painted from the known labels of a generated mesh. No real character has been given masks.
 - No mesh is cut and no part is written; `extract` and the `segmentation` object of a part record are unchanged. Shape keys, custom normals and weights are listed, not checked.
 - A boundary only moves along existing edges. Vertices are not moved and nothing is subdivided.
-- There is no confidence score (`confidence` is always null). The review limits and every refinement parameter were set on one generated mesh and are uncalibrated.
+- There is no confidence score (`confidence` is always null). The review limits and every refinement and fusion parameter were set on one generated mesh and are uncalibrated.
 - Measured on that generated mesh only: irregularity down 63 to 67 %, clothing IoU 0.89 to 0.98. One real character was run to see that it runs (14,566 faces, 3.5 s) with bone groups standing in for labels, which says nothing about quality.
 - A protrusion one quad wide and up to three long is taken for a tooth and removed.
 

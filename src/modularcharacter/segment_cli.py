@@ -1,14 +1,16 @@
-"""CLI for topology-only segmentation of a single mesh into body and clothing labels.
+"""CLI for segmentation of a single mesh into body and clothing labels.
 
-Phase 1 of issue #13: no model takes part and no mesh is cut. The labels are
-given, by a file or by vertex groups; this smooths them over the face graph and
-measures the boundary before and after.
+Phases 1 and 2 of issue #13. No mesh is cut. The labels are given by a file, by
+vertex groups, or by masks drawn over renders of the asset from several
+directions; this smooths them over the face graph and measures the boundary
+before and after. No model runs here: the masks come from outside.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import platform
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,19 +19,25 @@ from modularcharacter import __version__
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
+from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.segmentation.labels import (
     LABEL_FILE_VERSION, LABELS, LabelError, check_labels, parse_label_data, read_label_file,
 )
+from modularcharacter.core.segmentation.fusion import (
+    VIEW_SETS, FusionParameters, fuse_views, refinement_evidence, view_directions,
+)
 from modularcharacter.core.segmentation.pipeline import (
-    ReviewThresholds, analyze_mesh, segment_mesh,
+    ReviewThresholds, analyze_mesh, evidence_review_reasons, segment_mesh,
 )
 from modularcharacter.core.segmentation.refinement import SOLVERS, RefinementParameters
 
-REPORT_SCHEMA_VERSION = "1.0"
+REPORT_SCHEMA_VERSION = "1.1"
+VIEW_DIR = "views"
+MASK_OFF_TARGET_WARNING = 0.2   # share of a mask's pixels that show nothing of the object
 REPORT_NAME = "segmentation-report.json"
-NOT_IMPLEMENTED = ("multi_view_rendering", "vision", "boundary_reconstruction", "separation")
+NOT_IMPLEMENTED = ("boundary_reconstruction", "separation")
 _DEFAULTS = RefinementParameters()
 
 
@@ -49,6 +57,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Faces whose vertices are all in GROUP get LABEL. May be repeated.")
     parser.add_argument("--default-label", choices=LABELS, default="unknown",
                         help="With --vertex-group: the label of faces no group claims.")
+    parser.add_argument("--render-views", action="store_true", help=(
+        "Draw the asset from several directions and map every pixel to a face. "
+        "Implied by --masks."))
+    parser.add_argument("--masks", type=Path, help=(
+        "A directory of mask PNGs drawn over the view renders, named <view>_<label>.png."))
+    parser.add_argument("--views", type=int, choices=sorted(VIEW_SETS), default=8,
+                        help="Directions to draw from; 10 adds top and bottom.")
+    parser.add_argument("--view-size", type=int, default=768,
+                        help="Side of the square renders in pixels.")
+    parser.add_argument("--render-samples", type=int, default=4)
+    parser.add_argument("--unmasked-label", choices=LABELS, default="body", help=(
+        "With --masks: what a visible pixel outside every mask of its view says."))
     parser.add_argument("--solver", choices=[name.replace("_", "-") for name in SOLVERS],
                         default=_DEFAULTS.solver)
     parser.add_argument("--smoothness", type=float, default=_DEFAULTS.smoothness,
@@ -127,8 +147,14 @@ def main(argv: list[str] | None = None) -> int:
         if source.suffix.lower() not in IMPORT_EXTENSIONS and source.suffix.lower() != ".blend":
             raise ValueError(f"Unsupported input format: {source.suffix}")
         groups = vertex_group_labels(args.vertex_group)
-        if groups and args.labels:
-            raise ValueError("Give the labels by --labels or by --vertex-group, not both.")
+        if sum(map(bool, (groups, args.labels, args.masks))) > 1:
+            raise ValueError("Give the labels by one of --labels, --vertex-group and --masks.")
+        if not 64 <= args.view_size <= 4096 or not 1 <= args.render_samples <= 1024:
+            raise ValueError("--view-size must be from 64 to 4096 and --render-samples "
+                             "from 1 to 1024.")
+        directions = view_directions(args.views)
+        rendering = args.render_views or bool(args.masks)
+        fusion = FusionParameters(unmasked_label=args.unmasked_label)
         label_path = args.labels.expanduser().resolve() if args.labels else None
         # Read now: the file may be one an earlier run left in the workspace, which is cleared.
         label_data = read_label_file(label_path) if label_path else None
@@ -152,12 +178,24 @@ def main(argv: list[str] | None = None) -> int:
     source_hash = sha256_file(source)
     asset_id = "asset-" + source_hash[:16]
     workspace = args.output_root.expanduser().resolve() / asset_id / "segmentation"
+    view_dir = workspace / VIEW_DIR
+    masks: list[dict] = []
+    if args.masks:
+        try:
+            mask_dir = args.masks.expanduser().resolve()
+            if mask_dir == view_dir or view_dir in mask_dir.parents:
+                raise MaskError(f"Keep the masks outside {view_dir}: it is cleared on every run.")
+            masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
+        except MaskError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     workspace.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(view_dir, ignore_errors=True)
     names = {"features": "face-features.json", "input": "labels-input.json",
              "refined": "labels-refined.json"}
     for name in (REPORT_NAME, *names.values()):   # an earlier result does not describe this run
         (workspace / name).unlink(missing_ok=True)
-    labelled = bool(groups or label_path)
+    labelled = bool(groups or label_path or masks)
     report: dict = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -166,9 +204,12 @@ def main(argv: list[str] | None = None) -> int:
                         "python_version": platform.python_version()},
         "asset_id": asset_id,
         "source": {"file_name": source.name, "sha256": source_hash, "unchanged": None},
-        "method": "topology_only", "model": None,
+        "method": "multi_view_masks" if masks else "topology_only", "model": None,
         "status": "failed",
         "stages": {"mesh_analysis": "failed",
+                   "multi_view_rendering": "pending" if rendering else "not_requested",
+                   "vision": "pending" if masks else "not_requested",
+                   "evidence_fusion": "pending" if masks else "not_requested",
                    "label_input": "pending" if labelled else "not_requested",
                    "refinement": "pending" if labelled else "not_requested",
                    "boundary_measurement": "pending" if labelled else "not_requested",
@@ -176,20 +217,23 @@ def main(argv: list[str] | None = None) -> int:
         "weld_tolerance": args.weld_tolerance,
         "objects": [], "target_object": None, "label_source": None,
         "label_counts": None, "components": None, "refinement": None, "boundary": None,
-        "review_thresholds": None,
-        # Phase 1 has nothing to base a confidence on; none is made up.
+        "review_thresholds": None, "views": None, "vision": None, "evidence": None,
+        # There is nothing yet to base a confidence on; none is made up.
         "confidence": None,
         "review_required": True, "review_reasons": [], "warnings": [], "files": {},
     }
 
     def finish(status: str, messages: list[str], code: int | None = None) -> int:
         report["status"] = status
-        report["review_required"] = status not in ("analyzed", "completed")
+        report["review_required"] = status not in ("analyzed", "rendered", "completed")
         for stage, state in report["stages"].items():
             if state == "pending":
                 report["stages"][stage] = "not_run"
         report["files"] = {name: sha256_file(workspace / name) for name in names.values()
                            if (workspace / name).is_file()}
+        if view_dir.is_dir():
+            report["files"].update({f"{VIEW_DIR}/{path.name}": sha256_file(path)
+                                    for path in sorted(view_dir.iterdir()) if path.is_file()})
         _write(workspace / REPORT_NAME, report)
         print(f"Segment: {status}")
         for message in messages:
@@ -233,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
             report["warnings"].append(
                 f"{entry['name']}: {analysis['degenerate_face_count']} faces have no area.")
     report["stages"]["mesh_analysis"] = "completed"
-    if not labelled:
+    if not labelled and not rendering:
         single = [entry["name"] for entry in report["objects"]
                   if entry["analysis"]["single_connected_surface"]]
         return finish("analyzed", [
@@ -243,7 +287,75 @@ def main(argv: list[str] | None = None) -> int:
     try:
         target = choose_object(dump["objects"], args.object, named_in_file, groups)
         graph = graphs[target["name"]]
-        if label_path:
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return finish("failed", [str(error)], code=2)
+    report["target_object"] = target["name"]
+
+    evidence = None
+    if rendering:
+        result_path = workspace / ".views.json"
+        try:
+            job_path.write_text(json.dumps({
+                "object": target["name"], "directions": directions, "size": args.view_size,
+                "samples": args.render_samples, "output_dir": str(view_dir),
+                "masks": masks}), encoding="utf-8")
+            run_blender_script(blender, script, [
+                "--action", "views", "--input", str(source), "--output", str(result_path),
+                "--job", str(job_path)], timeout_seconds=3600)
+            evidence = json.loads(result_path.read_text(encoding="utf-8"))
+        except (BlenderRunError, OSError, json.JSONDecodeError) as error:
+            report["stages"]["multi_view_rendering"] = "failed"
+            shutil.rmtree(view_dir, ignore_errors=True)
+            return finish("failed", [f"The views could not be drawn: {error}"])
+        finally:
+            job_path.unlink(missing_ok=True)
+            result_path.unlink(missing_ok=True)
+        if evidence["face_count"] != graph.face_count:
+            report["stages"]["multi_view_rendering"] = "failed"
+            return finish("failed", ["The mesh had another number of faces when it was drawn."])
+        report["stages"]["multi_view_rendering"] = "completed"
+        report["views"] = {
+            **{key: evidence[key] for key in ("size", "samples", "engine", "camera", "lighting",
+                                              "ortho_scale", "center", "background")},
+            "views": [{key: view[key] for key in (
+                "name", "direction", "files", "target_pixel_count", "other_object_pixel_count",
+                "visible_face_count", "silhouette_mismatch")} for view in evidence["views"]]}
+        if not masks:
+            return finish("rendered", [
+                f"{len(evidence['views'])} views of {target['name']} in {view_dir}.",
+                "Draw masks over the *_color.png files and give them with --masks."])
+
+    try:
+        if masks:
+            by_file = {mask["file"]: mask for mask in masks}
+            report["vision"] = {
+                "adapter": ADAPTER, "model": None, "directory": args.masks.name,
+                "masks": [{**{key: by_file[found["file"]][key]
+                              for key in ("file", "view", "label", "confidence", "sha256")},
+                           "pixel_count": found["pixel_count"],
+                           "pixels_off_target": found["pixels_off_target"]}
+                          for view in evidence["views"] for found in view["masks"]]}
+            for found in report["vision"]["masks"]:
+                if not found["pixel_count"]:
+                    report["warnings"].append(f"Mask {found['file']} is empty.")
+                elif found["pixels_off_target"] > MASK_OFF_TARGET_WARNING * found["pixel_count"]:
+                    report["warnings"].append(
+                        f"{found['pixels_off_target']} of {found['pixel_count']} pixels of mask "
+                        f"{found['file']} show nothing of {target['name']}.")
+            report["stages"]["vision"] = "completed"
+            # A view nobody drew a mask for says nothing; it does not vote for the
+            # unmasked label.
+            voting = [view for view in evidence["views"] if view["masks"]]
+            silent = [view["name"] for view in evidence["views"] if not view["masks"]]
+            fused = fuse_views(graph.face_count, voting, graph.areas, fusion)
+            report["evidence"] = {**fused["summary"], "views_without_masks": silent}
+            report["stages"]["evidence_fusion"] = "completed"
+            given = {"labels": fused["labels"], "probabilities": refinement_evidence(fused)}
+            report["label_source"] = {
+                "kind": "views", "file_name": None, "sha256": None, "has_probabilities": True,
+                "vertex_groups": None, "default_label": None, "conflicting_face_count": None}
+        elif label_path:
             given = parse_label_data(label_data, graph.face_count)
             report["label_source"] = {
                 "kind": "file", "file_name": label_path.name, "sha256": label_hash,
@@ -275,12 +387,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return finish("failed", [str(error)], code=2)
 
-    report["target_object"] = target["name"]
     report["stages"]["label_input"] = "completed"
     _write(workspace / names["features"], face_features(target, graph), indent=None)
     _write(workspace / names["input"], {
         "schema_version": LABEL_FILE_VERSION, "object": target["name"],
-        "face_count": graph.face_count, "labels": given["labels"]}, indent=None)
+        "face_count": graph.face_count, "labels": given["labels"],
+        **({"probabilities": given["probabilities"]} if masks else {})}, indent=None)
 
     result = segment_mesh(graph, given["labels"], given["probabilities"],
                           target["material_indices"], parameters, ReviewThresholds())
@@ -288,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
     report.update({key: result[key] for key in ("label_counts", "components", "refinement",
                                                 "boundary", "review_thresholds",
                                                 "review_reasons")})
+    if masks:
+        result["review_reasons"] += evidence_review_reasons(
+            evidence["views"], report["evidence"], ReviewThresholds())
     status = result["refinement"]["status"]
     report["stages"]["refinement"] = {"kept_original": "failed", "no_labels": "not_run"}.get(
         status, "completed")

@@ -32,8 +32,8 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 
 ## Phase 3 — Classification and segmentation
 - [~] Deterministic object/material/vertex-group classifier. Only user-written name rules exist (`extraction.category_rules`); nothing is inferred.
-- [~] Segmentation of a single mesh into body and clothing ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13), [Segmentation](SEGMENTATION.md)). Phase 1 of five is done: mesh analysis with raw and welded topology, a face graph, face labels from a file or vertex groups, label refinement by graph cut with protection of thin regions, boundary irregularity and IoU measures (`python -m modularcharacter segment`). Labels are not produced and meshes are not cut (KI-25).
-- [ ] Multi-view renders and projection of 2D masks to mesh surfaces (issue #13, Phase 2).
+- [~] Segmentation of a single mesh into body and clothing ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13), [Segmentation](SEGMENTATION.md)). Phase 1 of five is done: mesh analysis with raw and welded topology, a face graph, face labels from a file or vertex groups, label refinement by graph cut with protection of thin regions, boundary irregularity and IoU measures (`python -m modularcharacter segment`). Meshes are not cut (KI-25).
+- [~] Multi-view renders and projection of 2D masks to mesh surfaces (issue #13, Phase 2). Done: orthographic renders from 4, 8 or 10 directions with a pixel-to-face map, masks read from PNG files, fusion of the views into per-face probabilities that respects visibility. Not done: the SAM 2 and Grounding DINO adapters, so no model makes the masks.
 - [ ] Evaluate replaceable local AI candidates on licensed character fixtures.
 - [ ] Boundary reconstruction, separation into body and clothing parts with attribute checks, validation on real characters (issue #13, Phases 3 to 5).
 - [ ] Confidence thresholds, provenance, and review artifacts.

@@ -23,6 +23,8 @@ class ReviewThresholds:
     max_unknown_area_ratio: float = 0.02
     max_inferred_area_ratio: float = 0.05
     max_changed_area_ratio: float = 0.2
+    max_conflicting_area_ratio: float = 0.02   # faces two views label differently
+    max_silhouette_mismatch: float = 0.01      # of a view's pixels, render against face map
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -133,3 +135,16 @@ def segment_mesh(
         "review_thresholds": thresholds.as_dict(),
         "review_reasons": reasons,
     }
+
+
+def evidence_review_reasons(views: Sequence[Mapping], summary: Mapping,
+                            thresholds: ReviewThresholds | None = None) -> list[str]:
+    """Why labels fused from views should not be accepted without a person looking."""
+    thresholds = thresholds or ReviewThresholds()
+    reasons = []
+    if any(view["silhouette_mismatch"] > thresholds.max_silhouette_mismatch for view in views):
+        # The picture a mask was drawn on and the face map do not show the same thing.
+        reasons.append("face_map_mismatch")
+    if summary["conflicting_area_ratio"] > thresholds.max_conflicting_area_ratio:
+        reasons.append("views_disagree")
+    return reasons
