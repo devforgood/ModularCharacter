@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/segmentation-report.schema.json",
   "title": "Segmentation report",
-  "description": "What `modularcharacter segment` found and did: mesh analysis, renders of the asset from several directions with a map from pixels to faces, fusion of masks given for those renders into face labels, refinement of face labels, and boundary measurements. No model runs. On request the faces along the label boundaries are cut in a copy of the asset, and the mesh is written as one part file per label. 1.1 added views, vision, evidence, the method `multi_view_masks`, the status `rendered`, the label source `views` and two review reasons. 1.2 added reconstruction and the review reason `boundary_cut_not_applied`; the stage `boundary_reconstruction` is no longer `not_implemented`. 1.3 added separation and the review reasons `separation_not_completed` and `unknown_part`; the stage `separation` is no longer `not_implemented`, and `files` may list part files and part records. 1.4 added confidence_details and the review reason `low_confidence`; `confidence` is now the score.",
+  "description": "What `modularcharacter segment` found and did: mesh analysis, renders of the asset from several directions with a map from pixels to faces, fusion of masks given for those renders into face labels, refinement of face labels, and boundary measurements. A local SAM 2 may draw the masks; otherwise no model runs. On request the faces along the label boundaries are cut in a copy of the asset, and the mesh is written as one part file per label. 1.1 added views, vision, evidence, the method `multi_view_masks`, the status `rendered`, the label source `views` and two review reasons. 1.2 added reconstruction and the review reason `boundary_cut_not_applied`; the stage `boundary_reconstruction` is no longer `not_implemented`. 1.3 added separation and the review reasons `separation_not_completed` and `unknown_part`; the stage `separation` is no longer `not_implemented`, and `files` may list part files and part records. 1.4 added confidence_details and the review reason `low_confidence`; `confidence` is now the score. 1.5 added the adapter `sam2` with vision.model, and `model` names the checkpoint when SAM 2 drew the masks.",
   "type": "object",
   "required": [
     "schema_version",
@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.4"
+      "const": "1.5"
     },
     "created_at": {
       "type": "string",
@@ -123,8 +123,11 @@
       ]
     },
     "model": {
-      "type": "null",
-      "description": "No model is run by this version; masks come from files."
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The model that drew the masks, by the name of its checkpoint; null when masks came from files or there were none."
     },
     "status": {
       "enum": [
@@ -1265,11 +1268,149 @@
       "properties": {
         "adapter": {
           "enum": [
-            "mask_files"
+            "mask_files",
+            "sam2"
           ]
         },
         "model": {
-          "type": "null"
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "For the adapter sam2: what ran, on what, and what it was asked. Null for mask files.",
+          "required": [
+            "name",
+            "config",
+            "checkpoint",
+            "versions",
+            "device",
+            "device_name",
+            "seconds",
+            "prompt_source",
+            "views_without_prompts",
+            "prompts"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "config": {
+              "type": "string"
+            },
+            "checkpoint": {
+              "type": "object",
+              "required": [
+                "file_name",
+                "sha256",
+                "size_bytes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "file_name": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "size_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "versions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "device": {
+              "enum": [
+                "cuda",
+                "cpu"
+              ]
+            },
+            "device_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "prompt_source": {
+              "type": "object",
+              "required": [
+                "kind",
+                "file_name",
+                "sha256"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "prompts",
+                    "seeds"
+                  ]
+                },
+                "file_name": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "views_without_prompts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Views in which nothing was asked for; they do not vote."
+            },
+            "prompts": {
+              "type": "array",
+              "description": "What the model was asked for each mask: points as [x, y, 1 or 0] and a box, in pixels of the render.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "points",
+                  "box",
+                  "seed_pixel_count"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "points": {
+                    "type": "array"
+                  },
+                  "box": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "seed_pixel_count": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
         },
         "directory": {
           "type": "string"

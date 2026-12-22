@@ -95,3 +95,14 @@ def ragged(mesh: dict, *, chance: float = 0.3, seed: int = 11) -> list[str]:
 def strap_faces(mesh: dict) -> list[int]:
     return [face for face, spot in enumerate(mesh["where"])
             if spot is not None and spot[1] == STRAP_COLUMN and SHORTS_TOP <= spot[0] < SHIRT_HEM]
+
+
+SEED_RINGS = {2: "clothing", 8: "body", 16: "clothing"}   # one ring each of shorts, skin, shirt
+
+
+def seeds(mesh: dict) -> list[str]:
+    """What someone who painted three bands around the tube and the accessory would
+    hand over: those faces with their true label, every other face unknown."""
+    return [label if spot is None or (spot[0] in SEED_RINGS and spot[1] != STRAP_COLUMN)
+            else "unknown"
+            for label, spot in zip(mesh["truth"], mesh["where"], strict=True)]

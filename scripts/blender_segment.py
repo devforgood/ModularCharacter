@@ -52,7 +52,8 @@ def arguments():
                         default="dump")
     parser.add_argument("--job", type=Path, help=(
         'dump: {"vertex_groups": {group: label}, "default_label": label}; '
-        'views: {"object", "directions", "size", "samples", "output_dir", "masks"}; '
+        'views: {"object", "directions", "size", "samples", "output_dir", "masks", '
+        '"count_only"}; '
         'cut: {"object", "plan", "output", "normal_tolerance_degrees"}; '
         'separate: {"object", "labels", "output_dir", "part_ids", "weld_tolerance", '
         '"tiny_island_polygons", "normal_tolerance_degrees"}'))
@@ -263,7 +264,39 @@ def counts_by_face(ids: numpy.ndarray, chosen: numpy.ndarray) -> list[list[int]]
     return [[int(face), int(count)] for face, count in zip(faces, counts, strict=True)]
 
 
+def count_masks(job: dict) -> dict:
+    """Count, for views drawn by an earlier run, the pixels of masks made since.
+
+    The face maps are read from the files that run wrote; nothing is drawn again.
+    """
+    target = bpy.data.objects.get(job["object"])
+    if target is None or target.type != "MESH":
+        raise SystemExit(f"No mesh object named {job['object']}.")
+    size, out_dir = job["size"], Path(job["output_dir"])
+    masks_by_view: dict[str, list[dict]] = {}
+    for mask in job.get("masks") or []:
+        masks_by_view.setdefault(mask["view"], []).append(mask)
+    views = []
+    for name, _ in job["directions"]:
+        with gzip.open(out_dir / f"{name}_faces.npy.gz", "rb") as stream:
+            ids = numpy.load(stream)
+        if ids.shape != (size, size) or ids.max() >= len(target.data.polygons):
+            raise SystemExit(f"The face map of {name} is not of this mesh at this size.")
+        seen, found = ids >= 0, []
+        for mask in masks_by_view.get(name, []):
+            inside = read_mask(Path(mask["path"]), size)
+            found.append({
+                "file": mask["file"], "label": mask["label"], "confidence": mask["confidence"],
+                "pixel_count": int(inside.sum()),
+                "pixels_off_target": int((inside & ~seen).sum()),
+                "faces": counts_by_face(ids, inside)})
+        views.append({"name": name, "masks": found})
+    return {"object": target.name, "face_count": len(target.data.polygons), "views": views}
+
+
 def render_views(job: dict) -> dict:
+    if job.get("count_only"):
+        return count_masks(job)
     scene = bpy.context.scene
     meshes = [obj for obj in bpy.data.objects if obj.type == "MESH" and obj.data.polygons]
     target = bpy.data.objects.get(job["object"])

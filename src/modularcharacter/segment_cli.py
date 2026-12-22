@@ -22,6 +22,7 @@ from modularcharacter import __version__
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
+from modularcharacter.adapters.vision import sam2
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
@@ -46,7 +47,7 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.4"
+REPORT_SCHEMA_VERSION = "1.5"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 MANIFEST_NAME = "manifest.json"
@@ -84,6 +85,19 @@ def build_parser() -> argparse.ArgumentParser:
         "Implied by --masks."))
     parser.add_argument("--masks", type=Path, help=(
         "A directory of mask PNGs drawn over the view renders, named <view>_<label>.png."))
+    parser.add_argument("--sam2-prompts", type=Path, help=(
+        "Have a local SAM 2 draw the masks, from points and boxes given per view in "
+        "this file."))
+    parser.add_argument("--sam2-seeds", type=Path, help=(
+        "Have a local SAM 2 draw the masks, from the faces labelled in this label "
+        "file; its other faces are `unknown`."))
+    parser.add_argument("--sam2-python", type=Path, help=(
+        f"Python of an environment with PyTorch and sam2. Default: ${sam2.PYTHON_VARIABLE}."))
+    parser.add_argument("--sam2-checkpoint", type=Path, help=(
+        f"The SAM 2 checkpoint file. Default: ${sam2.CHECKPOINT_VARIABLE}."))
+    parser.add_argument("--sam2-config", help=(
+        "The model configuration; by default the one that goes with the checkpoint's name."))
+    parser.add_argument("--sam2-device", choices=sam2.DEVICES, default="auto")
     parser.add_argument("--views", type=int, choices=sorted(VIEW_SETS), default=8,
                         help="Directions to draw from; 10 adds top and bottom.")
     parser.add_argument("--view-size", type=int, default=768,
@@ -234,19 +248,45 @@ def main(argv: list[str] | None = None) -> int:
         if source.suffix.lower() not in IMPORT_EXTENSIONS and source.suffix.lower() != ".blend":
             raise ValueError(f"Unsupported input format: {source.suffix}")
         groups = vertex_group_labels(args.vertex_group)
-        if sum(map(bool, (groups, args.labels, args.masks))) > 1:
-            raise ValueError("Give the labels by one of --labels, --vertex-group and --masks.")
+        if sum(map(bool, (groups, args.labels, args.masks, args.sam2_prompts,
+                          args.sam2_seeds))) > 1:
+            raise ValueError("Give the labels by one of --labels, --vertex-group, --masks, "
+                             "--sam2-prompts and --sam2-seeds.")
         if not 64 <= args.view_size <= 4096 or not 1 <= args.render_samples <= 1024:
             raise ValueError("--view-size must be from 64 to 4096 and --render-samples "
                              "from 1 to 1024.")
         directions = view_directions(args.views)
-        rendering = args.render_views or bool(args.masks)
+        model = None   # how SAM 2 is to be run, when it is
+        asked = args.sam2_prompts or args.sam2_seeds
+        if asked:
+            asked = asked.expanduser().resolve()
+            checkpoint = sam2.find_file(args.sam2_checkpoint, sam2.CHECKPOINT_VARIABLE,
+                                        "a checkpoint", "--sam2-checkpoint")
+            model = {
+                "python": sam2.find_file(args.sam2_python, sam2.PYTHON_VARIABLE,
+                                         "the Python of an environment that has it",
+                                         "--sam2-python"),
+                "checkpoint": checkpoint, "config": sam2.config_for(checkpoint, args.sam2_config),
+                "kind": "prompts" if args.sam2_prompts else "seeds", "file": asked,
+                # Read now: the file may lie in the workspace, which is cleared.
+                "data": read_label_file(asked) if args.sam2_seeds else None,
+                "sha256": sha256_file(asked)}
+            if args.sam2_prompts:
+                try:
+                    given_prompts = json.loads(asked.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as error:
+                    raise ValueError(f"Cannot read {asked}: {error}") from error
+                model["data"] = sam2.parse_prompts(
+                    given_prompts, [name for name, _ in directions], args.view_size)
+        rendering = args.render_views or bool(args.masks) or model is not None
         fusion = FusionParameters(unmasked_label=args.unmasked_label)
         label_path = args.labels.expanduser().resolve() if args.labels else None
         # Read now: the file may be one an earlier run left in the workspace, which is cleared.
         label_data = read_label_file(label_path) if label_path else None
         label_hash = sha256_file(label_path) if label_path else None
         named_in_file = label_data.get("object") if isinstance(label_data, dict) else None
+        if model and model["kind"] == "seeds" and isinstance(model["data"], dict):
+            named_in_file = model["data"].get("object")
         if not isinstance(named_in_file, str):
             named_in_file = None
         parameters = RefinementParameters(
@@ -261,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("; ".join(scoring.problems()))
         blender = find_blender(args.blender)
         script = script_path("blender_segment.py")
-    except (FileNotFoundError, ValueError, BlenderNotFoundError) as error:
+    except (FileNotFoundError, ValueError, LabelError, BlenderNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
@@ -277,25 +317,30 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         workspace = job_directory / "segmentation"
     view_dir, parts_dir = workspace / VIEW_DIR, workspace / PARTS_DIR
+    mask_dir = workspace / sam2.MASK_DIR
     masks: list[dict] = []
     if args.masks:
         try:
-            mask_dir = args.masks.expanduser().resolve()
-            if mask_dir == view_dir or view_dir in mask_dir.parents:
-                raise MaskError(f"Keep the masks outside {view_dir}: it is cleared on every run.")
-            masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
+            given = args.masks.expanduser().resolve()
+            # Both folders are cleared on every run; masks someone drew must not be in them.
+            for cleared in (view_dir, mask_dir.resolve()):
+                if given == cleared or cleared in given.parents:
+                    raise MaskError(
+                        f"Keep the masks outside {cleared}: it is cleared on every run.")
+            masks = load_masks(given, [name for name, _ in directions], args.view_size)
         except MaskError as error:
             print(f"error: {error}", file=sys.stderr)
             return 2
     workspace.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(view_dir, ignore_errors=True)
     shutil.rmtree(parts_dir, ignore_errors=True)
+    shutil.rmtree(mask_dir, ignore_errors=True)
     names = {"features": "face-features.json", "input": "labels-input.json",
              "refined": "labels-refined.json", "cut": "segmented.blend",
              "cut_labels": "labels-segmented.json"}
     for name in (REPORT_NAME, *names.values()):   # an earlier result does not describe this run
         (workspace / name).unlink(missing_ok=True)
-    labelled = bool(groups or label_path or masks)
+    labelled = bool(groups or label_path or masks or model)
     cutting = labelled and args.boundary_refine == "cut"
     separating = labelled and args.separate
     report: dict = {
@@ -306,12 +351,12 @@ def main(argv: list[str] | None = None) -> int:
                         "python_version": platform.python_version()},
         "asset_id": asset_id,
         "source": {"file_name": source.name, "sha256": source_hash, "unchanged": None},
-        "method": "multi_view_masks" if masks else "topology_only", "model": None,
+        "method": "multi_view_masks" if masks or model else "topology_only", "model": None,
         "status": "failed",
         "stages": {"mesh_analysis": "failed",
                    "multi_view_rendering": "pending" if rendering else "not_requested",
-                   "vision": "pending" if masks else "not_requested",
-                   "evidence_fusion": "pending" if masks else "not_requested",
+                   "vision": "pending" if masks or model else "not_requested",
+                   "evidence_fusion": "pending" if masks or model else "not_requested",
                    "label_input": "pending" if labelled else "not_requested",
                    "refinement": "pending" if labelled else "not_requested",
                    "boundary_measurement": "pending" if labelled else "not_requested",
@@ -335,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
                 report["stages"][stage] = "not_run"
         report["files"] = {name: sha256_file(workspace / name) for name in names.values()
                            if (workspace / name).is_file()}
-        for directory in (view_dir, parts_dir):
+        for directory in (view_dir, mask_dir, parts_dir):
             if directory.is_dir():
                 report["files"].update({
                     f"{directory.name}/{path.name}": sha256_file(path)
@@ -428,6 +473,41 @@ def main(argv: list[str] | None = None) -> int:
             "views": [{key: view[key] for key in (
                 "name", "direction", "files", "target_pixel_count", "other_object_pixel_count",
                 "visible_face_count", "silhouette_mismatch")} for view in evidence["views"]]}
+        if model:
+            # The model looks at the renders; what it draws is then counted face by face.
+            try:
+                if model["kind"] == "seeds":
+                    seeds = sam2.seeds_from_labels(
+                        parse_label_data(model["data"], graph.face_count)["labels"])
+                ran = sam2.run_sam2(model["python"], script_path("sam2_masks.py"), {
+                    "view_dir": str(view_dir), "output_dir": str(mask_dir),
+                    "views": [name for name, _ in directions], "size": args.view_size,
+                    "checkpoint": str(model["checkpoint"]), "config": model["config"],
+                    "device": args.sam2_device,
+                    "prompts": model["data"] if model["kind"] == "prompts" else None,
+                    "seeds": seeds if model["kind"] == "seeds" else None,
+                }, workspace / ".sam2-job.json", workspace / ".sam2-result.json")
+                masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
+                job_path.write_text(json.dumps({
+                    "object": target["name"], "directions": directions, "size": args.view_size,
+                    "output_dir": str(view_dir), "masks": masks, "count_only": True}),
+                    encoding="utf-8")
+                run_blender_script(blender, script, [
+                    "--action", "views", "--input", str(source), "--output", str(result_path),
+                    "--job", str(job_path)])
+                counted = json.loads(result_path.read_text(encoding="utf-8"))
+                for view, found in zip(evidence["views"], counted["views"], strict=True):
+                    view["masks"] = found["masks"]
+            except (sam2.Sam2Error, MaskError, LabelError, BlenderRunError, OSError,
+                    json.JSONDecodeError, KeyError, ValueError) as error:
+                # No masks is not "no clothing": without the model's answer there is none.
+                report["stages"]["vision"] = "failed"
+                shutil.rmtree(mask_dir, ignore_errors=True)
+                return finish("failed", [f"SAM 2 gave no masks: {error}"])
+            finally:
+                job_path.unlink(missing_ok=True)
+                result_path.unlink(missing_ok=True)
+            report["model"] = model["checkpoint"].stem
         if not masks:
             return finish("rendered", [
                 f"{len(evidence['views'])} views of {target['name']} in {view_dir}.",
@@ -437,7 +517,18 @@ def main(argv: list[str] | None = None) -> int:
         if masks:
             by_file = {mask["file"]: mask for mask in masks}
             report["vision"] = {
-                "adapter": ADAPTER, "model": None, "directory": args.masks.name,
+                "adapter": sam2.ADAPTER if model else ADAPTER,
+                "model": None if not model else {
+                    "name": model["checkpoint"].stem, "config": ran["config"],
+                    "checkpoint": ran["checkpoint"], "versions": ran["versions"],
+                    "device": ran["device"], "device_name": ran["device_name"],
+                    "seconds": ran["seconds"],
+                    "prompt_source": {"kind": model["kind"], "file_name": model["file"].name,
+                                      "sha256": model["sha256"]},
+                    "views_without_prompts": ran["views_without_prompts"],
+                    "prompts": [{key: made[key] for key in (
+                        "file", "points", "box", "seed_pixel_count")} for made in ran["masks"]]},
+                "directory": sam2.MASK_DIR if model else args.masks.name,
                 "masks": [{**{key: by_file[found["file"]][key]
                               for key in ("file", "view", "label", "confidence", "sha256")},
                            "pixel_count": found["pixel_count"],

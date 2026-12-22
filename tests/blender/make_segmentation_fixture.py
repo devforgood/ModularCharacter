@@ -6,9 +6,11 @@ Usage: blender --background --python make_segmentation_fixture.py -- <out.blend>
 With --shield a second mesh object stands in front of the character and hides
 part of it from the front. With --no-shape-keys the mesh has none. With
 --custom-normals every face corner has a normal of its own, tilted off the
-surface's.
+surface's. With --paint the clothes are red and the skin is not, in two more
+materials, so that a model that looks at pictures has something to see.
 
-Beside the file it writes labels-truth.json and labels-ragged.json, labellings of
+Beside the file it writes labels-truth.json, labels-ragged.json and
+labels-seeds.json (three bands and the accessory labelled, the rest unknown), labellings of
 the object's faces. The mesh itself comes from tests/segmentation_meshes.py.
 """
 from __future__ import annotations
@@ -21,7 +23,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from segmentation_meshes import COLUMNS, ragged, tube  # noqa: E402
+from segmentation_meshes import COLUMNS, ragged, seeds, tube  # noqa: E402
 
 OBJECT_NAME = "Character"
 
@@ -41,6 +43,18 @@ def main() -> None:
         mesh.materials.append(bpy.data.materials.new(name))
     for polygon, label in zip(mesh.polygons, made["truth"], strict=True):
         polygon.material_index = 1 if label == "accessory" else 0
+    if "--paint" in sys.argv:
+        for name, color, label in (("Paint_Cloth", (0.7, 0.05, 0.05, 1.0), "clothing"),
+                                   ("Paint_Skin", (0.9, 0.7, 0.55, 1.0), "body")):
+            material = bpy.data.materials.new(name)
+            material.use_nodes = True
+            shader = next(node for node in material.node_tree.nodes
+                          if node.type == "BSDF_PRINCIPLED")
+            shader.inputs["Base Color"].default_value = color
+            mesh.materials.append(material)
+            for polygon, found in zip(mesh.polygons, made["truth"], strict=True):
+                if found == label:
+                    polygon.material_index = len(mesh.materials) - 1
 
     # Two UV layers; the first is cut along the tube's seam.
     for name, scale in (("UVMap", 1.0), ("Lightmap", 0.5)):
@@ -104,7 +118,8 @@ def main() -> None:
 
     output.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(output))
-    for name, labels in (("truth", made["truth"]), ("ragged", ragged(made))):
+    for name, labels in (("truth", made["truth"]), ("ragged", ragged(made)),
+                         ("seeds", seeds(made))):
         (output.parent / f"labels-{name}.json").write_text(json.dumps(
             {"schema_version": "1.0", "object": OBJECT_NAME,
              "face_count": len(labels), "labels": labels}), encoding="utf-8")

@@ -775,3 +775,118 @@ def test_labels_that_needed_much_smoothing_are_not_passed_without_a_look(
     assert run(character, tmp_path, "--labels", str(labels),
                "--confidence-threshold", "1.5")[0] == 2
 
+
+def test_masks_someone_drew_are_left_where_they_are(
+        blender: str, character: Path, rendered: Path, tmp_path: Path, capsys) -> None:
+    masks = paint(blender, rendered, character, tmp_path / "masks")
+    before = {path.name: digest(path) for path in masks.iterdir()}
+    code, report, workspace = segment_with(character, tmp_path / "out", masks)
+    assert report["status"] == "completed"
+    assert {path.name: digest(path) for path in masks.iterdir()} == before
+    assert not (workspace / "masks").exists()
+    # The workspace's own masks folder is where a model's masks go and is cleared on
+    # every run, so masks kept there are refused, not deleted.
+    inside = paint(blender, rendered, character, workspace / "masks")
+    code, _ = run(character, tmp_path / "out", "--masks", str(inside), "--view-size", str(SIZE))
+    assert code == 2 and "cleared on every run" in capsys.readouterr().err
+    assert len(list(inside.glob("*.png"))) == len(before)
+
+
+
+# --- SAM 2 ------------------------------------------------------------------------
+
+def sam2_stand_in(blender: str, character: Path):
+    """In place of the model: masks painted from the true labels, reported as the
+    script that runs SAM 2 reports them. The model itself runs in
+    tests/test_sam2_local.py, on a machine that has it."""
+    def run_sam2(python, script, job, job_path, result_path, timeout_seconds=3600):
+        blender_script(blender, MAKE_MASKS, job["view_dir"],
+                       str(character.parent / "labels-truth.json"), job["output_dir"])
+        made = sorted(Path(job["output_dir"]).glob("*.png"))
+        return {"adapter": "sam2", "config": job["config"], "device": "cpu",
+                "device_name": None, "seconds": 0.5, "views_without_prompts": [],
+                "checkpoint": {"file_name": Path(job["checkpoint"]).name, "sha256": "1" * 64,
+                               "size_bytes": 3},
+                "versions": {"python": "3.x", "torch": "0.0", "sam2": None, "numpy": "0.0"},
+                "masks": [{"file": path.name, "points": [[1, 2, 1]], "box": None,
+                           "seed_pixel_count": 40} for path in made]}
+    return run_sam2
+
+
+def sam2_arguments(character: Path, tmp_path: Path) -> list[str]:
+    checkpoint = tmp_path / "sam2.1_hiera_tiny.pt"
+    checkpoint.write_bytes(b"not")
+    python = tmp_path / "python"
+    python.write_bytes(b"")
+    return ["--sam2-seeds", str(character.parent / "labels-seeds.json"),
+            "--sam2-python", str(python), "--sam2-checkpoint", str(checkpoint),
+            "--view-size", str(SIZE)]
+
+
+def test_masks_a_model_draws_are_counted_on_the_views_already_drawn(
+        blender: str, character: Path, tmp_path: Path, monkeypatch) -> None:
+    from modularcharacter import segment_cli
+    asked = {}
+
+    def run_sam2(python, script, job, *rest, **more):
+        asked.update(job)
+        return sam2_stand_in(blender, character)(python, script, job, *rest, **more)
+
+    monkeypatch.setattr(segment_cli.sam2, "run_sam2", run_sam2)
+    code, workspace = run(character, tmp_path / "out", *sam2_arguments(character, tmp_path))
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 0 and report["status"] == "completed"
+    assert report["method"] == "multi_view_masks" and report["model"] == "sam2.1_hiera_tiny"
+    for stage in ("multi_view_rendering", "vision", "evidence_fusion", "refinement"):
+        assert report["stages"][stage] == "completed"
+    # The model was given the faces someone labelled, by label, and the views as drawn.
+    seeds = read(character.parent / "labels-seeds.json")["labels"]
+    assert asked["seeds"] == {label: [face for face, found in enumerate(seeds) if found == label]
+                              for label in ("body", "clothing", "accessory")}
+    assert asked["prompts"] is None and asked["size"] == SIZE and len(asked["views"]) == 8
+    assert asked["config"] == "configs/sam2.1/sam2.1_hiera_t.yaml"
+    vision = report["vision"]
+    assert vision["adapter"] == "sam2" and vision["directory"] == "masks"
+    model = vision["model"]
+    assert model["name"] == "sam2.1_hiera_tiny" and model["checkpoint"]["sha256"] == "1" * 64
+    assert model["prompt_source"] == {
+        "kind": "seeds", "file_name": "labels-seeds.json",
+        "sha256": digest(character.parent / "labels-seeds.json")}
+    assert len(model["prompts"]) == len(vision["masks"]) >= 8
+    for mask in vision["masks"]:
+        assert report["files"][f"masks/{mask['file']}"] == mask["sha256"]
+        assert mask["pixel_count"] > 0
+    # Counted from the stored face maps, the masks give the labels they were painted from.
+    truth = read(character.parent / "labels-truth.json")["labels"]
+    assert read(workspace / "labels-input.json")["labels"] == truth
+    assert report["evidence"]["unobserved_face_count"] == 0
+
+
+def test_a_model_that_fails_leaves_no_labels(
+        blender: str, character: Path, tmp_path: Path, monkeypatch) -> None:
+    from modularcharacter import segment_cli
+
+    def run_sam2(*arguments, **more):
+        raise segment_cli.sam2.Sam2Error("SAM 2 failed (exit 1): CUDA out of memory")
+
+    monkeypatch.setattr(segment_cli.sam2, "run_sam2", run_sam2)
+    code, workspace = run(character, tmp_path / "out", *sam2_arguments(character, tmp_path))
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 1 and report["status"] == "failed" and report["review_required"]
+    assert report["stages"]["vision"] == "failed"
+    assert report["stages"]["evidence_fusion"] == "not_run"
+    assert report["vision"] is None and report["label_counts"] is None
+    assert not (workspace / "masks").exists()
+    assert not (workspace / "labels-refined.json").exists()
+
+    # A model that answers and draws nothing is the same: no masks is not "no clothing".
+    monkeypatch.setattr(segment_cli.sam2, "run_sam2", lambda *a, **k: {
+        "config": "c", "device": "cpu", "device_name": None, "seconds": 0.0, "masks": [],
+        "checkpoint": {}, "versions": {}, "views_without_prompts": []})
+    code, workspace = run(character, tmp_path / "out", *sam2_arguments(character, tmp_path))
+    report = read(workspace / "segmentation-report.json")
+    assert code == 1 and report["status"] == "failed"
+    assert report["stages"]["vision"] == "failed"
+

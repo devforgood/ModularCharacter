@@ -7,13 +7,16 @@
 3. 요청하면 에셋의 복사본에서 경계를 따라 면을 잘라, 메시의 변만으로는 낼 수 없는 매끄러운 경계를 만든다 (Phase 3).
 4. 요청하면 라벨마다 파츠 파일 하나씩으로 메시를 나누고, 저장한 파츠를 다시 열어 원본이 가진 것을 그대로 가졌는지 검사한 뒤 파츠 레코드를 쓴다 (Phase 4).
 
-**하지 않는 것:** **AI 모델을 실행하지 않는다.** SAM 2와 Grounding DINO 어댑터는 없으며, 마스크는 사람이나 저장소 밖의 도구가 그린 PNG 파일로 받는다. 정점을 옮기지 않는다. 분리로 열린 경계를 막거나 메우지 않고, 의상 아래의 몸을 지우지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본과 라벨별 파츠 파일·파츠 레코드이다. 기존 `extract`(오브젝트/재질 기준 추출)의 동작은 그대로이다. 분리한 파츠는 [조립으로 넘길 수 있다](#조립으로-넘기기).
+마스크는 사람이나 다른 도구가 그린 PNG 파일로 받거나, 이 PC에 설치한 [SAM 2](#sam-2로-마스크-만들기)에게 그리게 한다. SAM 2는 선택 사항이며 저장소와 기본 설치에는 모델도 PyTorch도 들어 있지 않다.
+
+**하지 않는 것:** 무엇이 의상인지 스스로 알아내지 않는다. SAM 2는 가리킨 곳의 윤곽을 그릴 뿐이고, 어디가 무슨 라벨인지는 사람이 점·상자나 시드 면으로 알려 줘야 한다. Grounding DINO 어댑터는 없다. 정점을 옮기지 않는다. 분리로 열린 경계를 막거나 메우지 않고, 의상 아래의 몸을 지우지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본과 라벨별 파츠 파일·파츠 레코드이다. 기존 `extract`(오브젝트/재질 기준 추출)의 동작은 그대로이다. 분리한 파츠는 [조립으로 넘길 수 있다](#조립으로-넘기기).
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | 1 | 메시 분석, 면 그래프, 라벨 입력, 라벨 정제, 경계 측정 | 구현됨 (이 문서) |
 | 2 | 다중 시점 렌더링과 면 ID 매핑, 마스크 파일 어댑터, 시점 증거 융합 | 구현됨 (이 문서) |
-| 2 | SAM 2 / Grounding DINO 어댑터 (로컬 모델 추론) | 미구현 |
+| 2 | SAM 2 어댑터 (로컬 모델 추론, 선택 설치) | 구현됨 (이 문서) |
+| 2 | Grounding DINO 어댑터 (글로 대상 찾기) | 미구현 |
 | 3 | 경계 재구성: 경계 곡선 스무딩, 경계 면의 국소 분할, 속성 보존 검사와 되돌리기 | 구현됨 (이 문서) |
 | 4 | Body / Clothing 메시 분리, 속성 보존 검증, 파츠 레코드, 조립 단계 연결 | 구현됨 (이 문서) |
 | 5 | 실제 캐릭터 검증과 임계값 보정 | 미구현 |
@@ -38,6 +41,9 @@ python -m modularcharacter segment "D:\Assets\character.fbx" --render-views
 
 # 그 렌더 위에 그린 마스크로 라벨을 만들고 정제한다
 python -m modularcharacter segment "D:\Assets\character.fbx" --masks "D:\Assets\masks"
+
+# 몇 면만 라벨을 준 파일을 시드로, 로컬 SAM 2가 마스크를 그리게 한다
+python -m modularcharacter segment "D:\Assets\character.fbx" --sam2-seeds seeds.json --unmasked-label unknown
 
 # 정제한 뒤, 복사본에서 경계를 따라 면을 자른다
 python -m modularcharacter segment "D:\Assets\character.fbx" --labels labels.json --boundary-refine cut
@@ -81,7 +87,8 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 | 파일 | 내용 |
 | --- | --- |
-| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.4) |
+| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.5) |
+| `masks/` | SAM 2가 그린 마스크와 `masks.json` (SAM 2를 썼을 때만; 실행할 때마다 지워진다 |
 | `face-features.json` | 대상 오브젝트의 면별 측정값과 면 사이 연결 |
 | `labels-input.json` | 받은 라벨. 마스크에서 만든 경우 면별 확률도 들어 있다. |
 | `segmented.blend` | `--boundary-refine cut`이 적용됐을 때: 경계의 면이 잘린 에셋 복사본 |
@@ -125,9 +132,57 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 마스크는 렌더와 같은 크기의 PNG이며 라벨이 해당하는 곳이 흰색이다. 파일 이름은 `<방향>_<라벨>.png` 또는 `<방향>_<라벨>_<아무 말>.png`이다 (`front_left_clothing_jacket.png`). 같은 폴더의 `masks.json`에 `{"front_clothing.png": 0.7}`처럼 파일별 confidence(0~1)를 줄 수 있고, 없으면 1이다.
 
-쓸 수 없는 마스크가 하나라도 있으면 실행하지 않고 종료 코드 2로 끝난다(크기가 다름, 렌더하지 않은 방향, 알 수 없는 라벨, PNG가 아님, 마스크가 없음). 조용히 빼면 "그 라벨이 없다"는 증거처럼 보이기 때문이다. 마스크 폴더는 작업 폴더의 `views/` 밖에 두어야 한다. 그 폴더는 실행할 때마다 지워진다.
+쓸 수 없는 마스크가 하나라도 있으면 실행하지 않고 종료 코드 2로 끝난다(크기가 다름, 렌더하지 않은 방향, 알 수 없는 라벨, PNG가 아님, 마스크가 없음). 조용히 빼면 "그 라벨이 없다"는 증거처럼 보이기 때문이다. 마스크 폴더는 작업 폴더의 `views/`와 `masks/` 밖에 두어야 한다. 두 폴더는 실행할 때마다 지워지므로, 그 안의 마스크를 주면 지우지 않고 종료 코드 2로 거절한다.
 
 보고서의 `vision`에 어댑터 이름(`mask_files`), 마스크별 해시·픽셀 수·대상 오브젝트 밖에 그려진 픽셀 수를 적는다. `model`은 `null`이다.
+
+## SAM 2로 마스크 만들기
+
+마스크를 직접 그리는 대신 로컬에서 [SAM 2](https://github.com/facebookresearch/sam2)를 돌려 그리게 할 수 있다. 외부 서비스로 아무것도 보내지 않는다. SAM 2는 **의미를 모른다**: 프롬프트가 가리킨 곳의 윤곽을 그릴 뿐이고, 그 마스크가 `clothing`인지 `body`인지는 프롬프트에 붙인 라벨이 정한다. 그 마스크도 정답이 아니라 증거 한 조각이어서, 다른 마스크와 똑같이 시점별로 면에 옮겨 융합하고 정제하며, 판정과 신뢰도 점수도 같다.
+
+### 설치 (선택)
+
+PyTorch와 SAM 2는 이 저장소의 의존성이 아니다. 따로 만든 Python 환경에 설치하고, 그 환경의 Python과 체크포인트 파일의 위치만 알려 준다. 모델은 그 Python에서 별도 프로세스(`scripts/sam2_masks.py`)로 돌고, 저장소 쪽 코드는 PyTorch를 불러오지 않는다.
+
+```powershell
+python -m venv .venv-sam2
+.venv-sam2\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126   # GPU가 없으면 --index-url 없이
+.venv-sam2\Scripts\pip install sam2 pillow
+# 체크포인트: https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_small.pt 를 models\sam2\ 에 받는다
+$env:SAM2_PYTHON = "$PWD\.venv-sam2\Scripts\python.exe"
+$env:SAM2_CHECKPOINT = "$PWD\models\sam2\sam2.1_hiera_small.pt"
+```
+
+`.venv-sam2/`와 `models/`는 git이 무시한다. 체크포인트는 저장소에 넣지 않는다. SAM 2의 코드와 체크포인트는 Apache 2.0으로 배포된다(SAM 2 저장소의 README 기준).
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `--sam2-seeds FILE` | 라벨 파일(`--labels`와 같은 형식). `unknown`이 아닌 면이 시드가 된다 |
+| `--sam2-prompts FILE` | 시점별 점·상자 프롬프트 파일 |
+| `--sam2-python`, `--sam2-checkpoint` | 위 환경 변수 대신 직접 지정 |
+| `--sam2-config` | 모델 설정 이름. 체크포인트 파일 이름이 `sam2.1_hiera_{tiny,small,base_plus,large}` 등 알려진 것이면 생략 |
+| `--sam2-device` | `auto`(기본: CUDA가 있으면 CUDA), `cuda`, `cpu` |
+
+`--sam2-seeds`, `--sam2-prompts`, `--masks`, `--labels`, `--vertex-group`은 한 번에 하나만 쓴다. Python이나 체크포인트를 찾지 못하면 아무것도 하지 않고 종료 코드 2로 끝난다.
+
+### 시드 면 (`--sam2-seeds`)
+
+몇 면에만 라벨을 준 라벨 파일을 준다(Blender에서 의상 한가운데와 몸 한가운데를 조금씩 칠해 내보낸 것 등). 시점마다, 그 시점에 보이는 시드 면의 픽셀을 찾아 이어진 덩어리(12픽셀 이상)마다 프롬프트 하나를 만든다: 덩어리 안에서 서로 멀리 떨어진 점 최대 4개가 "여기", 다른 라벨의 시드 위의 점 최대 4개가 "여기는 아님"이다. 시드가 보이지 않는 시점은 프롬프트 없이 넘어가고 보고서의 `views_without_prompts`에 남는다.
+
+### 점·상자 프롬프트 (`--sam2-prompts`)
+
+```json
+{"front": [{"label": "clothing", "points": [[384, 300, 1], [384, 520, 0]], "box": [250, 200, 520, 420]}],
+ "back": []}
+```
+
+좌표는 렌더 PNG의 픽셀(왼쪽 위가 0,0)이고 점의 셋째 값은 1이 "여기", 0이 "여기는 아님"이다. `points`와 `box` 가운데 하나는 있어야 하고, 상자가 없으면 "여기" 점이 하나는 있어야 한다. 렌더하지 않는 방향, 알 수 없는 라벨, 그림 밖 좌표가 있으면 종료 코드 2로 끝난다. 좌표는 렌더 크기에 묶이므로 `--render-views`로 먼저 그려 본 것과 같은 `--views`, `--view-size`로 실행해야 한다.
+
+### 남는 기록
+
+SAM 2가 그린 마스크는 `masks/<방향>_<라벨>_<번호>.png`로 남고, SAM 2가 매긴 점수가 그 마스크의 confidence가 된다. 보고서의 `model`은 체크포인트 이름이고, `vision.adapter`는 `sam2`, `vision.model`에 설정 이름, 체크포인트의 파일 이름·크기·SHA-256, Python·torch·sam2·numpy 버전, 장치와 GPU 이름, 추론 시간, 프롬프트 파일의 해시, 마스크마다 쓴 점·상자가 들어간다.
+
+SAM 2가 실패하거나(메모리 부족, 깨진 체크포인트 등) 마스크를 하나도 내지 못하면 실행은 `failed`로 끝난다(단계 `vision`이 `failed`, 종료 코드 1). 라벨 파일은 쓰지 않는다. "마스크 없음"을 "의상 없음"으로 읽지 않기 위해서다.
 
 ## 시점 증거 융합
 
@@ -379,6 +434,22 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 | 가장자리를 8픽셀 블록으로 흐트러뜨림 | 0.988 (20면 미정) | 0.999 (1면 틀림) | 47.3 → 18.5 (-61%) | needs_review (`views_disagree`) |
 | 뒤쪽 시점 하나만 몸과 의상을 뒤바꿈 | | | | needs_review (`views_disagree`) |
 
+### SAM 2가 그린 마스크
+
+실제로 돌린 결과이다. GTX 1050 Ti(4 GB), Python 3.14.10, torch 2.14.1+cu126, sam2 1.1.0, Blender 4.5.18. 체크포인트는 SAM 2.1 `hiera_tiny`(SHA-256 `7402e0d8…b34be69`)와 `hiera_small`(SHA-256 `6d1aa6f3…5dc4d38`).
+
+같은 생성 메시에 의상은 빨강, 몸은 살색 재질을 입히고(`make_segmentation_fixture.py --paint`), 면 고리 세 개(의상 둘, 몸 하나)와 끈·액세서리 일부만 시드로 주어 8방향, 768픽셀로 실행했다(`--unmasked-label unknown`, 마스크 40개).
+
+| 체크포인트 / 장치 | 융합한 라벨 IoU (몸 / 의상 / 액세서리) | 정제 후 | 끈 14면 | 전체 시간 | 신뢰도 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| tiny / CUDA | 1.000 / 0.986 / 1.000 | 0.985 / 0.992 / 1.000 | 8 | 19.7초 | 0.868 | needs_review (`low_confidence`) |
+| small / CUDA | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 14 | 17.6초 | 0.940 | completed |
+| small / CPU | 위와 같음 | 위와 같음 | 14 | 42.8초 | 0.940 | completed |
+
+이 그림은 단색 두 가지라 모델에게 가장 쉬운 경우이다. **실제 캐릭터에서의 품질을 말해 주지 않는다.**
+
+실제 캐릭터 한 개(면 14,566개)의 앞 시점에 점·상자 프롬프트 6개를 손으로 놓아 본 결과(small, CUDA, 4방향, 추론 3.2초, 전체 23초): 가슴 갑옷과 허리띠는 SAM 점수 0.79~0.89로 윤곽이 잡혔고, 장화는 일부만, 장갑 두 개는 점수 0.28과 0.22로 실패했다. 한 시점만 프롬프트를 주었으므로 면의 70%가 증거 없이 남아 `needs_review`였다. 마스크를 눈으로 본 것이며 정답 라벨과 비교한 수치는 없다.
+
 ### 실제 캐릭터
 
 실제 캐릭터는 **실행 여부와 관측 범위만** 확인했다. 마스크를 준 적이 없으므로 분할 품질에 대해서는 아무것도 말해 주지 않는다.
@@ -396,20 +467,25 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 
 정제 단계는 같은 캐릭터에서 분석과 정제가 3.5초에 끝났고, 이 오브젝트는 raw 73개, welded 63개 조각이며 welded 기준 non-manifold 변이 30개였다. 라벨로는 본 정점 그룹을 대신 넣었으므로 분할 품질에 대해서는 아무것도 말해 주지 않는다.
 
-실행 환경: Blender 4.5.18 LTS(내장 Python 3.11), 저장소 Python 3.14, Windows. 모델·GPU는 쓰지 않았다.
+실행 환경: Blender 4.5.18 LTS(내장 Python 3.11), 저장소 Python 3.14, Windows. [SAM 2가 그린 마스크](#sam-2가-그린-마스크) 절을 빼면 모델·GPU는 쓰지 않았다.
 
 ## 테스트
 
 ```powershell
 pytest tests/test_segmentation.py tests/test_segmentation_fusion.py tests/test_segmentation_reconstruction.py tests/test_segmentation_separation.py tests/test_segmentation_confidence.py   # Blender 없이
 pytest -m blender tests/test_blender_segmentation.py
+pytest tests/test_sam2_adapter.py                     # 모델 없이: 프롬프트 검사, 모델 프로세스 실행과 실패 처리
+pytest -m sam2 tests/test_sam2_local.py               # 실제 SAM 2: SAM2_PYTHON, SAM2_CHECKPOINT, Blender가 있을 때만
 ```
 
-이슈가 요구한 픽스처 가운데 다루는 것: 한 오브젝트 안의 떨어진 조각, 한 표면으로 이어진 몸/의상, 같은 재질, 고르지 않은 폴리곤 크기와 톱니 경계, 얇은 의상(끈, 늘어진 끝), UV 이음매와 여러 UV 레이어, 재질 슬롯, 리깅된 메시, 셰이프 키와 사용자 속성(재고 조사만), 낮은 폴리곤 밀도, 다른 오브젝트에 의한 가림과 시점 불일치, 쓸 수 없는 마스크 입력, 해법 실패, 커스텀 노멀, 경계 절단의 되돌리기, 파츠 분리와 그 되돌리기, `unknown` 파츠, 분리한 파츠의 계획·조립(`tests/test_blender_segmentation_assembly.py`). 분리된 파츠는 도구 자신의 검사와 별개로, 면을 정점 위치로 짝지어 UV·재질·가중치·셰이프 키를 비교하는 스크립트(`tests/blender/check_part.py`)로도 확인한다. 다루지 않는 것: 겨드랑이·목처럼 실제 인체 형상의 경계, 모델 어댑터의 미설치·추론 실패(어댑터가 없음).
+CI에는 모델이 없다. CI에서 도는 SAM 2 경로의 테스트는 모델 프로세스 자리에 정답 라벨로 마스크를 그리는 대역을 넣어, 프롬프트가 넘어가는 것, 마스크가 면에 옮겨지는 것, 보고서, 모델 실패 처리를 확인한다. 실제 모델을 돌리는 `tests/test_sam2_local.py`는 환경 변수가 없으면 건너뛴다.
+
+이슈가 요구한 픽스처 가운데 다루는 것: 한 오브젝트 안의 떨어진 조각, 한 표면으로 이어진 몸/의상, 같은 재질, 고르지 않은 폴리곤 크기와 톱니 경계, 얇은 의상(끈, 늘어진 끝), UV 이음매와 여러 UV 레이어, 재질 슬롯, 리깅된 메시, 셰이프 키와 사용자 속성(재고 조사만), 낮은 폴리곤 밀도, 다른 오브젝트에 의한 가림과 시점 불일치, 쓸 수 없는 마스크 입력, 해법 실패, 커스텀 노멀, 경계 절단의 되돌리기, 파츠 분리와 그 되돌리기, `unknown` 파츠, 분리한 파츠의 계획·조립(`tests/test_blender_segmentation_assembly.py`). 분리된 파츠는 도구 자신의 검사와 별개로, 면을 정점 위치로 짝지어 UV·재질·가중치·셰이프 키를 비교하는 스크립트(`tests/blender/check_part.py`)로도 확인한다. 다루지 않는 것: 겨드랑이·목처럼 실제 인체 형상의 경계, 실제 캐릭터에서 모델이 그린 마스크의 품질.
 
 ## 알려진 한계
 
-- **모델 추론이 없다.** SAM 2 / Grounding DINO 어댑터, 체크포인트 확인, 프롬프트는 구현되지 않았다. 마스크나 라벨은 사람이 그리거나 다른 도구가 만들어야 한다. 이 PC에는 PyTorch와 SAM 2가 설치되어 있지 않아 실행해 볼 수 없었다.
+- **무엇이 의상인지는 사람이 알려 줘야 한다.** SAM 2는 프롬프트가 가리킨 곳의 윤곽만 그린다. 글로 대상을 찾는 Grounding DINO 어댑터는 없다. 시드나 프롬프트를 자동으로 만드는 방법도 없다.
+- SAM 2의 품질은 단색으로 칠한 생성 메시에서만 수치로 쟀다. 실제 캐릭터 한 개에서는 앞 시점만 손으로 프롬프트를 주어 보았고 장갑은 실패했다. 체크포인트의 해시는 기록만 하고 알려진 값과 대조하지 않는다. `base_plus`, `large` 체크포인트는 돌려 보지 않았다(GPU 4 GB).
 - 보이지 않는 면이 많다(위 표). 가려진 면에 증거를 주는 방법(부분을 숨기고 그리기, 단면 시점 등)은 없다.
 - 방향 이름은 캐릭터가 -Y를 본다고 가정한다. 다른 방향을 보는 에셋에서도 동작하지만 이름이 실제 방향과 맞지 않는다.
 - 렌더는 원본 재질 그대로 Cycles로 그린다. 텍스처 경로가 깨진 에셋은 분홍색으로 나온다.

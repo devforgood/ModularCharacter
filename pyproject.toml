@@ -30,6 +30,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [
   "blender: runs scripts inside a real Blender; skipped when Blender is not found",
+  "sam2: runs a local SAM 2 model; skipped unless SAM2_PYTHON and SAM2_CHECKPOINT are set",
 ]
 
 [tool.ruff]
