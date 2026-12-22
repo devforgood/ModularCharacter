@@ -147,3 +147,67 @@ def test_the_workspace_must_be_the_one_of_the_file(job: dict, tmp_path: Path, ca
                  "--blender", job["blender"]]) == 0
     assert main(["plan", str(next(tmp_path.iterdir()) / "segmentation"),
                  "--target", str(job["workspace"]), "--output", str(tmp_path / "p.json")]) == 2
+
+
+def test_a_reviewed_segmentation_is_planned_once_a_person_approves_it(job: dict, capsys) -> None:
+    assert segment(job) == 1
+    workspace, folder = job["workspace"], job["workspace"] / "segmentation"
+    approve = ["approve", str(workspace), "--subject", "segmentation",
+               "--output-root", str(job["root"])]
+    assert main(approve) == 2                                  # nobody is named
+    assert main([*approve[:1], str(workspace), "--subject", "pose", "--reviewer", "Kim"]) == 2
+    assert "passed" in capsys.readouterr().err                 # that pose needs no approval
+    assert not (workspace / "approvals.json").exists()
+
+    assert main([*approve, "--reviewer", "Kim", "--note", "the cut follows the box"]) == 0
+    document = read(workspace / "approvals.json")
+    assert errors("approvals.schema.json", document) == []
+    [approval] = document["approvals"]
+    report = read(folder / "segmentation-report.json")
+    assert approval["accepted"] == ["low_confidence"] == report["review_reasons"]
+    assert sorted(approval["details"]["part_ids"]) == sorted(
+        part["part_id"] for part in report["separation"]["parts"])
+    assert len(approval["files"]) == 1 + 2 * len(report["separation"]["parts"])
+    # The report still says what it said: approving changes no result.
+    assert report["status"] == "needs_review"
+
+    code, found, path = plan(job, "approved", folder)
+    assert code == 0 and found["status"] == "planned"
+    assert found["policy"]["approvals_used"] == [approval["approval_id"]]
+    assert not found["policy"]["experimental_override"]
+    for entry in found["parts"]:
+        assert entry["accepted"] and entry["reason_codes"] == []
+        assert [(used["subject"], used["reviewer"]) for used in entry["approvals"]] == [
+            ("segmentation", "Kim")]
+    assert any("the reviewer did" in warning for warning in found["warnings"])
+    assert main(["assemble", str(path), "--output-root", str(job["root"]),
+                 "--blender", job["blender"]]) == 0
+    assert read(path)["status"] == "assembled"
+
+    # The approval was of those files. A part changed afterwards is not covered.
+    part_file = workspace / found["parts"][0]["file"]["path"]
+    original = part_file.read_bytes()
+    part_file.write_bytes(original + b"x")
+    try:
+        code, found, _ = plan(job, "approved-changed", folder)
+        assert code == 1 and found["policy"]["approvals_used"] == []
+        assert all("segmentation_needs_review" in entry["reason_codes"]
+                   for entry in found["parts"])
+    finally:
+        part_file.write_bytes(original)
+    assert plan(job, "approved-again", folder)[0] == 0
+
+    # Withdrawn, it decides nothing, and stays on record.
+    assert main([*approve, "--withdraw"]) == 0
+    assert read(workspace / "approvals.json")["superseded"] == [approval]
+    assert plan(job, "withdrawn", folder)[0] == 1
+
+    # Segmenting again writes a new report: an approval of the old one does not carry over.
+    assert main([*approve, "--reviewer", "Kim"]) == 0
+    assert plan(job, "approved-third", folder)[0] == 0
+    assert segment(job, "--confidence-threshold", "0.95") == 1
+    code, found, _ = plan(job, "segmented-again", folder)
+    assert code == 1 and found["policy"]["approvals_used"] == []
+    # A segmentation that needs no review has nothing to approve.
+    assert segment(job, "--confidence-threshold", "0") == 0
+    assert main([*approve, "--reviewer", "Kim"]) == 2

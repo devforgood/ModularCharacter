@@ -114,7 +114,7 @@ def test_a_pose_parts_of_two_assets_assemble_under_the_default_policy(
     plan = read(plan_path)
     assert plan["status"] == "planned" and plan["warnings"] == []
     assert plan["policy"] == {"accepted_classes": ["exact"], "require_pose_profile": True,
-                              "experimental_override": False}
+                              "experimental_override": False, "approvals_used": []}
     assert main(["assemble", str(plan_path), "--output-root", str(root),
                  "--blender", blender]) == 0
     assert "EXPERIMENTAL" not in capsys.readouterr().out

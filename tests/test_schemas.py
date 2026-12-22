@@ -24,6 +24,7 @@ def errors(schema_name: str, document: dict) -> list[str]:
 
 def test_expected_schemas_exist() -> None:
     assert {path.name for path in SCHEMA_FILES} == {
+        "approvals.schema.json",
         "assembly-plan.schema.json",
         "export-manifest.schema.json",
         "character.schema.json",

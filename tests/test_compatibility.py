@@ -160,7 +160,7 @@ def test_unknown_pose_is_allowed_only_on_request_and_recorded() -> None:
     plan = build_plan([record], skeleton(), require_pose_profile=False)
     assert plan["status"] == "planned"
     assert plan["policy"] == {"accepted_classes": ["exact"], "require_pose_profile": False,
-                              "experimental_override": True}
+                              "experimental_override": True, "approvals_used": []}
     assert any("not a production assembly" in warning for warning in plan["warnings"])
     assert codes(part(pose_label="t_pose"), require_pose_profile=False)[2] is True
     strict = build_plan([record], skeleton())

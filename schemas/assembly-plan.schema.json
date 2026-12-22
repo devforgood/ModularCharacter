@@ -17,7 +17,8 @@
       "type": "string",
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "assembly_id": {
@@ -140,6 +141,48 @@
               "string",
               "null"
             ]
+          },
+          "approvals": {
+            "type": "array",
+            "description": "Reviews a person approved, without which this part would have been rejected. Empty for a part the checks passed, and for a rejected part.",
+            "items": {
+              "type": "object",
+              "required": [
+                "approval_id",
+                "subject",
+                "reviewer",
+                "approved_at",
+                "accepted"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "approval_id": {
+                  "type": "string",
+                  "pattern": "^approval-[0-9a-f]{16}$"
+                },
+                "subject": {
+                  "enum": [
+                    "pose",
+                    "segmentation"
+                  ]
+                },
+                "reviewer": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "approved_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "accepted": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What review had flagged and the reviewer let pass."
+                }
+              }
+            }
           }
         },
         "additionalProperties": true
@@ -309,6 +352,14 @@
         "experimental_override": {
           "description": "True when the plan was made without requiring pose profiles. Such a plan is for diagnostics, not production.",
           "type": "boolean"
+        },
+        "approvals_used": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^approval-[0-9a-f]{16}$"
+          },
+          "description": "Approvals without which some part of this plan would have been rejected. Empty when the plan rests on checks alone."
         }
       },
       "additionalProperties": true

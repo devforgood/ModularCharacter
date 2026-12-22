@@ -434,8 +434,22 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 - `--job-workspace`는 그 작업 폴더의 manifest에 적힌 원본 해시가 입력 파일과 같은지 확인하고, 다르면 종료 코드 2로 끝난다. `extract`가 포즈를 A 포즈로 변환했다면 조립에 쓰이는 것은 변환된 에셋이므로, 변환된 파일(`derived/<asset_id>.blend`)과 **그 에셋의** 작업 폴더를 준다.
 - `plan`에 작업 폴더를 주면 지금까지와 같이 `extract`의 파츠를, 그 안의 `segmentation` 폴더를 주면 분리한 파츠를 읽는다. 두 가지가 섞이지 않는다.
 - **게이트는 느슨해지지 않는다.** 분리한 파츠도 Pose Profile이 통과 상태여야 하고(이슈 #4의 기본 정책), 스켈레톤 지문이 대상과 같아야 하며, `unknown` 파츠는 `category_unknown`으로 거부된다. 여기에 더해 레코드의 `segmentation.review_required`가 참이거나 보존 검사가 통과가 아니면 `segmentation_needs_review`로 거부된다([Compatibility Gate](COMPATIBILITY.md)). `--job-workspace` 없이 분리한 파츠는 Pose Profile이 없어 `pose_unknown`으로 거부된다.
-- 검토 대상이 된 분할을 사람이 확인한 뒤 승인으로 바꾸는 절차는 따로 없다. 점수 때문에 걸린 경우에는 `--confidence-threshold`를 낮춰 다시 실행할 수 있고, 그 밖의 사유는 원인을 고쳐야 한다.
+- 검토 대상이 된 분할은 사람이 확인한 뒤 `approve`로 승인을 기록할 수 있다(아래 [검토 결과 승인](#검토-결과-승인)). 승인이 없으면 계속 거부된다.
 - 조립 뒤의 `validate`는 분리로 열린 경계를 `seams`에서, 몸과 의상이 겹치는 곳을 `intersections`에서 그대로 보고한다. 분리만으로는 이 검사를 통과하지 못하는 것이 정상이다.
+
+### 검토 결과 승인
+
+```powershell
+python -m modularcharacter approve "data\output\asset-0123456789abcdef" --subject segmentation --reviewer "<이름>" --note "<무엇을 보고 통과시켰는지>"
+python -m modularcharacter approve "data\output\asset-0123456789abcdef" --subject pose --reviewer "<이름>"
+python -m modularcharacter approve "data\output\asset-0123456789abcdef" --subject segmentation --withdraw
+```
+
+- 사람이 검토했다는 기록을 작업 폴더의 `approvals.json`에 남긴다: 누가, 언제, 메모, 받아들인 검토 사유, 그리고 판단 대상 파일(분할 보고서, 모든 파츠 파일과 파츠 레코드)의 SHA-256.
+- **승인은 그 파일들에만 유효하다.** `plan`이 해시를 다시 계산해, 하나라도 달라졌으면 승인을 쓰지 않고 전처럼 거부한다. `segment`를 다시 실행하면 보고서가 새로 쓰이므로 승인도 다시 받아야 한다.
+- **자동 승인은 없다.** 점수나 구간이 이 기록을 만들지 않으며 `--reviewer`가 없으면 종료 코드 2로 끝난다. 이름은 자유 입력이고 검증하지 않는다.
+- **실패는 승인할 수 없다.** `needs_review`가 아닌 분할, 파츠가 만들어지지 않은 분할, 보존 검사가 하나라도 통과가 아닌 파츠, 그리고 `no_labelled_faces`·`optimization_failed`·`face_map_mismatch`·`boundary_cut_not_applied`·`separation_not_completed`·`unknown_part` 사유는 거부된다. 승인할 수 있는 것은 `non_manifold_edges`, `low_confidence`, `views_disagree`처럼 판단이 필요한 사유다.
+- 승인해도 보고서와 파츠 레코드는 그대로 `needs_review`다. 계획이 어떤 승인에 기대었는지를 적고(`policy.approvals_used`, 파츠별 `approvals`), 경고를 싣고, 승인 없는 계획과 다른 `assembly_id`를 갖는다. Pose Profile이 검토 대기(`needs_review`)인 경우도 같은 명령으로 승인한다. 기본 게이트와 `--allow-unknown-pose`의 의미는 바뀌지 않았다. 자세한 규칙은 [Compatibility Gate](COMPATIBILITY.md#approvals).
 
 ### 작업 폴더의 manifest
 
@@ -600,7 +614,11 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 
 - 파츠 둘이 쓰였다: 몸 3,162면, 의상 11,404면. 껍질 경계에서 나뉘므로 **열린 모서리 0개**, 자른 면 0개. 두 파츠 모두 이름·변환·아마추어·면·위치·가중치·셰이프 키·면 모서리·UV·커스텀 노멀·색·재질·라벨 검사를 통과했다. 8초.
 - 판정은 `needs_review`(`non_manifold_edges`, `low_confidence`), 신뢰도 0.5.
-- `plan`은 두 파츠를 모두 거절했다: `pose_not_validated`(A-포즈 변환 결과가 검토 대기)와 `segmentation_needs_review`. **둘 다 설계대로이며, 사람이 검토 결과를 승인해 기록하는 절차가 없어서 여기서 멈춘다.** 조립·검증·내보내기는 실행하지 못했다.
+- `plan`은 두 파츠를 모두 거절했다: `pose_not_validated`(A-포즈 변환 결과가 검토 대기)와 `segmentation_needs_review`. 둘 다 설계대로다.
+- `approve`를 시험하려고 두 검토에 **개발용 시험 승인**을 기록했다(검토자 이름을 "assistant (development run)"으로 적었다. 에셋을 아는 사람의 실제 승인이 아니며, 이 결과를 승인된 조립으로 볼 수 없다). 분할 승인만으로는 `pose_not_validated`가 남았고, 포즈 승인까지 기록하자 계획이 두 파츠를 모두 받았다.
+- `assemble`은 성공했다: 두 파츠가 한 스켈레톤 위에 놓였고 범주 검사를 통과했다. 실제 캐릭터의 분리 파츠가 조립된 첫 실행이다.
+- `validate`는 `needs_review`였다: 몸과 의상 사이에 교차하는 면 쌍 587개, 열린 경계 모서리 426개와 876개(분리는 모서리를 열지 않았으므로 원본에 이미 열려 있던 것). 검증 한계값은 보정되지 않았다(이슈 #8). 검증 결과는 승인 대상이 아니다.
+- `export`는 계획이 검증되지 않았다는 이유로 거부했다(`--allow-unvalidated` 없이 실행). 여기서 멈춘다.
 
 보고서의 `non_manifold_edges`는 비다양체 모서리(용접 후 면 셋 이상이 공유하는 모서리)가 라벨에 대해 어디에 있는지 적는다. 이 캐릭터의 30개는 **모두 의상 껍질 2개 안에 있고, 서로 다른 라벨이 만나는 곳에는 하나도 없다**(`between_labels` 0). 몸 파츠에는 없다. 이 항목은 설명일 뿐 판정을 바꾸지 않는다. 그런 모서리가 있으면 여전히 전체가 검토로 간다.
 
@@ -646,7 +664,7 @@ CI에는 모델이 없다. CI에서 도는 SAM 2 경로의 테스트는 모델 �
 - 방향 이름은 캐릭터가 -Y를 본다고 가정한다. 다른 방향을 보는 에셋에서도 동작하지만 이름이 실제 방향과 맞지 않는다.
 - 렌더는 원본 재질 그대로 Cycles로 그린다. 텍스처 경로가 깨진 에셋은 분홍색으로 나온다.
 - 면 지도는 순수 Python 루프로 삼각형을 하나씩 래스터화한다. 면 14,566개, 2048픽셀, 10방향에서 전체 93초였다.
-- 조립 경로는 생성한 상자 메시 하나로만 끝까지 실행해 보았다(면 6개를 반씩 나눔). 실제 캐릭터의 분리 파츠를 조립해 본 적은 없다. 검토 대상이 된 분할을 승인으로 바꾸는 절차가 없고, 조립된 몸과 의상 사이의 열린 경계와 겹침은 `validate`가 보고할 뿐 고치지 않는다.
+- 조립 경로는 생성한 상자 메시 하나로만 끝까지 실행해 보았다(면 6개를 반씩 나눔). 실제 캐릭터 하나의 분리 파츠는 개발용 시험 승인으로 조립까지 갔고 검증에서 검토 대상이 되었다. 승인 기록의 검토자 이름은 검증되지 않는다. 조립된 몸과 의상 사이의 열린 경계와 겹침은 `validate`가 보고할 뿐 고치지 않으며, 검증 결과를 승인하는 절차는 없다.
 - 파츠 파일은 `.blend`만 쓴다. FBX/GLB로 내보낸 파츠의 보존은 검사하지 않았다.
 - 분리 검사는 색 속성 외의 사용자 속성과 변 데이터(sharp, crease, seam)를 보지 않는다. 파츠의 재질 슬롯은 쓰이지 않는 것도 남아 있다.
 - 의상 아래의 몸은 그대로 남고, 분리로 열린 경계는 열려 있다. 의상과 몸 사이의 관통이나 틈은 재지 않는다.

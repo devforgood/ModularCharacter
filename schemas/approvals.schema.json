@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/approvals.schema.json",
+  "title": "Approvals",
+  "description": "A person's approvals of results of one asset that were sent to review (approvals.json in the asset's folder). Nothing in the pipeline writes an approval by itself.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "asset_id",
+    "approvals",
+    "superseded"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "asset_id": {
+      "type": "string",
+      "pattern": "^asset-[0-9a-f]{16}$"
+    },
+    "approvals": {
+      "type": "array",
+      "description": "At most one per subject.",
+      "items": {
+        "type": "object",
+        "required": [
+          "approval_id",
+          "subject",
+          "reviewer",
+          "note",
+          "approved_at",
+          "tool",
+          "accepted",
+          "details",
+          "files"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "pattern": "^approval-[0-9a-f]{16}$"
+          },
+          "subject": {
+            "enum": [
+              "pose",
+              "segmentation"
+            ],
+            "description": "What was reviewed: the asset's pose profile, or its segmentation into parts."
+          },
+          "reviewer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Who reviewed, as they named themselves. Not verified."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tool": {
+            "type": "object",
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What review had flagged at the time: the warnings of the pose profile, or the review reasons of the segmentation."
+          },
+          "details": {
+            "type": "object",
+            "description": "Figures of the reviewed result at the time, such as its confidence."
+          },
+          "files": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "Every file the decision was about, by its path from the asset's folder, with its SHA-256. The approval applies only while each of them is unchanged."
+          }
+        }
+      }
+    },
+    "superseded": {
+      "type": "array",
+      "description": "Approvals that were replaced or withdrawn, kept for the record. They decide nothing.",
+      "items": {
+        "type": "object",
+        "required": [
+          "approval_id",
+          "subject",
+          "reviewer",
+          "note",
+          "approved_at",
+          "tool",
+          "accepted",
+          "details",
+          "files"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "pattern": "^approval-[0-9a-f]{16}$"
+          },
+          "subject": {
+            "enum": [
+              "pose",
+              "segmentation"
+            ],
+            "description": "What was reviewed: the asset's pose profile, or its segmentation into parts."
+          },
+          "reviewer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Who reviewed, as they named themselves. Not verified."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tool": {
+            "type": "object",
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What review had flagged at the time: the warnings of the pose profile, or the review reasons of the segmentation."
+          },
+          "details": {
+            "type": "object",
+            "description": "Figures of the reviewed result at the time, such as its confidence."
+          },
+          "files": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "Every file the decision was about, by its path from the asset's folder, with its SHA-256. The approval applies only while each of them is unchanged."
+          }
+        }
+      }
+    }
+  }
+}

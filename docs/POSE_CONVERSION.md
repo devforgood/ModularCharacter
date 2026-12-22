@@ -129,6 +129,8 @@ If Blender fails during the conversion, no derived asset is kept. The source ass
 
 `pose.accept_converted: true` lets a conversion whose checks pass count as `passed`. The profile records that the setting was on. Turn it on only for assets whose converted result has been looked at, or for a batch whose rigs are known to convert cleanly.
 
+For one asset, `approve <workspace> --subject pose --reviewer <name>` records a person's approval of its conversion instead: the profile stays `needs_review`, and the gate accepts its parts while `pose-profile.json` is unchanged ([Compatibility Gate](COMPATIBILITY.md#approvals)).
+
 ## Refusals
 
 The conversion stops, and the asset stays as it is, when:

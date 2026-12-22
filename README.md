@@ -26,6 +26,7 @@ ModularCharacter automates those steps as far as they can be automated safely, a
 | Segment | `segment` | For a single mesh holding body and clothes: labels faces, cuts along the boundary, writes one part per label | [Segmentation](docs/SEGMENTATION.md) (Korean) |
 | Extract | `extract` | Writes each mesh object, or each material region, as a part file with a part record | [Extraction](docs/EXTRACTION.md) |
 | Plan | `plan` | The compatibility gate: compares parts with a target skeleton by fingerprint and writes an assembly plan | [Compatibility Gate](docs/COMPATIBILITY.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md) |
+| Approve | `approve` | Records that a person reviewed a pose conversion or segmentation that needs review, for the files as they are; the gate accepts nothing else in its place | [Compatibility Gate](docs/COMPATIBILITY.md#approvals) |
 | Assemble | `assemble` | Puts accepted parts from one or several assets on one shared skeleton, as separate meshes | [Assembly](docs/ASSEMBLY.md) |
 | Validate | `validate` | Checks structure, weights and materials, poses the character and looks for parts cutting into each other | [Validation](docs/VALIDATION.md) |
 | Export | `export` | Writes FBX files for Unreal and a review GLB, with an export manifest | [Export](docs/EXPORT.md) |
@@ -103,7 +104,7 @@ The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The o
 
 - **Nothing is approved on a real character.** Eight third-party samples run through inspection, pose and extraction; none ends as an accepted automatic assembly. Sample files are not in the repository.
 - **Limits are uncalibrated.** Validation limits, segmentation parameters and the segmentation confidence score were set on generated meshes. Only the pose deformation limits were calibrated on real data.
-- **Segmentation always needs review on a real character.** On the one tried, labels given per shell cover everything, but the source's non-manifold edges alone send it to review; masks from models reach a clothing IoU of 0.78 at best against those labels. There is no recorded way for a person to approve a reviewed result.
+- **Segmentation always needs review on a real character.** On the one tried, labels given per shell cover everything, but the source's non-manifold edges alone send it to review; masks from models reach a clothing IoU of 0.78 at best against those labels. A person can record an approval of it (`approve`); nothing approves it automatically.
 - **The gate is strict on purpose.** The same rig saved through GLB instead of FBX is rejected (fingerprint v2 is planned). Parts on different skeletons are never combined.
 - **Assembly does no fitting.** Parts are placed where they were authored. A garment made for another body shape will cut into the body, and validation will say so.
 - **Only rigged humanoids in T-pose or A-pose.** Other poses and unrigged meshes are rejected.
@@ -118,7 +119,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 - Use the mesh's own structure. The real character tried is made of 63 separate shells; labelling them one by one from pictures (`--list-shells`, `--shell-labels`) gave the first complete labelling of a real character. Measured against it, masks from the models are right on 98 % of the area they label but cover under a third of it, and filling the rest in from neighbouring faces ends 11 to 30 % wrong. Letting the masks decide whole shells instead (`--shell-vote`) labelled 35 of the 63 shells with none wrong and left 28 for a person. Next: masks that reach more shells, and a second real character.
 - Reference labels confirmed by a person who knows the asset. The ones above were set by eye during development.
-- A recorded approval step for results sent to review. The one real character taken furthest (labelled by shell, separated into a body part and a clothing part with every check passed) stops at the gate for two reviews nobody can sign off: its converted pose and its segmentation. How approval should work is a decision for the project owner.
+- Past validation. `approve` now records a person's approval of a reviewed pose conversion or segmentation, tied to the hashes of the files reviewed. With test approvals entered during development (not a real sign-off), the one real character taken furthest was assembled from its body part and clothing part for the first time; validation then sent it to review for 587 intersecting face pairs between body and clothing and for edges already open in the source, and export refused it. What validation should accept there is a calibration question (issue #8).
 - Phase 5: validation on real characters and calibration of the parameters and of the confidence bands.
 
 ### 2. Calibrate on real data ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8), [issue #6](https://github.com/devforgood/ModularCharacter/issues/6))

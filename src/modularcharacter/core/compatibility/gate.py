@@ -14,7 +14,7 @@ from typing import Any
 
 from modularcharacter.core.rigging.fingerprint import profile_rest_matrices
 
-PLAN_SCHEMA_VERSION = "1.1"
+PLAN_SCHEMA_VERSION = "1.2"
 POLICY_VERSION = "same-skeleton-v1"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
@@ -95,9 +95,19 @@ def missing_requirements(
     *,
     require_pose_profile: bool,
     file_state: str | None,
+    approvals: Mapping[str, Mapping[str, Any]] | None = None,
+    used: list[Mapping[str, Any]] | None = None,
 ) -> list[str]:
-    """Reason codes for everything else the assembler needs to know about a part."""
+    """Reason codes for everything else the assembler needs to know about a part.
+
+    `approvals` holds, by subject, a person's standing approval of a review this
+    part was sent to (core.approval). It answers "needs review" and nothing
+    else: not a missing profile, a wrong pose or a part that lost what its
+    source had. Approvals that decided something are appended to `used`.
+    """
     reasons = []
+    approvals = approvals or {}
+    used = used if used is not None else []
     if part.get("category") in (None, "unknown"):
         reasons.append("category_unknown")
     rig = part.get("rig") or {}
@@ -119,16 +129,23 @@ def missing_requirements(
     if require_pose_profile:
         if not part.get("pose_profile_id"):
             reasons.append("pose_unknown")
-        elif part.get("pose_status") != "passed":
+        elif part.get("pose_status") != "passed" and not (
+                part.get("pose_status") == "needs_review" and "pose" in approvals):
             reasons.append("pose_not_validated")
         elif transform.get("pose") != TARGET_POSE:
             reasons.append("pose_not_target")
+        elif part.get("pose_status") != "passed":
+            used.append(approvals["pose"])
     # A part cut out by face labels is taken only when nothing sent it to review.
     segmentation = part.get("segmentation") or {}
-    if segmentation.get("label") is not None and (
-            segmentation.get("review_required", True)
-            or (segmentation.get("preservation") or {}).get("result") != "passed"):
-        reasons.append("segmentation_needs_review")
+    if segmentation.get("label") is not None:
+        kept = (segmentation.get("preservation") or {}).get("result") == "passed"
+        review = segmentation.get("review_required", True)
+        if not kept or (review and not (
+                segmentation.get("review_required") is True and "segmentation" in approvals)):
+            reasons.append("segmentation_needs_review")
+        elif review:
+            used.append(approvals["segmentation"])
     if file_state in ("missing", "changed"):
         reasons.append(f"part_file_{file_state}")
     return reasons
@@ -140,15 +157,19 @@ def evaluate_part(
     *,
     require_pose_profile: bool = True,
     file_state: str | None = None,
+    approvals: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build one entry of an assembly plan's `parts` list.
 
     `file_state` is "ok", "missing" or "changed" when the caller checked the
-    part file against its recorded hash, None when it did not.
+    part file against its recorded hash, None when it did not. `approvals` are
+    the standing approvals of reviews of this part's asset, by subject.
     """
     compatibility_class, codes = classify_skeleton(part, target)
+    used: list[Mapping[str, Any]] = []
     codes = codes + missing_requirements(
-        part, target, require_pose_profile=require_pose_profile, file_state=file_state
+        part, target, require_pose_profile=require_pose_profile, file_state=file_state,
+        approvals=approvals, used=used,
     )
     accepted = compatibility_class in ACCEPTED_CLASSES and not codes
     transform = part.get("transform") or {}
@@ -166,12 +187,18 @@ def evaluate_part(
         "local_transform": transform.get("matrix_world") if accepted else None,
         "reason_codes": codes,
         "reasons": [REASONS[code] for code in codes],
+        # Reviews a person approved, without which this part would have been rejected.
+        "approvals": [{key: approval.get(key) for key in (
+            "approval_id", "subject", "reviewer", "approved_at", "accepted")}
+            for approval in used] if accepted else [],
     }
 
 
-def assembly_id(target_profile_id: str, part_ids: Sequence[str], require_pose_profile: bool) -> str:
+def assembly_id(target_profile_id: str, part_ids: Sequence[str], require_pose_profile: bool,
+                approval_ids: Sequence[str] = ()) -> str:
+    # A plan that rests on approvals is another plan than the one without them.
     key = "|".join([POLICY_VERSION, str(require_pose_profile), target_profile_id,
-                    *sorted(part_ids)])
+                    *sorted(part_ids), *sorted(set(approval_ids))])
     return "assembly-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -181,6 +208,7 @@ def build_plan(
     *,
     require_pose_profile: bool = True,
     file_states: Mapping[str, str] | None = None,
+    approvals: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every part against the target and return an assembly plan.
 
@@ -193,15 +221,24 @@ def build_plan(
     if duplicates:
         raise ValueError("Part listed more than once: " + ", ".join(duplicates))
     states = file_states or {}
+    approvals = approvals or {}     # part ID -> subject -> standing approval
     entries = [
         evaluate_part(part, target, require_pose_profile=require_pose_profile,
-                      file_state=states.get(part["part_id"]))
+                      file_state=states.get(part["part_id"]),
+                      approvals=approvals.get(part["part_id"]))
         for part in sorted(parts, key=lambda part: part["part_id"])
     ]
     accepted = sum(1 for entry in entries if entry["accepted"])
     warnings = []
     if not entries:
         warnings.append("No parts were given.")
+    approved = sorted({approval["approval_id"] for entry in entries
+                       for approval in entry["approvals"]})
+    if approved:
+        warnings.append(
+            f"{sum(1 for entry in entries if entry['approvals'])} parts were accepted on a "
+            "person's approval of a result that needed review. The checks did not pass "
+            "them; the reviewer did.")
     if not require_pose_profile:
         warnings.append(
             "Experimental override: parts were not required to have a passed pose profile. "
@@ -210,12 +247,14 @@ def build_plan(
         )
     return {
         "schema_version": PLAN_SCHEMA_VERSION,
-        "assembly_id": assembly_id(target["skeleton_profile_id"], part_ids, require_pose_profile),
+        "assembly_id": assembly_id(target["skeleton_profile_id"], part_ids,
+                                   require_pose_profile, approved),
         "compatibility_policy_version": POLICY_VERSION,
         "policy": {
             "accepted_classes": list(ACCEPTED_CLASSES),
             "require_pose_profile": require_pose_profile,
             "experimental_override": not require_pose_profile,
+            "approvals_used": approved,
         },
         "target_skeleton_profile_id": target["skeleton_profile_id"],
         "target_fingerprint_version": target.get("fingerprint_version"),

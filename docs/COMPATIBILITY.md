@@ -70,10 +70,10 @@ A part must come from an asset whose pose profile passed. This is the default an
 | Reason code | Meaning |
 |---|---|
 | `pose_unknown` | The part has no pose profile |
-| `pose_not_validated` | The profile's status is not `passed`; it needs review |
+| `pose_not_validated` | The profile's status is not `passed`. One that needs review can be approved by a person ([Approvals](#approvals)); a failed one cannot |
 | `pose_not_target` | The profile passed but the pose is not `a_pose` |
 
-A profile passes for a fully rigged humanoid that already rests in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)), and for a T-pose asset converted to A-pose once `pose.accept_converted` is on ([Pose Conversion](POSE_CONVERSION.md)). A converted asset that nobody accepted is `pose_not_validated`. Everything else is rejected.
+A profile passes for a fully rigged humanoid that already rests in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)), and for a T-pose asset converted to A-pose once `pose.accept_converted` is on ([Pose Conversion](POSE_CONVERSION.md)). A converted asset that nobody accepted is `pose_not_validated`, until a person approves that asset's conversion ([Approvals](#approvals)). Everything else is rejected.
 
 A matching bind-pose fingerprint is not a substitute. It shows that two parts are bound to skeletons that rest in the same place; it does not show that the asset went through pose normalization, which is what the profile records.
 
@@ -85,9 +85,28 @@ A matching bind-pose fingerprint is not a substitute. It shows that two parts ar
 - `plan` and `assemble` print `EXPERIMENTAL`, and the assembled plan records `validation.pose_profiles: not_run`.
 - A plan made this way is a diagnostic result. It is not a production assembly and must not be reported as one.
 
+## Approvals
+
+Two results can end as "needs review": a pose profile (a converted pose nobody accepted) and a segmentation. The gate rejects their parts with `pose_not_validated` and `segmentation_needs_review`. `approve` records that a person reviewed one of them and lets it pass:
+
+```powershell
+python -m modularcharacter approve <workspace> --subject pose --reviewer "<name>" --note "<what was looked at>"
+python -m modularcharacter approve <workspace> --subject segmentation --reviewer "<name>"
+python -m modularcharacter approve <workspace> --subject segmentation --withdraw
+```
+
+- `<workspace>` is the asset's job workspace (or its `segmentation` folder). The record is written to `approvals.json` there ([schema](../schemas/approvals.schema.json), version 1.0): who, when, the note, what review had flagged (the profile's warnings, or the segmentation's review reasons), and the SHA-256 of every file the decision was about: `pose-profile.json`, or the segmentation report with every part file and part record.
+- **An approval holds for those files only.** `plan` hashes them again; when one differs or is gone, the approval does not apply and the part is rejected as before. Running `pose`, `extract` or `segment` again therefore ends an approval unless the result is byte for byte the same.
+- **Only "needs review" can be approved.** A pose profile that failed, was rejected or does not rest in the target pose is refused, and so is a segmentation that failed, made no parts, has a part that did not keep what the source had, or carries one of `no_labelled_faces`, `optimization_failed`, `face_map_mismatch`, `boundary_cut_not_applied`, `separation_not_completed`, `unknown_part`. Exit code `2`, nothing written. In the gate an approval lifts `pose_not_validated` only for a profile with status `needs_review`, and `segmentation_needs_review` only when preservation passed; `pose_unknown`, `pose_not_target` and every other requirement are untouched.
+- Nothing approves by itself: no score, band or setting writes this record. `--reviewer` is required. The name is free text and is not verified; the record shows what somebody claimed, not who they were.
+- An approval changes no result. The pose profile and the segmentation report still say `needs_review`. The plan records the approvals it rests on (`policy.approvals_used`, and `approvals` on each part accepted through one), carries a warning, and gets a different `assembly_id` than a plan the checks alone would have made. Assembly plan schema 1.2 adds these fields.
+- One approval per subject and asset. A new one replaces the old; replaced and withdrawn approvals stay in `superseded`.
+- This is not the experimental override. `--allow-unknown-pose` skips the pose checks for every part and marks the plan as a diagnostic; an approval is a person's decision about one reviewed result, and the default policy stays as it is ([issue #4](https://github.com/devforgood/ModularCharacter/issues/4)). `pose.accept_converted` is the other way to accept a conversion: a setting for a whole run, recorded in the profile, where an approval is per asset and names its reviewer.
+- Validation is not covered. An assembled plan that `validate` sends to review cannot be approved this way; `export` still needs `--allow-unvalidated` for it.
+
 ## Determinism
 
-The same parts, target and policy give the same plan, byte for byte apart from the tool version. Parts are listed in part ID order. `assembly_id` is derived from the policy version, the pose requirement setting, the target profile ID and the part IDs.
+The same parts, target, policy and approvals give the same plan, byte for byte apart from the tool version. Parts are listed in part ID order. `assembly_id` is derived from the policy version, the pose requirement setting, the target profile ID, the part IDs and the IDs of the approvals used.
 
 ## Limits
 

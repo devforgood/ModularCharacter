@@ -30,6 +30,10 @@ from modularcharacter.adapters.blender.runner import (
 )
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.assembly.order import assembly_order, category_findings
+from modularcharacter.core.approval.records import (
+    SUBJECTS, ApprovalError, check_pose, check_segmentation, make_approval, standing_approvals,
+    with_approval, without_approval,
+)
 from modularcharacter.core.compatibility.gate import build_plan
 from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
@@ -90,6 +94,10 @@ EXPORT_MANIFEST_NAME = "export.json"
 DEFORMATION_PROFILE_NAME = "deformation-profile.json"
 CUSTOMIZED_DIR = "customized"
 REVIEW_DIR = "review"
+
+
+APPROVALS_NAME = "approvals.json"
+POSE_PROFILE_NAME = "pose-profile.json"
 
 
 class UsageError(Exception):
@@ -617,6 +625,99 @@ def load_workspace_parts(workspace: Path) -> tuple[list[dict[str, Any]], dict[st
     return parts, states
 
 
+def asset_folder(workspace: Path) -> Path:
+    """The folder of the asset a workspace belongs to: itself, or the one above the
+    segmentation folder."""
+    workspace = workspace.expanduser().resolve()
+    return workspace.parent if (workspace / SEGMENTATION_REPORT_NAME).is_file() else workspace
+
+
+def approval_subject(folder: Path, subject: str) -> tuple[list[str], dict[str, str], dict]:
+    """What an approval of `subject` would accept in this asset folder, the files it
+    would be about with their hashes, and figures to record. Raises ApprovalError."""
+    if subject == "pose":
+        path = folder / POSE_PROFILE_NAME
+        if not path.is_file():
+            raise ApprovalError(f"No pose profile in {folder}; run `pose` or `extract`.")
+        profile = read_json(path)
+        return check_pose(profile), {POSE_PROFILE_NAME: sha256_file(path)}, {
+            "pose_profile_id": profile.get("pose_profile_id"),
+            "source_pose": profile.get("source_pose"), "result_pose": profile.get("result_pose"),
+            "normalization_method": profile.get("normalization_method")}
+    directory = folder / "segmentation"
+    path = directory / SEGMENTATION_REPORT_NAME
+    if not path.is_file():
+        raise ApprovalError(f"No segmentation in {folder}; run `segment --job-workspace`.")
+    report = read_json(path)
+    accepted = check_segmentation(report)
+    files = {f"segmentation/{SEGMENTATION_REPORT_NAME}": sha256_file(path)}
+    for part in report["separation"]["parts"]:
+        for name in (part["file"], part["record"]):
+            if not (directory / name).is_file():
+                raise ApprovalError(f"Part file missing: {directory / name}")
+            files[f"segmentation/{name}"] = sha256_file(directory / name)
+        record = read_json(directory / part["record"])
+        if files[f"segmentation/{part['file']}"] != record["file"].get("sha256"):
+            raise ApprovalError(f"Part file {part['file']} is not the one its record describes.")
+    return accepted, files, {
+        "confidence": report.get("confidence"), "target_object": report.get("target_object"),
+        "part_ids": [part["part_id"] for part in report["separation"]["parts"]],
+        "label_source": (report.get("label_source") or {}).get("kind")}
+
+
+def approve(workspace: Path, subject: str, reviewer: str | None, note: str | None,
+            withdraw: bool) -> tuple[dict[str, Any] | None, Path]:
+    """Record a person's approval of a reviewed result of an asset, or withdraw it."""
+    folder = asset_folder(workspace)
+    manifest = folder / MANIFEST_NAME
+    if not manifest.is_file():
+        raise UsageError(f"Not a job workspace (no {MANIFEST_NAME}): {folder}")
+    asset_id = read_json(manifest)["asset_id"]
+    path = folder / APPROVALS_NAME
+    document = read_json(path) if path.is_file() else None
+    try:
+        if withdraw:
+            write_json(path, without_approval(document or {}, subject))
+            return None, path
+        accepted, files, details = approval_subject(folder, subject)
+        approval = make_approval(subject, reviewer or "", note, accepted, files, now(),
+                                 __version__, details)
+        write_json(path, with_approval(document, asset_id, approval))
+    except ApprovalError as error:
+        raise UsageError(str(error)) from error
+    return approval, path
+
+
+def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
+    """The standing approvals that apply to each of a workspace's parts, by part ID.
+
+    An approval stands while every file it was about has the hash it had. The
+    pose approval is of the profile the part names; the segmentation approval
+    names the parts it covers.
+    """
+    folder = asset_folder(workspace)
+    path = folder / APPROVALS_NAME
+    if not path.is_file():
+        return {}
+    document = read_json(path)
+    current = {name: (sha256_file(folder / name) if (folder / name).is_file() else None)
+               for approval in document.get("approvals", [])
+               for name in approval.get("files") or {}}
+    standing = standing_approvals(document, current)
+    found: dict[str, dict] = {}
+    for part in parts:
+        mine = {}
+        pose = standing.get("pose")
+        if pose and pose["details"].get("pose_profile_id") == part.get("pose_profile_id"):
+            mine["pose"] = pose
+        cut = standing.get("segmentation")
+        if cut and part["part_id"] in (cut["details"].get("part_ids") or []):
+            mine["segmentation"] = cut
+        if mine:
+            found[part["part_id"]] = mine
+    return found
+
+
 def plan(
     workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
     only: list[str] | None = None,
@@ -625,10 +726,12 @@ def plan(
     profile = load_target_profile(target)
     parts: list[dict[str, Any]] = []
     states: dict[str, str] = {}
+    approvals: dict[str, dict] = {}
     for workspace in workspaces:
         found, found_states = load_workspace_parts(workspace)
         parts += found
         states.update(found_states)
+        approvals.update(approvals_for(workspace, found))
     if only:
         unknown = sorted(set(only) - {part["part_id"] for part in parts})
         if unknown:
@@ -638,7 +741,7 @@ def plan(
         result = build_plan(
             parts, profile,
             require_pose_profile=config.compatibility.require_pose_profile,
-            file_states=states,
+            file_states=states, approvals=approvals,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
@@ -1316,6 +1419,17 @@ def build_parser() -> argparse.ArgumentParser:
     planner.add_argument("--allow-unknown-pose", action="store_true",
                          help="do not reject parts for lacking a pose profile")
 
+    approver = commands.add_parser(
+        "approve", help="record a person's approval of a result that needs review")
+    approver.add_argument("workspace", type=Path, help="job workspace of the asset")
+    approver.add_argument("--subject", required=True, choices=SUBJECTS,
+                          help="what was reviewed: the pose profile or the segmentation")
+    approver.add_argument("--reviewer", help="who reviewed it")
+    approver.add_argument("--note", help="what was looked at and why it may pass")
+    approver.add_argument("--withdraw", action="store_true",
+                          help="withdraw the approval of that subject")
+    approver.add_argument("--config", type=Path, help="YAML configuration file")
+    approver.add_argument("--output-root", type=Path, help="override output_root")
     mapper = commands.add_parser(
         "parameters",
         help="map the shape keys of extracted parts to customization parameters",
@@ -1406,8 +1520,27 @@ def main(argv: list[str] | None = None) -> int:
                 if not entry["accepted"]:
                     print(f"  rejected {entry['part_id']} ({entry['compatibility_class']}): "
                           + ", ".join(entry["reason_codes"]))
+                for approval in entry["approvals"]:
+                    print(f"  {entry['part_id']}: {approval['subject']} approved by "
+                          f"{approval['reviewer']} ({approval['approval_id']})")
             print(f"Plan: {path}")
             return 0 if result["status"] == "planned" else 1
+        if args.command == "approve":
+            if not args.withdraw and not (args.reviewer or "").strip():
+                raise UsageError("Say who reviewed it with --reviewer.")
+            approval, path = approve(args.workspace, args.subject, args.reviewer, args.note,
+                                     args.withdraw)
+            if approval is None:
+                print(f"Approval of the {args.subject} withdrawn.")
+            else:
+                print(f"Approval {approval['approval_id']}: {args.subject} approved by "
+                      f"{approval['reviewer']}.")
+                for item in approval["accepted"]:
+                    print(f"  accepted: {item}")
+                print("  It holds while these files are unchanged: "
+                      + ", ".join(approval["files"]))
+            print(f"Approvals: {path}")
+            return 0
         if args.command == "parameters":
             if args.bone_parameters:
                 config.customization.bone_parameters.enabled = True
