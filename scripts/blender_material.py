@@ -32,7 +32,11 @@ def arguments():
 
 
 def load_asset(path: Path | None):
-    if path is not None:
+    if path is None:
+        return
+    if path.suffix.lower() == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+    else:
         load_source(path)
 
 
