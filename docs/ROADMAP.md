@@ -68,7 +68,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [x] Specify and implement fingerprint algorithm v1: deform hierarchy + quantized world-space rest transforms ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)).
 - [x] Add fixtures for exact rigs, renamed/reordered bones, changed bind pose, and missing bones (`tests/test_fingerprint.py`, `tests/test_blender_skeleton.py`).
 - [x] Preserve source skeleton and weights as the default path. Every armature gets a source profile; part files keep their armature and weights unchanged.
-- [ ] Check fingerprints of real rigs across export formats and Blender versions (KI-20). Checked for one real rig across FBX and GLB in Blender 4.5: the GLB copy is rejected (KI-24); fingerprint v2 is issue #7.
+- [~] Check fingerprints of real rigs across export formats and Blender versions (KI-20). Fingerprint v2 (issue #7): three real rigs saved again by Blender 5.3 as FBX, GLB and `.blend`, and with their armature scale applied, are the same skeleton for the gate; six other characters are not. Not checked: other Blender versions, rigs written by other tools.
 - [ ] Define versioned canonical skeleton profile and explicit mapping format.
 - [ ] Implement opt-in mapping, transform conversion, weight transfer, and deformation tests.
 - [ ] Keep converted rigs out of MVP assembly until independently validated.

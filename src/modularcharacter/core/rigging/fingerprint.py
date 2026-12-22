@@ -1,7 +1,10 @@
-"""Skeleton fingerprint algorithm v1 and source skeleton profiles.
+"""Skeleton fingerprint algorithm v2 and source skeleton profiles.
 
 Specified in docs/SKELETON_FINGERPRINT.md. Two skeletons are the same skeleton
-for assembly when both fingerprints are equal under the same algorithm version.
+for assembly when their structural fingerprints are equal and their bind poses
+are: by fingerprint, or within tolerance when the rest transforms are at hand
+(`same_bind_pose`). A hash cannot be tolerant; a value near a grid boundary can
+land on either side after a file round trip.
 
 Input bones are plain dictionaries as written by the inspector:
     {"name": str, "parent": str | None, "use_deform": bool, "matrix_local": 4x4}
@@ -16,15 +19,21 @@ from typing import Any
 
 from modularcharacter.core.formats import COORDINATE_SYSTEM
 
-FINGERPRINT_VERSION = "v1"
-# Rest-matrix elements are snapped to this grid before hashing. It absorbs the
-# float noise of an export/import round trip; it is not a similarity threshold.
+FINGERPRINT_VERSION = "v2"
+# Bone origins are snapped to this grid before hashing, in scene units, and the
+# bone axes, made unit length, to AXIS_QUANTUM: how a rig is scaled in its file
+# (an armature at 0.01 over bones a hundred times larger) changes neither.
 QUANTUM = 1e-4
+AXIS_QUANTUM = 1e-4
 # When a file is read back to check that it still holds a known skeleton, rest
 # transforms are compared with these tolerances instead of by hash: a value
 # between two grid steps can land on either after a file round trip.
 VERIFY_POSITION_TOLERANCE = 1e-4  # scene units
-VERIFY_AXIS_TOLERANCE = 1e-3  # relative to the length of the target bone's axes
+VERIFY_AXIS_TOLERANCE = 1e-3  # between the bones' axes, each made unit length
+# The gate takes a bind pose as the same within this share of the skeleton's height:
+# the same rig read from GLB or FBX moved by up to 0.000013 of it, and from an armature
+# whose scale was applied by 0.00003; two characters on the same bone names by 0.04.
+SAME_POSITION_SHARE = 1e-4
 SKELETON_PROFILE_SCHEMA_VERSION = "1.0"
 _PROFILE_ID_LENGTH = 16
 
@@ -84,8 +93,13 @@ def structural_fingerprint(bones: Sequence[Bone]) -> str:
 
 
 def quantize(matrix: Matrix) -> list[list[int]]:
-    """The affine part (first three rows) of a matrix, snapped to the quantum grid."""
-    return [[int(round(value / QUANTUM)) for value in row] for row in matrix[:3]]
+    """The origin and the unit-length axes of a rest transform, snapped to their grids:
+    first three rows, as in the matrix."""
+    lengths = [sum(matrix[row][column] ** 2 for row in range(3)) ** 0.5 or 1.0
+               for column in range(3)]
+    return [[int(round(matrix[row][column] / lengths[column] / AXIS_QUANTUM))
+             for column in range(3)] + [int(round(matrix[row][3] / QUANTUM))]
+            for row in range(3)]
 
 
 def world_rest_matrices(bones: Sequence[Bone], armature_world: Matrix) -> dict[str, list]:
@@ -102,6 +116,7 @@ def bind_pose_fingerprint(bones: Sequence[Bone], armature_world: Matrix) -> str:
         "version": FINGERPRINT_VERSION,
         "coordinate_system": COORDINATE_SYSTEM,
         "quantum": QUANTUM,
+        "axis_quantum": AXIS_QUANTUM,
         "bones": [[name, quantize(rest[name])] for name in deform],
     })
 
@@ -126,25 +141,45 @@ def bind_pose_difference(
     """How far two sets of rest transforms are apart; None when the bones differ.
 
     position_error is the largest distance between bone origins along one axis.
-    axis_error is the largest difference in the rotation-and-scale part, relative
-    to the length of the target bone's longest axis, so it does not depend on the
-    scale the rig is stored at.
+    axis_error is the largest difference between the bones' axes, each made unit
+    length first: the scale a rig is stored at (an armature at 0.01 over bones a
+    hundred times larger, or the same with the scale applied) is in the axes'
+    length and nowhere else. `height` is the target's, from its lowest to its
+    highest bone origin.
     """
     if set(found) != set(target):
         return None
     position_error, axis_error, worst = 0.0, 0.0, None
     for name, wanted in target.items():
         got = found[name]
-        scale = max(sum(wanted[row][column] ** 2 for row in range(3)) ** 0.5
-                    for column in range(3)) or 1.0
         position = max(abs(got[row][3] - wanted[row][3]) for row in range(3))
-        axis = max(abs(got[row][column] - wanted[row][column])
-                   for row in range(3) for column in range(3)) / scale
+        axis = max(abs(unit_axis(got, column)[row] - unit_axis(wanted, column)[row])
+                   for row in range(3) for column in range(3))
         if position > position_error:
             position_error, worst = position, name
         axis_error = max(axis_error, axis)
+    heights = [matrix[2][3] for matrix in target.values()]
     return {"position_error": round(position_error, 9), "axis_error": round(axis_error, 9),
-            "worst_bone": worst}
+            "worst_bone": worst, "height": round(max(heights) - min(heights), 9)}
+
+
+def unit_axis(matrix: Matrix, column: int) -> list[float]:
+    """One axis of a rest transform, unit length."""
+    length = sum(matrix[row][column] ** 2 for row in range(3)) ** 0.5 or 1.0
+    return [matrix[row][column] / length for row in range(3)]
+
+
+def same_bind_pose(found: Mapping[str, Matrix], target: Mapping[str, Matrix]
+                   ) -> tuple[bool, dict[str, Any] | None]:
+    """Whether two sets of deform-bone rest transforms are one bind pose, within what
+    saving a rig to another file or scale moves it, and how far apart they are (None
+    when the bones differ). Positions are compared in shares of the skeleton's height,
+    so scene units do not matter. Bone roll counts: axes are compared whole."""
+    difference = bind_pose_difference(found, target)
+    return (difference is not None
+            and difference["position_error"] <= SAME_POSITION_SHARE * max(
+                difference["height"], 1e-9)
+            and difference["axis_error"] <= VERIFY_AXIS_TOLERANCE), difference
 
 
 def skeleton_problems(
@@ -242,6 +277,7 @@ def build_skeleton_profile(
         "provenance": {
             "source_file_sha256": source_file_sha256,
             "quantum": QUANTUM,
+            "axis_quantum": AXIS_QUANTUM,
             "bone_count": len(bones),
             "deform_bone_count": deform_count,
         },

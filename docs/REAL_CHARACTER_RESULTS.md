@@ -79,7 +79,22 @@ Sample B's file was imported into Blender and saved again as FBX and as GLB, and
 - The gate rejects the same rig when it comes from a GLB copy, over a difference four orders of magnitude smaller than the difference between two characters. This confirms the weakness recorded in KI-20. The gate is unchanged: it still requires equal fingerprints.
 - Samples A, B and C share a structural fingerprint and differ in bind pose, as they should: same bones, different proportions.
 
-## Four more characters
+## Skeleton identity with fingerprint v2
+
+Run on 2026-12-22 with Blender 5.3.0 (issue #7). Three rigs, g1 and g3 (Mixamo, 65 and 52 bones) and a 3ds Max biped (80 bones), all stored at armature scale 0.01, were imported and written again by Blender: as `.blend`, as GLB, as FBX, and with the armature's scale applied (armature at 1, bones in metres, the same size in the scene) as `.blend` and FBX. Each copy was inspected and compared with its source. Distances are shares of the skeleton's height.
+
+| Copy | Same bind-pose fingerprint | Largest origin offset | Largest axis difference | Gate |
+|---|---|---|---|---|
+| `.blend` | yes, all three | 0 | 0 | same skeleton |
+| GLB | no, all three | 0.0000052 to 0.0000085 | 0.0001 | same skeleton, within tolerance |
+| FBX | no, all three | 0.0000006 to 0.0000007 | up to 0.0001 | same skeleton, within tolerance |
+| Scale applied | no, all three | 0.0000006 to 0.0000337 | up to 0.000085 | same skeleton, within tolerance |
+| FBX at 100 times the size | no | 58 to 100 | — | another skeleton |
+
+Under v1, which compared fingerprints only, all three scale-applied copies and two of the three GLB copies would have been rejected; the FBX copies and g3's GLB copy passed. The v2 fingerprint differs for more copies than v1's did: unit-length axes are hashed a hundred times finer than v1 hashed the axes of an armature at 0.01. What accepts them is the comparison within tolerance, not the hash.
+
+Six Mixamo characters and X Bot were compared with each other and with g1 to g3 on the bones they share. Castle Guard 01 and 02 have the same bones and hierarchy and differ by 0.052 of the height, the closest pair of different characters; the others by 0.07 to 2.2. g1, g2 and g3 are one rig (0 apart on their common bones), and g1 and g2 have the same bones too, so they are one skeleton. A tolerance of 0.0001 of the height leaves a factor of three over the largest offset of a copy and of 500 under the closest different character.
+
 
 Run on 2026-12-21 with Blender 5.3.0: g1, g2 and g3 (one mesh of 125,336 vertices each on a 65-bone Mixamo rig, the same character with small differences) and Eleanor (8 meshes, 169,766 vertices, 57 bones, Biped names).
 

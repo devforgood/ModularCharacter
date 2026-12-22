@@ -183,6 +183,34 @@
                 }
               }
             }
+          },
+          "bind_pose_match": {
+            "description": "How the part's bind pose was found to agree with the target's: by equal fingerprints, or by comparing the deform bones' rest transforms within tolerance (docs/SKELETON_FINGERPRINT.md), with how far apart they are. Null when the comparison was not made.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "by"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "type": "string",
+                "enum": [
+                  "fingerprint",
+                  "tolerance"
+                ]
+              },
+              "position_error": {
+                "type": "number",
+                "minimum": 0
+              },
+              "axis_error": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
           }
         },
         "additionalProperties": true

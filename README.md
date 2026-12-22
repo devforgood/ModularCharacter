@@ -128,7 +128,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 ### 3. Skeleton fingerprint v2 ([issue #7](https://github.com/devforgood/ModularCharacter/issues/7))
 
-- Recognise the same rig across file formats and scales, as a new fingerprint version beside the exact one, without weakening the current gate.
+- Done for rigs Blender wrote: the gate recognises the same rig across `.blend`, GLB, FBX and armature scales by comparing rest transforms within tolerance ([Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md)). Left: rigs exported by other tools, other Blender versions.
 
 ### 4. Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)) and material refinement ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11))
 
