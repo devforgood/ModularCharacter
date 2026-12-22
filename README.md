@@ -38,6 +38,7 @@ Beside the main line:
 | Area | Command | What it does | Details |
 | --- | --- | --- | --- |
 | Customization | `parameters`, `customize` | Maps existing shape keys to a shared catalog of parameters, applies presets to an exported character in a checked Blender preview | [Parameters](docs/PARAMETERS.md), [Design](docs/CUSTOMIZATION.md) |
+| Face | `face regions` | Where brows, eyes, irises, lips and skin lie on the mesh, from landmarks in renders of the head; the first step of face texture repair, repairs nothing yet | [Face Repair](docs/FACE_REPAIR.md) |
 | Materials | `material inspect`, `material refine`, … | Material inventory, profile-driven PBR changes in a copy, optional repainting by a local ComfyUI, baking | [Material Refinement](docs/MATERIAL_REFINEMENT.md) |
 
 All commands are `python -m modularcharacter <command>`. They exit with 0 when done, 1 when the result failed or needs review, 2 when the input was wrong.
@@ -82,6 +83,7 @@ Nothing below is a dependency; the package itself imports neither PyTorch nor an
 | --- | --- | --- |
 | SAM 2 | Drawing masks over the view renders | points and boxes, or a few labelled faces |
 | Grounding DINO | Finding where to draw from words such as "boots" | words given per label |
+| MediaPipe Face Landmarker | Finding the parts of a face in renders of the head | nothing; it looks for a face |
 | ComfyUI (local server) | Repainting a base colour texture inside a material's own texels | a workflow file |
 
 No model decides what is clothing. A person says so, with points, seed faces or words; the models outline it; geometry and checks decide what is kept.
@@ -133,7 +135,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 ### 4. Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)) and material refinement ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11))
 
-- Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Not started.
+- Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Started: `face regions` finds brows, eyes, irises, lips and skin on the mesh with a local MediaPipe model ([Face Repair](docs/FACE_REPAIR.md)). Next: the artifact detectors.
 - Done once (2026-12-22, [Material Refinement](docs/MATERIAL_REFINEMENT.md#a-run-against-a-real-comfyui)); next: keeping details out of the mask or below the model's reach, and a measure that can judge a repaint.
 
 ### 5. Customization ([issue #5](https://github.com/devforgood/ModularCharacter/issues/5))

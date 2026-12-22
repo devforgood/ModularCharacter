@@ -31,6 +31,7 @@ pythonpath = ["src"]
 markers = [
   "blender: runs scripts inside a real Blender; skipped when Blender is not found",
   "sam2: runs a local SAM 2 model; skipped unless SAM2_PYTHON and SAM2_CHECKPOINT are set",
+  "landmarks: runs a local MediaPipe model; skipped unless FACE_LANDMARKER_PYTHON, FACE_LANDMARKER_MODEL and FACE_SAMPLE are set",
   "comfyui: sends a job to a real local ComfyUI; skipped unless COMFYUI_URL and COMFYUI_WORKFLOW are set",
 ]
 

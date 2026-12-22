@@ -53,7 +53,7 @@ def arguments():
     parser.add_argument("--job", type=Path, help=(
         'dump: {"vertex_groups": {group: label}, "default_label": label}; '
         'views: {"object", "directions", "size", "samples", "output_dir", "masks", '
-        '"count_only"}; '
+        '"count_only", "frame": {"center", "size"}, "positions"}; '
         'cut: {"object", "plan", "output", "normal_tolerance_degrees"}; '
         'separate: {"object", "labels", "output_dir", "part_ids", "weld_tolerance", '
         '"tiny_island_polygons", "normal_tolerance_degrees"}'))
@@ -390,12 +390,16 @@ def render_views(job: dict) -> dict:
         positions, triangles, polygons = world_triangles(obj)
         layers.append((positions, triangles,
                        polygons if obj == target else numpy.full(len(polygons), OTHER_OBJECT)))
+    as_drawn = layers[meshes.index(target)][0]
     points = numpy.concatenate([layer[0] for layer in layers])
     low, high = points.min(axis=0), points.max(axis=0)
     center, extent = (low + high) / 2.0, high - low
     # One scale for every direction, so a face covers pixels in proportion to how it is seen.
     # The widest the asset can look from any of the directions, with a margin.
     scale = 1.08 * max(float(extent[2]), float(numpy.hypot(extent[0], extent[1])))
+    if job.get("frame"):   # a part of the asset, such as the head, fills the view instead
+        center = numpy.array(job["frame"]["center"], dtype=numpy.float64)
+        scale = float(job["frame"]["size"])
     distance = scale * 2.0 + 1.0
     size, out_dir = job["size"], Path(job["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -499,6 +503,8 @@ def render_views(job: dict) -> dict:
         "center": [round(float(value), 6) for value in center],
         "background": list(BACKGROUND), "face_count": len(target.data.polygons),
         "views": views,
+        # Where the vertices are in the pictures: posed, which the stored mesh is not.
+        **({"positions": numpy.round(as_drawn, 6).tolist()} if job.get("positions") else {}),
     }
 
 

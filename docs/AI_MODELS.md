@@ -21,6 +21,7 @@ Weights are never in this repository. Licenses are as the model pages state them
 |---|---|---|---|
 | SAM 2.1 small | `sam2.1_hiera_small.pt`, `6d1aa6f3…5dc4d38` | Apache 2.0 | `segment --sam2-*` |
 | Grounding DINO tiny | `model.safetensors`, `1a2412ef99bd…042f3` | Apache 2.0 | `segment --sam2-text` |
+| MediaPipe Face Landmarker | `face_landmarker.task`, `64184e22…0bc9ff` | not checked: MediaPipe's code is Apache 2.0, read the model card before use beyond development | `face regions` |
 | Stable Diffusion XL base 1.0 | `sd_xl_base_1.0.safetensors`, `31e35c80…3f7e5b` | CreativeML Open RAIL++-M | `material refine --mode full` with `config/comfyui/refine_base_color.sdxl_base.json` |
 
 ## Candidate capability groups

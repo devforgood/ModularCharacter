@@ -1,0 +1,824 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/face-regions.schema.json",
+  "title": "Face regions",
+  "description": "Where the parts of a character's face lie on its mesh, from landmarks in renders of the head (modularcharacter face regions). The region of every mesh face is in face-region-labels.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "asset_id",
+    "source",
+    "status",
+    "stages",
+    "object",
+    "face_count",
+    "head",
+    "views",
+    "landmarker",
+    "result",
+    "review_required",
+    "review_reasons",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "asset_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file_name",
+        "sha256",
+        "unchanged"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unchanged": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "needs_review",
+        "unavailable",
+        "failed"
+      ],
+      "description": "unavailable: no landmark model was named, nothing was looked at. completed: no review reason was found; the regions are not thereby right."
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "head",
+        "views",
+        "landmarks",
+        "fusion"
+      ],
+      "properties": {
+        "head": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_run",
+            "unavailable"
+          ]
+        },
+        "views": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_run",
+            "unavailable"
+          ]
+        },
+        "landmarks": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_run",
+            "unavailable"
+          ]
+        },
+        "fusion": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_run",
+            "unavailable"
+          ]
+        }
+      }
+    },
+    "object": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "face_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "head": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "frame",
+        "candidates"
+      ],
+      "properties": {
+        "objects_in_face_box": {
+          "type": "object",
+          "description": "Rays through the box of the found face, by the mesh object they hit first; the first is the one labelled.",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "direction",
+          "files",
+          "visible_face_count",
+          "silhouette_mismatch",
+          "detected",
+          "landmark_count",
+          "face_box",
+          "masks"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "front",
+              "front_left",
+              "front_right",
+              "left",
+              "right"
+            ]
+          },
+          "direction": {
+            "type": "array"
+          },
+          "files": {
+            "type": "object"
+          },
+          "visible_face_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "silhouette_mismatch": {
+            "type": "number",
+            "minimum": 0
+          },
+          "detected": {
+            "type": "boolean"
+          },
+          "landmark_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "face_box": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "masks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file",
+                "region",
+                "pixel_count"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "region": {
+                  "enum": [
+                    "face_skin",
+                    "eyebrow_left",
+                    "eyebrow_right",
+                    "eye_left",
+                    "eye_right",
+                    "iris_left",
+                    "iris_right",
+                    "lips"
+                  ]
+                },
+                "pixel_count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "landmarker": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "adapter",
+        "model",
+        "versions",
+        "thresholds",
+        "seconds"
+      ],
+      "properties": {
+        "adapter": {
+          "type": "string"
+        },
+        "model": {
+          "type": "object",
+          "required": [
+            "file_name",
+            "sha256",
+            "size_bytes"
+          ],
+          "properties": {
+            "file_name": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "size_bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "versions": {
+          "type": "object"
+        },
+        "thresholds": {
+          "type": "object"
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "result": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "parameters",
+        "regions",
+        "missing",
+        "misplaced",
+        "labelled_face_count",
+        "conflicting_face_count",
+        "detected_views"
+      ],
+      "properties": {
+        "parameters": {
+          "type": "object"
+        },
+        "regions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "face_skin",
+            "eyebrow_left",
+            "eyebrow_right",
+            "eye_left",
+            "eye_right",
+            "iris_left",
+            "iris_right",
+            "lips"
+          ],
+          "properties": {
+            "face_skin": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            },
+            "eyebrow_left": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            },
+            "eyebrow_right": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            },
+            "eye_left": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            },
+            "eye_right": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            },
+            "iris_left": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            },
+            "iris_right": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            },
+            "lips": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area",
+                "center",
+                "agreement",
+                "views"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "center": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "agreement": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Area mean of the share of a mesh face's visible pixels that lie in the region. Not a probability that the region is right."
+                },
+                "views": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "front",
+                      "front_left",
+                      "front_right",
+                      "left",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "face_skin",
+              "eyebrow_left",
+              "eyebrow_right",
+              "eye_left",
+              "eye_right",
+              "iris_left",
+              "iris_right",
+              "lips"
+            ]
+          }
+        },
+        "misplaced": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "labelled_face_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conflicting_face_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detected_views": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "front",
+              "front_left",
+              "front_right",
+              "left",
+              "right"
+            ]
+          }
+        }
+      }
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "face_not_found",
+          "face_not_found_in_front",
+          "face_found_in_one_view",
+          "region_missing",
+          "regions_out_of_place",
+          "views_disagree",
+          "face_map_mismatch"
+        ]
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  }
+}

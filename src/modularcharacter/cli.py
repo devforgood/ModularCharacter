@@ -1510,6 +1510,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["material"]:
         from modularcharacter.material_cli import main as material_main
         return material_main(effective_argv[1:])
+    if effective_argv[:1] == ["face"]:
+        from modularcharacter.face_cli import main as face_main
+        return face_main(effective_argv[1:])
     if effective_argv[:1] == ["segment-score"]:
         from modularcharacter.segment_score_cli import main as score_main
         return score_main(effective_argv[1:])
