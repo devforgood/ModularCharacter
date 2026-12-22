@@ -62,7 +62,8 @@ def _sector(point: Point, axis_y: float) -> int:
 def find_opening(cloth: Collection[int], positions: Sequence[Point], *, size: float,
                  axis_y: float, hip_z: float) -> tuple[float, float] | None:
     """Where cloth around the legs is open in front: the angles of its right and left
-    edge, or None for a closed skirt. An edge that slants counts where it is on average."""
+    edge, or None for a closed skirt. An edge that slants counts where it is on average,
+    over the heights that have cloth on that side."""
     low = [index for index in cloth if positions[index][2] < hip_z - _MIN_LENGTH * size / 2]
     if not low:
         return None
@@ -71,17 +72,15 @@ def find_opening(cloth: Collection[int], positions: Sequence[Point], *, size: fl
     left = min((angle for angle in angles if angle >= 0), default=math.pi)
     if not _OPENING[0] <= left - right <= _OPENING[1]:
         return None
-    rows: dict[int, list[float]] = {}
+    edges: tuple[dict[int, float], dict[int, float]] = ({}, {})
     for index in low:
-        row = rows.setdefault(int((hip_z - positions[index][2]) / (0.03 * size)), [-math.pi,
-                                                                                math.pi])
+        row = int((hip_z - positions[index][2]) / (0.03 * size))
         angle = _angle(positions[index], axis_y)
         if angle < 0:
-            row[0] = max(row[0], angle)
+            edges[0][row] = max(edges[0].get(row, -math.pi), angle)
         else:
-            row[1] = min(row[1], angle)
-    return (sum(row[0] for row in rows.values()) / len(rows),
-            sum(row[1] for row in rows.values()) / len(rows))
+            edges[1][row] = min(edges[1].get(row, math.pi), angle)
+    return (sum(edges[0].values()) / len(edges[0]), sum(edges[1].values()) / len(edges[1]))
 
 
 def find_skirt(

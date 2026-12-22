@@ -131,6 +131,18 @@ def test_the_skirts_of_an_open_coat_are_a_skirt_without_what_is_in_the_opening()
     assert [math.degrees(angle) for angle in opening] == pytest.approx([-60.0, 60.0])
 
 
+def test_an_opening_is_where_its_edges_are_where_there_is_cloth() -> None:
+    """The right side reaches lower than the left: the hem's heights without a left
+    side do not pull the left edge round to the back."""
+    right = tube(0.3, 1.04, 0.5, steps=17, start=24)          # 180 to 300 degrees
+    longer = tube(0.3, 0.5, 0.3, steps=9, start=32, rows=5)    # 240 to 300, further down
+    left = tube(0.3, 1.04, 0.5, steps=16, start=8)             # 60 to 172.5 degrees
+    positions = right[0] + longer[0] + left[0]
+    opening = find_opening(range(len(positions)), positions, size=SIZE, axis_y=0.0,
+                           hip_z=HIP)
+    assert [math.degrees(angle) for angle in opening] == pytest.approx([-60.0, 60.0])
+
+
 def test_a_train_that_does_not_reach_the_front_is_not() -> None:
     assert find(*tube(0.3, 1.04, 0.5, steps=21, start=14)) == set()
 
