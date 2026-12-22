@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 
@@ -13,7 +14,7 @@ class MaterialProfileError(ValueError):
 def load_profile(profile_id: str, profile_dir: Path | None = None) -> dict[str, Any]:
     if not profile_id or Path(profile_id).name != profile_id:
         raise MaterialProfileError("Profile must be a simple profile identifier.")
-    root = profile_dir or Path(__file__).resolve().parents[5] / "config" / "material-profiles"
+    root = profile_dir or Path(__file__).resolve().parents[4] / "config" / "material-profiles"
     path = root / f"{profile_id}.json"
     if not path.is_file():
         raise MaterialProfileError(f"Material profile not found: {profile_id}")
@@ -46,7 +47,7 @@ def refined_values(current: dict[str, float], profile: dict[str, Any]) -> dict[s
 def classify_material(name: str) -> tuple[str, float, str]:
     """Conservative name-based fallback; slot/polygon context is recorded separately."""
     normalized = name.casefold().replace("_", " ").replace("-", " ")
-    tokens = set(normalized.split())
+    tokens = set(re.findall(r"[a-z]+", normalized))
     rules = (
         ("leather", {"leather", "hide", "suede"}),
         ("fabric", {"fabric", "cloth", "linen", "cotton", "wool", "silk"}),

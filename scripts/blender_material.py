@@ -14,6 +14,7 @@ import bpy
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from modularcharacter.core.materials.profiles import classify_material  # noqa: E402
+from modularcharacter.adapters.blender.scene import load_source  # noqa: E402
 
 
 def arguments():
@@ -31,26 +32,8 @@ def arguments():
 
 
 def load_asset(path: Path | None):
-    if path is None:
-        return
-    if not path.is_file():
-        raise SystemExit(f"Input file not found: {path}")
-    if path.suffix.lower() == ".blend":
-        bpy.ops.wm.open_mainfile(filepath=str(path))
-        return
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    ext = path.suffix.lower()
-    if ext == ".fbx":
-        bpy.ops.import_scene.fbx(filepath=str(path), use_anim=True)
-    elif ext == ".obj":
-        if hasattr(bpy.ops.wm, "obj_import"):
-            bpy.ops.wm.obj_import(filepath=str(path))
-        else:
-            bpy.ops.import_scene.obj(filepath=str(path))
-    elif ext in {".glb", ".gltf"}:
-        bpy.ops.import_scene.gltf(filepath=str(path))
-    else:
-        raise SystemExit(f"Unsupported input format: {ext}")
+    if path is not None:
+        load_source(path)
 
 
 def principled(material):
@@ -112,13 +95,11 @@ def material_inventory():
 def refine(records, profile, all_materials):
     selected = []
     profile_type = profile["material_type"]
-    for record in records:
-        if not record["principled"]:
-            continue
-        if record["material_type"] != profile_type:
-            if not all_materials:
-                continue
-            continue  # Other profiles are deliberately not guessed or substituted.
+    matching = [record for record in records
+                if record["principled"] and record["material_type"] == profile_type]
+    if not all_materials:
+        matching = matching[:1]
+    for record in matching:
         material = bpy.data.materials.get(record["name"])
         if material is None:
             continue
