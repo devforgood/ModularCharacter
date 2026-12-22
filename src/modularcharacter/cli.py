@@ -1356,6 +1356,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    effective_argv = list(sys.argv[1:] if argv is None else argv)
+    if effective_argv[:1] == ["material"]:
+        from modularcharacter.material_cli import main as material_main
+        return material_main(effective_argv[1:])
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config)

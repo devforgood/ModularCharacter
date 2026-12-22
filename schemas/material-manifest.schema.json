@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/material-manifest.schema.json",
+  "title": "Material Refinement Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "created_at", "source", "operation", "status", "report", "ai_stage"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "source": {"type": "object", "required": ["file_name", "sha256"], "properties": {
+      "file_name": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+    }, "additionalProperties": false},
+    "operation": {"enum": ["inspect", "refine"]},
+    "profile_id": {"type": ["string", "null"]},
+    "mode": {"type": "string"},
+    "status": {"enum": ["completed", "needs_review"]},
+    "report": {"type": "string"},
+    "output": {"type": ["string", "null"]},
+    "ai_stage": {"enum": ["not_requested", "not_implemented"]}
+  }
+}
