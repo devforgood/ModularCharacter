@@ -15,7 +15,7 @@ obj = bpy.context.object
 obj.name = "LeatherTestMesh"
 obj.data.name = "LeatherTestMesh"
 uv = obj.data.uv_layers.new(name="UVMap")
-for index, loop in enumerate(obj.data.loops):
+for index, _loop in enumerate(obj.data.loops):
     uv.data[index].uv = ((index % 4) / 3, (index // 4) / 5)
 mat = bpy.data.materials.new("Worn_Leather_Test")
 mat.use_nodes = True
