@@ -1,6 +1,6 @@
 # Face Texture Repair
 
-From [issue #14](https://github.com/devforgood/ModularCharacter/issues/14). Two steps exist: finding the parts of a face on the mesh and what is wrong with them ([issue #15](https://github.com/devforgood/ModularCharacter/issues/15)), and painting parts without detail anew with a local image model ([issue #16](https://github.com/devforgood/ModularCharacter/issues/16)). **The painting is a picture of the face. It is not put into the asset's texture yet, and a person has to look at every one.**
+From [issue #14](https://github.com/devforgood/ModularCharacter/issues/14). Three steps exist: finding the parts of a face on the mesh and what is wrong with them ([issue #15](https://github.com/devforgood/ModularCharacter/issues/15)), painting parts without detail anew with a local image model ([issue #16](https://github.com/devforgood/ModularCharacter/issues/16)), and putting that painting into the textures of a copy of the asset ([issue #17](https://github.com/devforgood/ModularCharacter/issues/17)). **A person has to look at every painting.**
 
 ## Finding the regions
 
@@ -157,9 +157,43 @@ Run on 2026-12-23 with ComfyUI 0.49.0 and SDXL base on a GTX 1060 6 GB, 74 to 22
 - **An eye was painted on her eye patch**, where the regions wrongly put one. An eye whose outline has a hue more than 0.2 from the skin's is now left out (`covered`), and the skin job leaves out pixels of such a hue. The patch is at 0.23, the next of eighteen faces at 0.18: one example, a narrow margin.
 - **Detail is no judge of beauty.** Of seven mouths painted with these settings or near them two were grotesque, one with teeth outside its lips, and passed. Try other seeds and look.
 
+## Onto the asset
+
+```powershell
+python -m modularcharacter face apply <face folder> --source "D:\Assets\character.fbx" --reviewer "Your Name" --texture-scale 2
+```
+
+Takes the painting `face repair` left and the asset that was diagnosed, which is compared by hash and only read. Written to `<face folder>/applied/`: `repaired.blend`, a copy of the asset with the changed textures packed; each of them as a PNG; `views/`, the copy from the front and both three-quarter sides, lit and as colours alone; and `face-apply.json` ([schema](../schemas/face-apply.schema.json)).
+
+1. **Carried by the mesh.** Every texel of the face's triangles is placed in the world and looked up in the close-up. What is added to it is the *difference* the painting made there, so a texel where nothing was painted keeps its number, and so do small differences between a texture and a render of it. Texels coarser than the painting take a mean over what they cover. This does not care how the face is unwrapped: a face in thousands of pieces gets its eyes as well as one in a single piece.
+2. **Only what the picture showed.** A texel behind something else, or on a surface seen edge on, is left alone. Four texels past the edge of an island are changed along, where no surface uses them, so that no seam shows.
+3. **Refused**: when more than 1 % of the texels also show somewhere else (a mirrored face), when a node moves the texture, for UDIM textures and for ones with more than 8 bits a channel. Parts drawn together to a point, as assets hide spare heads, show nothing and do not count.
+4. **Checked in another Blender.** The copy is opened again. Geometry, transforms, every attribute with UVs, colours and custom normals, weights, shape keys, modifiers, material slots and bones are compared by hash, the untouched texels bit by bit. Any difference fails the run and nothing is left behind.
+5. **Looked at again.** The copy is drawn as the diagnosis drew the asset and compared with the painting. Less than 80 % of it showing, less than 40 % of its fine detail, or a change beside it is a reason for a review.
+
+`completed`, and exit code 0, needs `--reviewer`: the name of who looked at the painting. It is recorded with the painting's hash; nobody checks it.
+
+### The texture's size decides how much detail survives
+
+`pixels_per_texel` says how many pixels of the painting one texel has to hold along a side. `--texture-scale 2` or `4` enlarges the texture first, up to 8192; without it the size stays.
+
+| Face | Texture | Pixels per texel | Painting shown | Fine detail: before, painted, on the asset |
+|---|---|---|---|---|
+| Pirate, blurred on purpose | 2048 | 2.6 | 95 % | 0.43, 1.91, 0.55 |
+| | 4096 (scale 2) | 1.3 | 94 % | 0.43, 1.91, 0.82, as the undamaged skin has |
+| Pirate_T (generated) | 4096 | 3.6 | 94 % | 0.51, 3.93, 0.95 |
+| | 8192 (scale 2) | 1.8 | 96 % | 0.51, 3.93, 1.59 |
+| Pirate_t1 (generated) | 8192 (scale 2) | 1.5 | 95 % | 0.62, 3.41, 1.32: `detail_lost_in_texture` |
+
+Run on 2026-12-23, half a minute to a minute and a half each; all checks of the copies passed. By eye the eyes sit where they were painted, also from both sides, without seams between the pieces of the generated textures. Thin dark lines remain in creases beside the eyes of the generated heads, where the picture did not reach. "Shown" only counts what texels of that size can hold; the last column tells the rest.
+
+**Diagnosed again from the start**, the repaired copies (scale 2) no longer lack detail in what was painted: Pirate has no findings left where she had four, Pirate_T only the lips, which were not painted, and Pirate_t1 none, though its eyes came out too small to judge that time.
+
 ## Limits
 
 - **A part that is present but wrong is not seen**: a doubled eye, a displaced brow or a stain has enough detail. There is no detector for wrong colours.
+- **Only the close-up's view is painted and applied.** What lies round the side of the face keeps its old texture.
+- **Only colour is changed.** The normal map still has the old eyes, if it had any; roughness is as it was.
 - **One view is measured**, the first that found the face. What only other views show is not judged.
 - **Hair cards hide the face.** The face map treats a transparent card as solid, so on Nova the face behind a loose strand belongs to the hair and stays `unknown`. That errs towards a review, not a wrong label.
 - **What is found depends on the framing**; a few per cent change which three-quarter views find a face.
@@ -169,8 +203,8 @@ Run on 2026-12-23 with ComfyUI 0.49.0 and SDXL base on a GTX 1060 6 GB, 74 to 22
 
 ## Not done
 
-From issue #15: colour anomalies and edge coherence, telling smears from blur, normal passes, a map from pixels to texels (which mesh face a pixel shows is kept in `*_faces.npy.gz`), SAM 2 refinement of the masks, eyelashes, nostrils and ears. Issues #17 and #18: putting the painting into the texture, brows and lashes as geometry, more than one view, quality checks of the painting itself. Until #17 a repaired face exists as a picture only.
+From issue #15: colour anomalies and edge coherence, telling smears from blur, normal passes, a map from pixels to texels (which mesh face a pixel shows is kept in `*_faces.npy.gz`), SAM 2 refinement of the masks, eyelashes, nostrils and ears. From issue #17: brows and lashes as geometry, more than one view, normal and roughness for what was painted, 16-bit and UDIM textures. Issue #18: one command for all steps, quality checks of the painting itself.
 
 ## Tests
 
-`tests/test_face_regions.py` and `tests/test_face_detectors.py` run without Blender. `tests/test_blender_face_regions.py` runs the command on a generated figure with painted masks in place of the model, sound and with every fault at once, and `face repair` against a stand-in server; one marked `comfyui` paints with a real one (`COMFYUI_URL`), passed on 2026-12-23. `tests/test_face_repair.py` runs without Blender. The test marked `landmarks` runs the real model on a character named by `FACE_SAMPLE`; it passed on Black Maria.
+`tests/test_face_regions.py` and `tests/test_face_detectors.py` run without Blender. `tests/test_blender_face_regions.py` runs the command on a generated figure with painted masks in place of the model, sound and with every fault at once, and `face repair` against a stand-in server; one marked `comfyui` paints with a real one (`COMFYUI_URL`), passed on 2026-12-23. `tests/test_face_repair.py` and `tests/test_face_project.py` run without Blender. The test marked `landmarks` runs the real model on a character named by `FACE_SAMPLE`; it passed on Black Maria.

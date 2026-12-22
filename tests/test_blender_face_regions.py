@@ -73,6 +73,7 @@ for name, across in job["across"].items():
         image.file_format = "PNG"; image.save()
         masks.append({{"file": file, "region": region, "pixel_count": int(mask.sum())}})
     views.append({{"view": name, "detected": True, "landmark_count": 478, "masks": masks,
+                  "points": None,
                   "face_box": [size * .25, size * .2, size * .75, size * .7]}})
 json.dump(views, open(job["answer"], "w"))
 """, encoding="utf-8")
@@ -104,7 +105,7 @@ json.dump(views, open(job["answer"], "w"))
                 "model": {"file_name": "m.task", "sha256": "1" * 64, "size_bytes": 1},
                 "thresholds": {}, "views": [painted.get(name, {
                     "view": name, "detected": False, "landmark_count": 0, "masks": [],
-                    "face_box": None}) for name in job["views"]]}
+                    "face_box": None, "points": None}) for name in job["views"]]}
     return run
 
 
@@ -288,6 +289,99 @@ def test_a_folder_changed_since_its_diagnosis_is_refused(
     assert main(["face", "repair", str(diagnosed), "--blender", blender, "--comfyui-url",
                  "http://example.com:8188"]) == 2
     assert "not this machine" in capsys.readouterr().err
+
+
+@pytest.fixture(scope="module")
+def painted(blender: str, tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """The smooth character, diagnosed, with all its parts painted by the stand-in."""
+    from modularcharacter.adapters.vision import face_landmarks
+    folder = tmp_path_factory.mktemp("painted")
+    source = folder / "character.blend"
+    made = run_blender(blender, "--python-exit-code", "1", "--python",
+                       str(ROOT / "tests" / "blender" / "make_face_fixture.py"), "--",
+                       str(source), "smooth")
+    assert source.is_file(), made.stdout + made.stderr
+    with pytest.MonkeyPatch.context() as patch, FakeComfyUI(
+            colour=(150, 160, 120), size=(256, 256), grains=(12,)) as fake:
+        patch.setattr(face_landmarks, "run_landmarker", painter(blender, folder))
+        face = regions(source, folder, blender, *model_files(folder), action="diagnose")[2]
+        repair(face, blender, "--comfyui-url", fake.url, "--allow-unapproved-model",
+               "--part", "eyes", "--part", "lips")
+    return source, face
+
+
+def applied(source: Path, folder: Path, blender: str, *extra: str) -> tuple[int, dict]:
+    code = main(["face", "apply", str(folder), "--source", str(source), "--blender", blender,
+                 *extra])
+    report = json.loads((folder / "applied" / "face-apply.json").read_text(encoding="utf-8"))
+    schema = json.loads((ROOT / "schemas" / "face-apply.schema.json").read_text("utf-8"))
+    Draft202012Validator(schema).validate(report)
+    return code, report
+
+
+def test_the_painting_is_put_on_a_copy_that_is_otherwise_the_asset(
+        painted: tuple[Path, Path], blender: str) -> None:
+    source, folder = painted
+    before = sha256_file(source)
+    code, report = applied(source, folder, blender, "--reviewer", "test")
+    assert code == 0 and report["status"] == "completed", report["review_reasons"]
+    assert sha256_file(source) == before and report["source"]["unchanged"]
+    assert report["preservation"]["changed_beside_textures"] == []
+    assert report["preservation"]["texture_problems"] == []
+    assert report["preservation"]["checked"] > 15 and report["shown"]["shown_share"] > 0.9
+    texture = report["textures"][0]
+    assert texture["size"] == texture["source_size"] == [512, 512]
+    assert texture["shared_ratio"] == 0.0            # the spare head at a point shows nothing
+    out = folder / "applied"
+    assert report["files"]["repaired.blend"] == sha256_file(out / "repaired.blend")
+    assert (out / texture["file"]).is_file() and not list(out.glob("*.npz"))
+    assert (out / "views" / "front_left_color.png").is_file()
+
+
+def test_a_larger_texture_holds_more_and_an_unseen_painting_is_not_called_reviewed(
+        painted: tuple[Path, Path], blender: str) -> None:
+    code, report = applied(*painted, blender, "--texture-scale", "2")
+    assert code == 1 and report["review_reasons"] == ["painting_not_reviewed"]
+    assert report["textures"][0]["size"] == [1024, 1024]
+    assert report["preservation"]["texture_problems"] == []
+
+
+def test_a_mirrored_face_and_another_asset_are_refused(
+        diagnosed: Path, faulty: Path, painted: tuple[Path, Path], blender: str, tmp_path: Path,
+        capsys: pytest.CaptureFixture) -> None:
+    copy = tmp_path / "face"
+    shutil.copytree(diagnosed, copy)
+    with FakeComfyUI(colour=(180, 140, 120), size=(256, 256), grains=(12,)) as fake:
+        repair(copy, blender, "--comfyui-url", fake.url, "--allow-unapproved-model",
+               "--part", "lips")
+    code, report = applied(faulty, copy, blender)
+    assert code == 1 and report["status"] == "failed" and report["result"] is None
+    assert report["review_reasons"] == ["not_applicable"]
+    assert "more than one place" in capsys.readouterr().out
+    assert not list((copy / "applied").glob("*.blend")) and not list(
+        (copy / "applied").glob("*.png"))
+    assert main(["face", "apply", str(copy), "--source", str(painted[0]), "--blender",
+                 blender]) == 2
+    assert "not the asset" in capsys.readouterr().err
+    (copy / "repair" / "repaired.png").write_bytes(b"another")
+    assert main(["face", "apply", str(copy), "--source", str(faulty), "--blender", blender]) == 2
+    assert "not as `face repair` left it" in capsys.readouterr().err
+
+
+def test_whatever_else_changes_on_the_asset_is_noticed(
+        painted: tuple[Path, Path], blender: str, tmp_path: Path) -> None:
+    out = tmp_path / "found.json"
+    made = run_blender(blender, str(painted[0]), "--python-exit-code", "1", "--python",
+                       str(ROOT / "tests" / "blender" / "check_keep.py"), "--", str(out))
+    assert out.is_file(), made.stdout + made.stderr
+    found = json.loads(out.read_text(encoding="utf-8"))
+    assert found.pop("nothing") == [] and found.pop("put back") == []
+    expected = {"uv": "attribute UVMap of Head", "shape key": "shape keys Head",
+                "colour": "attribute Paint of Head", "weight": "weights Head",
+                "transform": "geometry Head", "slot": "materials Head", "pose": "bones Rig",
+                "modifier": "modifiers Head"}
+    assert {name: expected[name] in entries for name, entries in found.items()} == dict.fromkeys(
+        expected, True)
 
 
 @pytest.mark.comfyui

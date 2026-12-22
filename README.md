@@ -38,7 +38,7 @@ Beside the main line:
 | Area | Command | What it does | Details |
 | --- | --- | --- | --- |
 | Customization | `parameters`, `customize` | Maps existing shape keys to a shared catalog of parameters, applies presets to an exported character in a checked Blender preview | [Parameters](docs/PARAMETERS.md), [Design](docs/CUSTOMIZATION.md) |
-| Face | `face regions`, `face diagnose`, `face repair` | Where brows, eyes, irises, lips and skin lie on the mesh, from landmarks in renders of the head, what is wrong with their textures, materials and UVs, and a painting of what is missing; the asset itself is not repaired yet | [Face Repair](docs/FACE_REPAIR.md) |
+| Face | `face regions`, `face diagnose`, `face repair`, `face apply` | Where brows, eyes, irises, lips and skin lie on the mesh, from landmarks in renders of the head, what is wrong with their textures, materials and UVs, a painting of what is missing, and a copy of the asset with it in its texture | [Face Repair](docs/FACE_REPAIR.md) |
 | Materials | `material inspect`, `material refine`, … | Material inventory, profile-driven PBR changes in a copy, optional repainting by a local ComfyUI, baking | [Material Refinement](docs/MATERIAL_REFINEMENT.md) |
 
 All commands are `python -m modularcharacter <command>`. They exit with 0 when done, 1 when the result failed or needs review, 2 when the input was wrong.
@@ -135,7 +135,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 ### 4. Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)) and material refinement ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11))
 
-- Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Started: `face regions` finds brows, eyes, irises, lips and skin on the mesh with a local MediaPipe model, and `face diagnose` names missing detail, see-through or metal skin, broken normal maps and UVs that stand in the way of a repair ([Face Repair](docs/FACE_REPAIR.md)). `face repair` paints parts without detail anew with a local ComfyUI, as a picture a person has to look at. Next: putting it into the texture.
+- Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Started: `face regions` finds brows, eyes, irises, lips and skin on the mesh with a local MediaPipe model, and `face diagnose` names missing detail, see-through or metal skin, broken normal maps and UVs that stand in the way of a repair ([Face Repair](docs/FACE_REPAIR.md)). `face repair` paints parts without detail anew with a local ComfyUI, as a picture a person has to look at, and `face apply` puts it into the textures of a copy of the asset. Next: one command for all steps, and quality checks of the painting.
 - Done once (2026-12-22, [Material Refinement](docs/MATERIAL_REFINEMENT.md#a-run-against-a-real-comfyui)); next: keeping details out of the mask or below the model's reach, and a measure that can judge a repaint.
 
 ### 5. Customization ([issue #5](https://github.com/devforgood/ModularCharacter/issues/5))

@@ -170,6 +170,16 @@
             null
           ],
           "description": "The way the character faces in Blender; null when no face was found. The regions' centres are given as if it faced -Y."
+        },
+        "closeup": {
+          "type": "object",
+          "description": "The camera of closeup/: what puts a painting of it back on the mesh.",
+          "required": [
+            "view",
+            "frame",
+            "direction",
+            "picture_size"
+          ]
         }
       }
     },

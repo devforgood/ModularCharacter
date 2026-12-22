@@ -135,6 +135,7 @@ def repair(args: argparse.Namespace) -> int:
         return 2
     out = folder / "repair"
     shutil.rmtree(out, ignore_errors=True)
+    shutil.rmtree(folder / "applied", ignore_errors=True)   # made from an earlier painting
     out.mkdir()
     diagnosis = given["diagnosis"]
     report: dict = {

@@ -515,6 +515,7 @@ def render_views(job: dict) -> dict:
     if job.get("albedo"):   # the colours of the surface alone, once every view is drawn
         show_albedo(meshes)
         scene.world.color = (0.0, 0.0, 0.0)
+        lamp_data.energy = 0.0
         for name, direction in job["directions"]:
             toward = Vector(direction).normalized()
             camera.location = Vector(center) + toward * distance

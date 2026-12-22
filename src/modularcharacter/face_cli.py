@@ -1,4 +1,4 @@
-"""`python -m modularcharacter face regions|diagnose|repair`: a face on a mesh.
+"""`python -m modularcharacter face regions|diagnose|repair|apply`: a face on a mesh.
 
 Draws the head from five directions, asks a local MediaPipe Face Landmarker where
 the brows, eyes, irises and lips are in each picture, and projects that onto the
@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from modularcharacter import __version__, face_repair_run
+from modularcharacter import __version__, face_apply_run, face_repair_run
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -44,6 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
         _arguments(commands.add_parser(name, help=summary))
     face_repair_run.add_arguments(commands.add_parser(
         "repair", help="paint the parts a diagnosis found without detail, in a picture"))
+    face_apply_run.add_arguments(commands.add_parser(
+        "apply", help="put that painting into the textures of a copy of the asset"))
     return parser
 
 
@@ -67,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.action == "repair":
         return face_repair_run.repair(args)
+    if args.action == "apply":
+        return face_apply_run.apply(args)
     source = args.input.expanduser().resolve()
     try:
         if not source.is_file():
@@ -84,7 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     asset_id = "asset-" + source_hash[:16]
     workspace = args.output_root.expanduser().resolve() / asset_id / "face"
     view_dir, mask_dir = workspace / "views", workspace / "masks"
-    for directory in (view_dir, mask_dir, workspace / "closeup", workspace / "repair"):
+    for directory in (view_dir, mask_dir, workspace / "closeup", workspace / "repair",
+                      workspace / "applied"):
         shutil.rmtree(directory, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
     for name in (REPORT_NAME, LABELS_NAME, DIAGNOSIS_NAME):   # an earlier result does not describe this run
@@ -226,6 +231,9 @@ def main(argv: list[str] | None = None) -> int:
                 "directions": [[seen_in["view"], facing[seen_in["view"]]]],
                 "output_dir": str(workspace / "closeup"), "opaque": "everything",
                 "albedo": True})
+            report["head"]["closeup"] = {
+                "view": seen_in["view"], "frame": {key: close[key] for key in ("center", "size")},
+                "direction": list(facing[seen_in["view"]]), "picture_size": CLOSE_UP_SIZE}
     except (BlenderRunError, face_landmarks.LandmarkError, OSError, json.JSONDecodeError,
             KeyError, ValueError) as error:
         return finish("failed", [str(error)])

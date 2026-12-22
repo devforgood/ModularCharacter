@@ -66,3 +66,21 @@ def drift(before: Sequence[Sequence[float]] | None,
     moved = sum(math.dist(a, b) for a, b in zip(before, after, strict=True)) / len(before)
     moved = moved / width if width > 0.0 else math.inf
     return {"moved": round(moved, 5), "limit": MAX_DRIFT, "passed": moved <= MAX_DRIFT}
+
+
+MIN_SHOWN = 0.8         # of the painting, how much a new picture of the copy has to show
+MIN_DETAIL_KEPT = 0.4   # of its fine detail
+MAX_BESIDE = 1.0        # mean change, 0 to 255, where nothing was painted
+
+
+def judge_applied(shown: Mapping) -> list[str]:
+    """What a new picture of the asset with the painting in its texture says against it."""
+    found = []
+    if shown["shown_share"] is None or shown["shown_share"] < MIN_SHOWN:
+        found.append("painting_not_shown")
+    if shown["fine_shown"] is None or not shown["fine_painted"] \
+            or shown["fine_shown"] < MIN_DETAIL_KEPT * shown["fine_painted"]:
+        found.append("detail_lost_in_texture")
+    if shown["beside"] > MAX_BESIDE:
+        found.append("changed_beside_the_painting")
+    return found

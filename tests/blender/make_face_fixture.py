@@ -1,12 +1,14 @@
 """A figure whose head is a flat, gridded face, with hair behind it, for the face tests.
 
-    blender --background --factory-startup --python make_face_fixture.py -- <out.blend> [faulty]
+    blender --background --factory-startup --python make_face_fixture.py -- <out.blend> [faulty | smooth]
 
 Not a likeness: no landmark model finds a face in it. The tests paint the masks a
 model would have drawn. `Hair` has more vertices at the head than `Head`, and an
 armature raises both by 0.5 in the pose they are saved in. The head has a finely grained
 texture. `faulty` smooths it, makes it half transparent and metal, connects a normal map
 without an image, and lets the two halves of the head share their texels.
+`smooth` only smooths it, and gives the head a shape key, a colour attribute and custom
+normals, and the asset a second head, drawn together to a point, with the same UVs.
 """
 import sys
 
@@ -14,7 +16,7 @@ import bpy
 import numpy
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
-FAULTY = "faulty" in ARGS
+FAULTY, SMOOTH = "faulty" in ARGS, "smooth" in ARGS
 SIZE = 512
 
 
@@ -45,7 +47,7 @@ for loop in head.data.loops:
 image = bpy.data.images.new("Skin", SIZE, SIZE)
 grain = numpy.random.default_rng(5).random((SIZE, SIZE, 1))
 pixels = numpy.ones((SIZE, SIZE, 4), dtype=numpy.float32)
-pixels[..., :3] = numpy.array([0.8, 0.6, 0.5]) * (1.0 if FAULTY else 0.6 + 0.4 * grain)
+pixels[..., :3] = numpy.array([0.8, 0.6, 0.5]) * (1.0 if FAULTY or SMOOTH else 0.6 + 0.4 * grain)
 image.pixels.foreach_set(pixels.ravel())
 image.pack()
 material = bpy.data.materials.new("HeadMaterial")
@@ -61,6 +63,17 @@ if FAULTY:
     normal = tree.nodes.new("ShaderNodeNormalMap")
     tree.links.new(normal.outputs["Normal"], shader.inputs["Normal"])
 head.data.materials.append(material)
+if SMOOTH:
+    head.shape_key_add(name="Basis")
+    head.shape_key_add(name="Smile").data[5].co.z += 0.01
+    paint = head.data.color_attributes.new("Paint", "FLOAT_COLOR", "POINT")
+    paint.data[7].color = (0.2, 0.4, 0.6, 1.0)
+    head.data.normals_split_custom_set([(0.0, -0.8, 0.6)] * len(head.data.loops))
+    spare = bpy.data.objects.new("Spare", head.data.copy())
+    spare.data.shape_keys and spare.shape_key_clear()
+    bpy.context.scene.collection.objects.link(spare)
+    for vertex in spare.data.vertices:
+        vertex.co = (3.0, 0.0, 0.1)
 data = bpy.data.armatures.new("Rig")
 rig = bpy.data.objects.new("Rig", data)
 bpy.context.scene.collection.objects.link(rig)
