@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/segmentation-report.schema.json",
   "title": "Segmentation report",
-  "description": "What `modularcharacter segment` found and did: mesh analysis, renders of the asset from several directions with a map from pixels to faces, fusion of masks given for those renders into face labels, refinement of face labels, and boundary measurements. No model runs and no mesh is cut. 1.1 added views, vision, evidence, the method `multi_view_masks`, the status `rendered`, the label source `views` and two review reasons.",
+  "description": "What `modularcharacter segment` found and did: mesh analysis, renders of the asset from several directions with a map from pixels to faces, fusion of masks given for those renders into face labels, refinement of face labels, and boundary measurements. No model runs. On request the faces along the label boundaries are cut in a copy of the asset; the mesh is not separated into parts. 1.1 added views, vision, evidence, the method `multi_view_masks`, the status `rendered`, the label source `views` and two review reasons. 1.2 added reconstruction and the review reason `boundary_cut_not_applied`; the stage `boundary_reconstruction` is no longer `not_implemented`.",
   "type": "object",
   "required": [
     "schema_version",
@@ -31,12 +31,13 @@
     "files",
     "views",
     "vision",
-    "evidence"
+    "evidence",
+    "reconstruction"
   ],
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.1"
+      "const": "1.2"
     },
     "created_at": {
       "type": "string",
@@ -1092,7 +1093,8 @@
           "boundary_branches",
           "non_manifold_edges",
           "face_map_mismatch",
-          "views_disagree"
+          "views_disagree",
+          "boundary_cut_not_applied"
         ]
       }
     },
@@ -1430,6 +1432,523 @@
             "type": "string"
           },
           "description": "Views no mask was given for. They do not vote."
+        }
+      }
+    },
+    "reconstruction": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The cut along the label boundaries: what was planned, whether it was applied to a copy of the asset, and what that copy kept.",
+      "required": [
+        "method",
+        "status",
+        "reasons",
+        "parameters",
+        "pairs",
+        "boundary",
+        "label_counts",
+        "faces_cut",
+        "faces_relabelled",
+        "vertices_added",
+        "max_displacement",
+        "output",
+        "polygon_count",
+        "vertex_count",
+        "checks",
+        "not_checked"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "cut"
+        },
+        "status": {
+          "enum": [
+            "applied",
+            "unchanged",
+            "rejected",
+            "skipped",
+            "rolled_back",
+            "failed"
+          ],
+          "description": "applied: the derived file was written and every check passed. unchanged: a cut would gain nothing. rejected: the plan failed its own checks. skipped: not attempted, see reasons. rolled_back: applied, a check failed, the derived file was deleted. failed: Blender could not apply it."
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "parameters": {
+          "type": "object"
+        },
+        "pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "labels",
+              "boundary_vertex_count",
+              "frozen_vertex_count",
+              "moved_vertex_count",
+              "max_displacement",
+              "mean_edge_length"
+            ],
+            "properties": {
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "boundary_vertex_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "frozen_vertex_count": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Boundary vertices the boundary must stay on: ends, branches, a third label, anything thin."
+              },
+              "moved_vertex_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_displacement": {
+                "type": "number",
+                "minimum": 0
+              },
+              "mean_edge_length": {
+                "type": "number",
+                "minimum": 0
+              },
+              "chain_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "loop_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "boundary": {
+          "type": "object",
+          "required": [
+            "before",
+            "after",
+            "irregularity_change"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "before": {
+              "type": "object",
+              "required": [
+                "edge_count",
+                "length",
+                "loop_count",
+                "open_chain_count",
+                "branch_point_count",
+                "end_point_count",
+                "short_edge_count",
+                "edges_by_label_pair",
+                "irregularity",
+                "max_turning_degrees"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "edge_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "loop_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "open_chain_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "branch_point_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end_point_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "short_edge_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "edges_by_label_pair": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "irregularity": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 180,
+                  "description": "Mean turning angle in degrees at boundary vertices where two boundary edges meet."
+                },
+                "max_turning_degrees": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 180
+                }
+              }
+            },
+            "after": {
+              "type": "object",
+              "required": [
+                "edge_count",
+                "length",
+                "loop_count",
+                "open_chain_count",
+                "branch_point_count",
+                "end_point_count",
+                "short_edge_count",
+                "edges_by_label_pair",
+                "irregularity",
+                "max_turning_degrees"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "edge_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "loop_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "open_chain_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "branch_point_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end_point_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "short_edge_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "edges_by_label_pair": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "irregularity": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 180,
+                  "description": "Mean turning angle in degrees at boundary vertices where two boundary edges meet."
+                },
+                "max_turning_degrees": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 180
+                }
+              }
+            },
+            "irregularity_change": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "(after - before) / before; -0.5 is half as ragged."
+            }
+          },
+          "description": "Before: the refined labels on the source mesh. After: the planned cut mesh."
+        },
+        "label_counts": {
+          "required": [
+            "before",
+            "after"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "before": {
+              "type": "object",
+              "required": [
+                "body",
+                "clothing",
+                "accessory",
+                "unknown"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "clothing": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "accessory": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "unknown": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            "after": {
+              "type": "object",
+              "required": [
+                "body",
+                "clothing",
+                "accessory",
+                "unknown"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "clothing": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "accessory": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "unknown": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "type": "object"
+        },
+        "faces_cut": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "faces_relabelled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vertices_added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_displacement": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Furthest the boundary moved from a vertex it ran through, in scene units."
+        },
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "polygon_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "vertex_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "checks": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "result",
+              "findings"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "enum": [
+                  "passed",
+                  "failed"
+                ]
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "What the derived file kept of the source, read back from the saved file."
+        },
+        "not_checked": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
         }
       }
     }

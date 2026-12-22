@@ -5,7 +5,8 @@ Run inside Blender; see docs/SEGMENTATION.md. Nothing is saved back to the asset
 `dump` writes, for every mesh object, what it carries and the geometry the face
 graph is built from. `views` draws the asset from several directions, works out
 which face of one object each pixel shows, and counts for every face the pixels
-that masks given for those views cover. The graph, the fusion of the views, the
+that masks given for those views cover. `cut` applies a planned cut along the
+label boundaries to a copy of the asset and checks what the copy kept. The graph, the fusion of the views, the
 label refinement and the boundary measurements are in
 src/modularcharacter/core/segmentation and run without Blender.
 """
@@ -17,6 +18,7 @@ import json
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy
 from mathutils import Euler, Vector
@@ -38,10 +40,11 @@ def arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--action", choices=["dump", "views"], default="dump")
+    parser.add_argument("--action", choices=["dump", "views", "cut"], default="dump")
     parser.add_argument("--job", type=Path, help=(
         'dump: {"vertex_groups": {group: label}, "default_label": label}; '
-        'views: {"object", "directions", "size", "samples", "output_dir", "masks"}'))
+        'views: {"object", "directions", "size", "samples", "output_dir", "masks"}; '
+        'cut: {"object", "plan", "output", "normal_tolerance_degrees"}'))
     return parser.parse_args(raw)
 
 
@@ -378,6 +381,260 @@ def render_views(job: dict) -> dict:
     }
 
 
+LABEL_ATTRIBUTE = "mc_segment_label"       # per face: index into LABEL_ORDER
+SOURCE_ATTRIBUTE = "mc_source_face"        # per face: the polygon of the source it was
+PLAN_ATTRIBUTE = "mc_plan_vertex"          # per vertex: its number in the cut plan
+LABEL_ORDER = ("body", "clothing", "accessory", "unknown")
+TOLERANCE = 1e-5
+NORMAL_TOLERANCE_DEGREES = 2.0
+
+
+def mesh_state(obj) -> dict:
+    """What a cut must keep: per vertex, per face corner and per face."""
+    mesh = obj.data
+    count = len(mesh.vertices)
+    positions = numpy.empty(count * 3, dtype=numpy.float64)
+    mesh.vertices.foreach_get("co", positions)
+    weights = numpy.zeros((count, max(1, len(obj.vertex_groups))), dtype=numpy.float64)
+    for vertex in mesh.vertices:
+        for element in vertex.groups:
+            weights[vertex.index, element.group] = element.weight
+    keys = {}
+    if mesh.shape_keys:
+        for key in mesh.shape_keys.key_blocks:
+            values = numpy.empty(count * 3, dtype=numpy.float64)
+            key.data.foreach_get("co", values)
+            keys[key.name] = values.reshape(-1, 3)
+    loops = numpy.empty(len(mesh.loops), dtype=numpy.int64)
+    mesh.loops.foreach_get("vertex_index", loops)
+    corners = {}
+    for layer in mesh.uv_layers:
+        values = numpy.empty(len(mesh.loops) * 2, dtype=numpy.float64)
+        layer.data.foreach_get("uv", values)
+        corners["uv:" + layer.name] = values.reshape(-1, 2)
+    if mesh.has_custom_normals:
+        values = numpy.empty(len(mesh.loops) * 3, dtype=numpy.float64)
+        mesh.corner_normals.foreach_get("vector", values)
+        corners["normal"] = values.reshape(-1, 3)
+    return {
+        "positions": positions.reshape(-1, 3), "weights": weights, "shape_keys": keys,
+        "loop_vertices": loops, "corners": corners,
+        "polygons": [(polygon.loop_start, polygon.loop_total) for polygon in mesh.polygons],
+        "material_indices": [polygon.material_index for polygon in mesh.polygons],
+        "names": {"vertex_groups": [group.name for group in obj.vertex_groups],
+                  "uv_layers": [layer.name for layer in mesh.uv_layers],
+                  "shape_keys": list(keys),
+                  "materials": [slot.material.name if slot.material else None
+                                for slot in obj.material_slots],
+                  "armature": armature_of(obj),
+                  "custom_split_normals": bool(mesh.has_custom_normals)},
+    }
+
+
+def integer_attribute(mesh, name: str, domain: str) -> numpy.ndarray:
+    attribute = mesh.attributes[name]
+    values = numpy.empty(len(attribute.data), dtype=numpy.int32)
+    attribute.data.foreach_get("value", values)
+    assert attribute.domain == domain
+    return values
+
+
+def apply_cut(obj, plan: dict) -> None:
+    """Split the edges and faces the plan names and label every face."""
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    number = bm.verts.layers.int.new(PLAN_ATTRIBUTE)
+    source = bm.faces.layers.int.new(SOURCE_ATTRIBUTE)
+    label = bm.faces.layers.int.new(LABEL_ATTRIBUTE)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    vertices = list(bm.verts)
+    for index, vertex in enumerate(vertices):
+        vertex[number] = index
+    for index, face in enumerate(bm.faces):
+        face[source] = index
+    for a, b, t in plan["edge_splits"]:
+        edge = bm.edges.get((vertices[a], vertices[b]))
+        if edge is None:
+            raise SystemExit(f"The plan splits an edge the mesh does not have: {a}-{b}.")
+        _, made = bmesh.utils.edge_split(edge, vertices[a], t)
+        made[number] = len(vertices)
+        vertices.append(made)
+    for face_index, a, b in plan["face_splits"]:
+        face = next((face for face in vertices[a].link_faces
+                     if face[source] == face_index and vertices[b] in face.verts), None)
+        if face is None:
+            raise SystemExit(f"The plan divides face {face_index} between vertices it lacks.")
+        bmesh.utils.face_split(face, vertices[a], vertices[b])
+    wanted = {(origin, frozenset(polygon)): LABEL_ORDER.index(name)
+              for polygon, name, origin in zip(plan["polygons"], plan["labels"],
+                                               plan["source_faces"], strict=True)}
+    if len(bm.faces) != len(plan["polygons"]):
+        raise SystemExit(f"The cut left {len(bm.faces)} faces; the plan has "
+                         f"{len(plan['polygons'])}.")
+    for face in bm.faces:
+        key = (face[source], frozenset(vertex[number] for vertex in face.verts))
+        if key not in wanted:
+            raise SystemExit(f"The cut made a face the plan does not have, from face {key[0]}.")
+        face[label] = wanted[key]
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+def expected_corners(before: dict, mesh, plan: dict, name: str) -> numpy.ndarray:
+    """What every face corner of the cut mesh should hold of a per-corner value of
+    the source: its source face's value at that vertex, or, at a vertex put on an
+    edge, the blend of that face's values at the edge's two ends."""
+    values = before["corners"][name]
+    old_count = len(before["positions"])
+    number = integer_attribute(mesh, PLAN_ATTRIBUTE, "POINT")
+    source = integer_attribute(mesh, SOURCE_ATTRIBUTE, "FACE")
+    corner_of = {}
+    for face, (start, size) in enumerate(before["polygons"]):
+        for loop in range(start, start + size):
+            corner_of[(face, int(before["loop_vertices"][loop]))] = loop
+    wanted = numpy.empty((len(mesh.loops), values.shape[1]), dtype=numpy.float64)
+    for polygon in mesh.polygons:
+        origin = int(source[polygon.index])
+        for loop, vertex in zip(polygon.loop_indices, polygon.vertices, strict=True):
+            vertex = int(number[vertex])
+            if vertex < old_count:
+                wanted[loop] = values[corner_of[(origin, vertex)]]
+            else:
+                a, b, t = plan["edge_splits"][vertex - old_count]
+                first, second = values[corner_of[(origin, a)]], values[corner_of[(origin, b)]]
+                wanted[loop] = first + t * (second - first)
+    if name == "normal":
+        lengths = numpy.linalg.norm(wanted, axis=1, keepdims=True)
+        wanted = numpy.divide(wanted, lengths, out=numpy.zeros_like(wanted), where=lengths > 0)
+    return wanted
+
+
+def _check(findings: list[str]) -> dict:
+    return {"result": "failed" if findings else "passed", "findings": findings[:10]}
+
+
+def compare_cut(before: dict, obj, plan: dict,
+                normal_tolerance: float = NORMAL_TOLERANCE_DEGREES) -> dict:
+    """Every check of what the cut mesh kept of the source, and what it found."""
+    after = mesh_state(obj)
+    mesh = obj.data
+    checks = {"names": _check([f"{name}: {before['names'][name]} became {after['names'][name]}"
+                               for name in before["names"]
+                               if before["names"][name] != after["names"][name]])}
+    old_count = len(before["positions"])
+    number = integer_attribute(mesh, PLAN_ATTRIBUTE, "POINT")
+    source = integer_attribute(mesh, SOURCE_ATTRIBUTE, "FACE")
+    labels = integer_attribute(mesh, LABEL_ATTRIBUTE, "FACE")
+    total = old_count + len(plan["edge_splits"])
+    findings = []
+    if sorted(number.tolist()) != list(range(total)):
+        findings.append(f"{len(number)} vertices; {total} expected, each once")
+    if len(mesh.polygons) != len(plan["polygons"]):
+        findings.append(f"{len(mesh.polygons)} faces; {len(plan['polygons'])} planned")
+    checks["counts"] = _check(findings)
+    if findings:
+        return checks
+    where = numpy.argsort(number)            # plan number -> vertex index now
+
+    def expected(values: numpy.ndarray) -> numpy.ndarray:
+        """Per plan vertex: the source's value, or the blend of an edge's two ends."""
+        made = [values[a] + t * (values[b] - values[a]) for a, b, t in plan["edge_splits"]]
+        return numpy.concatenate([values, numpy.array(made).reshape(-1, values.shape[1])])
+
+    def worst(name: str, found: numpy.ndarray, wanted: numpy.ndarray) -> list[str]:
+        gap = numpy.abs(found - wanted).max(axis=1)
+        split = gap[old_count:].max() if len(gap) > old_count else 0.0
+        return ([f"{name}: source vertices moved by up to {gap[:old_count].max():.6g}"]
+                if gap[:old_count].max() > TOLERANCE else []) + (
+            [f"{name}: new vertices are off the blend of their edge by up to {split:.6g}"]
+            if split > TOLERANCE else [])
+
+    checks["positions"] = _check(worst("position", after["positions"][where],
+                                       expected(before["positions"])))
+    checks["weights"] = _check(worst("weight", after["weights"][where],
+                                     expected(before["weights"])))
+    checks["shape_keys"] = _check([
+        finding for name, values in before["shape_keys"].items() if name in after["shape_keys"]
+        for finding in worst(f"shape key {name}", after["shape_keys"][name][where],
+                             expected(values))])
+
+    findings = {}
+    for name in before["corners"]:
+        if name not in after["corners"]:
+            continue
+        wanted, found = expected_corners(before, mesh, plan, name), after["corners"][name]
+        if name == "normal":
+            cosine = numpy.clip((found * wanted).sum(axis=1), -1.0, 1.0)
+            off = numpy.degrees(numpy.arccos(cosine))
+            findings[name] = off[off > normal_tolerance].tolist()
+        else:
+            off = numpy.abs(found - wanted).max(axis=1)
+            findings[name] = off[off > TOLERANCE].tolist()
+    material_findings, label_findings = [], []
+    planned_labels = {(origin, frozenset(polygon)): LABEL_ORDER.index(name)
+                      for polygon, name, origin in zip(plan["polygons"], plan["labels"],
+                                                       plan["source_faces"], strict=True)}
+    for polygon in mesh.polygons:
+        origin = int(source[polygon.index])
+        if polygon.material_index != before["material_indices"][origin]:
+            material_findings.append(f"face {polygon.index} from source face {origin}")
+        key = (origin, frozenset(int(number[v]) for v in polygon.vertices))
+        if planned_labels.get(key) != int(labels[polygon.index]):
+            label_findings.append(f"face {polygon.index} from source face {origin}")
+    checks["uvs"] = _check([
+        f"{name[3:]}: {len(found)} face corners are off by up to {max(found):.6g}"
+        for name, found in findings.items() if name.startswith("uv:") and found])
+    if "normal" in before["corners"]:
+        found = findings.get("normal", [])
+        checks["custom_normals"] = _check(
+            ["the cut mesh has no custom normals"] if "normal" not in after["corners"] else
+            [f"{len(found)} face corners turned by up to {max(found):.3f} degrees"]
+            if found else [])
+    checks["materials"] = _check(material_findings)
+    checks["labels"] = _check(label_findings)
+    return checks
+
+
+def cut(job: dict) -> dict:
+    obj = bpy.data.objects.get(job["object"])
+    if obj is None or obj.type != "MESH":
+        raise SystemExit(f"No mesh object named {job['object']}.")
+    plan = job["plan"]
+    if len(obj.data.polygons) != plan["source_face_count"]:
+        raise SystemExit("The mesh is not the one the cut was planned for.")
+    before = mesh_state(obj)
+    apply_cut(obj, plan)
+    if "normal" in before["corners"]:
+        # Editing the mesh does not carry custom normals over; they are put back
+        # from the source's, and compare_cut reads them again from the saved file.
+        obj.data.normals_split_custom_set(
+            expected_corners(before, obj.data, plan, "normal").tolist())
+    output = Path(job["output"])
+    try:
+        bpy.ops.file.pack_all()
+    except RuntimeError as error:   # a texture that is not there cannot be packed
+        print(f"Not every image could be packed: {error}")
+    bpy.ops.wm.save_as_mainfile(filepath=str(output))
+    bpy.ops.wm.open_mainfile(filepath=str(output))
+    obj = bpy.data.objects[job["object"]]
+    checks = compare_cut(before, obj, plan, job.get("normal_tolerance_degrees",
+                                                    NORMAL_TOLERANCE_DEGREES))
+    failed = sorted(name for name, check in checks.items() if check["result"] == "failed")
+    if failed:
+        output.unlink(missing_ok=True)   # a cut that lost something is not kept
+    return {"status": "rolled_back" if failed else "applied", "failed_checks": failed,
+            "checks": checks,
+            "not_checked": ["color attributes", "other attributes", "edge data"],
+            "polygon_count": len(obj.data.polygons), "vertex_count": len(obj.data.vertices),
+            # In the order the saved file has its faces, which is not the plan's.
+            "labels": [LABEL_ORDER[index] for index in
+                       integer_attribute(obj.data, LABEL_ATTRIBUTE, "FACE").tolist()],
+            "source_faces": integer_attribute(obj.data, SOURCE_ATTRIBUTE, "FACE").tolist()}
+
+
 def main() -> None:
     args = arguments()
     job = json.loads(args.job.read_text(encoding="utf-8")) if args.job else {}
@@ -386,6 +643,11 @@ def main() -> None:
         note = None
     else:
         note = load_source(args.input)
+    if args.action == "cut":
+        args.output.write_text(json.dumps({
+            "blender": bpy.app.version_string, **cut(job)}), encoding="utf-8")
+        print(f"Segmentation cut: {args.output}")
+        return
     if args.action == "views":
         args.output.write_text(json.dumps({
             "blender": bpy.app.version_string, **render_views(job)}), encoding="utf-8")

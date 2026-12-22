@@ -1,9 +1,11 @@
 """CLI for segmentation of a single mesh into body and clothing labels.
 
-Phases 1 and 2 of issue #13. No mesh is cut. The labels are given by a file, by
-vertex groups, or by masks drawn over renders of the asset from several
-directions; this smooths them over the face graph and measures the boundary
-before and after. No model runs here: the masks come from outside.
+Phases 1 to 3 of issue #13. The labels are given by a file, by vertex groups, or
+by masks drawn over renders of the asset from several directions; this smooths
+them over the face graph and measures the boundary before and after. On request
+the faces along the boundary are cut, in a copy of the asset, so that it runs
+smoother than the mesh's edges allow. The mesh is not separated into parts, and
+no model runs here: the masks come from outside.
 """
 from __future__ import annotations
 
@@ -31,13 +33,16 @@ from modularcharacter.core.segmentation.fusion import (
 from modularcharacter.core.segmentation.pipeline import (
     ReviewThresholds, analyze_mesh, evidence_review_reasons, segment_mesh,
 )
+from modularcharacter.core.segmentation.reconstruction import plan_cut
 from modularcharacter.core.segmentation.refinement import SOLVERS, RefinementParameters
 
-REPORT_SCHEMA_VERSION = "1.1"
+REPORT_SCHEMA_VERSION = "1.2"
 VIEW_DIR = "views"
 MASK_OFF_TARGET_WARNING = 0.2   # share of a mask's pixels that show nothing of the object
 REPORT_NAME = "segmentation-report.json"
-NOT_IMPLEMENTED = ("boundary_reconstruction", "separation")
+NOT_IMPLEMENTED = ("separation",)
+PLAN_SUMMARY = ("parameters", "pairs", "boundary", "label_counts", "faces_cut",
+                "faces_relabelled", "vertices_added", "max_displacement")
 _DEFAULTS = RefinementParameters()
 
 
@@ -77,6 +82,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Rings of faces a boundary may move.")
     parser.add_argument("--max-island-faces", type=int, default=_DEFAULTS.max_island_faces,
                         help="Islands of at most this many faces are relabelled; 0 keeps all.")
+    parser.add_argument("--boundary-refine", choices=["none", "cut"], default="none", help=(
+        "cut: in a copy of the asset, split the faces along the label boundaries so "
+        "that the boundaries run smoother. No vertex is moved."))
+    parser.add_argument("--cut-shape-keys", action="store_true", help=(
+        "Allow --boundary-refine cut on a mesh that has shape keys."))
     parser.add_argument("--weld-tolerance", type=float, default=1e-5,
                         help="Distance below which vertices count as one place.")
     return parser
@@ -192,10 +202,12 @@ def main(argv: list[str] | None = None) -> int:
     workspace.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(view_dir, ignore_errors=True)
     names = {"features": "face-features.json", "input": "labels-input.json",
-             "refined": "labels-refined.json"}
+             "refined": "labels-refined.json", "cut": "segmented.blend",
+             "cut_labels": "labels-segmented.json"}
     for name in (REPORT_NAME, *names.values()):   # an earlier result does not describe this run
         (workspace / name).unlink(missing_ok=True)
     labelled = bool(groups or label_path or masks)
+    cutting = labelled and args.boundary_refine == "cut"
     report: dict = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -213,11 +225,13 @@ def main(argv: list[str] | None = None) -> int:
                    "label_input": "pending" if labelled else "not_requested",
                    "refinement": "pending" if labelled else "not_requested",
                    "boundary_measurement": "pending" if labelled else "not_requested",
+                   "boundary_reconstruction": "pending" if cutting else "not_requested",
                    **dict.fromkeys(NOT_IMPLEMENTED, "not_implemented")},
         "weld_tolerance": args.weld_tolerance,
         "objects": [], "target_object": None, "label_source": None,
         "label_counts": None, "components": None, "refinement": None, "boundary": None,
         "review_thresholds": None, "views": None, "vision": None, "evidence": None,
+        "reconstruction": None,
         # There is nothing yet to base a confidence on; none is made up.
         "confidence": None,
         "review_required": True, "review_reasons": [], "warnings": [], "files": {},
@@ -411,6 +425,63 @@ def main(argv: list[str] | None = None) -> int:
         "schema_version": LABEL_FILE_VERSION, "object": target["name"],
         "face_count": graph.face_count, "labels": refined}, indent=None)
 
+    cut_message = None
+    if cutting:
+        plan = plan_cut(target["positions"], target["polygons"], refined, args.weld_tolerance)
+        outcome = {"method": "cut", "status": plan["status"], "reasons": list(plan["reasons"]),
+                   **{key: plan[key] for key in PLAN_SUMMARY},
+                   "output": None, "polygon_count": None, "vertex_count": None,
+                   "checks": None, "not_checked": None}
+        report["reconstruction"] = outcome
+        if plan["status"] == "planned" and target["attributes"]["shape_keys"] \
+                and not args.cut_shape_keys:
+            outcome.update(status="skipped", reasons=["shape_keys_present"])
+        elif plan["status"] == "planned":
+            result_path = workspace / ".cut.json"
+            try:
+                job_path.write_text(json.dumps({
+                    "object": target["name"], "output": str(workspace / names["cut"]),
+                    "plan": {**{key: plan[key] for key in ("edge_splits", "face_splits",
+                                                           "polygons", "labels", "source_faces")},
+                             "source_face_count": graph.face_count}}), encoding="utf-8")
+                run_blender_script(blender, script, [
+                    "--action", "cut", "--input", str(source), "--output", str(result_path),
+                    "--job", str(job_path)])
+                applied = json.loads(result_path.read_text(encoding="utf-8"))
+                outcome.update(status=applied["status"], reasons=applied["failed_checks"],
+                               checks=applied["checks"], not_checked=applied["not_checked"])
+                if applied["status"] == "applied":
+                    outcome.update(output=names["cut"], polygon_count=applied["polygon_count"],
+                                   vertex_count=applied["vertex_count"])
+                    _write(workspace / names["cut_labels"], {
+                        "schema_version": LABEL_FILE_VERSION, "object": target["name"],
+                        "face_count": len(applied["labels"]), "labels": applied["labels"],
+                        "source_faces": applied["source_faces"]}, indent=None)
+            except (BlenderRunError, OSError, json.JSONDecodeError, KeyError) as error:
+                (workspace / names["cut"]).unlink(missing_ok=True)
+                outcome.update(status="failed", reasons=["blender_error"])
+                report["warnings"].append(f"The cut could not be applied: {error}")
+            finally:
+                job_path.unlink(missing_ok=True)
+                result_path.unlink(missing_ok=True)
+            if sha256_file(source) != source_hash:
+                report["source"]["unchanged"] = False
+                return finish("failed", ["The source file changed while it was cut."])
+        report["stages"]["boundary_reconstruction"] = {
+            "applied": "completed", "unchanged": "completed", "skipped": "not_run"}.get(
+                outcome["status"], "failed")
+        if outcome["status"] not in ("applied", "unchanged"):
+            # Asked for and not delivered: the labels stand, the cut does not.
+            result["review_reasons"].append("boundary_cut_not_applied")
+        after_cut = outcome["boundary"]["after"]["irregularity"]
+        cut_message = {
+            "applied": f"Boundary cut: {outcome['faces_cut']} faces divided, "
+                       f"{outcome['vertices_added']} vertices added, irregularity now "
+                       f"{after_cut}. Derived file: {workspace / names['cut']}",
+            "unchanged": "Boundary cut: nothing to gain; no file written.",
+        }.get(outcome["status"], f"Boundary cut {outcome['status']}: "
+                                 + ", ".join(outcome["reasons"]))
+
     record, boundary = result["refinement"], result["boundary"]
     messages = [
         f"Object {target['name']}: {graph.face_count} faces, "
@@ -420,6 +491,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{boundary['after']['irregularity']} degrees per vertex; "
         f"{boundary['before']['edge_count']} -> {boundary['after']['edge_count']} edges.",
     ]
+    if cut_message:
+        messages.append(cut_message)
     if record["error"]:
         messages.append(f"The given labels were kept: {record['error']}")
     if result["review_reasons"]:

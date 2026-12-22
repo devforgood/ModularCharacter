@@ -16,6 +16,8 @@ from jsonschema import Draft202012Validator
 
 from modularcharacter.cli import main
 from modularcharacter.core.segmentation.labels import label_iou
+from modularcharacter.core.segmentation.pipeline import analyze_mesh
+from modularcharacter.core.segmentation.reconstruction import plan_cut
 from segmentation_meshes import strap_faces, tube
 
 pytestmark = pytest.mark.blender
@@ -74,8 +76,8 @@ def test_analysis_alone_describes_the_mesh_and_changes_nothing(
         "mesh_analysis": "completed", "label_input": "not_requested",
         "refinement": "not_requested", "boundary_measurement": "not_requested",
         "multi_view_rendering": "not_requested", "vision": "not_requested",
-        "evidence_fusion": "not_requested",
-        "boundary_reconstruction": "not_implemented", "separation": "not_implemented"}
+        "evidence_fusion": "not_requested", "boundary_reconstruction": "not_requested",
+        "separation": "not_implemented"}
     assert report["environment"]["blender_version"]
     assert [entry["name"] for entry in report["objects"]] == ["Character"]
     found = report["objects"][0]
@@ -390,3 +392,128 @@ def test_another_object_in_front_hides_faces_from_that_view(
     assert schema_errors(report) == []
     assert report["evidence"]["observed_face_count"] <= views["front"]["visible_face_count"]
     assert report["evidence"]["unobserved_area_ratio"] > 0.5
+
+
+# --- cutting along the boundary --------------------------------------------------
+
+CHECKS = {"names", "counts", "positions", "weights", "shape_keys", "uvs", "materials", "labels"}
+
+
+def test_a_mesh_with_shape_keys_is_not_cut_unless_asked(character: Path, tmp_path: Path) -> None:
+    code, workspace = run(character, tmp_path, "--labels",
+                          str(character.parent / "labels-ragged.json"),
+                          "--boundary-refine", "cut")
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 1 and report["status"] == "needs_review"
+    assert report["review_reasons"] == ["boundary_cut_not_applied"]
+    found = report["reconstruction"]
+    assert (found["status"], found["reasons"]) == ("skipped", ["shape_keys_present"])
+    assert found["output"] is None and found["checks"] is None
+    assert report["stages"]["boundary_reconstruction"] == "not_run"
+    assert not (workspace / "segmented.blend").exists()
+    assert (workspace / "labels-refined.json").is_file()     # the labels stand all the same
+
+
+def test_the_cut_is_applied_to_a_copy_that_keeps_what_the_source_had(
+        character: Path, tmp_path: Path) -> None:
+    before = digest(character)
+    code, workspace = run(character, tmp_path, "--labels",
+                          str(character.parent / "labels-ragged.json"),
+                          "--boundary-refine", "cut", "--cut-shape-keys")
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 0 and report["status"] == "completed" and digest(character) == before
+    assert report["stages"]["boundary_reconstruction"] == "completed"
+    found = report["reconstruction"]
+    assert found["status"] == "applied" and found["reasons"] == []
+    assert found["output"] == "segmented.blend"
+    assert set(found["checks"]) == CHECKS            # no custom normals in this mesh
+    assert all(check == {"result": "passed", "findings": []}
+               for check in found["checks"].values())
+    assert found["not_checked"]
+    assert found["boundary"]["before"] == report["boundary"]["after"]
+    assert found["boundary"]["irregularity_change"] <= -0.25
+    assert found["polygon_count"] == 920 + found["faces_cut"]
+    assert found["vertex_count"] == len(tube()["positions"]) + found["vertices_added"]
+    for name in ("segmented.blend", "labels-segmented.json"):
+        assert report["files"][name] == digest(workspace / name)
+    cut_labels = read(workspace / "labels-segmented.json")
+    assert cut_labels["face_count"] == found["polygon_count"] == len(cut_labels["source_faces"])
+    truth = read(character.parent / "labels-truth.json")["labels"]
+    assert all(cut_labels["labels"][face] == "clothing"
+               for face, source in enumerate(cut_labels["source_faces"])
+               if source in set(strap_faces(tube())))
+    assert max(cut_labels["source_faces"]) == len(truth) - 1
+
+    # The derived file is a mesh like any other: read again, with the labels written
+    # for it, it has the boundary that was planned and everything the source carried.
+    derived = tmp_path / "derived"
+    derived.mkdir()
+    copy = derived / "segmented.blend"
+    copy.write_bytes((workspace / "segmented.blend").read_bytes())
+    (derived / "labels.json").write_bytes((workspace / "labels-segmented.json").read_bytes())
+    code, again = run(copy, tmp_path / "again", "--labels", str(derived / "labels.json"),
+                      "--solver", "none")
+    reread = read(again / "segmentation-report.json")
+    assert code == 0
+    assert reread["boundary"]["after"] == found["boundary"]["after"]
+    mesh = reread["objects"][0]
+    assert mesh["polygon_count"] == found["polygon_count"]
+    source_mesh = report["objects"][0]
+    for name in ("uv_layers", "color_attributes", "vertex_groups", "shape_keys"):
+        assert mesh["attributes"][name] == source_mesh["attributes"][name]
+    assert mesh["attributes"]["other_attributes"] == [
+        "mc_plan_vertex", "mc_segment_label", "mc_source_face", "wear"]
+    assert mesh["armature"] == "Rig" and mesh["materials"] == source_mesh["materials"]
+    for kind in ("raw", "welded"):
+        for count in ("boundary_edge_count", "non_manifold_edge_count",
+                      "connected_component_count"):
+            assert mesh["analysis"][kind][count] == source_mesh["analysis"][kind][count]
+
+
+def test_clean_labels_need_no_cut(character: Path, tmp_path: Path) -> None:
+    code, workspace = run(character, tmp_path, "--labels",
+                          str(character.parent / "labels-truth.json"),
+                          "--boundary-refine", "cut")
+    report = read(workspace / "segmentation-report.json")
+    assert code == 0 and schema_errors(report) == []
+    assert report["reconstruction"]["status"] == "unchanged"
+    assert report["stages"]["boundary_reconstruction"] == "completed"
+    assert not (workspace / "segmented.blend").exists()
+
+
+def test_custom_normals_are_put_back_and_a_failed_check_rolls_the_cut_back(
+        blender: str, tmp_path: Path) -> None:
+    source = tmp_path / "normals.blend"
+    blender_script(blender, MAKE_FIXTURE, str(source), "--no-shape-keys", "--custom-normals")
+    code, workspace = run(source, tmp_path / "out", "--labels",
+                          str(tmp_path / "labels-ragged.json"), "--boundary-refine", "cut")
+    report = read(workspace / "segmentation-report.json")
+    assert code == 0 and schema_errors(report) == []
+    assert report["objects"][0]["attributes"]["custom_split_normals"]
+    found = report["reconstruction"]
+    assert found["status"] == "applied"
+    assert set(found["checks"]) == CHECKS | {"custom_normals"}
+    assert found["checks"]["custom_normals"] == {"result": "passed", "findings": []}
+
+    # The same cut with a tolerance no stored normal can meet: the check fails,
+    # the derived file is deleted, and the result says so.
+    mesh = tube()
+    graph, _ = analyze_mesh(mesh, 1e-5)
+    plan = plan_cut(mesh["positions"], mesh["polygons"],
+                    read(workspace / "labels-refined.json")["labels"], 1e-5)
+    job = tmp_path / "job.json"
+    output = tmp_path / "strict.blend"
+    job.write_text(json.dumps({
+        "object": "Character", "output": str(output), "normal_tolerance_degrees": -1.0,
+        "plan": {**{key: plan[key] for key in ("edge_splits", "face_splits", "polygons",
+                                               "labels", "source_faces")},
+                 "source_face_count": graph.face_count}}), encoding="utf-8")
+    blender_script(blender, ROOT / "scripts" / "blender_segment.py", "--action", "cut",
+                   "--input", str(source), "--output", str(tmp_path / "result.json"),
+                   "--job", str(job))
+    result = read(tmp_path / "result.json")
+    assert result["status"] == "rolled_back" and result["failed_checks"] == ["custom_normals"]
+    assert "face corners turned" in result["checks"]["custom_normals"]["findings"][0]
+    assert not output.exists()

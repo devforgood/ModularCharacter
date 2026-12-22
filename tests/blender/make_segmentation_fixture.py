@@ -4,7 +4,9 @@ the same surface and in the same material, and a separate accessory.
 Usage: blender --background --python make_segmentation_fixture.py -- <out.blend> [--shield]
 
 With --shield a second mesh object stands in front of the character and hides
-part of it from the front.
+part of it from the front. With --no-shape-keys the mesh has none. With
+--custom-normals every face corner has a normal of its own, tilted off the
+surface's.
 
 Beside the file it writes labels-truth.json and labels-ragged.json, labellings of
 the object's faces. The mesh itself comes from tests/segmentation_meshes.py.
@@ -77,10 +79,18 @@ def main() -> None:
                    if found == label for vertex in polygon}
         group.add(sorted(members), 1.0, "REPLACE")
 
-    obj.shape_key_add(name="Basis")
-    key = obj.shape_key_add(name="Wider")
-    for point in key.data:
-        point.co.x *= 1.1
+    if "--no-shape-keys" not in sys.argv:
+        obj.shape_key_add(name="Basis")
+        key = obj.shape_key_add(name="Wider")
+        for point in key.data:
+            point.co.x *= 1.1
+    if "--custom-normals" in sys.argv:
+        tilted = []
+        for loop in mesh.loops:
+            x, y, _ = mesh.vertices[loop.vertex_index].co
+            length = (x * x + y * y) ** 0.5 or 1.0
+            tilted.append((0.8 * x / length, 0.8 * y / length, 0.6))
+        mesh.normals_split_custom_set(tilted)
     attribute = mesh.attributes.new("wear", "FLOAT", "FACE")
     for index, item in enumerate(attribute.data):
         item.value = index / len(mesh.polygons)
