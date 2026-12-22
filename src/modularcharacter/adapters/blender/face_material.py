@@ -117,6 +117,14 @@ def make_opaque(objects, everything: bool = False) -> list[str]:
 def show_albedo(objects) -> None:
     """Make every material shine with its base colour and nothing else, keeping the holes
     its alpha cuts: what is drawn then is the texture, without light, gloss or relief."""
+    import bpy
+    plain = bpy.data.materials.new("NoMaterial")
+    plain.use_nodes = True
+    for obj in objects:      # one without a material would take on the glow of the others
+        if not obj.material_slots:
+            obj.data.materials.append(plain)
+        for slot in obj.material_slots:
+            slot.material = slot.material or plain
     for material in {slot.material for obj in objects for slot in obj.material_slots
                      if slot.material}:
         shader = principled(material)

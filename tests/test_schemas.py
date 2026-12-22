@@ -35,6 +35,7 @@ def test_expected_schemas_exist() -> None:
         "face-diagnosis.schema.json",
         "face-regions.schema.json",
         "face-repair.schema.json",
+        "face-run.schema.json",
         "model-registry.schema.json",
         "inspection-report.schema.json",
         "manifest.schema.json",

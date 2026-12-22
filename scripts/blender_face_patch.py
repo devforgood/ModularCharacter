@@ -5,7 +5,8 @@ does that); no asset is opened. Job "prepare": {"picture", "original", "faces", 
 "keep", "size", "grain", "image", "mask"}; writes the cut-out, grained where it is to be
 painted, and its mask at the size the model paints. Job "composite": also {"painted", "result"}; lays the painting over the picture
 through the mask, writes it, reads it back and checks that nothing outside the mask
-changed, and measures what was painted.
+changed, and measures what was painted. Job "sheet": {"rows", "result"}; pictures side by
+side in one picture.
 """
 from __future__ import annotations
 
@@ -63,6 +64,12 @@ def main() -> None:
     parser.add_argument("--job", type=Path, required=True)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     job = json.loads(args.job.read_text(encoding="utf-8"))
+    if job["action"] == "sheet":
+        rows = [numpy.concatenate([read(path) for path in row], axis=1)
+                for row in reversed(job["rows"])]     # rows run from the bottom
+        write(job["result"], numpy.concatenate(rows, axis=0))
+        args.output.write_text("{}", encoding="utf-8")
+        return
     picture = read(job["picture"])
     with gzip.open(job["faces"], "rb") as stream:
         ids = numpy.load(stream)

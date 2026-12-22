@@ -62,6 +62,16 @@ def read_painting(folder: Path) -> dict:
             "depth": folder / depth}
 
 
+def view_directions(regions: dict) -> dict[str, list[float]]:
+    """The close-up's view, the front and both three-quarter sides of the character."""
+    head = regions["head"]
+    found = {head["closeup"]["view"]: head["closeup"]["direction"]}
+    for name in ("front", "front_left", "front_right"):
+        x, y, z = DIRECTIONS[name]
+        found.setdefault(name, [-x, -y, z] if head.get("faces") == "+Y" else [x, y, z])
+    return found
+
+
 def apply(args: argparse.Namespace) -> int:
     folder, source = args.folder.expanduser().resolve(), args.source.expanduser().resolve()
     try:
@@ -148,11 +158,7 @@ def apply(args: argparse.Namespace) -> int:
                                      + "; ".join(kept["changed_beside_textures"]
                                                  + kept["texture_problems"])])
         # The face as the diagnosis saw it, and from both sides for a person to look at.
-        turned = given["regions"]["head"].get("faces") == "+Y"
-        directions = {view["view"]: view["direction"]}
-        for name in ("front", "front_left", "front_right"):
-            x, y, z = DIRECTIONS[name]
-            directions.setdefault(name, [-x, -y, z] if turned else [x, y, z])
+        directions = view_directions(given["regions"])
         run("blender_segment.py", {
             "object": diagnosis["object"], "directions": list(directions.items()),
             "size": view["picture_size"], "samples": 16, "output_dir": out / "views", "masks": [],

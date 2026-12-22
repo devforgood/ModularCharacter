@@ -1,4 +1,4 @@
-"""`python -m modularcharacter face regions|diagnose|repair|apply`: a face on a mesh.
+"""`python -m modularcharacter face regions|diagnose|repair|apply|run|validate`: a face on a mesh.
 
 Draws the head from five directions, asks a local MediaPipe Face Landmarker where
 the brows, eyes, irises and lips are in each picture, and projects that onto the
@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from modularcharacter import __version__, face_apply_run, face_repair_run
+from modularcharacter import __version__, face_apply_run, face_repair_run, face_run
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -46,6 +46,10 @@ def build_parser() -> argparse.ArgumentParser:
         "repair", help="paint the parts a diagnosis found without detail, in a picture"))
     face_apply_run.add_arguments(commands.add_parser(
         "apply", help="put that painting into the textures of a copy of the asset"))
+    face_run.add_arguments(commands.add_parser(
+        "run", help="all of it: diagnose, paint, apply, and check the copy"))
+    face_run.add_validate_arguments(commands.add_parser(
+        "validate", help="check a run's folder, and accept its result as a person"))
     return parser
 
 
@@ -71,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
         return face_repair_run.repair(args)
     if args.action == "apply":
         return face_apply_run.apply(args)
+    if args.action == "run":
+        return face_run.run(args, main)
+    if args.action == "validate":
+        return face_run.validate(args)
     source = args.input.expanduser().resolve()
     try:
         if not source.is_file():
@@ -89,10 +97,12 @@ def main(argv: list[str] | None = None) -> int:
     workspace = args.output_root.expanduser().resolve() / asset_id / "face"
     view_dir, mask_dir = workspace / "views", workspace / "masks"
     for directory in (view_dir, mask_dir, workspace / "closeup", workspace / "repair",
-                      workspace / "applied"):
+                      workspace / "applied", workspace / "before", workspace / "recheck"):
         shutil.rmtree(directory, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
-    for name in (REPORT_NAME, LABELS_NAME, DIAGNOSIS_NAME):   # an earlier result does not describe this run
+    # An earlier result does not describe this run.
+    for name in (REPORT_NAME, LABELS_NAME, DIAGNOSIS_NAME, face_run.REPORT_NAME,
+                 face_run.SHEET_NAME):
         (workspace / name).unlink(missing_ok=True)
     job_path, result_path = workspace / ".job.json", workspace / ".result.json"
     report: dict = {

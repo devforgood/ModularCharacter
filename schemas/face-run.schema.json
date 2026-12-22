@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/face-run.schema.json",
+  "title": "Face run",
+  "description": "A whole face repair: which steps ran, and what they came to (modularcharacter face run, face validate). The steps' own reports lie beside it and hold the measurements.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "asset_id",
+    "source",
+    "ai_mode",
+    "steps",
+    "views",
+    "approval",
+    "status",
+    "hard_fails",
+    "blocked_by",
+    "review_reasons",
+    "result",
+    "review_sheet",
+    "review_required",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool": {
+      "type": "object"
+    },
+    "asset_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file_name",
+        "sha256"
+      ]
+    },
+    "ai_mode": {
+      "enum": [
+        "off",
+        "optional",
+        "required"
+      ]
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "command",
+          "arguments",
+          "exit_code",
+          "seconds"
+        ],
+        "properties": {
+          "command": {
+            "enum": [
+              "diagnose",
+              "repair",
+              "apply"
+            ]
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "seconds": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "views": {
+      "type": "array",
+      "description": "The face before and after under the same light, and how far its landmarks moved, in widths of the face.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "moved",
+          "found_before",
+          "found_after",
+          "problem"
+        ],
+        "properties": {
+          "view": {
+            "type": "string"
+          },
+          "moved": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "found_before": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "found_after": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "approval": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "reviewer",
+        "note",
+        "at",
+        "result_sha256"
+      ],
+      "properties": {
+        "reviewer": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "succeeded",
+        "partially_succeeded",
+        "review_required",
+        "failed",
+        "skipped"
+      ],
+      "description": "A face an image model painted succeeds only with an approval."
+    },
+    "hard_fails": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What no person can accept."
+    },
+    "blocked_by": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What keeps an acceptable result from succeeding, such as a model without approval."
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "result": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "review_sheet": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  }
+}

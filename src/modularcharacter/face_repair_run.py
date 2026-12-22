@@ -57,9 +57,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         help='who this is, added to every prompt: "a bearded old sailor"')
     parser.add_argument("--part", action="append", choices=["skin", "eyes", "lips"],
                         help="only this job of those the diagnosis asks for; repeatable")
-    parser.add_argument("--denoise", type=float, help=(
-        "how freely to paint, instead of the workflow's own: lower keeps more of what is "
-        "there, such as the colour of an eye. For every job, so use it with --part"))
+    parser.add_argument("--denoise", action="append", default=[], metavar="JOB=VALUE", help=(
+        "how freely to paint a job (skin, eyes, lips), instead of the workflow's own: "
+        "lower keeps more of what is there, such as the colour of an eye"))
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--attempts", type=int, default=2,
                         help="paintings per job, with the next seed each, until one has "
@@ -67,6 +67,20 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--timeout", type=float, default=900.0, help="seconds per painting")
     parser.add_argument("--landmarker-python", type=Path)
     parser.add_argument("--landmarker-model", type=Path)
+
+
+def read_denoise(given: list[str]) -> dict[str, float]:
+    found = {}
+    for entry in given:
+        name, _, value = entry.partition("=")
+        try:
+            found[name] = float(value)
+        except ValueError:
+            found[name] = 0.0
+        if name not in ("skin", "eyes", "lips") or not 0.0 < found[name] <= 1.0:
+            raise ValueError(f"--denoise {entry}: expected skin, eyes or lips, =, and a number "
+                             "above 0 and at most 1.")
+    return found
 
 
 def read_diagnosis(folder: Path) -> dict:
@@ -121,8 +135,7 @@ def repair(args: argparse.Namespace) -> int:
     try:
         if not 1 <= args.attempts <= MAX_ATTEMPTS:
             raise ValueError(f"--attempts must be from 1 to {MAX_ATTEMPTS}.")
-        if args.denoise is not None and not 0.0 < args.denoise <= 1.0:
-            raise ValueError("--denoise must be above 0 and at most 1.")
+        denoise = read_denoise(args.denoise)
         if args.timeout <= 0 or args.seed < 0:
             raise ValueError("--timeout must be positive and --seed not negative.")
         given = read_diagnosis(folder)
@@ -206,8 +219,7 @@ def repair(args: argparse.Namespace) -> int:
         report["ai_stage"] = "failed"
         for job in jobs:
             settings = dict(contract["workflows"][job["workflow"]])
-            if args.denoise is not None:
-                settings["denoise"] = args.denoise
+            settings["denoise"] = denoise.get(job["name"], settings["denoise"])
             workflow, workflow_hash = workflows[job["workflow"]]
             words = contract["prompts"][job["name"]]
             prompt = ", ".join(part for part in (args.describe.strip(), words["positive"]) if part)

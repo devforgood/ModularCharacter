@@ -1,6 +1,13 @@
 # Face Texture Repair
 
-From [issue #14](https://github.com/devforgood/ModularCharacter/issues/14). Three steps exist: finding the parts of a face on the mesh and what is wrong with them ([issue #15](https://github.com/devforgood/ModularCharacter/issues/15)), painting parts without detail anew with a local image model ([issue #16](https://github.com/devforgood/ModularCharacter/issues/16)), and putting that painting into the textures of a copy of the asset ([issue #17](https://github.com/devforgood/ModularCharacter/issues/17)). **A person has to look at every painting.**
+From [issue #14](https://github.com/devforgood/ModularCharacter/issues/14). One command does all of it ([issue #18](https://github.com/devforgood/ModularCharacter/issues/18)):
+
+```powershell
+python -m modularcharacter face run "D:\Assets\character.fbx" --describe "a young woman with blue eyes" --comfyui-models D:\ComfyUI\models
+python -m modularcharacter face validate <face folder> --reviewer "Your Name"     # after looking at review.png
+```
+
+[What it does and what its results mean](#all-in-one) is below, after the steps it is made of: finding the parts of a face on the mesh and what is wrong with them ([issue #15](https://github.com/devforgood/ModularCharacter/issues/15)), painting parts without detail anew with a local image model ([issue #16](https://github.com/devforgood/ModularCharacter/issues/16)), and putting that painting into the textures of a copy of the asset ([issue #17](https://github.com/devforgood/ModularCharacter/issues/17)). **A person has to look at every painting.**
 
 ## Finding the regions
 
@@ -189,6 +196,45 @@ Run on 2026-12-23, half a minute to a minute and a half each; all checks of the 
 
 **Diagnosed again from the start**, the repaired copies (scale 2) no longer lack detail in what was painted: Pirate has no findings left where she had four, Pirate_T only the lips, which were not painted, and Pirate_t1 none, though its eyes came out too small to judge that time.
 
+## All in one
+
+`face run` runs `face diagnose`, `face repair` and `face apply`, and then checks the copy:
+
+1. **Before and after.** The asset and the copy are drawn under the same light from the front and both three-quarter sides. `review.png` shows both rows; the landmark model says how far the face moved in each view.
+2. **Diagnosed anew**, the copy as if it were any other asset: what was painted must no longer lack detail, and nothing new may be wrong.
+
+It decides three things by itself, a bounded number of times, and records each step with its reason in `face-run.json` ([schema](../schemas/face-run.schema.json)):
+
+| Found | Next |
+|---|---|
+| the irises changed colour | paint again with the next seeds and 0.8 of the denoise for the eyes, up to `--max-retries` (1); the painting that changed them least is kept |
+| the detail did not survive in the texture | apply again with the texture enlarged, 2 and then 4 times, as long as it stays within 8192 (`--texture-scale auto`) |
+| no fine detail lacking, or `--ai-mode off` | nothing is painted |
+
+| Status | Meaning | Exit code |
+|---|---|---|
+| `succeeded` | nothing was wrong; or a person accepted a repair that left nothing behind | 0 |
+| `partially_succeeded` | a person accepted it, and something is left: a part not painted, metal skin, detail lost | 0 |
+| `review_required` | a person has to look, or a model has no approval yet (`blocked_by`) | 1 |
+| `skipped` | detail is lacking and nothing was painted, with `--ai-mode off` or `optional` | 1 |
+| `failed` | see `hard_fails` | 1 |
+
+**`hard_fails` cannot be accepted by anyone**: the source changed, the diagnosis failed, a model that is not allowed, no ComfyUI, no painting with the detail of a face, texels shared with another place, a copy that differs from the asset in more than the painting or does not open, a change beside the painting, a face no longer found, new faults in the copy.
+
+`face validate` compares every file of the folder with the hashes of the run and judges it again. With `--reviewer` it records who accepted which file, by hash. A folder that was changed since is refused, so what counts is what was looked at. A result painted with a model that is `pending` stays `review_required` whoever accepts it.
+
+**Why nothing is accepted automatically.** Issue #18 asks that only results past the quality gates succeed by themselves. The gates that exist keep out what is measurably broken; none tells a good mouth from an ugly one. Tried on mouths painted on Pirate_T: the landmarks of the one with teeth outside its lips moved *less* (0.029 of the face's width) than those of the good one (0.055). Until a measure is found that agrees with the eye, a person decides.
+
+### State on 2026-12-23
+
+**`face run` has not been run to its end on a real character.** Its steps have, one by one ([Results](#results), [on the asset](#the-textures-size-decides-how-much-detail-survives)); together only on a generated figure, with stand-ins for ComfyUI and the landmark model. A run over four characters (Pirate with her texture blurred, Pirate as she is, Pirate_t1, Yi) was stopped during the first one's skin. So whether the retries help, how far real faces move in the lit views, and how long a run takes are not known.
+
+### Into Unreal Engine
+
+The repaired copy is an asset like any other. For Unreal it goes through the [pipeline](PIPELINE.md): `extract`, `plan`, `assemble`, `validate`, `export`, then `python tools/verify_unreal.py --blender <blender> --engine <UE_5.9> <export dir>` ([Unreal Verification](UNREAL_VERIFICATION.md)). An enlarged texture is imported at its new size; Unreal streams and compresses it, and 8192 costs memory.
+
+Done on 2026-12-23 with the repaired Pirate (texture enlarged to 4096), as far as the export: the texture beside the exported FBX is the repaired one, equal in every pixel. The plan needed `--allow-unknown-pose` and the export `--allow-unvalidated`, for reasons that have nothing to do with the face: her T-pose conversion waits for a review, and the source mesh has 641 open edges. **The import into Unreal was not run.**
+
 ## Limits
 
 - **A part that is present but wrong is not seen**: a doubled eye, a displaced brow or a stain has enough detail. There is no detector for wrong colours.
@@ -203,8 +249,8 @@ Run on 2026-12-23, half a minute to a minute and a half each; all checks of the 
 
 ## Not done
 
-From issue #15: colour anomalies and edge coherence, telling smears from blur, normal passes, a map from pixels to texels (which mesh face a pixel shows is kept in `*_faces.npy.gz`), SAM 2 refinement of the masks, eyelashes, nostrils and ears. From issue #17: brows and lashes as geometry, more than one view, normal and roughness for what was painted, 16-bit and UDIM textures. Issue #18: one command for all steps, quality checks of the painting itself.
+From issue #15: colour anomalies and edge coherence, telling smears from blur, normal passes, a map from pixels to texels (which mesh face a pixel shows is kept in `*_faces.npy.gz`), SAM 2 refinement of the masks, eyelashes, nostrils and ears. From issue #17: brows and lashes as geometry, more than one view, normal and roughness for what was painted, 16-bit and UDIM textures. From issue #18: a measure of whether a painting is good; production fixtures with a missing brow, a broken normal map and several materials on one face.
 
 ## Tests
 
-`tests/test_face_regions.py` and `tests/test_face_detectors.py` run without Blender. `tests/test_blender_face_regions.py` runs the command on a generated figure with painted masks in place of the model, sound and with every fault at once, and `face repair` against a stand-in server; one marked `comfyui` paints with a real one (`COMFYUI_URL`), passed on 2026-12-23. `tests/test_face_repair.py` and `tests/test_face_project.py` run without Blender. The test marked `landmarks` runs the real model on a character named by `FACE_SAMPLE`; it passed on Black Maria.
+`tests/test_face_regions.py` and `tests/test_face_detectors.py` run without Blender. `tests/test_blender_face_regions.py` runs the command on a generated figure with painted masks in place of the model, sound and with every fault at once, and `face repair` against a stand-in server; one marked `comfyui` paints with a real one (`COMFYUI_URL`), passed on 2026-12-23. `tests/test_face_repair.py`, `tests/test_face_project.py` and `tests/test_face_verdict.py` run without Blender; `tests/test_blender_face_run.py` runs all steps with stand-ins. The test marked `landmarks` runs the real model on a character named by `FACE_SAMPLE`; it passed on Black Maria.

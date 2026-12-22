@@ -73,12 +73,12 @@ for name, across in job["across"].items():
         image.file_format = "PNG"; image.save()
         masks.append({{"file": file, "region": region, "pixel_count": int(mask.sum())}})
     views.append({{"view": name, "detected": True, "landmark_count": 478, "masks": masks,
-                  "points": None,
+                  "points": [[0.0, 0.0], [100.0, 0.0]],
                   "face_box": [size * .25, size * .2, size * .75, size * .7]}})
 json.dump(views, open(job["answer"], "w"))
 """, encoding="utf-8")
 
-    calls: list[float] = []
+    calls: dict[str, list[float]] = {}      # by asset: a repaired copy starts anew
 
     def run(python, script_path, job, job_path, result_path, timeout_seconds=600):
         Path(job["output_dir"]).mkdir(parents=True, exist_ok=True)
@@ -89,10 +89,11 @@ json.dump(views, open(job["answer"], "w"))
         # rays gave, half the size of the face's box behind it.
         height = 1.79
         scale, center, depth = 0.3 * height, 0.5 + height - 0.165 * height, 0.05
-        if calls:
+        seen = calls.setdefault(job["view_dir"], [])
+        if seen:
             side = 0.5 * scale
             scale, center, depth = 1.7 * side, center + (0.5 - 0.45) * scale, side / 2.0
-        calls.append(scale)
+        seen.append(scale)
         note.write_text(json.dumps({
             **job, "answer": str(answer), "across": {name: cosine[name] for name in found_in},
             "center": center, "scale": scale, "depth": depth,
