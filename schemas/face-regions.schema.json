@@ -148,6 +148,28 @@
             "type": "integer",
             "minimum": 0
           }
+        },
+        "drawn_opaque": {
+          "type": "array",
+          "description": "No face was found at first: materials that were see-through over most of their surface, then drawn solid.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "frame": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The view the regions come from: closer to the face once it is found."
+        },
+        "faces": {
+          "enum": [
+            "-Y",
+            "+Y",
+            null
+          ],
+          "description": "The way the character faces in Blender; null when no face was found. The regions' centres are given as if it faced -Y."
         }
       }
     },
@@ -307,7 +329,8 @@
         "misplaced",
         "labelled_face_count",
         "conflicting_face_count",
-        "detected_views"
+        "detected_views",
+        "filled_face_count"
       ],
       "properties": {
         "parameters": {
@@ -793,6 +816,11 @@
               "right"
             ]
           }
+        },
+        "filled_face_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Mesh faces no picture showed that took the region around them."
         }
       }
     },

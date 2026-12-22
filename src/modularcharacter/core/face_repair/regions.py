@@ -40,6 +40,7 @@ def head_frame_from_top(points: Sequence[Sequence[float]]) -> dict | None:
 @dataclass(frozen=True)
 class RegionParameters:
     """Uncalibrated."""
+    fill_rounds: int = 3           # how many faces deep a hole nobody saw is filled
     min_visible_pixels: int = 4    # in all views with a face together; fewer is no observation
     min_share: float = 0.5         # of those pixels, the share inside the region's masks
     min_faces: int = 3             # a region of fewer mesh faces counts as not found
@@ -51,6 +52,8 @@ class RegionParameters:
             found.append("min_visible_pixels and min_faces must be at least 1")
         if not 0.0 < self.min_share <= 1.0 or not 0.0 <= self.max_conflict_ratio <= 1.0:
             found.append("min_share and max_conflict_ratio must be shares between 0 and 1")
+        if self.fill_rounds < 0:
+            found.append("fill_rounds must not be negative")
         return found
 
     def as_dict(self) -> dict:
@@ -66,7 +69,8 @@ def fuse_regions(face_count: int, views: Sequence[Mapping],
     nothing, and a view that does not show a mesh face says nothing about it:
     neither counts against a region. Returns `labels`, `shares` (of a face's
     visible pixels, those in its region) and `conflicts`, the faces two views
-    each give, by their own majority, to different regions.
+    each give, by their own majority, to different regions, and `unseen`, the faces
+    with too few pixels to say anything.
     """
     parameters = parameters or RegionParameters()
     if parameters.problems():
@@ -101,7 +105,43 @@ def fuse_regions(face_count: int, views: Sequence[Mapping],
         if share >= parameters.min_share:
             labels[face], shares[face] = best, share
     return {"labels": labels, "shares": shares,
-            "conflicts": [face for face, found in enumerate(choices) if len(found) > 1]}
+            "conflicts": [face for face, found in enumerate(choices) if len(found) > 1],
+            "unseen": [count < parameters.min_visible_pixels for count in seen]}
+
+
+def fill_unseen(fused: Mapping, polygons: Sequence[Sequence[int]], rounds: int = 3) -> dict:
+    """Give a face no view showed the region that most of the faces around it have.
+
+    On a dense mesh many faces are smaller than a pixel. Only those are filled, from
+    faces that share an edge, a few faces deep; a face that was seen keeps its answer,
+    also when that is `unknown`. Returns the result with `filled`, the faces changed.
+    """
+    around: dict[tuple[int, int], list[int]] = {}
+    for face, polygon in enumerate(polygons):
+        for first, second in zip(polygon, (*polygon[1:], polygon[0]), strict=True):
+            around.setdefault((min(first, second), max(first, second)), []).append(face)
+    beside: list[set[int]] = [set() for _ in polygons]
+    for faces in around.values():
+        for face in faces:
+            beside[face].update(other for other in faces if other != face)
+    labels, shares, filled = list(fused["labels"]), list(fused["shares"]), []
+    for _ in range(rounds):
+        found = {}
+        for face, unseen in enumerate(fused["unseen"]):
+            if not unseen or labels[face] != UNKNOWN or not beside[face]:
+                continue
+            counts: dict[str, int] = {}
+            for other in beside[face]:
+                counts[labels[other]] = counts.get(labels[other], 0) + 1
+            best = max(sorted(counts), key=counts.get)
+            if best != UNKNOWN and counts[best] * 2 > len(beside[face]):
+                found[face] = best
+        if not found:
+            break
+        for face, label in found.items():
+            labels[face] = label
+        filled += found
+    return {**fused, "labels": labels, "shares": shares, "filled": sorted(filled)}
 
 
 def summarize_regions(fused: Mapping, areas: Sequence[float],
@@ -127,8 +167,7 @@ def summarize_regions(fused: Mapping, areas: Sequence[float],
         regions[region] = {
             "face_count": len(faces), "area": round(area, 8),
             "center": [round(value, 6) for value in middle[region]] if region in middle else None,
-            "agreement": (round(sum(fused["shares"][face] * areas[face] for face in faces) / area, 6)
-                          if area > 0.0 else None),
+            "agreement": agreement(faces, fused, areas),
             "views": [view["name"] for view in detected if any(
                 mask["region"] == region and any(face in members for face, _ in mask["faces"])
                 for mask in view["masks"])]}
@@ -152,9 +191,19 @@ def summarize_regions(fused: Mapping, areas: Sequence[float],
                         if entry["face_count"] < parameters.min_faces],
             "misplaced": misplaced(middle),
             "labelled_face_count": sum(label != UNKNOWN for label in labels),
+            "filled_face_count": len(fused.get("filled", ())),
             "conflicting_face_count": len(fused["conflicts"]),
             "detected_views": [view["name"] for view in detected],
             "review_reasons": reasons}
+
+
+def agreement(faces: Sequence[int], fused: Mapping, areas: Sequence[float]) -> float | None:
+    """Area mean of the shares of the faces some view showed."""
+    filled = set(fused.get("filled", ()))
+    seen = [face for face in faces if face not in filled]
+    area = sum(areas[face] for face in seen)
+    return (round(sum(fused["shares"][face] * areas[face] for face in seen) / area, 6)
+            if area > 0.0 else None)
 
 
 def misplaced(middle: Mapping[str, Sequence[float]]) -> list[str]:

@@ -41,7 +41,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | Export | tested | FBX read back and compared in Blender | — |
 | Unreal | verified for import and skinning | skinned vertices match Blender for posed bones | runtime part swapping, Leader Pose/Copy Pose demonstration, animation checks, Mutable evaluation |
 | Material refinement (#11) | verified once | profiles, compositing, baking, validation against `fake_comfyui`; one real character repainted by a real local ComfyUI (SDXL base), files and preservation checked, result looked at (KI-26) | details damaged inside the mask; no measure that judges a repaint, so every repaint needs review |
-| Face texture repair (#14–#18) | regions verified on ten characters by eye; the rest none | `face regions` ([Face Repair](FACE_REPAIR.md)): faces found on six of ten, the other four covered or occluded and sent to review | detectors, inpainting, compositing, quality checks; hair cards hide the face |
+| Face texture repair (#14–#18) | diagnosis verified on real characters; repair none | `face diagnose` ([Face Repair](FACE_REPAIR.md)): faces found on 15 of 20, the others (three in helmets) sent to review; missing detail found on 8 of 8 strongly blurred and 3 of 3 generated faces, two false alarms of ten when left out | inpainting, compositing, quality checks; wrong colours; hair cards hide the face |
 | Customization (#5) | implemented in part | catalog, shape-key profile, presets and preview; shoulder/hip bone parameters held for review | height and build, morph generation/transfer, baking |
 | Orchestration | none | each stage has its own command and job workspace | one entry point, stage dependencies, retries, one report |
 

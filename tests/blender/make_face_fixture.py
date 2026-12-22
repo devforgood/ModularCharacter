@@ -1,14 +1,21 @@
 """A figure whose head is a flat, gridded face, with hair behind it, for the face tests.
 
-    blender --background --factory-startup --python make_face_fixture.py -- <out.blend>
+    blender --background --factory-startup --python make_face_fixture.py -- <out.blend> [faulty]
 
 Not a likeness: no landmark model finds a face in it. The tests paint the masks a
 model would have drawn. `Hair` has more vertices at the head than `Head`, and an
-armature raises both by 0.5 in the pose they are saved in.
+armature raises both by 0.5 in the pose they are saved in. The head has a finely grained
+texture. `faulty` smooths it, makes it half transparent and metal, connects a normal map
+without an image, and lets the two halves of the head share their texels.
 """
 import sys
 
 import bpy
+import numpy
+
+ARGS = sys.argv[sys.argv.index("--") + 1:]
+FAULTY = "faulty" in ARGS
+SIZE = 512
 
 
 def grid(name, columns, rows, center, width, height):
@@ -29,6 +36,31 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 objects = [grid("Head", 20, 20, (0.0, 0.0, 1.6), 0.24, 0.24),
            grid("Hair", 40, 40, (0.0, 0.05, 1.62), 0.34, 0.34),
            grid("Body", 4, 8, (0.0, 0.0, 0.7), 0.4, 1.4)]
+head = objects[0]
+layer = head.data.uv_layers.new(name="UVMap")
+for loop in head.data.loops:
+    x, _, z = head.data.vertices[loop.vertex_index].co
+    u, v = x / 0.24 + 0.5, (z - 1.48) / 0.24
+    layer.data[loop.index].uv = (abs(u - 0.5) if FAULTY else u, v)
+image = bpy.data.images.new("Skin", SIZE, SIZE)
+grain = numpy.random.default_rng(5).random((SIZE, SIZE, 1))
+pixels = numpy.ones((SIZE, SIZE, 4), dtype=numpy.float32)
+pixels[..., :3] = numpy.array([0.8, 0.6, 0.5]) * (1.0 if FAULTY else 0.6 + 0.4 * grain)
+image.pixels.foreach_set(pixels.ravel())
+image.pack()
+material = bpy.data.materials.new("HeadMaterial")
+material.use_nodes = True
+tree = material.node_tree
+shader = next(node for node in tree.nodes if node.type == "BSDF_PRINCIPLED")
+texture = tree.nodes.new("ShaderNodeTexImage")
+texture.image = image
+tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
+if FAULTY:
+    shader.inputs["Metallic"].default_value = 0.6
+    shader.inputs["Alpha"].default_value = 0.5
+    normal = tree.nodes.new("ShaderNodeNormalMap")
+    tree.links.new(normal.outputs["Normal"], shader.inputs["Normal"])
+head.data.materials.append(material)
 data = bpy.data.armatures.new("Rig")
 rig = bpy.data.objects.new("Rig", data)
 bpy.context.scene.collection.objects.link(rig)
@@ -42,4 +74,4 @@ bpy.ops.object.mode_set(mode="OBJECT")
 for obj in objects:
     obj.vertex_groups.new(name="Root").add(range(len(obj.data.vertices)), 1.0, "REPLACE")
     obj.modifiers.new("Rig", "ARMATURE").object = rig
-bpy.ops.wm.save_as_mainfile(filepath=sys.argv[sys.argv.index("--") + 1])
+bpy.ops.wm.save_as_mainfile(filepath=ARGS[0])

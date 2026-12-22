@@ -1,8 +1,9 @@
-"""`python -m modularcharacter face regions`: where the parts of a face are on the mesh.
+"""`python -m modularcharacter face regions|diagnose`: a face on a mesh, and what is wrong with it.
 
 Draws the head from five directions, asks a local MediaPipe Face Landmarker where
 the brows, eyes, irises and lips are in each picture, and projects that onto the
-mesh faces the pictures show. Nothing is repaired and the asset is not changed.
+mesh faces the pictures show. `diagnose` then measures the textures, materials and
+UVs of those parts. Nothing is repaired and the asset is not changed.
 See docs/FACE_REPAIR.md.
 """
 from __future__ import annotations
@@ -19,8 +20,9 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
 from modularcharacter.adapters.vision import face_landmarks
+from modularcharacter.core.face_repair.detectors import diagnose
 from modularcharacter.core.face_repair.regions import (
-    FACE_VIEWS, RegionParameters, fuse_regions, summarize_regions,
+    FACE_VIEWS, RegionParameters, fill_unseen, fuse_regions, summarize_regions,
 )
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.segmentation.features import face_geometry
@@ -28,13 +30,22 @@ from modularcharacter.core.segmentation.fusion import DIRECTIONS
 
 REPORT_NAME = "face-regions.json"
 LABELS_NAME = "face-region-labels.json"
+DIAGNOSIS_NAME = "face-diagnosis.json"
 SCHEMA_VERSION = "1.0"
+CLOSE_UP_SIZE = 1024
+CLOSE_UP_SAMPLES = 16
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="modularcharacter face", description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    regions = commands.add_parser("regions", help="find brows, eyes, irises, lips and skin")
+    for name, summary in (("regions", "find brows, eyes, irises, lips and skin"),
+                          ("diagnose", "find them, and what is wrong with their textures")):
+        _arguments(commands.add_parser(name, help=summary))
+    return parser
+
+
+def _arguments(regions: argparse.ArgumentParser) -> None:
     regions.add_argument("input", type=Path)
     regions.add_argument("--output-root", type=Path, default=Path("data/output/face"))
     regions.add_argument("--blender", type=Path)
@@ -48,7 +59,6 @@ def build_parser() -> argparse.ArgumentParser:
                          help="score a face needs to count as found (MediaPipe's default)")
     regions.add_argument("--view-size", type=int, default=768)
     regions.add_argument("--render-samples", type=int, default=8)
-    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,10 +80,10 @@ def main(argv: list[str] | None = None) -> int:
     asset_id = "asset-" + source_hash[:16]
     workspace = args.output_root.expanduser().resolve() / asset_id / "face"
     view_dir, mask_dir = workspace / "views", workspace / "masks"
-    for directory in (view_dir, mask_dir):
+    for directory in (view_dir, mask_dir, workspace / "closeup"):
         shutil.rmtree(directory, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
-    for name in (REPORT_NAME, LABELS_NAME):   # an earlier result does not describe this run
+    for name in (REPORT_NAME, LABELS_NAME, DIAGNOSIS_NAME):   # an earlier result does not describe this run
         (workspace / name).unlink(missing_ok=True)
     job_path, result_path = workspace / ".job.json", workspace / ".result.json"
     report: dict = {
@@ -131,42 +141,62 @@ def main(argv: list[str] | None = None) -> int:
         if head["status"] != "completed":
             return finish("failed", [f"The head was not placed: {head['reason']}."])
         target = args.object or head["object"]
-        dump = in_blender("blender_segment.py",
-                          job={"vertex_groups": {}, "default_label": "unknown"})
-        meshes = {entry["name"]: entry for entry in dump["objects"]}
-        if target not in meshes:
-            return finish("failed", [f"No mesh object named {target}."])
         report["stages"].update(head="completed", views="failed")
+        facing = {name: DIRECTIONS[name] for name in FACE_VIEWS}
         job = {"object": target, "size": args.view_size, "samples": args.render_samples,
-               "directions": [[name, DIRECTIONS[name]] for name in FACE_VIEWS],
+               "directions": [[name, facing[name]] for name in FACE_VIEWS],
                "output_dir": str(view_dir), "masks": [], "frame": head["frame"],
                "positions": True}
-        drawn = in_blender("blender_segment.py", "--action", "views", job=job)
-        report["stages"].update(views="completed", landmarks="failed")
-        found = face_landmarks.run_landmarker(python, script_path("face_landmarks.py"), {
-            "view_dir": str(view_dir), "output_dir": str(mask_dir), "views": list(FACE_VIEWS),
-            "size": args.view_size, "model": str(model),
-            "min_detection_confidence": args.min_detection,
-            "min_presence_confidence": args.min_detection}, job_path, result_path)
+        def look() -> tuple[dict, dict]:
+            for directory in (view_dir, mask_dir):
+                shutil.rmtree(directory, ignore_errors=True)
+            pictures = in_blender("blender_segment.py", "--action", "views", job=job)
+            report["stages"].update(views="completed", landmarks="failed")
+            return pictures, face_landmarks.run_landmarker(
+                python, script_path("face_landmarks.py"), {
+                    "view_dir": str(view_dir), "output_dir": str(mask_dir),
+                    "views": list(FACE_VIEWS), "size": args.view_size, "model": str(model),
+                    "min_detection_confidence": args.min_detection,
+                    "min_presence_confidence": args.min_detection}, job_path, result_path)
+
+        drawn, found = look()
+        if not any(view["detected"] for view in found["views"]):
+            # A material drawn see-through by mistake hides a face as surely as a helmet.
+            job["opaque"] = True
+            drawn, found = look()
+            report["head"]["drawn_opaque"] = drawn["drawn_opaque"]
+        turned = not any(view["detected"] for view in found["views"])
+        if turned:   # most characters face -Y in Blender; some face the other way
+            facing = {name: (-x, -y, z) for name, (x, y, z) in facing.items()}
+            job["directions"] = [[name, facing[name]] for name in FACE_VIEWS]
+            drawn, found = look()
+        report["head"]["faces"] = (None if not any(view["detected"] for view in found["views"])
+                                   else "+Y" if turned else "-Y")
         report["landmarker"] = {key: found[key] for key in (
             "adapter", "model", "versions", "thresholds", "seconds")}
         report["stages"].update(landmarks="completed", fusion="failed")
         seen_in = next((view for view in found["views"] if view["detected"]), None)
-        if seen_in and not args.object and len(head["candidates"]) > 1:
-            # Hair often has the most vertices at a head. What the face box shows is the face.
-            hits = in_blender("blender_face.py", job={
-                "frame": head["frame"], "direction": DIRECTIONS[seen_in["view"]],
-                "size": args.view_size, "box": seen_in["face_box"]})["hits"]
-            report["head"]["objects_in_face_box"] = hits
-            if hits and next(iter(hits)) != target:
-                target = next(iter(hits))
-                # The pictures stay as they are; which face a pixel shows is drawn anew.
-                drawn = in_blender("blender_segment.py", "--action", "views",
-                                   job={**job, "object": target})
-        mesh = meshes[target]
-        centers, _, areas = face_geometry(drawn["positions"], mesh["polygons"])
+        if seen_in:
+            # Hair often has the most vertices at a head: what the box shows is the face.
+            # And from closer, fewer mesh faces fall between two pixels.
+            shown = in_blender("blender_face.py", job={
+                "frame": head["frame"], "direction": facing[seen_in["view"]],
+                "size": args.view_size, "box": seen_in["face_box"]})
+            report["head"]["objects_in_face_box"] = shown["hits"]
+            if shown["hits"] and not args.object:
+                target = next(iter(shown["hits"]))
+            job["object"] = target
+            close = shown["frame"] or head["frame"]
+            wide, first = dict(job), found
+            job["frame"] = close
+            drawn, found = look()
+            if (sum(view["detected"] for view in found["views"])
+                    < sum(view["detected"] for view in first["views"])):
+                job = wide   # too close to be recognised: the first view stands
+                drawn, found = look()
+            report["head"]["frame"] = job["frame"]
+        centers, _, areas = face_geometry(drawn["positions"], drawn["polygons"])
         report.update(object=target, face_count=len(areas))
-        job["object"] = target
         masks = [{"file": mask["file"], "path": str(mask_dir / mask["file"]),
                   "view": view["view"], "label": mask["region"], "confidence": 1.0}
                  for view in found["views"] for mask in view["masks"]]
@@ -179,8 +209,19 @@ def main(argv: list[str] | None = None) -> int:
                             for mask in faces_of.get(shown["name"], [])]}
                  for shown, answer in zip(drawn["views"], found["views"], strict=True)]
         parameters = RegionParameters()
-        fused = fuse_regions(len(areas), views, parameters)
+        fused = fill_unseen(fuse_regions(len(areas), views, parameters), drawn["polygons"],
+                            parameters.fill_rounds)
+        if turned:   # as if it had been turned to face -Y, where its left is +X
+            centers = [(-x, -y, z) for x, y, z in centers]
         report["result"] = summarize_regions(fused, areas, centers, views, parameters)
+        if seen_in:
+            # One picture to measure the textures in, the same size for every face: the
+            # colours alone, and solid, as the pixel-to-face map has the surface.
+            in_blender("blender_segment.py", "--action", "views", job={
+                **job, "frame": close, "size": CLOSE_UP_SIZE, "samples": CLOSE_UP_SAMPLES,
+                "directions": [[seen_in["view"], facing[seen_in["view"]]]],
+                "output_dir": str(workspace / "closeup"), "opaque": "everything",
+                "albedo": True})
     except (BlenderRunError, face_landmarks.LandmarkError, OSError, json.JSONDecodeError,
             KeyError, ValueError) as error:
         return finish("failed", [str(error)])
@@ -204,4 +245,37 @@ def main(argv: list[str] | None = None) -> int:
                 f"views; {result['labelled_face_count']} mesh faces have a region."]
     if report["review_reasons"]:
         messages.append("Needs review: " + ", ".join(report["review_reasons"]))
-    return finish("needs_review" if report["review_reasons"] else "completed", messages)
+    clean = True
+    if args.action == "diagnose":
+        if not seen_in:
+            messages.append("Nothing was diagnosed: no face was found.")
+            return finish("needs_review", messages)
+        try:
+            view = seen_in["view"]
+            measured = in_blender("blender_face_texture.py", job={
+                "object": target, "regions": fused["labels"],
+                "picture": str(workspace / "closeup" / f"{view}_albedo.png"),
+                "faces": str(workspace / "closeup" / f"{view}_faces.npy.gz")})
+        except (BlenderRunError, OSError, json.JSONDecodeError) as error:
+            return finish("failed", [f"The textures could not be measured: {error}"])
+        judged = diagnose(measured)
+        kinds = {entry["kind"] for entry in judged["findings"]}
+        reasons = [name for name, met in (
+            ("regions_need_review", bool(report["review_reasons"])),
+            ("artifacts_found", "artifact" in kinds), ("repair_blocked", "blocker" in kinds),
+            ("parts_not_judged", bool(judged["not_judged"]))) if met]
+        clean = not reasons
+        (workspace / DIAGNOSIS_NAME).write_text(json.dumps({
+            "schema_version": SCHEMA_VERSION, "asset_id": asset_id,
+            "source": {"file_name": source.name, "sha256": source_hash}, "object": target,
+            "view": view, "status": "needs_review" if reasons else "completed",
+            "review_required": bool(reasons), "review_reasons": reasons, **judged,
+            "measured": measured}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        messages += [f"{entry['kind']}: {entry['finding']} ({entry['where']}"
+                     + (f", {entry['value']}; limit {entry['limit']})"
+                        if entry["value"] is not None else ")") for entry in judged["findings"]]
+        if judged["not_judged"]:
+            messages.append("Too small to judge: " + ", ".join(judged["not_judged"]))
+        messages.append(f"Diagnosis: {workspace / DIAGNOSIS_NAME}")
+    code = finish("needs_review" if report["review_reasons"] else "completed", messages)
+    return code if clean else 1

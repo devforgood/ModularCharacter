@@ -5,7 +5,8 @@ the head is placed from the meshes alone, near their top
 (core/face_repair/regions.py), so no rig is needed; the objects near it are
 listed, most vertices first. That is often the hair. With a job, which gives
 the box a face was found in and the view it was found from, rays are cast
-through the box and the objects they hit first are counted. Nothing is saved
+through the box and the objects they hit first are counted; where they hit
+places a closer view of the face. Nothing is saved
 to the asset.
 """
 from __future__ import annotations
@@ -25,7 +26,8 @@ from modularcharacter.adapters.blender.scene import load_source  # noqa: E402
 from modularcharacter.core.face_repair.regions import head_frame_from_top  # noqa: E402
 
 SAMPLED_POINTS = 20000
-RAYS = 24   # per side of the face box
+RAYS = 24          # per side of the face box
+FACE_FRAME = 1.7   # side of the closer view, in sides of the face box
 
 
 def meshes() -> list:
@@ -66,16 +68,28 @@ def objects_in_box(job: dict) -> dict:
     wanted = {obj.name for obj in meshes()}
     graph = bpy.context.evaluated_depsgraph_get()
     hits: dict[str, int] = {}
+    depths = []
     for row in range(RAYS):
         for column in range(RAYS):
             x = left + (far - left) * (column + 0.5) / RAYS
             y = top + (bottom - top) * (row + 0.5) / RAYS
             origin = (center + right * (x / size - 0.5) * scale + up * (0.5 - y / size) * scale
                       + toward * scale * 2.0)
-            found, _, _, _, obj, _ = bpy.context.scene.ray_cast(graph, origin, -toward)
+            found, place, _, _, obj, _ = bpy.context.scene.ray_cast(graph, origin, -toward)
             if found and obj.name in wanted:
                 hits[obj.name] = hits.get(obj.name, 0) + 1
-    return {"hits": dict(sorted(hits.items(), key=lambda item: (-item[1], item[0])))}
+                depths.append((place - center).dot(toward))
+    result = {"hits": dict(sorted(hits.items(), key=lambda item: (-item[1], item[0]))),
+              "frame": None}
+    if depths:
+        # Half a face behind its surface, so that views from the sides centre on it too.
+        side = max(far - left, bottom - top) / size * scale
+        x, y = (left + far) / 2.0, (top + bottom) / 2.0
+        middle = (center + right * (x / size - 0.5) * scale + up * (0.5 - y / size) * scale
+                  + toward * (float(numpy.median(depths)) - side / 2.0))
+        result["frame"] = {"center": [round(value, 6) for value in middle],
+                           "size": round(side * FACE_FRAME, 6), "method": "found_face"}
+    return result
 
 
 def main() -> None:

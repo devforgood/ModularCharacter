@@ -8,7 +8,7 @@ import pytest
 
 from modularcharacter.adapters.vision import face_landmarks
 from modularcharacter.core.face_repair.regions import (
-    REGIONS, RegionParameters, fuse_regions, head_frame_from_top, misplaced, summarize_regions,
+    REGIONS, RegionParameters, fill_unseen, fuse_regions, head_frame_from_top, misplaced, summarize_regions,
 )
 
 
@@ -49,6 +49,24 @@ def test_views_that_name_a_face_differently_are_counted() -> None:
     found = fuse_regions(1, [view("front", {0: 10}, {"eye_left": {0: 10}}),
                              view("front_left", {0: 30}, {"eyebrow_left": {0: 30}})])
     assert found["labels"] == ["eyebrow_left"] and found["conflicts"] == [0]
+
+
+def test_only_faces_nobody_saw_are_filled_and_only_a_few_deep() -> None:
+    # Eight quads in a row; the seventh was seen and is no part of the face.
+    row = [(i, i + 1, i + 11, i + 10) for i in range(8)]
+    fused = {"labels": ["lips"] + ["unknown"] * 7, "shares": [1.0] + [0.0] * 7,
+             "conflicts": [], "unseen": [False] + [True] * 5 + [False, True]}
+    found = fill_unseen(fused, row, rounds=3)
+    assert found["labels"] == ["lips"] + ["unknown"] * 7     # half of the neighbours is not most
+    fused["labels"][2] = "lips"
+    found = fill_unseen(fused, row, rounds=3)
+    assert found["labels"][:4] == ["lips"] * 3 + ["unknown"] and found["filled"] == [1]
+    ring = [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)]
+    fused = {"labels": ["lips"] * 4 + ["unknown"], "shares": [1.0] * 4 + [0.0],
+             "conflicts": [], "unseen": [False] * 5}
+    assert fill_unseen(fused, ring)["labels"][4] == "unknown"      # it was seen
+    fused["unseen"][4] = True
+    assert fill_unseen(fused, ring)["labels"][4] == "lips"
 
 
 CENTERS = {"face_skin": (0, 0, 1.0), "eyebrow_left": (.1, 0, 1.3), "eyebrow_right": (-.1, 0, 1.3),

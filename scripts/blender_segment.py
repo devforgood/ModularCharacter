@@ -28,6 +28,7 @@ from mathutils import Euler, Vector
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from modularcharacter.adapters.blender.face_material import make_opaque, show_albedo  # noqa: E402
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones, load_part_file, load_source, reset_to_empty_scene, shape_key_details,
     world_matrix,
@@ -53,7 +54,7 @@ def arguments():
     parser.add_argument("--job", type=Path, help=(
         'dump: {"vertex_groups": {group: label}, "default_label": label}; '
         'views: {"object", "directions", "size", "samples", "output_dir", "masks", '
-        '"count_only", "frame": {"center", "size"}, "positions"}; '
+        '"count_only", "frame": {"center", "size"}, "positions", "opaque", "albedo"}; '
         'cut: {"object", "plan", "output", "normal_tolerance_degrees"}; '
         'separate: {"object", "labels", "output_dir", "part_ids", "weld_tolerance", '
         '"tiny_island_polygons", "normal_tolerance_degrees"}'))
@@ -222,7 +223,14 @@ def rasterize(layers, center, right, up, toward, scale: float, size: int):
         x = (offset @ right / scale + 0.5) * size
         y = (offset @ up / scale + 0.5) * size
         z = offset @ toward
-        for (a, b, c), found in zip(triangles, triangle_ids, strict=True):
+        # Most triangles of a dense mesh lie outside the picture or between pixel centres.
+        across, upright = x[triangles], y[triangles]
+        first_x = numpy.maximum(numpy.ceil(across.min(axis=1) - 0.5), 0)
+        first_y = numpy.maximum(numpy.ceil(upright.min(axis=1) - 0.5), 0)
+        drawn = ((first_x <= numpy.minimum(numpy.floor(across.max(axis=1) - 0.5), size - 1))
+                 & (first_y <= numpy.minimum(numpy.floor(upright.max(axis=1) - 0.5), size - 1)))
+        for (a, b, c), found in zip(triangles[drawn], numpy.asarray(triangle_ids)[drawn],
+                                    strict=True):
             ax, ay, bx, by, cx, cy = x[a], y[a], x[b], y[b], x[c], y[c]
             area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
             if area == 0.0:
@@ -369,6 +377,27 @@ def shell_pictures(job: dict) -> dict:
     return {"shells": found}
 
 
+def save_flat(raw: Path, path: Path, size: int) -> numpy.ndarray:
+    """A render put over a plain background, for a person or a model to look at. The
+    render is removed; its alpha is returned."""
+    image = bpy.data.images.load(str(raw))
+    pixels = numpy.empty(size * size * 4, dtype=numpy.float32)
+    image.pixels.foreach_get(pixels)
+    bpy.data.images.remove(image)
+    raw.unlink()
+    pixels = pixels.reshape(size, size, 4)
+    alpha = pixels[:, :, 3:4]
+    flat = numpy.concatenate([pixels[:, :, :3] * alpha + numpy.array(BACKGROUND) * (1 - alpha),
+                              numpy.ones((size, size, 1), dtype=numpy.float32)], axis=2)
+    picture = bpy.data.images.new(path.stem, width=size, height=size, alpha=False)
+    picture.pixels.foreach_set(flat.astype(numpy.float32).ravel())
+    picture.filepath_raw = str(path)
+    picture.file_format = "PNG"
+    picture.save()
+    bpy.data.images.remove(picture)
+    return alpha
+
+
 def render_views(job: dict) -> dict:
     if job.get("shell_pictures"):
         return shell_pictures(job)
@@ -385,6 +414,8 @@ def render_views(job: dict) -> dict:
         if obj.name not in scene.collection.all_objects:
             scene.collection.objects.link(obj)
 
+    solid = (make_opaque(meshes, everything=job["opaque"] == "everything")
+             if job.get("opaque") else None)
     layers = []
     for obj in meshes:
         positions, triangles, polygons = world_triangles(obj)
@@ -449,22 +480,7 @@ def render_views(job: dict) -> dict:
         raw = out_dir / f".{name}_render.png"
         scene.render.filepath = str(raw)
         bpy.ops.render.render(write_still=True)
-        image = bpy.data.images.load(str(raw))
-        pixels = numpy.empty(size * size * 4, dtype=numpy.float32)
-        image.pixels.foreach_get(pixels)
-        bpy.data.images.remove(image)
-        raw.unlink()
-        pixels = pixels.reshape(size, size, 4)
-        alpha = pixels[:, :, 3:4]
-        # Over a plain background, for a person or a model to look at.
-        flat = numpy.concatenate([pixels[:, :, :3] * alpha + numpy.array(BACKGROUND) * (1 - alpha),
-                                  numpy.ones((size, size, 1), dtype=numpy.float32)], axis=2)
-        picture = bpy.data.images.new(f"{name}_color", width=size, height=size, alpha=False)
-        picture.pixels.foreach_set(flat.astype(numpy.float32).ravel())
-        picture.filepath_raw = str(out_dir / f"{name}_color.png")
-        picture.file_format = "PNG"
-        picture.save()
-        bpy.data.images.remove(picture)
+        alpha = save_flat(raw, out_dir / f"{name}_color.png", size)
         # faces: the polygon each pixel shows, -1 nothing, -2 another object. depth:
         # distance along the view direction from the centre, towards the camera.
         for kind, values in (("faces", ids), ("depth", depth.astype(numpy.float32))):
@@ -496,6 +512,17 @@ def render_views(job: dict) -> dict:
                 "pixels_off_target": int((inside & ~seen).sum()),
                 "faces": counts_by_face(ids, inside)})
         views.append(entry)
+    if job.get("albedo"):   # the colours of the surface alone, once every view is drawn
+        show_albedo(meshes)
+        scene.world.color = (0.0, 0.0, 0.0)
+        for name, direction in job["directions"]:
+            toward = Vector(direction).normalized()
+            camera.location = Vector(center) + toward * distance
+            camera.rotation_euler = (-toward).to_track_quat("-Z", "Y").to_euler()
+            raw = out_dir / f".{name}_render.png"
+            scene.render.filepath = str(raw)
+            bpy.ops.render.render(write_still=True)
+            save_flat(raw, out_dir / f"{name}_albedo.png", size)
     return {
         "object": target.name, "size": size, "samples": job["samples"],
         "engine": "CYCLES", "camera": "orthographic",
@@ -504,7 +531,10 @@ def render_views(job: dict) -> dict:
         "background": list(BACKGROUND), "face_count": len(target.data.polygons),
         "views": views,
         # Where the vertices are in the pictures: posed, which the stored mesh is not.
-        **({"positions": numpy.round(as_drawn, 6).tolist()} if job.get("positions") else {}),
+        **({"drawn_opaque": solid} if solid is not None else {}),
+        **({"positions": numpy.round(as_drawn, 6).tolist(),
+            "polygons": [list(polygon.vertices) for polygon in target.data.polygons]}
+           if job.get("positions") else {}),
     }
 
 

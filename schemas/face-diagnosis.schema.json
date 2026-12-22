@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/face-diagnosis.schema.json",
+  "title": "Face diagnosis",
+  "description": "What is wrong with the textures, materials and UVs of a face's regions (modularcharacter face diagnose). Nothing was repaired.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "asset_id",
+    "source",
+    "object",
+    "view",
+    "status",
+    "review_required",
+    "review_reasons",
+    "parameters",
+    "findings",
+    "not_judged",
+    "measured"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "asset_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file_name",
+        "sha256"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "object": {
+      "type": "string"
+    },
+    "view": {
+      "type": "string",
+      "description": "The close-up the detail was measured in; parts it does not show are not judged."
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "needs_review"
+      ],
+      "description": "completed: every part was judged and nothing was found."
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "regions_need_review",
+          "artifacts_found",
+          "repair_blocked",
+          "parts_not_judged"
+        ]
+      }
+    },
+    "parameters": {
+      "type": "object"
+    },
+    "not_judged": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "skin",
+          "brows",
+          "eyes",
+          "lips"
+        ]
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "finding",
+          "where",
+          "value",
+          "limit",
+          "note"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "artifact",
+              "blocker"
+            ],
+            "description": "artifact: something to repair. blocker: why its texels cannot be repaired by themselves."
+          },
+          "finding": {
+            "enum": [
+              "lacks_fine_detail",
+              "base_colour_space",
+              "see_through",
+              "metallic_skin",
+              "glossy_skin",
+              "coated_skin",
+              "glassy_skin",
+              "normal_without_image",
+              "normal_colour_space",
+              "no_uv_map",
+              "texels_shared",
+              "uv_degenerate",
+              "uv_outside_unit_square",
+              "uv_shattered",
+              "material_not_read",
+              "base_colour_not_read"
+            ]
+          },
+          "where": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "measured": {
+      "type": "object",
+      "required": [
+        "object",
+        "uv_layers",
+        "active_uv_layer",
+        "regions",
+        "materials",
+        "detail"
+      ],
+      "properties": {
+        "detail": {
+          "type": "object",
+          "required": [
+            "skin",
+            "brows",
+            "eyes",
+            "lips"
+          ],
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "pixels",
+              "fine"
+            ],
+            "properties": {
+              "pixels": {
+                "type": "integer"
+              },
+              "fine": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
