@@ -17,7 +17,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [x] Run Blender 4.5.18 fixture tests in CI.
 - [~] Validate real rigged character assets. Eight were inspected by hand ([results](REAL_CHARACTER_RESULTS.md)); the automated fixtures are still synthetic (KI-14).
 - [ ] Add format-specific source-axis/unit recovery where needed (KI-4).
-- [ ] Expand Blender version matrix after selecting supported versions (KI-7).
+- [ ] Expand Blender version matrix after selecting supported versions (KI-7). On Blender 5.3 (2026-12-22) seven tests of `tests/test_blender_segmentation.py` fail, every other test passes. Cause found: the segmentation fixture adds a shape key that Blender 5 starts at value 1, so the render draws the mesh 1.1 times wider than the face map (silhouette mismatch 0.036, limit 0.005). Not fixed yet; the same holds for a real asset whose shape keys or modifiers move its vertices, since the face map is drawn from the mesh as stored.
 
 ## Phase 2 — Contracts and deterministic extraction
 - [~] Finalize character, part, skeleton-profile, pose-profile, and assembly-plan schemas. Extraction writes part records that validate against `part.schema.json`; a job manifest schema was added. Skeleton-profile, pose-profile and assembly-plan remain contracts without code.
@@ -47,6 +47,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [ ] Validation on real characters and calibration (issue #13, Phase 5).
 - [ ] Confidence thresholds, provenance, and review artifacts.
 - [ ] Test joined body/clothing, face/hair boundaries, and layered garments.
+- [ ] Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)). Not started. Stopped on 2026-12-22 before the first step, #15 (face regions and artifact detectors): the plan is to reuse the segmentation's multi-view renders and pixel-to-face maps, with cameras on the head, and that is what led to the Blender 5.3 finding under Phase 1.
 
 ## Phase 4 — Pose normalization
 Pose normalization is an asset-level stage that runs before extraction in the pipeline, although it is implemented after it. When it lands, extraction takes the derived A-pose asset as input.
@@ -54,8 +55,8 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Decide whether a converted skeleton should be comparable with a natively A-pose one (bone orientation is part of the bind-pose fingerprint, KI-20).
 - [x] Derive the asset-level rig class from per-part rig status ([mapping](POSE_NORMALIZATION.md#2-input-classes)); recorded as `stages.extraction.rig_status` in the manifest. Based on weight coverage only.
 - [x] Implement rig-status classifier: rigged, unrigged, partial, invalid, unknown. The inspector counts weighted vertices per mesh and the pose stage derives the asset's class from the report. Hierarchy is not verified.
-- [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names ([Pose Classification](POSE_CLASSIFICATION.md)); an asset in T-pose, or between it and A-pose, is converted in a derived copy ([Pose Conversion](POSE_CONVERSION.md)). Other poses are not converted. Limb weights on cloth far from the limb can be removed, and a cape or skirt cut free and given bones of its own, on request.
-- [ ] Calibrate the pose thresholds and confidence rule on licensed real characters. The deformation limits are calibrated on five characters ([results](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits)); the angle thresholds are not (KI-23).
+- [~] Rigged route: semantic joint mapping, current-pose estimation, non-destructive A-pose transform. Arms and legs are found from hierarchy and geometry without bone names ([Pose Classification](POSE_CLASSIFICATION.md)); an asset in T-pose, or between it and A-pose, is converted in a derived copy ([Pose Conversion](POSE_CONVERSION.md)). Other poses are not converted. Limb weights on cloth far from the limb can be removed, and a cape or skirt cut free and given bones of its own, on request. Cloth bones are also given to an asset already in A-pose, and to a coat open in front (2026-12-22), with boots and trousers that took a share of the skirt's weights given back to the legs.
+- [ ] Calibrate the pose thresholds and confidence rule on licensed real characters. The deformation limits are calibrated on five characters ([results](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits)); the angle thresholds are not (KI-23). Checked afterwards on seven more characters (Mixamo downloads, 2026-12-22, [results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)): four of five meshes held for review were damaged by eye, one was a sound fold on a low-polygon mesh, none that passed was damaged; the limits stayed. Open: a rule that is fair to long edges, and the customization limits, which are still factors.
 - [x] Define derived-copy bake policy for reference/rest-pose changes and bind-data updates: the pose is baked into meshes, shape keys and the rest pose of a derived `.blend` with its own asset ID and a new skeleton profile; animation is dropped.
 - [ ] Unrigged route: landmark/region estimation adapter with per-joint confidence and provenance.
 - [ ] Implement joint-aware mesh deformation and attribute-preservation tests.
