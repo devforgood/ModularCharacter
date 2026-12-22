@@ -107,8 +107,7 @@ def refine(records, profile, all_materials):
         material = bpy.data.materials.get(record["name"])
         if material is None:
             continue
-        source_shader = principled(material)
-        if source_shader is None:
+        if principled(material) is None:
             continue
         refined_material = material.copy()
         refined_material.name = material.name + "_refined_" + profile["profile_id"]

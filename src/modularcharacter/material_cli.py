@@ -50,21 +50,20 @@ def main(argv: list[str] | None = None) -> int:
         asset_id = "asset-" + source_hash[:16]
         workspace = (args.output_root.expanduser().resolve() / asset_id / "materials")
         workspace.mkdir(parents=True, exist_ok=True)
-        blender = find_blender(args.blender)
         script = script_path("blender_material.py")
         report_path = workspace / ("inventory.json" if args.action == "inspect" else "refinement.json")
         output_file = workspace / "refined.blend"
         script_args = ["--input", str(source), "--action", args.action,
                        "--output", str(report_path if args.action == "inspect" else output_file)]
-        profile = None
         if args.action == "refine":
-            profile = load_profile(args.profile)
+            load_profile(args.profile)
             if args.mode == "full":
                 raise ValueError("Full mode requires the Phase 2 ComfyUI adapter; it is not implemented yet. Use --mode parameters.")
             profile_path = Path(__file__).resolve().parents[2] / "config" / "material-profiles" / f"{args.profile}.json"
             script_args += ["--profile", str(profile_path)]
             if args.all_materials:
                 script_args.append("--all-materials")
+        blender = find_blender(args.blender)
         run_blender_script(blender, script, script_args, timeout_seconds=1800)
         if _sha256(source) != source_hash:
             raise RuntimeError("Source asset hash changed; source preservation check failed.")
