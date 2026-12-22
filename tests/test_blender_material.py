@@ -45,7 +45,7 @@ def test_inspect_and_refine_preserve_source(blender: str, tmp_path: Path) -> Non
     manifest = json.loads((workspace / "material-manifest.json").read_text(encoding="utf-8"))
     assert any(item["material_type"] == "leather" for item in inventory["materials"])
     assert refined["refinement"]["status"] == "completed"
-    assert refined["refinement"]["changes"][0]["changes"]["roughness"]["after"] == 0.68
+    assert refined["refinement"]["changes"][0]["changes"]["roughness"]["after"] == pytest.approx(0.68)
     assert (workspace / "refined.blend").is_file()
     assert manifest["source"]["sha256"] == before
     assert digest(source) == before
