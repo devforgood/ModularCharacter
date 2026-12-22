@@ -69,6 +69,7 @@ from modularcharacter.core.pose.profile import (
 )
 from modularcharacter.core.rigging.fingerprint import (
     FINGERPRINT_VERSION,
+    profile_rest_matrices,
     profiles_from_report,
     skeleton_problems,
 )
@@ -625,6 +626,19 @@ def load_workspace_parts(workspace: Path) -> tuple[list[dict[str, Any]], dict[st
     return parts, states
 
 
+def part_rests(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
+    """By part ID, the rest transforms of the skeleton profile the part's asset
+    recorded for it; parts whose profile is not there are left out."""
+    folder = asset_folder(workspace)
+    found = {}
+    for part in parts:
+        name = (part.get("rig") or {}).get("skeleton_profile_id")
+        path = folder / SKELETONS_DIR / f"{name}.json"
+        if name and path.is_file():
+            found[part["part_id"]] = profile_rest_matrices(read_json(path))
+    return found
+
+
 def asset_folder(workspace: Path) -> Path:
     """The folder of the asset a workspace belongs to: itself, or the one above the
     segmentation folder."""
@@ -727,11 +741,13 @@ def plan(
     parts: list[dict[str, Any]] = []
     states: dict[str, str] = {}
     approvals: dict[str, dict] = {}
+    rests: dict[str, dict] = {}
     for workspace in workspaces:
         found, found_states = load_workspace_parts(workspace)
         parts += found
         states.update(found_states)
         approvals.update(approvals_for(workspace, found))
+        rests.update(part_rests(workspace, found))
     if only:
         unknown = sorted(set(only) - {part["part_id"] for part in parts})
         if unknown:
@@ -741,7 +757,7 @@ def plan(
         result = build_plan(
             parts, profile,
             require_pose_profile=config.compatibility.require_pose_profile,
-            file_states=states, approvals=approvals,
+            file_states=states, approvals=approvals, rests=rests,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error

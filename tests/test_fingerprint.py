@@ -11,8 +11,10 @@ from modularcharacter.core.rigging.fingerprint import (
     bind_pose_fingerprint,
     build_skeleton_profile,
     deform_parents,
+    deform_rest_matrices,
     parents_first,
     profiles_from_report,
+    same_bind_pose,
     structural_fingerprint,
 )
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
@@ -140,9 +142,57 @@ def test_bind_pose_is_measured_in_world_space() -> None:
 
 def test_algorithm_version_is_part_of_the_fingerprint(monkeypatch: pytest.MonkeyPatch) -> None:
     before = both(rig())
-    monkeypatch.setattr(fingerprint, "FINGERPRINT_VERSION", "v2")
+    monkeypatch.setattr(fingerprint, "FINGERPRINT_VERSION", "v-next")
     after = both(rig())
     assert after[0] != before[0] and after[1] != before[1]
+
+
+def turned(bones: list[dict], name: str, angle: float) -> list[dict]:
+    """The bone turned about Y by `angle` radians, everything else as it was."""
+    import math
+    out = [dict(b) for b in bones]
+    for b in out:
+        if b["name"] == name:
+            c, s = math.cos(angle), math.sin(angle)
+            x, y, z = (b["matrix_local"][row][3] for row in range(3))
+            b["matrix_local"] = [[c, 0, s, x], [0, 1.0, 0, y], [-s, 0, c, z], [0, 0, 0, 1.0]]
+    return out
+
+
+def test_bone_direction_counts_as_much_at_any_armature_scale() -> None:
+    """At 0.01 the axes of v1's matrices were a hundredth long and a turn of 0.003
+    radians fell inside one grid step; v2 makes them unit length first."""
+    small = [[0.01, 0, 0, 0], [0, 0.01, 0, 0], [0, 0, 0.01, 0], [0, 0, 0, 1.0]]
+    big = [{**b, "matrix_local": [[v * 100 if column == 3 else v for column, v in enumerate(row)]
+                                  for row in b["matrix_local"]]} for b in rig()]
+    assert bind_pose_fingerprint(big, small) == bind_pose_fingerprint(rig(), IDENTITY)
+    assert bind_pose_fingerprint(turned(big, "Spine", 0.003), small) != \
+        bind_pose_fingerprint(big, small)
+
+
+def test_a_bind_pose_is_the_same_within_tolerance_and_not_beyond() -> None:
+    target = deform_rest_matrices(rig(), IDENTITY)
+    # Moved by less than a file round trip moves a rig, across a grid line.
+    noisy = rig()
+    noisy[1] = bone("Spine", "Hips", 1.20005 + 7e-6)
+    plain = rig()
+    plain[1] = bone("Spine", "Hips", 1.20005 - 1e-6)
+    assert bind_pose_fingerprint(noisy, IDENTITY) != bind_pose_fingerprint(plain, IDENTITY)
+    same, difference = same_bind_pose(deform_rest_matrices(noisy, IDENTITY),
+                                      deform_rest_matrices(plain, IDENTITY))
+    assert same and difference["position_error"] == pytest.approx(8e-6)
+    # Another character on the same bone names, a bone rolled, a bone missing.
+    other = rig()
+    other[2] = bone("Head", "Spine", 1.65)
+    assert same_bind_pose(deform_rest_matrices(other, IDENTITY), target)[0] is False
+    assert same_bind_pose(deform_rest_matrices(turned(rig(), "Head", 0.01), IDENTITY),
+                          target)[0] is False
+    assert same_bind_pose(deform_rest_matrices(rig()[:4], IDENTITY), target) == (False, None)
+    # The same rig with its armature's scale applied: axes a hundred times longer.
+    small = [[0.01, 0, 0, 0], [0, 0.01, 0, 0], [0, 0, 0.01, 0], [0, 0, 0, 1.0]]
+    big = [{**b, "matrix_local": [[v * 100 if column == 3 else v for column, v in enumerate(row)]
+                                  for row in b["matrix_local"]]} for b in rig()]
+    assert same_bind_pose(deform_rest_matrices(big, small), target)[0] is True
 
 
 def test_parents_first_ordering() -> None:
@@ -160,7 +210,7 @@ def test_profile_is_valid_and_complete() -> None:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     assert [e.message for e in Draft202012Validator(schema).iter_errors(profile)] == []
     assert profile["profile_kind"] == "source"
-    assert profile["fingerprint_version"] == "v1"
+    assert profile["fingerprint_version"] == fingerprint.FINGERPRINT_VERSION
     assert profile["coordinate_system"] == "blender_z_up_neg_y_forward"
     assert profile["pose_label"] is None
     assert [b["name"] for b in profile["bones"]][0] in ("Hips", "IK")

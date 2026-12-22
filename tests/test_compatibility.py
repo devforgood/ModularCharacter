@@ -15,7 +15,7 @@ from modularcharacter.core.compatibility.gate import (
     evaluate_part,
 )
 from modularcharacter.core.extraction.parts import build_part_record
-from modularcharacter.core.rigging.fingerprint import build_skeleton_profile
+from modularcharacter.core.rigging.fingerprint import build_skeleton_profile, profile_rest_matrices
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
@@ -111,6 +111,24 @@ def test_everything_else_is_rejected_with_a_reason(
     assert codes(record) == (expected_class, expected_codes, False)
 
 
+def test_a_bind_pose_a_little_off_is_compared_by_its_rest_transforms() -> None:
+    """The same rig from another file: its fingerprint may differ, its bones do not."""
+    near = skeleton(tip_x=0.00005 + 7e-6)
+    target = skeleton(tip_x=0.00005 - 1e-6)
+    assert near["bind_pose_fingerprint"] != target["bind_pose_fingerprint"]
+    rest = profile_rest_matrices(near)
+    entry = evaluate_part(part(on=near), target, rest=rest)
+    assert entry["accepted"] and entry["bind_pose_match"]["by"] == "tolerance"
+    assert entry["bind_pose_match"]["position_error"] == pytest.approx(8e-6)
+    # Without the rest transforms only the fingerprint can say, and it says no.
+    assert codes(part(on=near), target)[:2] == ("incompatible", ["bind_pose_mismatch"])
+    far = skeleton(tip_x=0.1)
+    entry = evaluate_part(part(on=far), target, rest=profile_rest_matrices(far))
+    assert entry["reason_codes"] == ["bind_pose_mismatch"]
+    assert entry["bind_pose_match"]["position_error"] == pytest.approx(0.1, abs=1e-4)
+    assert evaluate_part(part(), skeleton())["bind_pose_match"] == {"by": "fingerprint"}
+
+
 def test_reasons_accumulate() -> None:
     record = part(on=skeleton(tip_x=0.1), category="unknown", pose_profile_id=None, weighted=5)
     assert codes(record) == (
@@ -126,7 +144,7 @@ def test_missing_evidence_is_unknown_not_compatible() -> None:
     assert codes(no_prints)[:2] == ("unknown", ["fingerprints_missing"])
 
     other_version = part()
-    other_version["rig"]["fingerprint_version"] = "v2"
+    other_version["rig"]["fingerprint_version"] = "v-other"
     assert codes(other_version)[:2] == ("unknown", ["fingerprint_version_mismatch"])
 
     no_rig = part()

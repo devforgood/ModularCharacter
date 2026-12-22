@@ -12,10 +12,10 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from modularcharacter.core.rigging.fingerprint import profile_rest_matrices
+from modularcharacter.core.rigging.fingerprint import profile_rest_matrices, same_bind_pose
 
 PLAN_SCHEMA_VERSION = "1.2"
-POLICY_VERSION = "same-skeleton-v1"
+POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
 TARGET_POSE = "a_pose"
@@ -56,8 +56,17 @@ REASONS = {
 }
 
 
-def classify_skeleton(part: Mapping[str, Any], target: Mapping[str, Any]) -> tuple[str, list[str]]:
-    """Return (compatibility class, reason codes) for the part's skeleton against the target."""
+def classify_skeleton(
+    part: Mapping[str, Any], target: Mapping[str, Any],
+    rest: Mapping[str, Any] | None = None, match: dict[str, Any] | None = None,
+) -> tuple[str, list[str]]:
+    """Return (compatibility class, reason codes) for the part's skeleton against the target.
+
+    `rest` holds the deform bones' rest transforms of the part's skeleton profile, by
+    name. With them, a bind pose whose fingerprint differs is compared within
+    tolerance: the same rig read from another file comes back a little moved, and a
+    hash cannot tell that from a different rig. `match` gets how the bind pose agreed.
+    """
     rig = part.get("rig") or {}
     status = rig.get("status")
     if status == "unrigged":
@@ -84,7 +93,17 @@ def classify_skeleton(part: Mapping[str, Any], target: Mapping[str, Any]) -> tup
     reasons = []
     if part_prints[1] != target_prints[1]:
         reasons.append("skeleton_structure_mismatch")
-    if part_prints[2] != target_prints[2]:
+    if part_prints[2] == target_prints[2]:
+        if match is not None:
+            match["by"] = "fingerprint"
+    elif rest and not reasons:
+        same, difference = same_bind_pose(rest, profile_rest_matrices(target))
+        if match is not None and difference is not None:
+            match.update(by="tolerance", position_error=difference["position_error"],
+                         axis_error=difference["axis_error"])
+        if not same:
+            reasons.append("bind_pose_mismatch")
+    else:
         reasons.append("bind_pose_mismatch")
     return ("incompatible", reasons) if reasons else ("exact", [])
 
@@ -158,6 +177,7 @@ def evaluate_part(
     require_pose_profile: bool = True,
     file_state: str | None = None,
     approvals: Mapping[str, Mapping[str, Any]] | None = None,
+    rest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build one entry of an assembly plan's `parts` list.
 
@@ -165,7 +185,8 @@ def evaluate_part(
     part file against its recorded hash, None when it did not. `approvals` are
     the standing approvals of reviews of this part's asset, by subject.
     """
-    compatibility_class, codes = classify_skeleton(part, target)
+    match: dict[str, Any] = {}
+    compatibility_class, codes = classify_skeleton(part, target, rest, match)
     used: list[Mapping[str, Any]] = []
     codes = codes + missing_requirements(
         part, target, require_pose_profile=require_pose_profile, file_state=file_state,
@@ -187,6 +208,8 @@ def evaluate_part(
         "local_transform": transform.get("matrix_world") if accepted else None,
         "reason_codes": codes,
         "reasons": [REASONS[code] for code in codes],
+        # How the bind pose was found to agree, or how far apart it is.
+        "bind_pose_match": match or None,
         # Reviews a person approved, without which this part would have been rejected.
         "approvals": [{key: approval.get(key) for key in (
             "approval_id", "subject", "reviewer", "approved_at", "accepted")}
@@ -209,8 +232,11 @@ def build_plan(
     require_pose_profile: bool = True,
     file_states: Mapping[str, str] | None = None,
     approvals: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+    rests: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every part against the target and return an assembly plan.
+
+    `rests` has, by part ID, the rest transforms of the part's skeleton profile.
 
     The plan is "planned" only when there is at least one part and every part
     was accepted. One rejected part rejects the plan: the caller asked for that
@@ -225,7 +251,8 @@ def build_plan(
     entries = [
         evaluate_part(part, target, require_pose_profile=require_pose_profile,
                       file_state=states.get(part["part_id"]),
-                      approvals=approvals.get(part["part_id"]))
+                      approvals=approvals.get(part["part_id"]),
+                      rest=(rests or {}).get(part["part_id"]))
         for part in sorted(parts, key=lambda part: part["part_id"])
     ]
     accepted = sum(1 for entry in entries if entry["accepted"])

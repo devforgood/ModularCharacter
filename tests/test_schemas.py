@@ -179,7 +179,7 @@ BIND = "sha256:" + "b" * 64
 
 SKELETON = {
     "schema_version": "1.0", "skeleton_profile_id": "skeleton-001",
-    "profile_kind": "source", "fingerprint_version": "v1",
+    "profile_kind": "source", "fingerprint_version": "v2",
     "skeleton_fingerprint": STRUCTURAL, "bind_pose_fingerprint": BIND,
     "coordinate_system": "blender_z_up_neg_y_forward", "unit_scale": 1.0,
     "bones": [{"name": "root", "parent_name": None, "use_deform": True,
@@ -187,7 +187,7 @@ SKELETON = {
 }
 ASSEMBLY = {
     "schema_version": "1.0", "assembly_id": "assembly-001",
-    "compatibility_policy_version": "same-skeleton-v1",
+    "compatibility_policy_version": "same-skeleton-v2",
     "target_skeleton_profile_id": "skeleton-001",
     "target_bind_pose_fingerprint": BIND,
     "parts": [{"part_id": "part-0001", "category": "hair", "accepted": True,

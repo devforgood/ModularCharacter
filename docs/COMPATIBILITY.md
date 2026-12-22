@@ -2,7 +2,7 @@
 
 The gate decides which extracted parts may be assembled on one target skeleton. It compares records only; it does not open part files in Blender and does not assemble anything. Its output is an assembly plan (`schemas/assembly-plan.schema.json`) that [`assemble`](ASSEMBLY.md) consumes.
 
-Policy version: `same-skeleton-v1`. Implemented in `src/modularcharacter/core/compatibility/gate.py`.
+Policy version: `same-skeleton-v2`. Implemented in `src/modularcharacter/core/compatibility/gate.py`.
 
 ## Run
 
@@ -30,9 +30,9 @@ Decided from the part's `rig` section and the target profile.
 
 | Class | When | Reason code |
 |---|---|---|
-| `exact` | Skinned; same fingerprint version, structural fingerprint and bind-pose fingerprint as the target | none |
+| `exact` | Skinned; same fingerprint version and structural fingerprint as the target, and the same bind pose: equal bind-pose fingerprints, or every deform bone within tolerance of the target's | none |
 | `incompatible` | Structural fingerprint differs | `skeleton_structure_mismatch` |
-| `incompatible` | Bind-pose fingerprint differs | `bind_pose_mismatch` |
+| `incompatible` | Bind pose differs: the fingerprints differ and the rest transforms are not within tolerance, or the part's skeleton profile is not in its workspace to compare | `bind_pose_mismatch` |
 | `incompatible` | Has an armature but no weighted vertex | `weights_missing` |
 | `unknown` | Not bound to a skeleton | `not_rigged` |
 | `unknown` | Parented to a bone without skin weights | `rigid_attachment_unsupported` |
@@ -61,7 +61,11 @@ The plan lists codes in `reason_codes` and the matching sentences in `reasons`.
 
 ### Attachment
 
-An accepted part gets `attachment_anchor: "skeleton"` and its world matrix as `local_transform`: a skinned part is placed by its binding to the shared skeleton, and equal bind-pose fingerprints mean both were authored in the same space. Anchors for unskinned parts are not defined.
+An accepted part gets `attachment_anchor: "skeleton"` and its world matrix as `local_transform`: a skinned part is placed by its binding to the shared skeleton, and the same bind pose means both were authored in the same space. Anchors for unskinned parts are not defined.
+
+### Bind pose
+
+Equal bind-pose fingerprints settle it. When they differ, the gate reads the part's skeleton profile from its workspace (`skeletons/`) and compares every deform bone with the target's: origins within 0.0001 of the skeleton's height, axes, each made unit length, within 0.001. A hash cannot be tolerant: the same rig read from another file comes back moved by a few millionths, and some of its hundreds of values cross a grid line. Each plan entry says which way it went in `bind_pose_match`, with the distances when the rest transforms were compared. Without the profile the fingerprints alone decide, as in `same-skeleton-v1`.
 
 ## Pose requirement
 
@@ -115,4 +119,4 @@ The same parts, target, policy and approvals give the same plan, byte for byte a
 - Missing or duplicate categories (two bodies, no head) are not checked. That belongs to assembly.
 - Unrigged and rigidly attached parts are always rejected.
 - The gate assembles nothing; [`assemble`](ASSEMBLY.md) builds a planned plan. Anchors for unskinned parts, and seam and intersection checks, are not implemented.
-- Tested on generated fixtures only. Whether real rigs exported through different tools produce equal fingerprints is unverified (KI-20).
+- Three real rigs saved again as `.blend`, GLB and FBX, and with their armature's scale applied, were the same skeleton; six other characters, two of them on the same bones, were not ([results](REAL_CHARACTER_RESULTS.md#skeleton-identity-with-fingerprint-v2)). Rigs exported by other tools than Blender were not tried (KI-20).

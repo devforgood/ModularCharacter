@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 from modularcharacter.adapters.blender.runner import run_blender_script, script_path
 from modularcharacter import cli
 from modularcharacter.adapters.blender.runner import BlenderRunError
+from modularcharacter.core.rigging.fingerprint import FINGERPRINT_VERSION
 from modularcharacter.cli import main
 
 pytestmark = pytest.mark.blender
@@ -248,7 +249,7 @@ def test_rig_data_stays_on_the_part(by_material: dict, extension: str) -> None:
     assert body["rig"]["skeleton_profile_id"] == profiles[0]["skeleton_profile_id"]
     assert body["rig"]["skeleton_fingerprint"] == profiles[0]["skeleton_fingerprint"]
     assert body["rig"]["bind_pose_fingerprint"] == profiles[0]["bind_pose_fingerprint"]
-    assert body["rig"]["fingerprint_version"] == "v1"
+    assert body["rig"]["fingerprint_version"] == FINGERPRINT_VERSION
     prop = by_material[extension].part("Prop")
     assert prop["rig"]["status"] == "unrigged"
     assert prop["rig"]["weight_status"] == "missing"
