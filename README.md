@@ -116,7 +116,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 ### 1. Finish single-mesh segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13))
 
-- Evidence for faces no camera sees. The real character tried is made of 63 separate shells, and every hidden face belongs to a shell that is mostly visible; using that structure is the next experiment.
+- Evidence for faces no camera sees. The real character tried is made of 63 separate shells, and every hidden face belongs to a shell that is partly visible. A first, optional use of that structure (`--shell-evidence`) labelled 3.4 % of its surface; it helps only where masks cover most of a shell, so better masks and labelling by shell come first.
 - True labels for at least one real character, so that the quality of masks from models can be measured, not judged by eye.
 - A recorded approval step for results sent to review. How that should work is a decision for the project owner.
 - Phase 5: validation on real characters and calibration of the parameters and of the confidence bands.

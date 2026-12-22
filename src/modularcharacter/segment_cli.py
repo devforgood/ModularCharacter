@@ -23,6 +23,7 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
 from modularcharacter.adapters.vision import sam2
+from modularcharacter.core.segmentation.shells import shell_evidence
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
@@ -47,7 +48,7 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.7"
+REPORT_SCHEMA_VERSION = "1.8"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 MANIFEST_NAME = "manifest.json"
@@ -112,6 +113,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--view-size", type=int, default=768,
                         help="Side of the square renders in pixels.")
     parser.add_argument("--render-samples", type=int, default=4)
+    parser.add_argument("--shell-evidence", action="store_true", help=(
+        "Give the faces no view decided the label of their shell, where what the views "
+        "show of that shell is nearly all labelled alike. An inference, off by default."))
     parser.add_argument("--unmasked-label", choices=LABELS, default="body", help=(
         "With --masks: what a visible pixel outside every mask of its view says."))
     parser.add_argument("--solver", choices=[name.replace("_", "-") for name in SOLVERS],
@@ -581,6 +585,17 @@ def main(argv: list[str] | None = None) -> int:
             silent = [view["name"] for view in evidence["views"] if not view["masks"]]
             fused = fuse_views(graph.face_count, voting, graph.areas, fusion)
             report["evidence"] = {**fused["summary"], "views_without_masks": silent}
+            if args.shell_evidence:
+                # Not an observation: what the views say of a shell, said of all of it.
+                by_shell = shell_evidence(fused, graph.components(), graph.areas)
+                fused = {**fused, "labels": by_shell["labels"],
+                         "probabilities": by_shell["probabilities"]}
+                report["evidence"]["shells"] = by_shell["summary"]
+                if by_shell["supported"]:
+                    report["warnings"].append(
+                        f"{len(by_shell['supported'])} faces "
+                        f"({by_shell['summary']['supported_area_ratio']:.1%} of the area) "
+                        "have their label from their shell, not from a view.")
             report["stages"]["evidence_fusion"] = "completed"
             given = {"labels": fused["labels"], "probabilities": refinement_evidence(fused)}
             raw_probabilities = fused["probabilities"]

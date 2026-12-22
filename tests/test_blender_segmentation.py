@@ -974,3 +974,31 @@ def test_words_seeds_and_points_given_together_all_reach_the_model(
     # A model's masks and labels given another way still do not go together.
     assert run(character, tmp_path / "out", "--labels", str(seeds),
                *sam2_arguments(character, tmp_path))[0] == 2
+
+
+# --- shells ------------------------------------------------------------------------
+
+def test_shell_evidence_is_an_option_and_says_what_it_labelled(
+        blender: str, character: Path, rendered: Path, tmp_path: Path) -> None:
+    masks = paint(blender, rendered, character, tmp_path / "masks")
+    code, plain, _ = segment_with(character, tmp_path / "plain", masks)
+    assert schema_errors(plain) == [] and "shells" not in plain["evidence"]
+
+    code, report, workspace = segment_with(character, tmp_path / "out", masks, "--shell-evidence")
+    assert schema_errors(report) == []
+    shells = report["evidence"]["shells"]
+    assert shells["shell_count"] == 2      # the tube and the piece apart from it
+    assert sum(shells["shells_by_outcome"].values()) == shells["shell_count"]
+    assert shells["supported_face_count"] == (
+        shells["supported_unobserved_face_count"] + shells["supported_undecided_face_count"])
+    # The body carries its clothes in one surface: that shell holds two labels and is
+    # left alone, so with true masks nothing the views decided is changed.
+    largest = shells["shells"][0]
+    assert largest["outcome"] in ("labels_disagree", "nothing_to_support")
+    truth = read(character.parent / "labels-truth.json")["labels"]
+    given = read(workspace / "labels-input.json")["labels"]
+    assert all(found in (true, "unknown") for found, true in zip(given, truth, strict=True))
+    # What the views themselves counted is reported as it was.
+    for key in ("observed_face_count", "unobserved_face_count", "undecided_face_count"):
+        assert report["evidence"][key] == plain["evidence"][key]
+

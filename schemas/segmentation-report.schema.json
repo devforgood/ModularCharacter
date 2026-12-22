@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.7"
+      "const": "1.8"
     },
     "created_at": {
       "type": "string",
@@ -1765,6 +1765,153 @@
             "type": "string"
           },
           "description": "Views no mask was given for. They do not vote."
+        },
+        "shells": {
+          "type": "object",
+          "description": "Present when shell evidence was asked for: faces no view decided that took the label of their shell (a piece of surface sharing no edge with the rest). An inference from structure, made after the counts above.",
+          "required": [
+            "parameters",
+            "shell_count",
+            "shells_by_outcome",
+            "supported_face_count",
+            "supported_area_ratio",
+            "supported_unobserved_face_count",
+            "supported_undecided_face_count",
+            "shells",
+            "shells_listed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "parameters": {
+              "type": "object"
+            },
+            "shell_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shells_by_outcome": {
+              "type": "object",
+              "required": [
+                "supported",
+                "nothing_to_support",
+                "not_observed_enough",
+                "not_decided_enough",
+                "labels_disagree"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "supported": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "nothing_to_support": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "not_observed_enough": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "not_decided_enough": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "labels_disagree": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "supported_face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "supported_area_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "supported_unobserved_face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "supported_undecided_face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shells_listed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shells": {
+              "type": "array",
+              "description": "The largest shells by area.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "face_count",
+                  "area_ratio",
+                  "observed_share",
+                  "decided_share",
+                  "agreement",
+                  "label",
+                  "outcome",
+                  "supported_face_count"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "face_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "area_ratio": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "observed_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Share of the shell's area some view shows."
+                  },
+                  "decided_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Share of what is shown that the views gave a label."
+                  },
+                  "agreement": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Share of what has a label that has the most common one."
+                  },
+                  "label": {
+                    "enum": [
+                      "body",
+                      "clothing",
+                      "accessory",
+                      null
+                    ]
+                  },
+                  "outcome": {
+                    "enum": [
+                      "supported",
+                      "nothing_to_support",
+                      "not_observed_enough",
+                      "not_decided_enough",
+                      "labels_disagree"
+                    ]
+                  },
+                  "supported_face_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
