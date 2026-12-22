@@ -12,8 +12,15 @@ class MaterialProfileError(ValueError):
 
 
 PROFILE_DIR = Path(__file__).resolve().parents[4] / "config" / "material-profiles"
-PROFILE_VERSIONS = ("1.0", "1.1", "1.2")
-PBR_KEYS = ("metallic", "roughness", "ior", "coat_weight", "normal_strength", "bump_strength")
+PROFILE_VERSIONS = ("1.0", "1.1", "1.2", "1.3")
+PBR_KEYS = ("metallic", "roughness", "ior", "coat_weight", "sheen_weight", "subsurface_weight",
+            "normal_strength", "bump_strength")
+# A material is refined without being named only when its type is at least this certain.
+AUTO_CONFIDENCE = 0.7
+
+
+def available_profiles(profile_dir: Path | None = None) -> list[str]:
+    return sorted(path.stem for path in (profile_dir or PROFILE_DIR).glob("*.json"))
 
 
 def profile_path(profile_id: str, profile_dir: Path | None = None) -> Path:
@@ -25,7 +32,9 @@ def profile_path(profile_id: str, profile_dir: Path | None = None) -> Path:
 def load_profile(profile_id: str, profile_dir: Path | None = None) -> dict[str, Any]:
     path = profile_path(profile_id, profile_dir)
     if not path.is_file():
-        raise MaterialProfileError(f"Material profile not found: {profile_id}")
+        raise MaterialProfileError(
+            f"Material profile not found: {profile_id}. There are: "
+            + ", ".join(available_profiles(profile_dir)) + ".")
     try:
         profile = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -65,12 +74,15 @@ def classify_material(name: str) -> tuple[str, float, str]:
     tokens = set(re.findall(r"[a-z]+", normalized))
     rules = (
         ("leather", {"leather", "hide", "suede"}),
-        ("fabric", {"fabric", "cloth", "linen", "cotton", "wool", "silk"}),
-        ("metal", {"metal", "iron", "steel", "gold", "silver", "bronze"}),
-        ("wood", {"wood", "timber", "oak", "walnut"}),
-        ("skin", {"skin", "flesh", "body"}),
+        ("fabric", {"fabric", "cloth", "linen", "cotton", "wool", "silk", "denim", "canvas"}),
+        ("metal", {"metal", "iron", "steel", "gold", "silver", "bronze", "brass", "copper"}),
+        ("wood", {"wood", "wooden", "timber", "oak", "walnut", "pine"}),
+        ("skin", {"skin", "flesh"}),
     )
     for material_type, words in rules:
         if tokens & words:
             return material_type, 0.75, "material_name"
+    # A word that often, not always, means the type: recorded, never acted on by itself.
+    if "body" in tokens:
+        return "skin", 0.5, "material_name_weak"
     return "unknown", 0.0, "unclassified"

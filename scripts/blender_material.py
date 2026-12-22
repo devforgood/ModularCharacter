@@ -29,9 +29,6 @@ def arguments():
     parser.add_argument("--mask-expand", type=int, default=4)
     parser.add_argument("--mask-feather", type=int, default=4)
     parser.add_argument("--job", type=Path)
-    parser.add_argument("--profile", type=Path)
-    parser.add_argument("--all-materials", action="store_true")
-    parser.add_argument("--material", action="append", default=[])
     args, unknown = parser.parse_known_args(raw)
     if unknown:
         raise SystemExit("Unknown arguments: " + " ".join(unknown))
@@ -137,7 +134,8 @@ def material_inventory():
 # Profile key, Principled BSDF input. A linked input is driven by a texture or a
 # node, so its number does nothing: it is reported as skipped, not as changed.
 SCALAR_SOCKETS = (("roughness", "Roughness"), ("metallic", "Metallic"), ("ior", "IOR"),
-                  ("coat_weight", "Coat Weight"))
+                  ("coat_weight", "Coat Weight"), ("sheen_weight", "Sheen Weight"),
+                  ("subsurface_weight", "Subsurface Weight"))
 # Profile key, type of the node behind the shader's Normal input whose Strength is set.
 STRENGTH_NODES = (("normal_strength", "NORMAL_MAP"), ("bump_strength", "BUMP"))
 
@@ -186,30 +184,40 @@ def apply_profile(shader, values: dict) -> tuple[dict, dict]:
     return changes, skipped
 
 
-def refine(records, profile, all_materials, named=()):
+def refine(records, job):
+    """Apply each profile to the materials the job gives it, or that are of its type.
+
+    job: profiles (id -> profile), named ([material, profile id] pairs, the user's
+    word), all_materials, auto_confidence.
+    """
     selected, unchanged = [], []
-    profile_type = profile["material_type"]
-    if named:  # the user says which materials these are; names are not consulted
+    profiles = job["profiles"]
+    matching = []
+    if job["named"]:  # the user says which materials these are; names are not consulted
         by_name = {record["name"]: record for record in records}
-        unknown = [name for name in named if name not in by_name]
+        unknown = [name for name, _ in job["named"] if name not in by_name]
         if unknown:
             raise SystemExit(f"No material named {', '.join(unknown)}. The asset has: "
                              + ", ".join(sorted(by_name)) + ".")
-        matching = [{**by_name[name], "material_type": profile_type,
-                     "classification_confidence": 1.0, "classification_method": "user"}
-                    for name in named if by_name[name]["principled"]]
+        matching = [({**by_name[name], "material_type": profiles[profile_id]["material_type"],
+                      "classification_confidence": 1.0, "classification_method": "user"},
+                     profiles[profile_id])
+                    for name, profile_id in job["named"] if by_name[name]["principled"]]
     else:
-        matching = [record for record in records
-                    if record["principled"] and record["material_type"] == profile_type]
-        if not all_materials:
-            matching = matching[:1]
-    for record in matching:
+        for profile in profiles.values():
+            found = [record for record in records
+                     if record["principled"] and record["material_type"] == profile["material_type"]
+                     and record["classification_confidence"] >= job["auto_confidence"]]
+            matching += [(record, profile)
+                         for record in (found if job["all_materials"] else found[:1])]
+    for record, profile in matching:
         material = bpy.data.materials[record["name"]]
         refined_material = material.copy()
         refined_material.name = material.name + "_refined_" + profile["profile_id"]
         changes, skipped = apply_profile(principled(refined_material), profile["pbr"])
         described = {
-            "source_material": material.name, "material_type": record["material_type"],
+            "source_material": material.name, "profile_id": profile["profile_id"],
+            "material_type": record["material_type"],
             "classification_confidence": record["classification_confidence"],
             "classification_method": record["classification_method"],
             "changes": changes, "skipped": skipped,
@@ -454,7 +462,9 @@ def apply_ai(job: dict) -> list[dict]:
 # Pass name -> (Blender bake type, colour space of the written image, file suffix).
 BAKE_PASSES = {"base_color": ("DIFFUSE", "sRGB", "BaseColor"),
                "roughness": ("ROUGHNESS", "Non-Color", "Roughness"),
-               "normal": ("NORMAL", "Non-Color", "Normal")}
+               "normal": ("NORMAL", "Non-Color", "Normal"),
+               # Blender has no metallic pass: the value is shown as emission and that is baked.
+               "metallic": ("EMIT", "Non-Color", "Metallic")}
 
 
 def safe_name(name: str) -> str:
@@ -511,6 +521,18 @@ def bake_material(material, directory: Path, size: int | None) -> dict:
                 for link in list(metallic.links):
                     material.node_tree.links.remove(link)
                 metallic.default_value = 0.0
+            emission = surface = None
+            if name == "metallic":
+                tree = material.node_tree
+                output = tree.get_output_node("CYCLES")
+                surface = [(link.from_socket, link.to_socket)
+                           for link in output.inputs["Surface"].links]
+                emission = tree.nodes.new("ShaderNodeEmission")
+                if metallic.links:
+                    tree.links.new(metallic.links[0].from_socket, emission.inputs["Color"])
+                else:
+                    emission.inputs["Color"].default_value = (*[metallic.default_value] * 3, 1.0)
+                tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
             for index, obj in enumerate(users):
                 for other in bpy.context.view_layer.objects:
                     other.select_set(False)
@@ -525,6 +547,10 @@ def bake_material(material, directory: Path, size: int | None) -> dict:
             if name == "base_color":
                 metallic.default_value = metallic_value
                 for source, target in metallic_links:
+                    material.node_tree.links.new(source, target)
+            if emission is not None:
+                material.node_tree.nodes.remove(emission)
+                for source, target in surface:
                     material.node_tree.links.new(source, target)
             path = directory / f"T_{safe_name(material.name)}_{suffix}.png"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -598,10 +624,14 @@ def validate(job: dict, source_snapshot: dict, source_records: list[dict]) -> di
     checks["refined_materials"] = check(wrong, bool(entries))
     checks["source_materials_kept"] = check(kept, bool(entries))
 
+    def shown(name: str) -> list:
+        """The nodes that reach the material's output; a loose node shows nothing."""
+        material = bpy.data.materials.get(name)
+        output = material.node_tree.get_output_node("CYCLES") if material else None
+        return nodes_behind(output.inputs["Surface"]) if output else []
+
     unreadable = [f"{name}: image {node.image.name if node.image else '(none)'} cannot be read"
-                  for name in renamed for node in (
-                      bpy.data.materials[name].node_tree.nodes
-                      if name in bpy.data.materials else [])
+                  for name in renamed for node in shown(name)
                   if node.type == "TEX_IMAGE" and (node.image is None or node.image.size[0] == 0)]
     checks["textures_readable"] = check(unreadable, bool(entries))
 
@@ -645,7 +675,8 @@ def validate(job: dict, source_snapshot: dict, source_records: list[dict]) -> di
                 image = load(made["file"])
                 if list(image.size) != made["size"]:
                     baked.append(f"{made['file']} is {list(image.size)}, not {made['size']}")
-                if float(pixels_of(image)[..., :3].max()) == 0.0:
+                # A metallic map of a surface that is not metal is black, rightly.
+                if name != "metallic" and float(pixels_of(image)[..., :3].max()) == 0.0:
                     baked.append(f"{made['file']} is black everywhere")
                 if made["colorspace"] != BAKE_PASSES[name][1]:
                     baked.append(f"{made['file']} is recorded as {made['colorspace']}")
@@ -753,13 +784,12 @@ def main():
         print(f"Material apply-ai report: {args.output}")
         return
 
-    if not args.profile or not args.profile.is_file():
-        raise SystemExit("A valid --profile JSON file is required for refinement.")
-    profile = json.loads(args.profile.read_text(encoding="utf-8"))
+    job = json.loads(args.job.read_text(encoding="utf-8"))
     before = snapshot()
-    changes, unchanged = refine(records, profile, args.all_materials, args.material)
-    refinement = {"profile_id": profile["profile_id"],
-                  "profile_version": profile["schema_version"],
+    changes, unchanged = refine(records, job)
+    refinement = {"profiles": [{"profile_id": profile["profile_id"],
+                                "profile_version": profile["schema_version"]}
+                               for profile in job["profiles"].values()],
                   "changes": changes, "unchanged": unchanged,
                   "status": "completed" if changes else "needs_review"}
     result["refinement"] = refinement
@@ -786,11 +816,12 @@ def main():
         if refinement["preservation"]["status"] == "failed":
             refinement["status"] = "failed"
     else:
+        types = sorted({profile["material_type"] for profile in job["profiles"].values()})
         refinement["reason"] = (
-            ("None of the named materials" if args.material else
-             "No material is classified as " + profile["material_type"] + " with confidence,")
+            ("None of the named materials" if job["named"] else
+             "No material is classified as " + " or ".join(types) + " with confidence,")
             + " has a Principled BSDF and a value the profile can set."
-            + ("" if args.material else " Name the materials with --material."))
+            + ("" if job["named"] else " Name the materials with --material."))
     report.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Material refine report: {report}")
 

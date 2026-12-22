@@ -1,6 +1,6 @@
-# Material Refinement (Phases 1 to 3)
+# Material Refinement (Phases 1 to 4)
 
-From [issue #11](https://github.com/devforgood/ModularCharacter/issues/11). Phase 1: a material inventory and profile-driven changes to the numbers of a Principled BSDF, written to a derived copy. Phase 2: optionally, the base colour texture of a refined material repainted by a ComfyUI server on this machine, inside a mask of the material's own texels ([Full mode](#full-mode)). Phase 3: the refined material baked to textures ([Baking](#baking)) and a command that checks a finished refinement ([Validation](#validation)); its Unreal Engine 5.9 check is not done. It starts with the `worn_leather` profile.
+From [issue #11](https://github.com/devforgood/ModularCharacter/issues/11). Phase 1: a material inventory and profile-driven changes to the numbers of a Principled BSDF, written to a derived copy. Phase 2: optionally, the base colour texture of a refined material repainted by a ComfyUI server on this machine, inside a mask of the material's own texels ([Full mode](#full-mode)). Phase 3: the refined material baked to textures ([Baking](#baking)) and a command that checks a finished refinement ([Validation](#validation)); its Unreal Engine 5.9 check is not done. Phase 4: profiles for leather, fabric, metal, wood and skin, several in one run; its optional segmentation adapter is not done.
 
 **Full mode has only been run against a stand-in server that returns a flat colour.** No real ComfyUI and no image model has been used with it; whether the example workflow runs, and what the textures look like, is unverified.
 
@@ -11,6 +11,8 @@ python -m modularcharacter material inspect "D:\Assets\character.fbx"
 python -m modularcharacter material refine "D:\Assets\character.fbx" --profile worn_leather
 python -m modularcharacter material refine "D:\Assets\character.fbx" --material Jacket_MAT --material Belt_MAT
 python -m modularcharacter material refine "D:\Assets\character.fbx" --material Jacket_MAT --bake
+python -m modularcharacter material refine "D:\Assets\character.fbx" --material Jacket_MAT=worn_leather --material Buckle_MAT=worn_metal
+python -m modularcharacter material refine "D:\Assets\character.fbx" --profile worn_leather --profile woven_fabric --all-materials
 python -m modularcharacter material validate "D:\Assets\character.fbx"
 ```
 
@@ -23,7 +25,7 @@ Blender is found from `--blender`, then `BLENDER_BIN`, then `PATH`. Results are 
 | `refined.json` | `refine` | the inventory, what was changed and the preservation check |
 | `ai/NN_*.png` | `refine --mode full` | per refined material: the base colour sent, its mask, what came back, the composite |
 | `textures/T_<material>_<channel>.png` | `refine --bake` | base colour, roughness and normal of each refined material |
-| `material-manifest.json` | `inspect`, `refine` | what was run and with what result (`schemas/material-manifest.schema.json`, 1.3) |
+| `material-manifest.json` | `inspect`, `refine` | what was run and with what result (`schemas/material-manifest.schema.json`, 1.4) |
 | `validation.json` | `validate` | every check and what it found (`schemas/material-validation.schema.json`) |
 
 Exit codes: `0` done, `1` the run failed, nothing was refined, or full mode was not done in full, `2` bad input (no such file, unsupported format, unknown or invalid profile, full mode without a usable workflow or with a server on another machine, Blender not found).
@@ -34,25 +36,31 @@ For each material: the mesh objects and slots that use it and how many polygons 
 
 ## Which materials are refined
 
-A profile is for one material type. A material's type comes from its name only: `Leather_Belt` is leather, `IronArmor` and `Material.001` are unknown. That is the fallback the issue ranks second; nothing looks at the texture or the mesh.
+A profile is for one material type. A material's type comes from its name only: `Leather_Belt` is leather, `Steel_Buckle` metal, `IronArmor` and `Material.001` unknown. That is the fallback the issue ranks second; nothing looks at the texture or the mesh, and there is no segmentation adapter. A word that only often means a type is recorded with low confidence and never acted on: `Body_MAT` is `skin` at 0.5 (`material_name_weak`), below the 0.7 a material needs to be refined without being named.
 
-- By default the first material of the profile's type is refined.
-- `--all-materials` refines every material of the profile's type. It never applies the profile to another type or to an unknown material.
-- `--material NAME` refines exactly the named materials and ignores what their names suggest. The manifest records `classification_method: user` for them. Real characters rarely name a material after what it is made of, so this is the usual way. A name the asset does not have fails the run and lists the names it has.
+- `--profile ID` may be given several times, one profile per material type; the default is `worn_leather` alone. For each profile the first material of its type is refined.
+- `--all-materials` refines every material of each profile's type. It never applies a profile to another type or to an unknown material.
+- `--material NAME=PROFILE` refines exactly the named materials with the profile given for each and ignores what their names suggest; `--material NAME` uses the one `--profile`. The manifest records `classification_method: user` for them. Real characters rarely name a material after what it is made of, so this is the usual way. A name the asset does not have fails the run and lists the names it has.
+
+A run replaces the result of the run before it, so everything a character needs goes into one command. With several profiles the manifest's `profile_id` is null and `profiles` lists them; each material entry names its own.
 
 If no material qualifies, nothing is written but the report and the manifest, the status is `needs_review` and the exit code is `1`.
 
 ## What a profile changes
 
-`config/material-profiles/<id>.json` (`schemas/material-profile.schema.json`). `worn_leather` sets:
+`config/material-profiles/<id>.json` (`schemas/material-profile.schema.json`, 1.3):
 
-| Profile value | Where it is set |
-| --- | --- |
-| `roughness` 0.68, `metallic` 0.0, `ior` 1.45, `coat_weight` 0.0 | the input of that name on the Principled BSDF |
-| `normal_strength` 0.25 | Strength of every Normal Map node behind the shader's Normal input |
-| `bump_strength` 0.12 | Strength of every Bump node behind the shader's Normal input |
+| Profile | Type | Metallic | Roughness | IOR | Other | Normal / bump strength |
+| --- | --- | --- | --- | --- | --- | --- |
+| `worn_leather` | leather | 0 | 0.68 | 1.45 | coat 0 | 0.25 / 0.12 |
+| `woven_fabric` | fabric | 0 | 0.85 | 1.5 | coat 0, sheen 0.3 | 0.4 / 0.15 |
+| `worn_metal` | metal | 1 | 0.4 | not set | coat 0 | 0.5 / 0.2 |
+| `aged_wood` | wood | 0 | 0.7 | 1.5 | coat 0 | 0.5 / 0.2 |
+| `natural_skin` | skin | 0 | 0.5 | 1.4 | coat 0, subsurface 0.1 | 0.5 / 0.1 |
 
-These are starting points for art direction, not physical constants. A profile may give a `ranges` entry for a value; a profile whose own value lies outside it is refused.
+`roughness`, `metallic`, `ior`, `coat_weight`, `sheen_weight` and `subsurface_weight` are set on the input of that name on the Principled BSDF; `normal_strength` and `bump_strength` on the Strength of every Normal Map and Bump node behind the shader's Normal input.
+
+**Only `worn_leather`'s numbers come from the issue. The other four are my starting values and nobody has judged them on a character.** They are starting points for art direction, not physical constants. `worn_metal` sets Metallic to 1, which makes the base colour the reflection colour: a texture painted with shading in it will look dark. Copy a profile under a new id to change it. A profile may give a `ranges` entry for a value; a profile whose own value lies outside it is refused.
 
 An input that a texture or node drives is not changed, because its number has no effect: it is listed under `skipped` with the reason and as a warning, not as a change. The same holds when the material has no Normal Map or Bump node. A material in which nothing can be set is left alone and listed under `unchanged`.
 
@@ -101,17 +109,18 @@ The manifest's `ai` entry records the server address and what it says about itse
 
 ## Baking
 
-`refine --bake` bakes each refined material with Cycles on the CPU, after refinement and after the AI stage if there was one, into three 8-bit PNG files of one size:
+`refine --bake` bakes each refined material with Cycles on the CPU, after refinement and after the AI stage if there was one, into four 8-bit PNG files of one size:
 
 | File | Holds | Colour space |
 | --- | --- | --- |
 | `T_<material>_BaseColor.png` | the colour the surface shows, without lighting | sRGB |
 | `T_<material>_Roughness.png` | roughness | Non-Color |
 | `T_<material>_Normal.png` | tangent-space normal, with the profile's strengths applied | Non-Color |
+| `T_<material>_Metallic.png` | metallic, baked by showing the value as emission | Non-Color |
 
 - The size is `--bake-size`, else the size of the largest image the material already uses, else 1024.
 - The mesh's active UV map is the layout. A mesh that uses the material and has no UV map means the material is not baked: `baked.skipped` gives the reason and the status becomes `needs_review`.
-- Metallic is set to 0 while the base colour is baked and put back, because a metallic surface has no diffuse colour and would bake black. A metallic map is not baked.
+- Metallic is set to 0 while the base colour is baked and put back, because a metallic surface has no diffuse colour and would bake black. Characters in a file name other than letters, digits and `_` become `_`.
 - Baking leaves nothing in `refined.blend`: the file is not saved again, and the baked textures are not connected to the material. They are files for an engine or another tool.
 - On one real character (2048 x 2048, 20,000 triangles) refinement with baking took 12 seconds, and the baked base colour differs from the source texture by 0.0003 on average inside the material's texels.
 
@@ -128,7 +137,7 @@ The manifest's `ai` entry records the server address and what it says about itse
 | `source_materials_kept` | each source material is still in the refined file with the numbers the source has |
 | `textures_readable` | every image a refined material uses can be read |
 | `ai_composites` | the composite equals the original outside the mask, and the image packed in the refined file is that composite |
-| `baked_textures` | each baked file opens, has the recorded size and colour space, and is not black everywhere |
+| `baked_textures` | each baked file opens, has the recorded size and colour space, and is not black everywhere (a metallic map may be) |
 
 A check that does not apply (no AI stage, nothing baked) is `not_applicable`. Exit codes: `0` every check passed, `1` a check failed, `2` nothing to validate (no manifest, or the last run kept no refined file).
 
@@ -147,9 +156,9 @@ Passing means the files are what the manifest says they are. It does not say a m
 - A base colour image with more than 8 bits per channel is sent and composited as 8-bit (`reduced_to_8_bit` in the manifest). UDIM tiles and UVs outside the unit square are not handled; such triangles are counted and left out of the mask.
 - The texture is sent whole, at its own size. Nothing tiles or downsizes it for a model's working resolution.
 - Nothing was imported into Unreal Engine 5.9. An FBX or GLB with the refined materials is not written; `refined.blend` and the baked textures are the result, and connecting the textures in an engine is manual.
-- Baked normal maps showed streaks of wrong colour along some UV island borders on the real character; they were not investigated. Baked textures are 8-bit; height, metallic, emission and alpha are not baked.
+- Baked normal maps showed streaks of wrong colour along some UV island borders on the real character; they were not investigated. Baked textures are 8-bit; height, emission, alpha, sheen and subsurface are not baked, so a fabric's sheen and a skin's subsurface exist in `refined.blend` only.
 - `validate` does not compare a baked texture with what the material shows; the tests do that on a generated asset.
 - Height connections, UV islands and image file formats are not in the inventory.
 - The material stage has its own output directory and manifest. It is not a stage of the job workspace that `extract` writes, and `export` does not read it.
 - Custom split normals, shape keys and vertex colours are not part of the preservation check.
-- Tried on generated assets and on two rigged FBX characters; Blender 4.5 LTS.
+- Tried on generated assets and on two rigged FBX characters, with `worn_leather` only on the real ones; Blender 4.5 LTS.

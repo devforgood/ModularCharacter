@@ -13,7 +13,7 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
 from modularcharacter.core.materials.profiles import (
-    MaterialProfileError, load_profile, profile_path,
+    AUTO_CONFIDENCE, MaterialProfileError, available_profiles, load_profile,
 )
 from modularcharacter.adapters.comfyui.client import (
     DEFAULT_URL, ComfyUIClient, ComfyUIError, ComfyUIUnavailable,
@@ -42,11 +42,15 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--blender", type=Path)
         if action == "refine":
             command.add_argument("--mode", choices=["parameters", "full"], default="parameters")
-            command.add_argument("--profile", default="worn_leather")
+            command.add_argument(
+                "--profile", action="append", metavar="ID",
+                help="A profile in config/material-profiles. May be repeated: each is applied "
+                     "to materials of its type. Default: worn_leather.")
             command.add_argument("--all-materials", action="store_true")
             command.add_argument(
-                "--material", action="append", default=[], metavar="NAME",
-                help="Refine this material, whatever its name suggests. May be repeated.")
+                "--material", action="append", default=[], metavar="NAME[=PROFILE]",
+                help="Refine this material, whatever its name suggests, with PROFILE or with "
+                     "the one --profile given. May be repeated.")
             command.add_argument("--workflow", type=Path, help=(
                 "Full mode: a ComfyUI workflow in API format with {{image}} and {{mask}} inputs."))
             command.add_argument("--comfyui-url", default=DEFAULT_URL)
@@ -68,14 +72,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-MANIFEST_SCHEMA_VERSION = "1.3"
+MANIFEST_SCHEMA_VERSION = "1.4"
 VALIDATION_SCHEMA_VERSION = "1.0"
 BAKE_DIR = "textures"
 AI_DIR = "ai"
 
 
+def chosen_profiles(args) -> tuple[dict[str, dict], list[list[str]]]:
+    """The profiles a refinement uses, by id, and the [material, profile id] pairs named."""
+    known = available_profiles()
+    given = list(dict.fromkeys(args.profile or []))
+    named = []
+    for text in args.material:
+        name, separator, profile_id = text.rpartition("=")
+        if separator and name and profile_id in known:
+            named.append([name, profile_id])
+        elif len(given or ["worn_leather"]) == 1:
+            named.append([text, (given or ["worn_leather"])[0]])
+        else:
+            raise ValueError(f"--material {text}: say which profile, as NAME=PROFILE. "
+                             "Several --profile were given.")
+    if len({name for name, _ in named}) != len(named):
+        raise ValueError("A material is named twice in --material.")
+    # With named materials only the profiles they use take part.
+    wanted = [profile_id for _, profile_id in named] if named else (given or ["worn_leather"])
+    profiles = {profile_id: load_profile(profile_id) for profile_id in dict.fromkeys(wanted)}
+    types = [profile["material_type"] for profile in profiles.values()]
+    if not named and len(set(types)) != len(types):
+        raise ValueError("Two of the profiles are for the same material type; name the "
+                         "materials with --material NAME=PROFILE to say which gets which.")
+    return profiles, named
+
+
 def generate_textures(client: ComfyUIClient, workflow: dict, entries: list[dict],
-                      directory: Path, asset_id: str, values: dict, timeout: float) -> None:
+                      directory: Path, asset_id: str, values: dict, timeout: float,
+                      profiles: dict[str, dict]) -> None:
     """Have ComfyUI repaint the base colour of every entry that has an input for it.
 
     Adds entry["ai_job"] with what was asked and what came back.
@@ -91,13 +122,19 @@ def generate_textures(client: ComfyUIClient, workflow: dict, entries: list[dict]
             "{{mask}}": client.upload_image(directory / made["mask_file"],
                                             f"{asset_id}_{made['mask_file']}"),
         }
-        prompt_id = client.queue(fill_workflow(workflow, {**values, **uploaded}))
+        defaults = profiles[entry["profile_id"]].get("ai") or {}
+        asked = {"{{prompt}}": values["{{prompt}}"] or defaults.get("prompt", ""),
+                 "{{negative_prompt}}": values["{{negative_prompt}}"]
+                 or defaults.get("negative_prompt", ""), "{{seed}}": values["{{seed}}"]}
+        prompt_id = client.queue(fill_workflow(workflow, {**asked, **uploaded}))
         images = client.output_images(client.wait(prompt_id, timeout_seconds=timeout))
         if len(images) != 1:
             raise ComfyUIError(f"The workflow saved {len(images)} images for "
                                f"{entry['source_material']}; exactly one is needed.")
         generated = client.download(images[0], directory / f"{stem}_generated.png")
-        entry["ai_job"] = {"prompt_id": prompt_id, "generated_file": generated.name,
+        entry["ai_job"] = {"prompt_id": prompt_id, "prompt": asked["{{prompt}}"],
+                           "negative_prompt": asked["{{negative_prompt}}"],
+                           "generated_file": generated.name,
                            "composite_file": f"{stem}_composite.png"}
 
 
@@ -199,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"Unsupported input format: {source.suffix}")
         refining = args.action == "refine"
         full = refining and args.mode == "full"
-        profile = load_profile(args.profile) if refining else None
+        profiles, named = chosen_profiles(args) if refining else ({}, [])
+        profile = next(iter(profiles.values())) if len(profiles) == 1 else None
         if full:
             if args.workflow is None:
                 raise ValueError("Full mode needs --workflow: a ComfyUI workflow in API format. "
@@ -231,8 +269,11 @@ def main(argv: list[str] | None = None) -> int:
         "created_at": datetime.now(timezone.utc).isoformat(),
         "source": {"file_name": source.name, "sha256": source_hash},
         "operation": args.action,
+        # One profile: named here, as before 1.4. Several: null here, all under `profiles`.
         "profile_id": profile["profile_id"] if profile else None,
         "profile_version": profile["schema_version"] if profile else None,
+        "profiles": [{"profile_id": item["profile_id"], "profile_version": item["schema_version"],
+                      "material_type": item["material_type"]} for item in profiles.values()],
         "mode": args.mode if refining else "inspect",
         "status": "failed", "report": report_path.name, "output": None,
         "ai_stage": "not_requested", "review_required": True, "warnings": [],
@@ -273,11 +314,9 @@ def main(argv: list[str] | None = None) -> int:
         (workspace / "validation.json").unlink(missing_ok=True)  # it described the old result
     values: dict = {}
     if full:
-        defaults = profile.get("ai") or {}
-        values = {"{{prompt}}": args.prompt or defaults.get("prompt", ""),
-                  "{{negative_prompt}}": args.negative_prompt
-                  or defaults.get("negative_prompt", ""),
-                  "{{seed}}": args.seed}
+        # What the command line says for every material; "" means each profile's own.
+        values = {"{{prompt}}": args.prompt or "",
+                  "{{negative_prompt}}": args.negative_prompt or "", "{{seed}}": args.seed}
         manifest["ai"] = {
             "url": client.url,
             "workflow": {"file": args.workflow.name, "sha256": workflow_hash},
@@ -299,12 +338,12 @@ def main(argv: list[str] | None = None) -> int:
 
     script_args = ["--input", str(source), "--action", args.action,
                    "--output", str(output_file if refining else report_path)]
+    refine_job = workspace / ".refine-job.json"
     if refining:
-        script_args += ["--profile", str(profile_path(args.profile))]
-        if args.all_materials:
-            script_args.append("--all-materials")
-        for name in args.material:
-            script_args += ["--material", name]
+        refine_job.write_text(json.dumps({
+            "profiles": profiles, "named": named, "all_materials": args.all_materials,
+            "auto_confidence": AUTO_CONFIDENCE}), encoding="utf-8")
+        script_args += ["--job", str(refine_job)]
         if full:
             script_args += ["--ai-dir", str(ai_dir), "--mask-expand", str(args.mask_expand),
                             "--mask-feather", str(args.mask_feather)]
@@ -317,6 +356,8 @@ def main(argv: list[str] | None = None) -> int:
         output_file.unlink(missing_ok=True)
         print(f"error: Material {args.action} failed: {error}", file=sys.stderr)
         return 1
+    finally:
+        refine_job.unlink(missing_ok=True)
 
     refinement = report.get("refinement", {})
     status = refinement.get("status", "completed")
@@ -335,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest["ai_stage"] = "failed"
         try:
             generate_textures(client, workflow, entries, ai_dir, asset_id, values,
-                              args.comfyui_timeout)
+                              args.comfyui_timeout, profiles)
             jobs = [entry for entry in entries if "ai_job" in entry]
             if jobs:
                 job_path, result_path = workspace / ".ai-job.json", workspace / ".ai-result.json"
@@ -408,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
 
     manifest["materials"] = [
         {**{key: entry[key] for key in (
-            "source_material", "refined_material", "material_type",
+            "source_material", "refined_material", "profile_id", "material_type",
             "classification_confidence", "classification_method", "changes", "skipped")},
          **({"ai": {**entry.get("ai_input", {}), **entry.get("ai_job", {}),
                     **({"skipped": entry["ai_skipped"]} if "ai_skipped" in entry else {})}}

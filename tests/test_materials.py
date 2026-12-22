@@ -31,6 +31,7 @@ def test_profile_refinement_only_returns_supported_sockets() -> None:
 @pytest.mark.parametrize(("name", "expected"), [
     ("Leather_Belt", "leather"), ("Worn-Leather.001", "leather"),
     ("linen_tunic", "fabric"), ("IronArmor", "unknown"), ("Material.001", "unknown"),
+    ("Steel_Buckle", "metal"), ("oak-shield", "wood"), ("Skin_Head", "skin"),
 ])
 def test_material_name_classification_is_conservative(name: str, expected: str) -> None:
     assert classify_material(name)[0] == expected
@@ -69,3 +70,24 @@ def test_the_shipped_profile_matches_its_schema() -> None:
     profile = json.loads(
         (ROOT / "config" / "material-profiles" / "worn_leather.json").read_text("utf-8"))
     assert list(Draft202012Validator(schema).iter_errors(profile)) == []
+
+
+def test_a_weak_name_is_recorded_below_the_confidence_refinement_needs() -> None:
+    from modularcharacter.core.materials.profiles import AUTO_CONFIDENCE
+    assert classify_material("Body_MAT") == ("skin", 0.5, "material_name_weak")
+    assert classify_material("Skin_Face")[1] >= AUTO_CONFIDENCE > 0.5
+
+
+def test_every_shipped_profile_loads_and_matches_the_schema() -> None:
+    from jsonschema import Draft202012Validator
+    from modularcharacter.core.materials.profiles import available_profiles
+    schema = json.loads((ROOT / "schemas" / "material-profile.schema.json").read_text("utf-8"))
+    names = available_profiles()
+    assert names == ["aged_wood", "natural_skin", "worn_leather", "worn_metal", "woven_fabric"]
+    types = set()
+    for name in names:
+        profile = load_profile(name)
+        assert list(Draft202012Validator(schema).iter_errors(profile)) == [], name
+        assert profile["ai"]["prompt"]
+        types.add(profile["material_type"])
+    assert types == {"leather", "fabric", "metal", "wood", "skin"}

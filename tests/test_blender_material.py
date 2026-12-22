@@ -110,7 +110,7 @@ def test_refinement_changes_one_material_and_keeps_everything_else(
     manifest = read(workspace / "material-manifest.json")
     assert manifest_errors(manifest) == []
     assert manifest["status"] == "completed" and manifest["review_required"] is False
-    assert manifest["profile_id"] == "worn_leather" and manifest["profile_version"] == "1.2"
+    assert manifest["profile_id"] == "worn_leather" and manifest["profile_version"] == "1.3"
     assert manifest["preservation"]["status"] == "passed"
     assert manifest["preservation"]["checks"] == {
         "geometry": "passed", "uvs": "passed", "material_assignments": "passed",
@@ -274,7 +274,7 @@ def test_full_mode_repaints_the_materials_own_texels_and_no_others(
     workspace = workspace_of(tmp_path, outfit)
     manifest = read(workspace / "material-manifest.json")
     assert manifest_errors(manifest) == []
-    assert manifest["schema_version"] == "1.3" and manifest["mode"] == "full"
+    assert manifest["schema_version"] == "1.4" and manifest["mode"] == "full"
     assert manifest["status"] == "completed" and manifest["ai_stage"] == "completed"
     assert manifest["preservation"]["status"] == "passed"
     assert manifest["ai"]["preservation"]["status"] == "passed"
@@ -387,7 +387,7 @@ def test_full_mode_refuses_bad_requests_before_anything_runs(
 CHECK_BAKE = """
 import json, sys
 import bpy, numpy
-out, directory = sys.argv[sys.argv.index("--") + 1:]
+out, directory = sys.argv[sys.argv.index("--") + 1:][:2]
 def pixels(image):
     flat = numpy.empty(image.size[0] * image.size[1] * 4, dtype=numpy.float32)
     image.pixels.foreach_get(flat)
@@ -397,19 +397,19 @@ names = [slot.material.name for slot in mesh.material_slots]
 mesh.data.calc_loop_triangles()
 uv = mesh.data.uv_layers.active.data
 found = {}
-for suffix in ("BaseColor", "Roughness", "Normal"):
+material_name = sys.argv[-1]
+for suffix in ("BaseColor", "Roughness", "Normal", "Metallic"):
     image = bpy.data.images.load(
-        directory + "/T_Leather_Coat_refined_worn_leather_" + suffix + ".png")
+        directory + "/T_" + material_name.replace(".", "_") + "_" + suffix + ".png")
     data = pixels(image)
     found[suffix] = {"size": list(image.size), "texels": [
         [round(float(c), 3) for c in data[
             int(sum(uv[l].uv[1] for l in t.loops) / 3 * data.shape[0]),
             int(sum(uv[l].uv[0] for l in t.loops) / 3 * data.shape[1])][:3]]
         for t in mesh.data.loop_triangles
-        if names[t.material_index] == "Leather_Coat_refined_worn_leather"]}
+        if names[t.material_index] == material_name]}
 found["images_in_file"] = sorted(image.name for image in bpy.data.images
                                  if image.name.startswith("bake"))
-found["nodes"] = len(bpy.data.materials["Leather_Coat_refined_worn_leather"].node_tree.nodes)
 json.dump(found, open(out, "w"))
 """
 
@@ -420,13 +420,14 @@ def validation_errors(report: dict) -> list[str]:
         schema, format_checker=Draft202012Validator.FORMAT_CHECKER).iter_errors(report)]
 
 
-def baked_texels(blender: str, workspace: Path, tmp_path: Path) -> dict:
+def baked_texels(blender: str, workspace: Path, tmp_path: Path,
+                 material: str = "Leather_Coat_refined_worn_leather") -> dict:
     script = tmp_path / "check_bake.py"
     script.write_text(CHECK_BAKE, encoding="utf-8")
     result = subprocess.run(
         [blender, "--background", str(workspace / "refined.blend"), "--python-exit-code", "1",
          "--python", str(script), "--", str(tmp_path / "bake.json"),
-         str(workspace / "textures")], capture_output=True, text=True, timeout=300, check=False)
+         str(workspace / "textures"), material], capture_output=True, text=True, timeout=300, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     return read(tmp_path / "bake.json")
 
@@ -439,16 +440,18 @@ def test_baked_textures_hold_what_the_refined_material_shows(
                  *common]) == 0
     workspace = workspace_of(tmp_path, outfit)
     manifest = read(workspace / "material-manifest.json")
-    assert manifest_errors(manifest) == [] and manifest["schema_version"] == "1.3"
+    assert manifest_errors(manifest) == [] and manifest["schema_version"] == "1.4"
     stem = "textures/T_Leather_Coat_refined_worn_leather_"
     assert manifest["materials"][0]["baked"] == {
         "base_color": {"file": stem + "BaseColor.png", "size": [64, 64], "colorspace": "sRGB"},
         "roughness": {"file": stem + "Roughness.png", "size": [64, 64],
                       "colorspace": "Non-Color"},
-        "normal": {"file": stem + "Normal.png", "size": [64, 64], "colorspace": "Non-Color"}}
+        "normal": {"file": stem + "Normal.png", "size": [64, 64], "colorspace": "Non-Color"},
+        "metallic": {"file": stem + "Metallic.png", "size": [64, 64],
+                     "colorspace": "Non-Color"}}
     refined_hash = digest(workspace / "refined.blend")
     assert {name for name in manifest["files"] if name.startswith("textures/")} == {
-        stem + suffix + ".png" for suffix in ("BaseColor", "Roughness", "Normal")}
+        stem + suffix + ".png" for suffix in ("BaseColor", "Roughness", "Normal", "Metallic")}
 
     found = baked_texels(blender, workspace, tmp_path)
     assert len(found["BaseColor"]["texels"]) == 4
@@ -458,6 +461,8 @@ def test_baked_textures_hold_what_the_refined_material_shows(
         assert texel == [pytest.approx(0.68, abs=0.01)] * 3
     for texel in found["Normal"]["texels"]:
         assert texel[2] > 0.5  # pointing out of the surface
+    for texel in found["Metallic"]["texels"]:  # the profile's metallic, not the source's 0.4
+        assert texel == [0.0, 0.0, 0.0]
     # Baking left nothing behind: the refined file is the one refinement wrote.
     assert found["images_in_file"] == []
     assert digest(workspace / "refined.blend") == refined_hash == manifest["files"][
@@ -542,3 +547,57 @@ def test_validation_finds_what_no_longer_matches(
     # Nothing to validate after a run that kept no refined file.
     assert main(["material", "inspect", str(outfit), *common]) == 0
     assert main(["material", "validate", str(outfit), *common]) == 2
+
+
+# -- several profiles in one run ---------------------------------------------------------
+
+def test_each_profile_goes_to_the_materials_of_its_type(
+    blender: str, outfit: Path, tmp_path: Path
+) -> None:
+    common = ["--output-root", str(tmp_path), "--blender", blender]
+    assert main(["material", "refine", str(outfit), "--profile", "worn_leather",
+                 "--profile", "woven_fabric", "--all-materials", *common]) == 0
+    manifest = read(workspace_of(tmp_path, outfit) / "material-manifest.json")
+    assert manifest_errors(manifest) == []
+    assert manifest["profile_id"] is None  # several: they are under `profiles`
+    assert [item["profile_id"] for item in manifest["profiles"]] == [
+        "worn_leather", "woven_fabric"]
+    assert [(entry["source_material"], entry["profile_id"], entry["refined_material"])
+            for entry in manifest["materials"]] == [
+        ("Leather_Coat", "worn_leather", "Leather_Coat_refined_worn_leather"),
+        ("Leather_Strap", "worn_leather", "Leather_Strap_refined_worn_leather"),
+        ("Linen_Shirt", "woven_fabric", "Linen_Shirt_refined_woven_fabric")]
+    shirt = manifest["materials"][2]["changes"]
+    assert shirt["roughness"] == {"before": pytest.approx(0.3), "after": pytest.approx(0.85)}
+    assert shirt["sheen_weight"]["after"] == pytest.approx(0.3)
+    assert manifest["preservation"]["status"] == "passed"
+    assert main(["material", "validate", str(outfit), *common]) == 0
+
+
+def test_named_materials_take_the_profile_given_for_each(
+    blender: str, outfit: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    common = ["--output-root", str(tmp_path), "--blender", blender]
+    assert main(["material", "refine", str(outfit), "--material", "Material.001=worn_metal",
+                 "--material", "Linen_Shirt=aged_wood", "--bake", "--bake-size", "32",
+                 *common]) == 0
+    workspace = workspace_of(tmp_path, outfit)
+    manifest = read(workspace / "material-manifest.json")
+    assert manifest_errors(manifest) == []
+    assert [(entry["source_material"], entry["profile_id"], entry["material_type"],
+             entry["classification_method"]) for entry in manifest["materials"]] == [
+        ("Material.001", "worn_metal", "metal", "user"),
+        ("Linen_Shirt", "aged_wood", "wood", "user")]
+    assert manifest["materials"][0]["changes"]["metallic"]["after"] == 1.0
+    found = baked_texels(blender, workspace, tmp_path, "Material.001_refined_worn_metal")
+    assert found["Metallic"]["texels"] and all(
+        texel == [1.0, 1.0, 1.0] for texel in found["Metallic"]["texels"])
+    assert main(["material", "validate", str(outfit), *common]) == 0
+
+    capsys.readouterr()
+    assert main(["material", "refine", str(outfit), "--profile", "worn_leather", "--profile",
+                 "worn_metal", "--material", "Material.001", *common]) == 2
+    assert "say which profile, as NAME=PROFILE" in capsys.readouterr().err
+    assert main(["material", "refine", str(outfit), "--profile", "velvet", *common]) == 2
+    assert "There are: aged_wood, natural_skin, worn_leather, worn_metal, woven_fabric" \
+        in capsys.readouterr().err

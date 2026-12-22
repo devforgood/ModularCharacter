@@ -19,7 +19,8 @@
         "1.0",
         "1.1",
         "1.2",
-        "1.3"
+        "1.3",
+        "1.4"
       ]
     },
     "created_at": {
@@ -53,7 +54,8 @@
       "type": [
         "string",
         "null"
-      ]
+      ],
+      "description": "The profile, when one was used. Null for inspect and, since 1.4, when several were used: see `profiles`."
     },
     "profile_version": {
       "description": "Since 1.1.",
@@ -287,8 +289,42 @@
               },
               "skipped": {
                 "type": "string"
+              },
+              "metallic": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "size",
+                  "colorspace"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "colorspace": {
+                    "enum": [
+                      "sRGB",
+                      "Non-Color"
+                    ]
+                  }
+                },
+                "description": "Since 1.4."
               }
             }
+          },
+          "profile_id": {
+            "description": "Since 1.4. The profile applied to this material.",
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -361,7 +397,8 @@
           }
         },
         "prompt": {
-          "type": "string"
+          "type": "string",
+          "description": "What the command line gave for every material; empty when each profile's own prompt was used (see materials[].ai.prompt, since 1.4)."
         },
         "negative_prompt": {
           "type": "string"
@@ -386,6 +423,30 @@
         }
       },
       "additionalProperties": false
+    },
+    "profiles": {
+      "description": "Since 1.4. Every profile the run used.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "profile_id",
+          "profile_version",
+          "material_type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "profile_id": {
+            "type": "string"
+          },
+          "profile_version": {
+            "type": "string"
+          },
+          "material_type": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }
