@@ -23,7 +23,8 @@ def arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--action", choices=["inspect", "refine", "apply-ai"], required=True)
+    parser.add_argument("--action", choices=["inspect", "refine", "apply-ai", "bake", "validate"],
+                        required=True)
     parser.add_argument("--ai-dir", type=Path)
     parser.add_argument("--mask-expand", type=int, default=4)
     parser.add_argument("--mask-feather", type=int, default=4)
@@ -448,6 +449,212 @@ def apply_ai(job: dict) -> list[dict]:
     return applied
 
 
+# -- baking ------------------------------------------------------------------------------
+
+# Pass name -> (Blender bake type, colour space of the written image, file suffix).
+BAKE_PASSES = {"base_color": ("DIFFUSE", "sRGB", "BaseColor"),
+               "roughness": ("ROUGHNESS", "Non-Color", "Roughness"),
+               "normal": ("NORMAL", "Non-Color", "Normal")}
+
+
+def safe_name(name: str) -> str:
+    return "".join(c if c.isalnum() or c == "_" else "_" for c in name)
+
+
+def bake_material(material, directory: Path, size: int | None) -> dict:
+    """Bake what `material` shows into three images, one UV layout, and write them.
+
+    Nothing is kept in the scene: the image nodes the bake needs are removed again
+    and the caller does not save the file.
+    """
+    users = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"
+             and any(slot.material == material for slot in obj.material_slots)]
+    if not users:
+        return {"skipped": "no mesh in the scene uses the material"}
+    without_uv = [obj.name for obj in users if not obj.data.uv_layers.active]
+    if without_uv:
+        return {"skipped": "no UV map on " + ", ".join(without_uv)}
+    shader = principled(material)
+    if size is None:  # as large as the largest image the material already uses
+        used = [node.image.size[0] for node in material.node_tree.nodes
+                if node.type == "TEX_IMAGE" and node.image and node.image.size[0] > 0]
+        size = max(used, default=1024)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 1  # these passes read the material; nothing is sampled
+    # Every material on a baked object needs an active image node, or Blender
+    # refuses. The others get a scratch image nobody keeps.
+    scratch = bpy.data.images.new("bake_scratch", width=4, height=4)
+    targets, added = {}, []
+    for obj in users:
+        for slot in obj.material_slots:
+            other = slot.material
+            if other is None or other in targets or not other.use_nodes:
+                continue
+            node = other.node_tree.nodes.new("ShaderNodeTexImage")
+            node.image = scratch
+            other.node_tree.nodes.active = node
+            targets[other] = node
+            added.append((other, node))
+    # A metallic surface has no diffuse colour, so its base colour would bake black.
+    metallic = shader.inputs["Metallic"]
+    metallic_links = [(link.from_socket, link.to_socket) for link in metallic.links]
+    metallic_value = metallic.default_value
+    result = {}
+    try:
+        for name, (bake_type, colorspace, suffix) in BAKE_PASSES.items():
+            image = bpy.data.images.new(f"bake_{name}", width=size, height=size, alpha=False)
+            image.colorspace_settings.name = colorspace
+            targets[material].image = image
+            if name == "base_color":
+                for link in list(metallic.links):
+                    material.node_tree.links.remove(link)
+                metallic.default_value = 0.0
+            for index, obj in enumerate(users):
+                for other in bpy.context.view_layer.objects:
+                    other.select_set(False)
+                obj.hide_set(False)
+                obj.hide_render = False
+                obj.select_set(True)
+                bpy.context.view_layer.objects.active = obj
+                options = {"type": bake_type, "use_clear": index == 0, "margin": 8}
+                if bake_type == "DIFFUSE":
+                    options["pass_filter"] = {"COLOR"}
+                bpy.ops.object.bake(**options)
+            if name == "base_color":
+                metallic.default_value = metallic_value
+                for source, target in metallic_links:
+                    material.node_tree.links.new(source, target)
+            path = directory / f"T_{safe_name(material.name)}_{suffix}.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            image.filepath_raw = str(path)
+            image.file_format = "PNG"
+            image.save()
+            result[name] = {"file": f"{directory.name}/{path.name}", "size": [size, size],
+                            "colorspace": colorspace}
+            targets[material].image = scratch
+            bpy.data.images.remove(image)
+    finally:
+        for other, node in added:
+            other.node_tree.nodes.remove(node)
+        bpy.data.images.remove(scratch)
+    return result
+
+
+# -- validation of a finished refinement -------------------------------------------------
+
+def check(findings: list[str], applicable: bool = True) -> dict:
+    return {"result": "not_applicable" if not applicable else "failed" if findings
+            else "passed", "findings": findings}
+
+
+def validate(job: dict, source_snapshot: dict, source_records: list[dict]) -> dict:
+    """Compare the open refined file with the source and with what the manifest says."""
+    import numpy
+    manifest = job["manifest"]
+    workspace = Path(job["workspace"])
+    entries = manifest["materials"]
+    renamed = {entry["refined_material"]: entry["source_material"] for entry in entries}
+    refined_snapshot = snapshot(renamed)
+    checks = {kind: check([] if source_snapshot[kind] == refined_snapshot[kind] else
+                          [f"{kind} of the refined file differ from the source"])
+              for kind in source_snapshot}
+
+    before = {record["name"]: record for record in source_records}
+    sockets = dict(SCALAR_SOCKETS)
+    strengths = dict(STRENGTH_NODES)
+    wrong, kept = [], []
+    for entry in entries:
+        material = bpy.data.materials.get(entry["refined_material"])
+        shader = principled(material) if material else None
+        if shader is None:
+            wrong.append(f"{entry['refined_material']} is not in the refined file")
+            continue
+        if not any(slot.material == material for obj in bpy.data.objects if obj.type == "MESH"
+                   for slot in obj.material_slots):
+            wrong.append(f"{material.name} is in no material slot")
+        behind = nodes_behind(shader.inputs["Normal"])
+        for key, change in entry["changes"].items():
+            if key in sockets:
+                found = [float(shader.inputs[sockets[key]].default_value)]
+            else:
+                found = [float(node.inputs["Strength"].default_value) for node in behind
+                         if node.type == strengths[key]]
+            if not found or any(abs(value - change["after"]) > 1e-6 for value in found):
+                wrong.append(f"{material.name}: {key} is {found}, the manifest says "
+                             f"{change['after']}")
+        source = bpy.data.materials.get(entry["source_material"])
+        source_shader = principled(source) if source else None
+        if source_shader is None:
+            kept.append(f"{entry['source_material']} is not in the refined file")
+            continue
+        recorded = before.get(entry["source_material"], {}).get("principled") or {}
+        for key, socket_name in (("roughness", "Roughness"), ("metallic", "Metallic"),
+                                 ("ior", "IOR")):
+            if key in recorded and abs(
+                    float(source_shader.inputs[socket_name].default_value) - recorded[key]) > 1e-6:
+                kept.append(f"{source.name}: {key} is no longer what the source has")
+    checks["refined_materials"] = check(wrong, bool(entries))
+    checks["source_materials_kept"] = check(kept, bool(entries))
+
+    unreadable = [f"{name}: image {node.image.name if node.image else '(none)'} cannot be read"
+                  for name in renamed for node in (
+                      bpy.data.materials[name].node_tree.nodes
+                      if name in bpy.data.materials else [])
+                  if node.type == "TEX_IMAGE" and (node.image is None or node.image.size[0] == 0)]
+    checks["textures_readable"] = check(unreadable, bool(entries))
+
+    def load(relative: str):
+        image = bpy.data.images.load(str(workspace / relative))
+        if image.size[0] == 0:
+            raise RuntimeError(f"{relative} cannot be read")
+        return image
+
+    composites, with_ai = [], [entry for entry in entries if entry.get("ai", {}).get("image")]
+    for entry in with_ai:
+        made = entry["ai"]
+        try:
+            packed = bpy.data.images.get(made["image"])
+            if packed is None or packed.packed_file is None:
+                composites.append(f"{made['image']} is not packed in the refined file")
+                continue
+            original = pixels_of(load("ai/" + made["base_color_file"]))
+            mask = pixels_of(load("ai/" + made["mask_file"]))[..., 0]
+            composite = pixels_of(load("ai/" + made["composite_file"]))
+            outside = mask == 0
+            # 8-bit files: equal means within one step of rounding.
+            if outside.any() and float(
+                    numpy.abs(composite - original)[outside].max()) > 1.5 / 255:
+                composites.append(f"{made['composite_file']} differs from the original "
+                                  "outside the mask")
+            if float(numpy.abs(pixels_of(packed) - composite).max()) > 1.5 / 255:
+                composites.append(f"{made['image']} in the refined file is not "
+                                  f"{made['composite_file']}")
+        except (RuntimeError, KeyError) as error:
+            composites.append(f"{entry['refined_material']}: {error}")
+    checks["ai_composites"] = check(composites, bool(with_ai))
+
+    baked, with_bake = [], [entry for entry in entries if entry.get("baked")]
+    for entry in with_bake:
+        for name, made in entry["baked"].items():
+            if name == "skipped":
+                baked.append(f"{entry['refined_material']}: not baked, {made}")
+                continue
+            try:
+                image = load(made["file"])
+                if list(image.size) != made["size"]:
+                    baked.append(f"{made['file']} is {list(image.size)}, not {made['size']}")
+                if float(pixels_of(image)[..., :3].max()) == 0.0:
+                    baked.append(f"{made['file']} is black everywhere")
+                if made["colorspace"] != BAKE_PASSES[name][1]:
+                    baked.append(f"{made['file']} is recorded as {made['colorspace']}")
+            except (RuntimeError, KeyError) as error:
+                baked.append(f"{entry['refined_material']} {name}: {error}")
+    checks["baked_textures"] = check(baked, bool(with_bake))
+    return checks
+
+
 def digest(values) -> str:
     return hashlib.sha256(repr(values).encode("utf-8")).hexdigest()[:16]
 
@@ -503,6 +710,25 @@ def main():
     load_asset(args.input)
     records = material_inventory()
     result = {"schema_version": "1.0", "materials": records}
+    if args.action == "validate":
+        # The source was read above; the refined file is opened in its place.
+        job = json.loads(args.job.read_text(encoding="utf-8"))
+        source_snapshot = snapshot()
+        bpy.ops.wm.open_mainfile(filepath=job["refined"])
+        args.output.write_text(json.dumps(
+            {"blender": bpy.app.version_string,
+             "checks": validate(job, source_snapshot, records)}, indent=2), encoding="utf-8")
+        print(f"Material validate report: {args.output}")
+        return
+    if args.action == "bake":
+        # The refined file is the open file. It is not saved: baking leaves no trace in it.
+        job = json.loads(args.job.read_text(encoding="utf-8"))
+        baked = {name: bake_material(bpy.data.materials[name], Path(job["directory"]),
+                                     job.get("size"))
+                 for name in job["materials"]}
+        args.output.write_text(json.dumps({"baked": baked}, indent=2), encoding="utf-8")
+        print(f"Material bake report: {args.output}")
+        return
     if args.action == "inspect":
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")

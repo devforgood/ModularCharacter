@@ -18,7 +18,8 @@
       "enum": [
         "1.0",
         "1.1",
-        "1.2"
+        "1.2",
+        "1.3"
       ]
     },
     "created_at": {
@@ -191,6 +192,103 @@
           "ai": {
             "description": "Since 1.2, in full mode. The texture and mask given to the image model, the job and the composite, or `skipped` with the reason.",
             "type": "object"
+          },
+          "baked": {
+            "description": "Since 1.3, with --bake. The refined material baked to one texture per channel, or `skipped` with the reason.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "base_color": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "size",
+                  "colorspace"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "colorspace": {
+                    "enum": [
+                      "sRGB",
+                      "Non-Color"
+                    ]
+                  }
+                }
+              },
+              "roughness": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "size",
+                  "colorspace"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "colorspace": {
+                    "enum": [
+                      "sRGB",
+                      "Non-Color"
+                    ]
+                  }
+                }
+              },
+              "normal": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "size",
+                  "colorspace"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "colorspace": {
+                    "enum": [
+                      "sRGB",
+                      "Non-Color"
+                    ]
+                  }
+                }
+              },
+              "skipped": {
+                "type": "string"
+              }
+            }
           }
         },
         "additionalProperties": false

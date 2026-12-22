@@ -35,7 +35,7 @@ def _sha256(path: Path) -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="modularcharacter material")
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("inspect", "refine"):
+    for action in ("inspect", "refine", "validate"):
         command = commands.add_parser(action)
         command.add_argument("input", type=Path)
         command.add_argument("--output-root", type=Path, default=Path("data/output/materials"))
@@ -61,10 +61,16 @@ def build_parser() -> argparse.ArgumentParser:
                 "Texels by which the mask reaches past the material's UV islands."))
             command.add_argument("--mask-feather", type=int, default=4,
                                  help="Texels over which the mask's edge fades.")
+            command.add_argument("--bake", action="store_true", help=(
+                "Bake base colour, roughness and normal of each refined material to files."))
+            command.add_argument("--bake-size", type=int, help=(
+                "Side of the baked textures in texels. Default: the material's largest image."))
     return parser
 
 
-MANIFEST_SCHEMA_VERSION = "1.2"
+MANIFEST_SCHEMA_VERSION = "1.3"
+VALIDATION_SCHEMA_VERSION = "1.0"
+BAKE_DIR = "textures"
 AI_DIR = "ai"
 
 
@@ -95,9 +101,95 @@ def generate_textures(client: ComfyUIClient, workflow: dict, entries: list[dict]
                            "composite_file": f"{stem}_composite.png"}
 
 
+def validate_refinement(args) -> int:
+    """Check a finished refinement against its source and its manifest.
+
+    Exit codes: 0 every check passed, 1 a check failed, 2 there is nothing to check.
+    """
+    try:
+        source = args.input.expanduser().resolve()
+        if not source.is_file():
+            raise FileNotFoundError(f"Input file not found: {source}")
+        source_hash = _sha256(source)
+        workspace = (args.output_root.expanduser().resolve() / ("asset-" + source_hash[:16])
+                     / "materials")
+        manifest_path = workspace / "material-manifest.json"
+        if not manifest_path.is_file():
+            raise FileNotFoundError(
+                f"No material manifest in {workspace}; run `material refine` on this file first.")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("operation") != "refine" or not manifest.get("output"):
+            raise ValueError("The last material run in this workspace kept no refined file "
+                             f"(operation {manifest.get('operation')}, status "
+                             f"{manifest.get('status')}); there is nothing to validate.")
+        blender = find_blender(args.blender)
+        script = script_path("blender_material.py")
+    except (FileNotFoundError, ValueError, json.JSONDecodeError, BlenderNotFoundError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    checks: dict = {}
+    recorded = manifest["source"]["sha256"]
+    checks["source_unchanged"] = _check(
+        [] if recorded == source_hash else ["the source file is not the file that was refined"])
+    wrong = [f"{name} is missing" if not (workspace / name).is_file()
+             else f"{name} has changed since the run"
+             for name, sha256 in (manifest.get("files") or {}).items()
+             if not (workspace / name).is_file() or _sha256(workspace / name) != sha256]
+    checks["files_unchanged"] = _check(wrong)
+    job_path, result_path = workspace / ".validate-job.json", workspace / ".validate-result.json"
+    blender_version = None
+    if not (workspace / manifest["output"]).is_file():
+        checks["refined_file"] = _check([f"{manifest['output']} is missing"])
+    else:
+        job_path.write_text(json.dumps({
+            "manifest": manifest, "workspace": str(workspace),
+            "refined": str(workspace / manifest["output"])}), encoding="utf-8")
+        try:
+            run_blender_script(blender, script, ["--input", str(source), "--action", "validate",
+                                                 "--job", str(job_path),
+                                                 "--output", str(result_path)],
+                               timeout_seconds=1800)
+            measured = json.loads(result_path.read_text(encoding="utf-8"))
+            checks.update(measured["checks"])
+            blender_version = measured["blender"]
+        except (BlenderRunError, OSError, json.JSONDecodeError, KeyError) as error:
+            checks["refined_file"] = _check([f"it could not be checked in Blender: {error}"])
+        finally:
+            job_path.unlink(missing_ok=True)
+            result_path.unlink(missing_ok=True)
+    status = "failed" if any(c["result"] == "failed" for c in checks.values()) else "passed"
+    report = {
+        "schema_version": VALIDATION_SCHEMA_VERSION,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "source": {"file_name": source.name, "sha256": source_hash},
+        "manifest_sha256": _sha256(manifest_path),
+        "refinement_status": manifest["status"], "ai_stage": manifest["ai_stage"],
+        "blender_version": blender_version,
+        "status": status, "checks": checks,
+        # Passing says the files are what the manifest says. It says nothing of how they look.
+        "review_required": status != "passed" or bool(manifest.get("review_required")),
+    }
+    report_path = workspace / "validation.json"
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                           encoding="utf-8")
+    print(f"Material validate: {status}")
+    for name, outcome in checks.items():
+        for finding in outcome["findings"]:
+            print(f"  {outcome['result']} {name}: {finding}")
+    print(f"Report: {report_path}")
+    return 0 if status == "passed" else 1
+
+
+def _check(findings: list[str]) -> dict:
+    return {"result": "failed" if findings else "passed", "findings": findings}
+
+
 def main(argv: list[str] | None = None) -> int:
     """Exit codes: 0 done, 1 the run failed or was not done in full, 2 bad input."""
     args = build_parser().parse_args(argv)
+    if args.action == "validate":
+        return validate_refinement(args)
     workflow = workflow_hash = client = None
     try:
         source = args.input.expanduser().resolve()
@@ -112,6 +204,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.workflow is None:
                 raise ValueError("Full mode needs --workflow: a ComfyUI workflow in API format. "
                                  "See config/comfyui/inpaint_base_color.example.json.")
+        if refining and args.bake_size is not None and not 16 <= args.bake_size <= 8192:
+            raise ValueError("--bake-size must be between 16 and 8192.")
+        if full:
             if args.mask_expand < 0 or args.mask_feather < 0:
                 raise ValueError("--mask-expand and --mask-feather cannot be negative.")
             workflow, workflow_hash = load_workflow(args.workflow.expanduser().resolve())
@@ -128,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     workspace.mkdir(parents=True, exist_ok=True)
     output_file = workspace / "refined.blend"
     ai_dir = workspace / AI_DIR
+    bake_dir = workspace / BAKE_DIR
     # Blender writes the report of a refinement beside the refined file.
     report_path = workspace / ("refined.json" if refining else "inventory.json")
     manifest: dict = {
@@ -152,7 +248,8 @@ def main(argv: list[str] | None = None) -> int:
         if not kept:
             manifest["materials"] = []
         names = [report_path, *([output_file] if kept else []),
-                 *(sorted(ai_dir.glob("*.png")) if ai_dir.is_dir() else [])]
+                 *(sorted(ai_dir.glob("*.png")) if ai_dir.is_dir() else []),
+                 *(sorted(bake_dir.glob("*.png")) if kept and bake_dir.is_dir() else [])]
         manifest["files"] = {path.relative_to(workspace).as_posix(): _sha256(path)
                              for path in names if path.is_file()}
         (workspace / "material-manifest.json").write_text(
@@ -172,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
         for old in (output_file, report_path):  # an earlier result does not describe this run
             old.unlink(missing_ok=True)
         shutil.rmtree(ai_dir, ignore_errors=True)
+        shutil.rmtree(bake_dir, ignore_errors=True)
+        (workspace / "validation.json").unlink(missing_ok=True)  # it described the old result
     values: dict = {}
     if full:
         defaults = profile.get("ai") or {}
@@ -283,13 +382,38 @@ def main(argv: list[str] | None = None) -> int:
             status = "failed"
             messages.append(f"The AI stage failed: {error}")
 
+    if refining and args.bake and status != "failed" and output_file.is_file():
+        job_path, result_path = workspace / ".bake-job.json", workspace / ".bake-result.json"
+        job_path.write_text(json.dumps({
+            "directory": str(bake_dir), "size": args.bake_size,
+            "materials": [entry["refined_material"] for entry in entries]}), encoding="utf-8")
+        try:
+            run_blender_script(blender, script, ["--action", "bake", "--job", str(job_path),
+                                                 "--output", str(result_path)],
+                               startup_file=output_file, timeout_seconds=3600)
+            baked = json.loads(result_path.read_text(encoding="utf-8"))["baked"]
+            for entry in entries:
+                entry["baked"] = baked[entry["refined_material"]]
+                if "skipped" in entry["baked"]:
+                    status = "needs_review"
+                    manifest["warnings"].append(
+                        f"{entry['source_material']}: not baked, {entry['baked']['skipped']}")
+        except (BlenderRunError, OSError, json.JSONDecodeError, KeyError) as error:
+            status = "failed"
+            shutil.rmtree(bake_dir, ignore_errors=True)
+            messages.append(f"Baking failed: {error}")
+        finally:
+            job_path.unlink(missing_ok=True)
+            result_path.unlink(missing_ok=True)
+
     manifest["materials"] = [
         {**{key: entry[key] for key in (
             "source_material", "refined_material", "material_type",
             "classification_confidence", "classification_method", "changes", "skipped")},
          **({"ai": {**entry.get("ai_input", {}), **entry.get("ai_job", {}),
                     **({"skipped": entry["ai_skipped"]} if "ai_skipped" in entry else {})}}
-            if full else {})}
+            if full else {}),
+         **({"baked": entry["baked"]} if "baked" in entry else {})}
         for entry in entries]
     return finish(status, messages)
 

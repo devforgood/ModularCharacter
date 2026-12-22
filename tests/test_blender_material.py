@@ -274,7 +274,7 @@ def test_full_mode_repaints_the_materials_own_texels_and_no_others(
     workspace = workspace_of(tmp_path, outfit)
     manifest = read(workspace / "material-manifest.json")
     assert manifest_errors(manifest) == []
-    assert manifest["schema_version"] == "1.2" and manifest["mode"] == "full"
+    assert manifest["schema_version"] == "1.3" and manifest["mode"] == "full"
     assert manifest["status"] == "completed" and manifest["ai_stage"] == "completed"
     assert manifest["preservation"]["status"] == "passed"
     assert manifest["ai"]["preservation"]["status"] == "passed"
@@ -379,3 +379,166 @@ def test_full_mode_refuses_bad_requests_before_anything_runs(
     assert main([*common, "--workflow", str(tmp_path / "none.json")]) == 2
     assert "Cannot read workflow" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+# -- baking and validation ---------------------------------------------------------------
+
+# The baked textures at the middle of each UV triangle of the coat.
+CHECK_BAKE = """
+import json, sys
+import bpy, numpy
+out, directory = sys.argv[sys.argv.index("--") + 1:]
+def pixels(image):
+    flat = numpy.empty(image.size[0] * image.size[1] * 4, dtype=numpy.float32)
+    image.pixels.foreach_get(flat)
+    return flat.reshape(image.size[1], image.size[0], 4)
+mesh = bpy.data.objects["Outfit"]
+names = [slot.material.name for slot in mesh.material_slots]
+mesh.data.calc_loop_triangles()
+uv = mesh.data.uv_layers.active.data
+found = {}
+for suffix in ("BaseColor", "Roughness", "Normal"):
+    image = bpy.data.images.load(
+        directory + "/T_Leather_Coat_refined_worn_leather_" + suffix + ".png")
+    data = pixels(image)
+    found[suffix] = {"size": list(image.size), "texels": [
+        [round(float(c), 3) for c in data[
+            int(sum(uv[l].uv[1] for l in t.loops) / 3 * data.shape[0]),
+            int(sum(uv[l].uv[0] for l in t.loops) / 3 * data.shape[1])][:3]]
+        for t in mesh.data.loop_triangles
+        if names[t.material_index] == "Leather_Coat_refined_worn_leather"]}
+found["images_in_file"] = sorted(image.name for image in bpy.data.images
+                                 if image.name.startswith("bake"))
+found["nodes"] = len(bpy.data.materials["Leather_Coat_refined_worn_leather"].node_tree.nodes)
+json.dump(found, open(out, "w"))
+"""
+
+
+def validation_errors(report: dict) -> list[str]:
+    schema = read(ROOT / "schemas" / "material-validation.schema.json")
+    return [error.message for error in Draft202012Validator(
+        schema, format_checker=Draft202012Validator.FORMAT_CHECKER).iter_errors(report)]
+
+
+def baked_texels(blender: str, workspace: Path, tmp_path: Path) -> dict:
+    script = tmp_path / "check_bake.py"
+    script.write_text(CHECK_BAKE, encoding="utf-8")
+    result = subprocess.run(
+        [blender, "--background", str(workspace / "refined.blend"), "--python-exit-code", "1",
+         "--python", str(script), "--", str(tmp_path / "bake.json"),
+         str(workspace / "textures")], capture_output=True, text=True, timeout=300, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return read(tmp_path / "bake.json")
+
+
+def test_baked_textures_hold_what_the_refined_material_shows(
+    blender: str, outfit: Path, tmp_path: Path
+) -> None:
+    common = ["--output-root", str(tmp_path), "--blender", blender]
+    assert main(["material", "refine", str(outfit), "--bake", "--bake-size", "64",
+                 *common]) == 0
+    workspace = workspace_of(tmp_path, outfit)
+    manifest = read(workspace / "material-manifest.json")
+    assert manifest_errors(manifest) == [] and manifest["schema_version"] == "1.3"
+    stem = "textures/T_Leather_Coat_refined_worn_leather_"
+    assert manifest["materials"][0]["baked"] == {
+        "base_color": {"file": stem + "BaseColor.png", "size": [64, 64], "colorspace": "sRGB"},
+        "roughness": {"file": stem + "Roughness.png", "size": [64, 64],
+                      "colorspace": "Non-Color"},
+        "normal": {"file": stem + "Normal.png", "size": [64, 64], "colorspace": "Non-Color"}}
+    refined_hash = digest(workspace / "refined.blend")
+    assert {name for name in manifest["files"] if name.startswith("textures/")} == {
+        stem + suffix + ".png" for suffix in ("BaseColor", "Roughness", "Normal")}
+
+    found = baked_texels(blender, workspace, tmp_path)
+    assert len(found["BaseColor"]["texels"]) == 4
+    for texel in found["BaseColor"]["texels"]:  # the texture's colour, though Metallic was 0.4
+        assert texel == [pytest.approx(v, abs=0.02) for v in (0.5, 0.25, 0.125)]
+    for texel in found["Roughness"]["texels"]:  # the profile's roughness
+        assert texel == [pytest.approx(0.68, abs=0.01)] * 3
+    for texel in found["Normal"]["texels"]:
+        assert texel[2] > 0.5  # pointing out of the surface
+    # Baking left nothing behind: the refined file is the one refinement wrote.
+    assert found["images_in_file"] == []
+    assert digest(workspace / "refined.blend") == refined_hash == manifest["files"][
+        "refined.blend"]
+
+    assert main(["material", "validate", str(outfit), *common]) == 0
+    report = read(workspace / "validation.json")
+    assert validation_errors(report) == []
+    assert report["status"] == "passed" and report["review_required"] is False
+    assert {name: outcome["result"] for name, outcome in report["checks"].items()} == {
+        "source_unchanged": "passed", "files_unchanged": "passed", "geometry": "passed",
+        "uvs": "passed", "material_assignments": "passed", "skin_weights": "passed",
+        "armatures": "passed", "refined_materials": "passed",
+        "source_materials_kept": "passed", "textures_readable": "passed",
+        "ai_composites": "not_applicable", "baked_textures": "passed"}
+
+
+def test_a_repainted_base_colour_is_baked_and_validated(
+    blender: str, outfit: Path, tmp_path: Path
+) -> None:
+    with FakeComfyUI(colour=(0, 255, 0)) as fake:
+        assert full(outfit, tmp_path, blender, fake.url, "--bake", "--bake-size", "64") == 0
+    workspace = workspace_of(tmp_path, outfit)
+    found = baked_texels(blender, workspace, tmp_path)
+    for texel in found["BaseColor"]["texels"]:
+        assert texel == [pytest.approx(v, abs=0.02) for v in (0.0, 1.0, 0.0)]
+    assert main(["material", "validate", str(outfit), "--output-root", str(tmp_path),
+                 "--blender", blender]) == 0
+    report = read(workspace / "validation.json")
+    assert report["checks"]["ai_composites"]["result"] == "passed"
+    assert report["ai_stage"] == "completed"
+
+
+TAMPER = """
+import bpy
+material = bpy.data.materials["Leather_Coat_refined_worn_leather"]
+next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs[
+    "Roughness"].default_value = 0.1
+bpy.data.objects["Outfit"].data.vertices[0].co.x += 0.5
+bpy.ops.wm.save_mainfile()
+"""
+
+
+def test_validation_finds_what_no_longer_matches(
+    blender: str, outfit: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    common = ["--output-root", str(tmp_path), "--blender", blender]
+    assert main(["material", "validate", str(outfit), *common]) == 2
+    assert "run `material refine` on this file first" in capsys.readouterr().err
+    assert main(["material", "refine", str(outfit), "--bake", "--bake-size", "32",
+                 *common]) == 0
+    workspace = workspace_of(tmp_path, outfit)
+
+    baked = workspace / "textures" / "T_Leather_Coat_refined_worn_leather_Roughness.png"
+    original = baked.read_bytes()
+    baked.write_bytes(original + b"\0")
+    capsys.readouterr()
+    assert main(["material", "validate", str(outfit), *common]) == 1
+    assert "failed files_unchanged: textures/T_Leather_Coat_refined_worn_leather_Roughness.png" \
+        " has changed since the run" in capsys.readouterr().out
+    baked.write_bytes(original)
+
+    # A refined file edited afterwards, with the manifest made to agree about its hash:
+    # the content is compared, not only the hash.
+    script = tmp_path / "tamper.py"
+    script.write_text(TAMPER, encoding="utf-8")
+    result = subprocess.run(
+        [blender, "--background", str(workspace / "refined.blend"), "--python-exit-code", "1",
+         "--python", str(script)], capture_output=True, text=True, timeout=300, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    manifest = read(workspace / "material-manifest.json")
+    manifest["files"]["refined.blend"] = digest(workspace / "refined.blend")
+    (workspace / "material-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert main(["material", "validate", str(outfit), *common]) == 1
+    report = read(workspace / "validation.json")
+    assert validation_errors(report) == []
+    failed = sorted(name for name, outcome in report["checks"].items()
+                    if outcome["result"] == "failed")
+    assert failed == ["geometry", "refined_materials"]
+    assert "roughness is [0.1" in report["checks"]["refined_materials"]["findings"][0]
+
+    # Nothing to validate after a run that kept no refined file.
+    assert main(["material", "inspect", str(outfit), *common]) == 0
+    assert main(["material", "validate", str(outfit), *common]) == 2

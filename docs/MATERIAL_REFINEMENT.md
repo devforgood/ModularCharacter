@@ -1,6 +1,6 @@
-# Material Refinement (Phases 1 and 2)
+# Material Refinement (Phases 1 to 3)
 
-From [issue #11](https://github.com/devforgood/ModularCharacter/issues/11). Phase 1: a material inventory and profile-driven changes to the numbers of a Principled BSDF, written to a derived copy. Phase 2: optionally, the base colour texture of a refined material repainted by a ComfyUI server on this machine, inside a mask of the material's own texels ([Full mode](#full-mode)). It starts with the `worn_leather` profile.
+From [issue #11](https://github.com/devforgood/ModularCharacter/issues/11). Phase 1: a material inventory and profile-driven changes to the numbers of a Principled BSDF, written to a derived copy. Phase 2: optionally, the base colour texture of a refined material repainted by a ComfyUI server on this machine, inside a mask of the material's own texels ([Full mode](#full-mode)). Phase 3: the refined material baked to textures ([Baking](#baking)) and a command that checks a finished refinement ([Validation](#validation)); its Unreal Engine 5.9 check is not done. It starts with the `worn_leather` profile.
 
 **Full mode has only been run against a stand-in server that returns a flat colour.** No real ComfyUI and no image model has been used with it; whether the example workflow runs, and what the textures look like, is unverified.
 
@@ -10,6 +10,8 @@ From [issue #11](https://github.com/devforgood/ModularCharacter/issues/11). Phas
 python -m modularcharacter material inspect "D:\Assets\character.fbx"
 python -m modularcharacter material refine "D:\Assets\character.fbx" --profile worn_leather
 python -m modularcharacter material refine "D:\Assets\character.fbx" --material Jacket_MAT --material Belt_MAT
+python -m modularcharacter material refine "D:\Assets\character.fbx" --material Jacket_MAT --bake
+python -m modularcharacter material validate "D:\Assets\character.fbx"
 ```
 
 Blender is found from `--blender`, then `BLENDER_BIN`, then `PATH`. Results are written to `<output-root>/asset-<first 16 hex digits of the source hash>/materials/`; `--output-root` defaults to `data/output/materials`.
@@ -20,7 +22,9 @@ Blender is found from `--blender`, then `BLENDER_BIN`, then `PATH`. Results are 
 | `refined.blend` | `refine` | the asset with the refined materials in place |
 | `refined.json` | `refine` | the inventory, what was changed and the preservation check |
 | `ai/NN_*.png` | `refine --mode full` | per refined material: the base colour sent, its mask, what came back, the composite |
-| `material-manifest.json` | both | what was run and with what result (`schemas/material-manifest.schema.json`, 1.2) |
+| `textures/T_<material>_<channel>.png` | `refine --bake` | base colour, roughness and normal of each refined material |
+| `material-manifest.json` | `inspect`, `refine` | what was run and with what result (`schemas/material-manifest.schema.json`, 1.3) |
+| `validation.json` | `validate` | every check and what it found (`schemas/material-validation.schema.json`) |
 
 Exit codes: `0` done, `1` the run failed, nothing was refined, or full mode was not done in full, `2` bad input (no such file, unsupported format, unknown or invalid profile, full mode without a usable workflow or with a server on another machine, Blender not found).
 
@@ -95,7 +99,42 @@ Only Base Color is repainted. Roughness, normal and height textures are not gene
 
 The manifest's `ai` entry records the server address and what it says about itself, the workflow file's name and SHA-256, the model files the workflow names, the prompts, the seed and the mask settings; each material's `ai` entry records the files, the job id, the share of texels changed and the largest difference outside the mask. **Checksums and licenses of the models are not recorded**: the server's API does not give them. They are yours to check ([AI model policy](AI_MODELS.md)).
 
-## What is checked
+## Baking
+
+`refine --bake` bakes each refined material with Cycles on the CPU, after refinement and after the AI stage if there was one, into three 8-bit PNG files of one size:
+
+| File | Holds | Colour space |
+| --- | --- | --- |
+| `T_<material>_BaseColor.png` | the colour the surface shows, without lighting | sRGB |
+| `T_<material>_Roughness.png` | roughness | Non-Color |
+| `T_<material>_Normal.png` | tangent-space normal, with the profile's strengths applied | Non-Color |
+
+- The size is `--bake-size`, else the size of the largest image the material already uses, else 1024.
+- The mesh's active UV map is the layout. A mesh that uses the material and has no UV map means the material is not baked: `baked.skipped` gives the reason and the status becomes `needs_review`.
+- Metallic is set to 0 while the base colour is baked and put back, because a metallic surface has no diffuse colour and would bake black. A metallic map is not baked.
+- Baking leaves nothing in `refined.blend`: the file is not saved again, and the baked textures are not connected to the material. They are files for an engine or another tool.
+- On one real character (2048 x 2048, 20,000 triangles) refinement with baking took 12 seconds, and the baked base colour differs from the source texture by 0.0003 on average inside the material's texels.
+
+## Validation
+
+`material validate <source>` checks the last refinement of that source file. It reads the manifest, opens the source and `refined.blend` in Blender, and writes `validation.json`.
+
+| Check | Passes when |
+| --- | --- |
+| `source_unchanged` | the source file has the hash the manifest recorded |
+| `files_unchanged` | every file the manifest lists exists and has its recorded hash |
+| `geometry`, `uvs`, `material_assignments`, `skin_weights`, `armatures` | the refined file, read now, matches the source, read now |
+| `refined_materials` | each refined material is there, is in a slot, and holds the values the manifest says it was given |
+| `source_materials_kept` | each source material is still in the refined file with the numbers the source has |
+| `textures_readable` | every image a refined material uses can be read |
+| `ai_composites` | the composite equals the original outside the mask, and the image packed in the refined file is that composite |
+| `baked_textures` | each baked file opens, has the recorded size and colour space, and is not black everywhere |
+
+A check that does not apply (no AI stage, nothing baked) is `not_applicable`. Exit codes: `0` every check passed, `1` a check failed, `2` nothing to validate (no manifest, or the last run kept no refined file).
+
+Passing means the files are what the manifest says they are. It does not say a material looks right; `review_required` stays true when the refinement itself asked for review.
+
+## What is checked during a refinement
 
 - The source file has the same SHA-256 after the run as before.
 - Geometry (vertex positions, polygons, object placement), UV layers, material slots and polygon assignments, vertex groups with their weights and armature modifiers, and armature bones are hashed three times: in the source as read, after refinement, and in `refined.blend` opened again. Slots compare equal when a refined material stands where its source material stood. Any difference makes the status `failed`, the refined file is deleted and the exit code is `1`.
@@ -107,7 +146,9 @@ The manifest's `ai` entry records the server address and what it says about itse
 - The mask is in UV space. An image model sees a flat texture, not the garment; islands that are neighbours on the mesh are not neighbours in the image.
 - A base colour image with more than 8 bits per channel is sent and composited as 8-bit (`reduced_to_8_bit` in the manifest). UDIM tiles and UVs outside the unit square are not handled; such triangles are counted and left out of the mask.
 - The texture is sent whole, at its own size. Nothing tiles or downsizes it for a model's working resolution.
-- There is no `material validate` command, no baking and no check in Unreal Engine 5.9. An FBX or GLB with the refined materials is not written; `refined.blend` is the result.
+- Nothing was imported into Unreal Engine 5.9. An FBX or GLB with the refined materials is not written; `refined.blend` and the baked textures are the result, and connecting the textures in an engine is manual.
+- Baked normal maps showed streaks of wrong colour along some UV island borders on the real character; they were not investigated. Baked textures are 8-bit; height, metallic, emission and alpha are not baked.
+- `validate` does not compare a baked texture with what the material shows; the tests do that on a generated asset.
 - Height connections, UV islands and image file formats are not in the inventory.
 - The material stage has its own output directory and manifest. It is not a stage of the job workspace that `extract` writes, and `export` does not read it.
 - Custom split normals, shape keys and vertex colours are not part of the preservation check.

@@ -34,6 +34,7 @@ def test_expected_schemas_exist() -> None:
         "manifest.schema.json",
         "material-profile.schema.json",
         "material-manifest.schema.json",
+        "material-validation.schema.json",
         "parameter-catalog.schema.json",
         "part.schema.json",
         "pose-profile.schema.json",
