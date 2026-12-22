@@ -47,7 +47,7 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.5"
+REPORT_SCHEMA_VERSION = "1.6"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 MANIFEST_NAME = "manifest.json"
@@ -91,6 +91,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sam2-seeds", type=Path, help=(
         "Have a local SAM 2 draw the masks, from the faces labelled in this label "
         "file; its other faces are `unknown`."))
+    parser.add_argument("--sam2-text", type=Path, help=(
+        "Have a local Grounding DINO find things by the words in this file, given per "
+        "label, and a local SAM 2 draw a mask in every box it finds."))
+    parser.add_argument("--grounding-model", type=Path, help=(
+        f"The Grounding DINO model folder. Default: ${sam2.GROUNDING_VARIABLE}."))
+    parser.add_argument("--grounding-threshold", type=float,
+                        default=sam2.GROUNDING_THRESHOLD, help=(
+        "Score a box needs to be used, above 0 and at most 1. "
+        f"Default: {sam2.GROUNDING_THRESHOLD}."))
     parser.add_argument("--sam2-python", type=Path, help=(
         f"Python of an environment with PyTorch and sam2. Default: ${sam2.PYTHON_VARIABLE}."))
     parser.add_argument("--sam2-checkpoint", type=Path, help=(
@@ -249,15 +258,17 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"Unsupported input format: {source.suffix}")
         groups = vertex_group_labels(args.vertex_group)
         if sum(map(bool, (groups, args.labels, args.masks, args.sam2_prompts,
-                          args.sam2_seeds))) > 1:
+                          args.sam2_seeds, args.sam2_text))) > 1:
             raise ValueError("Give the labels by one of --labels, --vertex-group, --masks, "
-                             "--sam2-prompts and --sam2-seeds.")
+                             "--sam2-prompts, --sam2-seeds and --sam2-text.")
+        if not 0.0 < args.grounding_threshold <= 1.0:
+            raise ValueError("--grounding-threshold must be above 0 and at most 1.")
         if not 64 <= args.view_size <= 4096 or not 1 <= args.render_samples <= 1024:
             raise ValueError("--view-size must be from 64 to 4096 and --render-samples "
                              "from 1 to 1024.")
         directions = view_directions(args.views)
         model = None   # how SAM 2 is to be run, when it is
-        asked = args.sam2_prompts or args.sam2_seeds
+        asked = args.sam2_prompts or args.sam2_seeds or args.sam2_text
         if asked:
             asked = asked.expanduser().resolve()
             checkpoint = sam2.find_file(args.sam2_checkpoint, sam2.CHECKPOINT_VARIABLE,
@@ -267,17 +278,22 @@ def main(argv: list[str] | None = None) -> int:
                                          "the Python of an environment that has it",
                                          "--sam2-python"),
                 "checkpoint": checkpoint, "config": sam2.config_for(checkpoint, args.sam2_config),
-                "kind": "prompts" if args.sam2_prompts else "seeds", "file": asked,
+                "kind": ("prompts" if args.sam2_prompts else
+                         "seeds" if args.sam2_seeds else "text"), "file": asked,
                 # Read now: the file may lie in the workspace, which is cleared.
                 "data": read_label_file(asked) if args.sam2_seeds else None,
                 "sha256": sha256_file(asked)}
-            if args.sam2_prompts:
+            if not args.sam2_seeds:
                 try:
                     given_prompts = json.loads(asked.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError) as error:
                     raise ValueError(f"Cannot read {asked}: {error}") from error
-                model["data"] = sam2.parse_prompts(
-                    given_prompts, [name for name, _ in directions], args.view_size)
+                if args.sam2_text:
+                    model["data"] = sam2.parse_phrases(given_prompts)
+                    model["grounding"] = sam2.find_model_directory(args.grounding_model)
+                else:
+                    model["data"] = sam2.parse_prompts(
+                        given_prompts, [name for name, _ in directions], args.view_size)
         rendering = args.render_views or bool(args.masks) or model is not None
         fusion = FusionParameters(unmasked_label=args.unmasked_label)
         label_path = args.labels.expanduser().resolve() if args.labels else None
@@ -486,6 +502,10 @@ def main(argv: list[str] | None = None) -> int:
                     "device": args.sam2_device,
                     "prompts": model["data"] if model["kind"] == "prompts" else None,
                     "seeds": seeds if model["kind"] == "seeds" else None,
+                    "grounding": None if model["kind"] != "text" else {
+                        "model_dir": str(model["grounding"]), "phrases": model["data"],
+                        "threshold": args.grounding_threshold,
+                        "max_figure_fraction": sam2.MAX_FIGURE_FRACTION},
                 }, workspace / ".sam2-job.json", workspace / ".sam2-result.json")
                 masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
                 job_path.write_text(json.dumps({
@@ -526,8 +546,12 @@ def main(argv: list[str] | None = None) -> int:
                     "prompt_source": {"kind": model["kind"], "file_name": model["file"].name,
                                       "sha256": model["sha256"]},
                     "views_without_prompts": ran["views_without_prompts"],
-                    "prompts": [{key: made[key] for key in (
-                        "file", "points", "box", "seed_pixel_count")} for made in ran["masks"]]},
+                    "grounding": ran.get("grounding"),
+                    "prompts": [{**{key: made[key] for key in (
+                        "file", "points", "box", "seed_pixel_count")},
+                        "phrase": made.get("phrase"),
+                        "detection_score": made.get("detection_score")}
+                        for made in ran["masks"]]},
                 "directory": sam2.MASK_DIR if model else args.masks.name,
                 "masks": [{**{key: by_file[found["file"]][key]
                               for key in ("file", "view", "label", "confidence", "sha256")},

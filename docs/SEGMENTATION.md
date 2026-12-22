@@ -9,14 +9,14 @@
 
 마스크는 사람이나 다른 도구가 그린 PNG 파일로 받거나, 이 PC에 설치한 [SAM 2](#sam-2로-마스크-만들기)에게 그리게 한다. SAM 2는 선택 사항이며 저장소와 기본 설치에는 모델도 PyTorch도 들어 있지 않다.
 
-**하지 않는 것:** 무엇이 의상인지 스스로 알아내지 않는다. SAM 2는 가리킨 곳의 윤곽을 그릴 뿐이고, 어디가 무슨 라벨인지는 사람이 점·상자나 시드 면으로 알려 줘야 한다. Grounding DINO 어댑터는 없다. 정점을 옮기지 않는다. 분리로 열린 경계를 막거나 메우지 않고, 의상 아래의 몸을 지우지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본과 라벨별 파츠 파일·파츠 레코드이다. 기존 `extract`(오브젝트/재질 기준 추출)의 동작은 그대로이다. 분리한 파츠는 [조립으로 넘길 수 있다](#조립으로-넘기기).
+**하지 않는 것:** 무엇이 의상인지 스스로 알아내지 않는다. SAM 2는 가리킨 곳의 윤곽을 그릴 뿐이고, 어디가 무슨 라벨인지는 사람이 점·상자, 시드 면, 또는 낱말("boots"는 의상)로 알려 줘야 한다. 낱말을 그림 속 위치로 바꾸는 일은 로컬 Grounding DINO가 한다(역시 선택 설치). 정점을 옮기지 않는다. 분리로 열린 경계를 막거나 메우지 않고, 의상 아래의 몸을 지우지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본과 라벨별 파츠 파일·파츠 레코드이다. 기존 `extract`(오브젝트/재질 기준 추출)의 동작은 그대로이다. 분리한 파츠는 [조립으로 넘길 수 있다](#조립으로-넘기기).
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | 1 | 메시 분석, 면 그래프, 라벨 입력, 라벨 정제, 경계 측정 | 구현됨 (이 문서) |
 | 2 | 다중 시점 렌더링과 면 ID 매핑, 마스크 파일 어댑터, 시점 증거 융합 | 구현됨 (이 문서) |
 | 2 | SAM 2 어댑터 (로컬 모델 추론, 선택 설치) | 구현됨 (이 문서) |
-| 2 | Grounding DINO 어댑터 (글로 대상 찾기) | 미구현 |
+| 2 | Grounding DINO 어댑터 (낱말로 대상 찾기, 선택 설치) | 구현됨 (이 문서) |
 | 3 | 경계 재구성: 경계 곡선 스무딩, 경계 면의 국소 분할, 속성 보존 검사와 되돌리기 | 구현됨 (이 문서) |
 | 4 | Body / Clothing 메시 분리, 속성 보존 검증, 파츠 레코드, 조립 단계 연결 | 구현됨 (이 문서) |
 | 5 | 실제 캐릭터 검증과 임계값 보정 | 미구현 |
@@ -44,6 +44,9 @@ python -m modularcharacter segment "D:\Assets\character.fbx" --masks "D:\Assets\
 
 # 몇 면만 라벨을 준 파일을 시드로, 로컬 SAM 2가 마스크를 그리게 한다
 python -m modularcharacter segment "D:\Assets\character.fbx" --sam2-seeds seeds.json --unmasked-label unknown
+
+# 라벨별 낱말을 주면 로컬 Grounding DINO가 상자를 찾고 SAM 2가 그 안에 마스크를 그린다
+python -m modularcharacter segment "D:\Assets\character.fbx" --sam2-text words.json --unmasked-label unknown
 
 # 정제한 뒤, 복사본에서 경계를 따라 면을 자른다
 python -m modularcharacter segment "D:\Assets\character.fbx" --labels labels.json --boundary-refine cut
@@ -87,7 +90,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 | 파일 | 내용 |
 | --- | --- |
-| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.5) |
+| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.6) |
 | `masks/` | SAM 2가 그린 마스크와 `masks.json` (SAM 2를 썼을 때만; 실행할 때마다 지워진다 |
 | `face-features.json` | 대상 오브젝트의 면별 측정값과 면 사이 연결 |
 | `labels-input.json` | 받은 라벨. 마스크에서 만든 경우 면별 확률도 들어 있다. |
@@ -159,11 +162,14 @@ $env:SAM2_CHECKPOINT = "$PWD\models\sam2\sam2.1_hiera_small.pt"
 | --- | --- |
 | `--sam2-seeds FILE` | 라벨 파일(`--labels`와 같은 형식). `unknown`이 아닌 면이 시드가 된다 |
 | `--sam2-prompts FILE` | 시점별 점·상자 프롬프트 파일 |
+| `--sam2-text FILE` | 라벨별 낱말 파일. Grounding DINO가 필요하다 |
+| `--grounding-model DIR` | Grounding DINO 모델 폴더. 기본: 환경 변수 `GROUNDING_DINO_MODEL` |
+| `--grounding-threshold` | 상자가 쓰이려면 넘어야 하는 검출 점수 (기본 0.35, 보정하지 않은 값) |
 | `--sam2-python`, `--sam2-checkpoint` | 위 환경 변수 대신 직접 지정 |
 | `--sam2-config` | 모델 설정 이름. 체크포인트 파일 이름이 `sam2.1_hiera_{tiny,small,base_plus,large}` 등 알려진 것이면 생략 |
 | `--sam2-device` | `auto`(기본: CUDA가 있으면 CUDA), `cuda`, `cpu` |
 
-`--sam2-seeds`, `--sam2-prompts`, `--masks`, `--labels`, `--vertex-group`은 한 번에 하나만 쓴다. Python이나 체크포인트를 찾지 못하면 아무것도 하지 않고 종료 코드 2로 끝난다.
+`--sam2-seeds`, `--sam2-prompts`, `--sam2-text`, `--masks`, `--labels`, `--vertex-group`은 한 번에 하나만 쓴다. Python, 체크포인트, 모델 폴더를 찾지 못하면 아무것도 하지 않고 종료 코드 2로 끝난다.
 
 ### 시드 면 (`--sam2-seeds`)
 
@@ -178,9 +184,38 @@ $env:SAM2_CHECKPOINT = "$PWD\models\sam2\sam2.1_hiera_small.pt"
 
 좌표는 렌더 PNG의 픽셀(왼쪽 위가 0,0)이고 점의 셋째 값은 1이 "여기", 0이 "여기는 아님"이다. `points`와 `box` 가운데 하나는 있어야 하고, 상자가 없으면 "여기" 점이 하나는 있어야 한다. 렌더하지 않는 방향, 알 수 없는 라벨, 그림 밖 좌표가 있으면 종료 코드 2로 끝난다. 좌표는 렌더 크기에 묶이므로 `--render-views`로 먼저 그려 본 것과 같은 `--views`, `--view-size`로 실행해야 한다.
 
+### 낱말 (`--sam2-text`)
+
+```json
+{"clothing": ["boots", "gloves", "belt"], "body": ["face", "hair"]}
+```
+
+라벨마다 영어 낱말(소문자와 숫자, 띄어쓰기 가능, 40자 이하)을 준다. 한 낱말은 한 라벨에만 쓴다. [Grounding DINO](https://github.com/IDEA-Research/GroundingDINO)가 시점마다 낱말에 해당하는 상자를 찾고, SAM 2가 상자마다 마스크 하나를 그린다. **낱말이 어느 라벨인지는 파일을 쓴 사람이 정한다.** 모델은 "boots"가 그림의 어디인지만 답한다.
+
+설치는 SAM 2와 같은 환경에 `transformers`를 더하고, 모델 폴더를 받아 위치를 알려 주면 된다. 실행 중에는 아무것도 내려받지 않는다(오프라인 모드로 폴더만 읽는다).
+
+```powershell
+.venv-sam2\Scripts\pip install transformers
+.venv-sam2\Scripts\python -c "from huggingface_hub import snapshot_download; snapshot_download('IDEA-Research/grounding-dino-tiny', local_dir='models/grounding-dino/grounding-dino-tiny')"
+$env:GROUNDING_DINO_MODEL = "$PWD\models\grounding-dino\grounding-dino-tiny"
+```
+
+Grounding DINO의 코드와 이 모델은 Apache 2.0으로 배포된다(모델 페이지 기준).
+
+찾은 상자 가운데 다음은 쓰지 않고 이유와 함께 보고서에 남긴다.
+
+| `dropped` | 뜻 |
+| --- | --- |
+| `not_a_phrase_asked_for` | 모델이 낱말 여러 개를 한 상자에 묶어 답해서 라벨을 정할 수 없다 |
+| `off_the_mesh` | 상자가 메시가 보이는 영역과 겹치지 않는다 |
+| `covers_the_figure` | 상자가 메시 전체를 두른 상자의 80%보다 넓다. 캐릭터 전체에 맞은 낱말은 부위를 말해 주지 않는다 |
+| `duplicate` | 같은 낱말의 더 점수 높은 상자와 70% 이상(IoU) 겹친다 |
+
+마스크의 confidence는 SAM 2의 점수이다. 검출 점수는 확률이 아니어서(맞는 상자도 0.4~0.7) 섞지 않고 따로 기록한다. 따라서 **틀린 상자에 그린 마스크도 다른 마스크와 같은 무게로 센다.** 이를 걸러내는 것은 시점 사이의 불일치(`views_disagree`, 신뢰도의 `view_agreement`)와 검토뿐이다. 모든 시점에서 아무 상자도 쓰이지 않으면 실행은 `failed`로 끝난다.
+
 ### 남는 기록
 
-SAM 2가 그린 마스크는 `masks/<방향>_<라벨>_<번호>.png`로 남고, SAM 2가 매긴 점수가 그 마스크의 confidence가 된다. 보고서의 `model`은 체크포인트 이름이고, `vision.adapter`는 `sam2`, `vision.model`에 설정 이름, 체크포인트의 파일 이름·크기·SHA-256, Python·torch·sam2·numpy 버전, 장치와 GPU 이름, 추론 시간, 프롬프트 파일의 해시, 마스크마다 쓴 점·상자가 들어간다.
+SAM 2가 그린 마스크는 `masks/<방향>_<라벨>_<번호>.png`로 남고, SAM 2가 매긴 점수가 그 마스크의 confidence가 된다. 보고서의 `model`은 체크포인트 이름이고, `vision.adapter`는 `sam2`, `vision.model`에 설정 이름, 체크포인트의 파일 이름·크기·SHA-256, Python·torch·sam2·numpy 버전, 장치와 GPU 이름, 추론 시간, 프롬프트 파일의 해시, 마스크마다 쓴 점·상자(낱말로 찾았으면 그 낱말과 검출 점수)가 들어간다. 낱말을 썼으면 `vision.model.grounding`에 모델 폴더 이름, `config.json`과 가중치 파일의 SHA-256, transformers 버전, 모델에 준 글, 임계값, 그리고 찾은 상자 전부(쓴 것과 버린 것)가 들어간다.
 
 SAM 2가 실패하거나(메모리 부족, 깨진 체크포인트 등) 마스크를 하나도 내지 못하면 실행은 `failed`로 끝난다(단계 `vision`이 `failed`, 종료 코드 1). 라벨 파일은 쓰지 않는다. "마스크 없음"을 "의상 없음"으로 읽지 않기 위해서다.
 
@@ -450,6 +485,21 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 
 실제 캐릭터 한 개(면 14,566개)의 앞 시점에 점·상자 프롬프트 6개를 손으로 놓아 본 결과(small, CUDA, 4방향, 추론 3.2초, 전체 23초): 가슴 갑옷과 허리띠는 SAM 점수 0.79~0.89로 윤곽이 잡혔고, 장화는 일부만, 장갑 두 개는 점수 0.28과 0.22로 실패했다. 한 시점만 프롬프트를 주었으므로 면의 70%가 증거 없이 남아 `needs_review`였다. 마스크를 눈으로 본 것이며 정답 라벨과 비교한 수치는 없다.
 
+### 낱말로 찾은 마스크
+
+같은 PC에서 Grounding DINO tiny(`model.safetensors` SHA-256 `1a2412ef99bd…`, transformers 5.27.1)와 SAM 2.1 small로 실제로 돌린 결과이다. **정답 라벨이 없어 수치로 품질을 재지 못했고, 아래 평가는 마스크를 렌더에 겹쳐 눈으로 본 것이다.**
+
+실제 캐릭터 한 개(면 14,566개), 8방향 768픽셀, 낱말 `armor, boots, gloves, belt, pants`(의상)와 `face, hair`(몸):
+
+- 상자 54개를 찾아 46개를 썼다. 버린 8개는 모두 `armor`가 캐릭터 전체에 맞은 것(`covers_the_figure`)이다. 그래서 가슴 갑옷과 어깨 갑옷은 마스크를 받지 못했다.
+- 장갑, 장화, 허리띠와 하의, 머리카락은 거의 모든 시점에서 윤곽이 맞았다. SAM 점수 0.89~0.98.
+- 틀린 것: 뒤 시점의 `pants` 상자가 허벅지와 엉덩이의 맨살까지 의상으로 칠했다. 옆 시점에서 손이 `face`로, 허리띠 부근이 `gloves`로 검출되었다. 뒤 시점의 머리카락은 찾지 못했다.
+- 융합 결과: 라벨을 받은 면적 23%(몸 3.8%, 의상 19.3%), 시점끼리 충돌한 면적 1.1%. 정제 뒤 몸 21.5%, 의상 59.6%, 미정 18.9%. 판정은 `needs_review`(`unknown_area_too_large`, `too_much_inferred_without_evidence`, `boundary_branches`, `non_manifold_edges`, `low_confidence`), 신뢰도 0.0. 모델 추론 47초, 전체 약 100초.
+
+낱말은 이름 붙일 수 있는 부위만 찾는다. 맨살 전체나 "갑옷이 아닌 나머지"는 찾지 못하므로, 이 결과는 검토와 보완(시드나 마스크 추가)의 출발점이지 완성된 분할이 아니다.
+
+단색으로 칠한 생성 메시(원통 모양)에서는 통하지 않았다. `red cloth`와 `skin`이 대부분 메시 전체에 맞아 버려졌고, 정제 후 IoU는 몸 0.57, 의상 0.62였다. 검출기는 사람처럼 보이지 않는 형상에서 부위를 찾지 못한다. 그래서 낱말 경로에는 정답과 비교한 수치가 없다.
+
 ### 실제 캐릭터
 
 실제 캐릭터는 **실행 여부와 관측 범위만** 확인했다. 마스크를 준 적이 없으므로 분할 품질에 대해서는 아무것도 말해 주지 않는다.
@@ -475,7 +525,7 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 pytest tests/test_segmentation.py tests/test_segmentation_fusion.py tests/test_segmentation_reconstruction.py tests/test_segmentation_separation.py tests/test_segmentation_confidence.py   # Blender 없이
 pytest -m blender tests/test_blender_segmentation.py
 pytest tests/test_sam2_adapter.py                     # 모델 없이: 프롬프트 검사, 모델 프로세스 실행과 실패 처리
-pytest -m sam2 tests/test_sam2_local.py               # 실제 SAM 2: SAM2_PYTHON, SAM2_CHECKPOINT, Blender가 있을 때만
+pytest -m sam2 tests/test_sam2_local.py               # 실제 모델: SAM2_PYTHON, SAM2_CHECKPOINT (낱말 테스트는 GROUNDING_DINO_MODEL도), Blender가 있을 때만
 ```
 
 CI에는 모델이 없다. CI에서 도는 SAM 2 경로의 테스트는 모델 프로세스 자리에 정답 라벨로 마스크를 그리는 대역을 넣어, 프롬프트가 넘어가는 것, 마스크가 면에 옮겨지는 것, 보고서, 모델 실패 처리를 확인한다. 실제 모델을 돌리는 `tests/test_sam2_local.py`는 환경 변수가 없으면 건너뛴다.
@@ -484,7 +534,7 @@ CI에는 모델이 없다. CI에서 도는 SAM 2 경로의 테스트는 모델 �
 
 ## 알려진 한계
 
-- **무엇이 의상인지는 사람이 알려 줘야 한다.** SAM 2는 프롬프트가 가리킨 곳의 윤곽만 그린다. 글로 대상을 찾는 Grounding DINO 어댑터는 없다. 시드나 프롬프트를 자동으로 만드는 방법도 없다.
+- **무엇이 의상인지는 사람이 알려 줘야 한다.** SAM 2는 프롬프트가 가리킨 곳의 윤곽만 그리고, Grounding DINO는 사람이 고른 낱말의 위치만 찾는다. 낱말로는 이름 붙일 수 있는 부위만 찾으며, 실제 캐릭터 한 개에서 맨살을 의상으로 칠하거나 손을 얼굴로 검출한 경우가 있었다. 검출 점수와 임계값(0.35), 상자를 버리는 기준(80%, 70%)은 보정하지 않았다. 낱말 경로의 품질은 정답과 비교해 잰 적이 없다.
 - SAM 2의 품질은 단색으로 칠한 생성 메시에서만 수치로 쟀다. 실제 캐릭터 한 개에서는 앞 시점만 손으로 프롬프트를 주어 보았고 장갑은 실패했다. 체크포인트의 해시는 기록만 하고 알려진 값과 대조하지 않는다. `base_plus`, `large` 체크포인트는 돌려 보지 않았다(GPU 4 GB).
 - 보이지 않는 면이 많다(위 표). 가려진 면에 증거를 주는 방법(부분을 숨기고 그리기, 단면 시점 등)은 없다.
 - 방향 이름은 캐릭터가 -Y를 본다고 가정한다. 다른 방향을 보는 에셋에서도 동작하지만 이름이 실제 방향과 맞지 않는다.

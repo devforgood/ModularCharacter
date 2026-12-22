@@ -61,3 +61,35 @@ def test_seed_faces_become_masks_and_masks_become_the_true_labels(
     scores = label_iou(refined["labels"], mesh["truth"], graph.areas)
     # The issue's target for fixtures. Measured with the small checkpoint: 1.0 for each.
     assert scores["clothing"] >= 0.90 and scores["body"] >= 0.90, scores
+
+
+def test_words_become_boxes_and_boxes_become_masks(blender: str, tmp_path: Path) -> None:
+    """That the three programs run together and say what they did. The generated mesh
+    is a tube, which no detector takes for a person: nothing is asserted of the labels."""
+    names = ("SAM2_PYTHON", "SAM2_CHECKPOINT", "GROUNDING_DINO_MODEL")
+    if not all(os.environ.get(name) and Path(os.environ[name]).exists() for name in names):
+        pytest.skip("Not set up here; set " + ", ".join(names) + ".")
+    source, words = tmp_path / "character.blend", tmp_path / "words.json"
+    made = subprocess.run(
+        [blender, "--background", "--python-exit-code", "1", "--python",
+         str(ROOT / "tests" / "blender" / "make_segmentation_fixture.py"), "--", str(source),
+         "--paint"], capture_output=True, text=True, timeout=300, check=False)
+    assert made.returncode == 0, made.stdout + made.stderr
+    words.write_text(json.dumps({"clothing": ["red cloth"], "body": ["skin"]}), encoding="utf-8")
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+    main(["segment", str(source), "--output-root", str(tmp_path / "out"),
+          "--sam2-text", str(words), "--unmasked-label", "unknown", "--views", "4"])
+    workspace = tmp_path / "out" / ("asset-" + before[:16]) / "segmentation"
+    report = json.loads((workspace / "segmentation-report.json").read_text(encoding="utf-8"))
+    schema = json.loads((ROOT / "schemas" / "segmentation-report.schema.json").read_text(
+        encoding="utf-8"))
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(report)] == []
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+    assert report["status"] in ("completed", "needs_review")
+    found = report["vision"]["model"]["grounding"]
+    weights = [entry for entry in found["files"] if entry["file_name"] != "config.json"]
+    assert weights and found["text"] == "red cloth. skin." and found["transformers"]
+    used = [entry for entry in found["detections"] if entry["dropped"] is None]
+    assert used and len(used) == len(report["vision"]["masks"])
+    assert all(prompt["phrase"] in ("red cloth", "skin") and prompt["box"]
+               for prompt in report["vision"]["model"]["prompts"])

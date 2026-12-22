@@ -3,12 +3,15 @@
 Neither PyTorch nor SAM 2 nor a checkpoint is a dependency of this package. The
 model runs in `scripts/sam2_masks.py`, started with the Python of an environment
 that has them; this module checks what goes in and what comes out. SAM 2 is told
-where to look by points and boxes per view, or by faces someone has labelled.
+where to look by points and boxes per view, by faces someone has labelled, or by
+words that a local Grounding DINO model (in the same environment, also optional)
+turns into boxes.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -21,6 +24,11 @@ PYTHON_VARIABLE = "SAM2_PYTHON"
 CHECKPOINT_VARIABLE = "SAM2_CHECKPOINT"
 DEVICES = ("auto", "cuda", "cpu")
 MASK_DIR = "masks"
+GROUNDING_ADAPTER = "grounding_dino"
+GROUNDING_VARIABLE = "GROUNDING_DINO_MODEL"
+GROUNDING_THRESHOLD = 0.35      # score a box needs; uncalibrated
+MAX_FIGURE_FRACTION = 0.8       # a box over this much of the figure's box names no part
+PHRASE = re.compile(r"[a-z0-9]+(?: [a-z0-9]+)*")
 # Checkpoint file name without extension -> the model configuration SAM 2 ships for it.
 CONFIGS = {
     "sam2.1_hiera_tiny": "configs/sam2.1/sam2.1_hiera_t.yaml",
@@ -106,6 +114,47 @@ def parse_prompts(data: Any, views: Sequence[str], size: int) -> dict[str, list[
     return checked
 
 
+def find_model_directory(given: Path | None) -> Path:
+    """The folder of a Grounding DINO model as Hugging Face stores one."""
+    chosen = given or (Path(os.environ[GROUNDING_VARIABLE])
+                       if os.environ.get(GROUNDING_VARIABLE) else None)
+    if chosen is None:
+        raise Sam2Error("Finding things by words needs a Grounding DINO model folder: "
+                        f"give --grounding-model or set {GROUNDING_VARIABLE}.")
+    chosen = chosen.expanduser().resolve()
+    if not (chosen / "config.json").is_file():
+        raise Sam2Error(f"No model (config.json) in {chosen}")
+    return chosen
+
+
+def parse_phrases(data: Any) -> dict[str, str]:
+    """Check words given per label and return the label of each phrase.
+
+    `{"clothing": ["boots", "gloves"], "body": ["face", "hair"]}`: lower-case
+    words, each under one label only. The detector matches words to places in
+    a picture; which label a word stands for is the decision of whoever wrote
+    the file.
+    """
+    if not isinstance(data, dict) or not data:
+        raise Sam2Error("The words must be an object of labels, each with a list of phrases.")
+    phrases: dict[str, str] = {}
+    for label, given in data.items():
+        if label not in SEMANTIC_LABELS:
+            raise Sam2Error(f"Unknown label {label!r}; labels: {', '.join(SEMANTIC_LABELS)}.")
+        if not isinstance(given, list):
+            raise Sam2Error(f"{label}: the phrases of a label are a list.")
+        for phrase in given:
+            if not isinstance(phrase, str) or not PHRASE.fullmatch(phrase) or len(phrase) > 40:
+                raise Sam2Error(f"{label}: a phrase is lower-case words and digits, "
+                                f"at most 40 characters; got {phrase!r}.")
+            if phrase in phrases:
+                raise Sam2Error(f"The phrase {phrase!r} is given twice.")
+            phrases[phrase] = label
+    if not phrases:
+        raise Sam2Error("The words name nothing to look for.")
+    return phrases
+
+
 def seeds_from_labels(labels: Sequence[str]) -> dict[str, list[int]]:
     """Faces someone labelled, by label. Unlabelled faces are what SAM 2 is asked about."""
     seeds = {label: [face for face, found in enumerate(labels) if found == label]
@@ -138,6 +187,8 @@ def run_sam2(python: Path, script: Path, job: Mapping[str, Any], job_path: Path,
         for key in ("checkpoint", "versions", "device", "masks", "views_without_prompts"):
             if key not in result:
                 raise Sam2Error(f"SAM 2 reported no {key}.")
+        if job.get("grounding") and not isinstance(result.get("grounding"), dict):
+            raise Sam2Error("The detector reported nothing.")
     except (OSError, json.JSONDecodeError) as error:
         raise Sam2Error(f"SAM 2 left no readable result: {error}") from error
     finally:

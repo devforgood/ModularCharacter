@@ -7,9 +7,12 @@ them; see docs/SEGMENTATION.md.
 
     python sam2_masks.py --job job.json --result result.json
 
-SAM 2 does not know what clothing is. It is told where to look, in one of two
-ways: points and boxes given per view, or faces of the mesh that someone has
-labelled (seeds), which are turned into points wherever a view shows them. Every
+SAM 2 does not know what clothing is. It is told where to look, in one of three
+ways: points and boxes given per view; faces of the mesh that someone has
+labelled (seeds), which are turned into points wherever a view shows them; or
+words ("boots", "gloves"), each standing for a label, which a local Grounding
+DINO model turns into boxes (it needs the `transformers` package and a model
+folder, read from disk only). Every
 region asked for becomes one mask file `<view>_<label>_<n>.png`, with the
 model's own estimate of the mask's quality as its confidence in `masks.json`.
 Nothing leaves this machine.
@@ -24,11 +27,15 @@ import sys
 import time
 from pathlib import Path
 
-import numpy
+try:
+    import numpy
+except ImportError:   # the tests of the functions that only judge boxes run without it
+    numpy = None
 
 MAX_POINTS = 4            # positive points per seeded region
 MAX_NEGATIVE_POINTS = 4   # points on seeds of other labels, per region
 MIN_REGION_PIXELS = 12    # seed pixels a region needs to be asked about
+DUPLICATE_OVERLAP = 0.7   # boxes of one phrase overlapping this much (IoU) are one thing
 
 
 def sha256_file(path: Path) -> str:
@@ -102,6 +109,97 @@ def prompts_from_seeds(ids: numpy.ndarray, seeds: dict[str, list[int]]) -> list[
     return prompts
 
 
+def overlap(first: list[float], second: list[float]) -> float:
+    """Intersection over union of two boxes [x0, y0, x1, y1]."""
+    width = min(first[2], second[2]) - max(first[0], second[0])
+    height = min(first[3], second[3]) - max(first[1], second[1])
+    if width <= 0 or height <= 0:
+        return 0.0
+    shared = width * height
+    return shared / ((first[2] - first[0]) * (first[3] - first[1])
+                     + (second[2] - second[0]) * (second[3] - second[1]) - shared)
+
+
+def judge_detections(found: list[dict], phrases: dict[str, str], figure: list[int] | None,
+                     max_fraction: float) -> list[dict]:
+    """Decide which of the boxes a detector found are asked of SAM 2.
+
+    `found` holds {phrase, score, box}; `figure` is the box around everything the
+    view shows of the mesh. A box is dropped when its words are not one of the
+    phrases asked for, when it shows nothing of the mesh, when it takes in most
+    of the figure (a word that matched the whole character says nothing about a
+    part of it), or when a better box of the same phrase covers the same place.
+    Every box is returned, with `label` and `dropped` (a reason or None).
+    """
+    judged = []
+    for item in sorted(found, key=lambda item: -item["score"]):
+        box = item["box"]
+        entry = {"phrase": item["phrase"], "label": phrases.get(item["phrase"]),
+                 "score": round(float(item["score"]), 4),
+                 "box": [round(float(value), 1) for value in box], "dropped": None}
+        if entry["label"] is None:
+            entry["dropped"] = "not_a_phrase_asked_for"
+        elif figure is None or overlap(box, figure) == 0.0:
+            entry["dropped"] = "off_the_mesh"
+        elif ((box[2] - box[0]) * (box[3] - box[1])
+              > max_fraction * (figure[2] - figure[0]) * (figure[3] - figure[1])):
+            entry["dropped"] = "covers_the_figure"
+        elif any(kept["dropped"] is None and kept["phrase"] == entry["phrase"]
+                 and overlap(kept["box"], box) > DUPLICATE_OVERLAP for kept in judged):
+            entry["dropped"] = "duplicate"
+        judged.append(entry)
+    return judged
+
+
+class Detector:
+    """Grounding DINO, read from a folder on this machine; nothing is downloaded."""
+
+    def __init__(self, settings: dict, device: str) -> None:
+        import os
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+        import transformers
+        from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
+        self.settings, self.device = settings, device
+        self.version = transformers.__version__
+        self.directory = Path(settings["model_dir"])
+        self.processor = AutoProcessor.from_pretrained(self.directory, local_files_only=True)
+        self.model = AutoModelForZeroShotObjectDetection.from_pretrained(
+            self.directory, local_files_only=True).to(device).eval()
+        self.text = " ".join(f"{phrase}." for phrase in settings["phrases"])
+
+    def files(self) -> list[dict]:
+        return [{"file_name": path.name, "sha256": sha256_file(path),
+                 "size_bytes": path.stat().st_size}
+                for path in sorted(self.directory.iterdir())
+                if path.suffix in (".safetensors", ".bin") or path.name == "config.json"]
+
+    def detect(self, picture, ids: numpy.ndarray) -> list[dict]:
+        import torch
+        from PIL import Image
+        image = Image.fromarray(picture)
+        inputs = self.processor(images=image, text=self.text, return_tensors="pt").to(self.device)
+        with torch.no_grad():
+            output = self.model(**inputs)
+        threshold = self.settings["threshold"]
+        result = self.processor.post_process_grounded_object_detection(
+            output, inputs.input_ids, threshold=threshold, text_threshold=threshold,
+            target_sizes=[image.size[::-1]])[0]
+        words = result["text_labels"] if "text_labels" in result else result["labels"]
+        size = picture.shape[0]
+        found = [{"phrase": str(phrase).strip(), "score": score,
+                  "box": [min(max(value, 0.0), float(size)) for value in box]}
+                 for score, phrase, box in zip(result["scores"].tolist(), words,
+                                               result["boxes"].tolist(), strict=True)]
+        found = [item for item in found
+                 if item["box"][2] - item["box"][0] >= 1 and item["box"][3] - item["box"][1] >= 1]
+        rows, columns = numpy.nonzero(ids >= 0)
+        figure = ([int(columns.min()), int(rows.min()), int(columns.max()) + 1,
+                   int(rows.max()) + 1] if len(rows) else None)
+        return judge_detections(found, self.settings["phrases"], figure,
+                                self.settings["max_figure_fraction"])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", type=Path, required=True)
@@ -125,13 +223,22 @@ def main() -> None:
     predictor = SAM2ImagePredictor(build_sam2(job["config"], str(checkpoint), device=device))
     view_dir, out_dir, size = Path(job["view_dir"]), Path(job["output_dir"]), job["size"]
     out_dir.mkdir(parents=True, exist_ok=True)
+    detector = Detector(job["grounding"], device) if job.get("grounding") else None
+    detections = []
 
     confidences, masks, skipped = {}, [], []
     for view in job["views"]:
         picture = numpy.array(Image.open(view_dir / f"{view}_color.png").convert("RGB"))
         if picture.shape[:2] != (size, size):
             raise SystemExit(f"The render of {view} is not {size}x{size}.")
-        if job.get("seeds") is not None:
+        if detector:
+            judged = detector.detect(picture, face_map(view_dir / f"{view}_faces.npy.gz"))
+            detections.extend({"view": view, **entry} for entry in judged)
+            prompts = [{"label": entry["label"], "source": "text", "points": [],
+                        "box": entry["box"], "phrase": entry["phrase"],
+                        "detection_score": entry["score"]}
+                       for entry in judged if entry["dropped"] is None]
+        elif job.get("seeds") is not None:
             prompts = prompts_from_seeds(face_map(view_dir / f"{view}_faces.npy.gz"),
                                          job["seeds"])
         else:
@@ -158,12 +265,18 @@ def main() -> None:
                 mask = found[best] > 0
                 name = f"{view}_{prompt['label']}_{number:02d}.png"
                 Image.fromarray((mask * 255).astype(numpy.uint8), mode="L").save(out_dir / name)
-                confidences[name] = round(float(min(1.0, max(0.0, scores[best]))), 4)
+                # The confidence is SAM 2's estimate of the mask. A detector's score for
+                # the box is kept beside it and not mixed in: it is no probability, and
+                # right boxes score about 0.4 to 0.7.
+                score = round(float(min(1.0, max(0.0, scores[best]))), 4)
+                confidences[name] = score
                 masks.append({"file": name, "view": view, "label": prompt["label"],
                               "source": prompt["source"], "points": prompt["points"],
                               "box": prompt.get("box"),
                               "seed_pixel_count": prompt.get("seed_pixel_count"),
-                              "score": confidences[name], "pixel_count": int(mask.sum())})
+                              "phrase": prompt.get("phrase"),
+                              "detection_score": prompt.get("detection_score"),
+                              "score": score, "pixel_count": int(mask.sum())})
     (out_dir / "masks.json").write_text(json.dumps(confidences, indent=2), encoding="utf-8")
     args.result.write_text(json.dumps({
         "adapter": "sam2", "config": job["config"],
@@ -175,6 +288,12 @@ def main() -> None:
         "device_name": torch.cuda.get_device_name(0) if device == "cuda" else None,
         "seconds": round(time.perf_counter() - started, 2),
         "views_without_prompts": skipped, "masks": masks,
+        "grounding": None if not detector else {
+            "adapter": "grounding_dino", "model": detector.directory.name,
+            "files": detector.files(), "transformers": detector.version,
+            "text": detector.text, "threshold": job["grounding"]["threshold"],
+            "max_figure_fraction": job["grounding"]["max_figure_fraction"],
+            "detections": detections},
     }), encoding="utf-8")
     print(f"SAM 2 masks: {len(masks)} in {out_dir}")
 

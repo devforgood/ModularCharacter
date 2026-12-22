@@ -809,7 +809,19 @@ def sam2_stand_in(blender: str, character: Path):
                                "size_bytes": 3},
                 "versions": {"python": "3.x", "torch": "0.0", "sam2": None, "numpy": "0.0"},
                 "masks": [{"file": path.name, "points": [[1, 2, 1]], "box": None,
-                           "seed_pixel_count": 40} for path in made]}
+                           "seed_pixel_count": 40} for path in made],
+                **({} if not job.get("grounding") else {"grounding": {
+                    "adapter": "grounding_dino", "transformers": "0.0",
+                    "model": Path(job["grounding"]["model_dir"]).name,
+                    "files": [{"file_name": "config.json", "sha256": "2" * 64, "size_bytes": 2}],
+                    "text": "sleeve. skin.", "threshold": job["grounding"]["threshold"],
+                    "max_figure_fraction": job["grounding"]["max_figure_fraction"],
+                    "detections": [
+                        {"view": "front", "phrase": "sleeve", "label": "clothing",
+                         "score": 0.51, "box": [1.0, 2.0, 30.5, 40.0], "dropped": None},
+                        {"view": "front", "phrase": "sleeve skin", "label": None,
+                         "score": 0.4, "box": [0.0, 0.0, 64.0, 64.0],
+                         "dropped": "not_a_phrase_asked_for"}]}})}
     return run_sam2
 
 
@@ -890,3 +902,38 @@ def test_a_model_that_fails_leaves_no_labels(
     assert code == 1 and report["status"] == "failed"
     assert report["stages"]["vision"] == "failed"
 
+
+def test_words_are_handed_to_the_detector_and_what_it_found_is_reported(
+        blender: str, character: Path, tmp_path: Path, monkeypatch) -> None:
+    from modularcharacter import segment_cli
+    asked = {}
+
+    def run_sam2(python, script, job, *rest, **more):
+        asked.update(job)
+        return sam2_stand_in(blender, character)(python, script, job, *rest, **more)
+
+    monkeypatch.setattr(segment_cli.sam2, "run_sam2", run_sam2)
+    words, detector = tmp_path / "words.json", tmp_path / "detector"
+    words.write_text(json.dumps({"clothing": ["sleeve"], "body": ["skin"]}), encoding="utf-8")
+    detector.mkdir()
+    (detector / "config.json").write_text("{}", encoding="utf-8")
+    arguments = sam2_arguments(character, tmp_path)
+    code, workspace = run(character, tmp_path / "out", "--sam2-text", str(words),
+                          "--grounding-model", str(detector), "--grounding-threshold", "0.4",
+                          *arguments[2:])
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 0 and report["status"] == "completed"
+    assert asked["seeds"] is None and asked["prompts"] is None
+    assert asked["grounding"] == {
+        "model_dir": str(detector.resolve()), "phrases": {"sleeve": "clothing", "skin": "body"},
+        "threshold": 0.4, "max_figure_fraction": 0.8}
+    model = report["vision"]["model"]
+    assert model["prompt_source"] == {"kind": "text", "file_name": "words.json",
+                                      "sha256": digest(words)}
+    found = model["grounding"]
+    assert found["adapter"] == "grounding_dino" and found["model"] == "detector"
+    assert [entry["dropped"] for entry in found["detections"]] == [
+        None, "not_a_phrase_asked_for"]
+    assert all(set(prompt) == {"file", "points", "box", "seed_pixel_count", "phrase",
+                               "detection_score"} for prompt in model["prompts"])

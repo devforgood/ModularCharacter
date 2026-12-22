@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.5"
+      "const": "1.6"
     },
     "created_at": {
       "type": "string",
@@ -1357,7 +1357,8 @@
                 "kind": {
                   "enum": [
                     "prompts",
-                    "seeds"
+                    "seeds",
+                    "text"
                   ]
                 },
                 "file_name": {
@@ -1406,6 +1407,147 @@
                       "integer",
                       "null"
                     ]
+                  },
+                  "phrase": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The words whose box this mask was drawn in, when a detector found it."
+                  },
+                  "detection_score": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            },
+            "grounding": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "The detector that turned words into boxes, and every box it found, used or not. Null or absent when no detector ran.",
+              "required": [
+                "adapter",
+                "model",
+                "files",
+                "transformers",
+                "text",
+                "threshold",
+                "max_figure_fraction",
+                "detections"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "const": "grounding_dino"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Name of the model folder."
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "file_name",
+                      "sha256",
+                      "size_bytes"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "file_name": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "size_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                },
+                "transformers": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The text the detector was given."
+                },
+                "threshold": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                },
+                "max_figure_fraction": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                },
+                "detections": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "view",
+                      "phrase",
+                      "label",
+                      "score",
+                      "box",
+                      "dropped"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "view": {
+                        "type": "string"
+                      },
+                      "phrase": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "enum": [
+                          "body",
+                          "clothing",
+                          "accessory",
+                          null
+                        ]
+                      },
+                      "score": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "box": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 4,
+                        "maxItems": 4
+                      },
+                      "dropped": {
+                        "enum": [
+                          null,
+                          "not_a_phrase_asked_for",
+                          "off_the_mesh",
+                          "covers_the_figure",
+                          "duplicate"
+                        ],
+                        "description": "Why no mask was asked for in this box; null when one was."
+                      }
+                    }
                   }
                 }
               }

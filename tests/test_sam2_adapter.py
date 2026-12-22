@@ -2,6 +2,7 @@
 the script that would run it is replaced by small scripts run with this Python."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ from modularcharacter.adapters.vision import sam2
 from modularcharacter.adapters.vision.sam2 import Sam2Error
 from modularcharacter.segment_cli import main
 
+ROOT = Path(__file__).resolve().parents[1]
 VIEWS = ["front", "back", "front_left"]
 SIZE = 256
 
@@ -130,3 +132,103 @@ def test_asking_for_sam2_without_saying_where_it_is_is_bad_input(
                  "--sam2-checkpoint", str(checkpoint)]) == 2
     assert "--sam2-python" in capsys.readouterr().err
     assert main([str(asset), "--sam2-seeds", str(seeds), "--labels", str(seeds)]) == 2
+
+
+# --- words -------------------------------------------------------------------------
+
+def test_words_are_given_per_label_and_stand_for_one_label_each() -> None:
+    assert sam2.parse_phrases({"clothing": ["boots", "shoulder armor"], "body": ["face"],
+                               "accessory": []}) == {
+        "boots": "clothing", "shoulder armor": "clothing", "face": "body"}
+
+
+@pytest.mark.parametrize("wrong", [
+    [], {}, {"clothing": []}, {"unknown": ["thing"]}, {"shoes": ["boots"]},
+    {"clothing": "boots"}, {"clothing": [3]}, {"clothing": ["Boots"]},
+    {"clothing": ["boots. gloves"]}, {"clothing": [""]}, {"clothing": ["a" * 41]},
+    {"clothing": ["boots"], "body": ["boots"]}, {"clothing": ["boots", "boots"]},
+])
+def test_words_that_cannot_be_used_are_refused(wrong: object) -> None:
+    with pytest.raises(Sam2Error):
+        sam2.parse_phrases(wrong)
+
+
+def test_the_detector_is_a_folder_named_by_the_option_or_the_environment(
+        tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("GROUNDING_DINO_MODEL", raising=False)
+    with pytest.raises(Sam2Error, match="--grounding-model"):
+        sam2.find_model_directory(None)
+    with pytest.raises(Sam2Error, match="config.json"):
+        sam2.find_model_directory(tmp_path)
+    (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+    assert sam2.find_model_directory(tmp_path) == tmp_path.resolve()
+    monkeypatch.setenv("GROUNDING_DINO_MODEL", str(tmp_path))
+    assert sam2.find_model_directory(None) == tmp_path.resolve()
+
+
+@pytest.fixture(scope="module")
+def script():
+    spec = importlib.util.spec_from_file_location("sam2_masks", ROOT / "scripts" / "sam2_masks.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_boxes_overlap_by_intersection_over_union(script) -> None:
+    assert script.overlap([0, 0, 10, 10], [0, 0, 10, 10]) == 1.0
+    assert script.overlap([0, 0, 10, 10], [10, 0, 20, 10]) == 0.0
+    assert script.overlap([0, 0, 10, 10], [5, 0, 15, 10]) == pytest.approx(1 / 3)
+
+
+def test_only_boxes_that_name_a_part_of_the_mesh_are_asked_of_sam2(script) -> None:
+    phrases = {"boots": "clothing", "armor": "clothing", "face": "body"}
+    figure = [100, 0, 300, 400]
+    judged = script.judge_detections([
+        {"phrase": "boots", "score": 0.40, "box": [120, 300, 180, 400]},
+        {"phrase": "boots", "score": 0.55, "box": [121, 302, 181, 400]},   # the same boot
+        {"phrase": "boots", "score": 0.50, "box": [220, 300, 280, 400]},   # the other one
+        {"phrase": "armor", "score": 0.60, "box": [100, 0, 300, 390]},     # the whole figure
+        {"phrase": "boots face", "score": 0.45, "box": [150, 10, 200, 60]},
+        {"phrase": "face", "score": 0.70, "box": [400, 10, 450, 60]},      # beside the mesh
+        {"phrase": "face", "score": 0.65, "box": [170, 10, 230, 70]},
+    ], phrases, figure, 0.8)
+    assert [(entry["phrase"], entry["score"], entry["dropped"]) for entry in judged] == [
+        ("face", 0.70, "off_the_mesh"),
+        ("face", 0.65, None),
+        ("armor", 0.60, "covers_the_figure"),
+        ("boots", 0.55, None),
+        ("boots", 0.50, None),
+        ("boots face", 0.45, "not_a_phrase_asked_for"),
+        ("boots", 0.40, "duplicate"),
+    ]
+    assert [entry["label"] for entry in judged if entry["dropped"] is None] == [
+        "body", "clothing", "clothing"]
+    # A view that shows nothing of the mesh has nothing to ask about.
+    assert all(entry["dropped"] == "off_the_mesh" for entry in script.judge_detections(
+        [{"phrase": "face", "score": 0.7, "box": [0, 0, 5, 5]}], phrases, None, 0.8))
+
+
+def test_a_detector_that_was_asked_for_and_reports_nothing_is_an_error(tmp_path: Path) -> None:
+    script = stand_in(tmp_path, f"json.dump({RESULT!r}, open(result, 'w'))\n")
+    with pytest.raises(Sam2Error, match="detector reported nothing"):
+        sam2.run_sam2(Path(sys.executable), script, {"grounding": {"phrases": {}}},
+                      tmp_path / "job.json", tmp_path / "result.json", timeout_seconds=60)
+
+
+def test_asking_by_words_needs_the_words_and_a_detector(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.delenv("GROUNDING_DINO_MODEL", raising=False)
+    asset, words = tmp_path / "a.blend", tmp_path / "words.json"
+    asset.write_bytes(b"")
+    checkpoint, python = tmp_path / "sam2.1_hiera_tiny.pt", tmp_path / "python"
+    checkpoint.write_bytes(b"x")
+    python.write_bytes(b"")
+    base = [str(asset), "--sam2-text", str(words), "--sam2-checkpoint", str(checkpoint),
+            "--sam2-python", str(python)]
+    words.write_text(json.dumps({"clothing": ["Boots"]}), encoding="utf-8")
+    assert main(base) == 2 and "lower-case" in capsys.readouterr().err
+    words.write_text(json.dumps({"clothing": ["boots"]}), encoding="utf-8")
+    assert main(base) == 2 and "--grounding-model" in capsys.readouterr().err
+    (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+    assert main([*base, "--grounding-model", str(tmp_path),
+                 "--grounding-threshold", "0"]) == 2
+    assert "--grounding-threshold" in capsys.readouterr().err
