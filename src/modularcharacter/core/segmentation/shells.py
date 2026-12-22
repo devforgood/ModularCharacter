@@ -185,3 +185,100 @@ def labels_from_shells(data: object, components: Sequence[int]) -> dict:
         raise LabelError("The shell label file labels no shell.")
     return {"labels": [by_shell.get(number, UNKNOWN) for number in components],
             "labelled_shell_count": labelled}
+
+
+VOTE_OUTCOMES = ("decided", "not_enough_evidence", "labels_disagree")
+
+
+@dataclass(frozen=True)
+class VoteParameters:
+    """Uncalibrated; chosen on one real character labelled by eye."""
+    min_decided_share: float = 0.05   # of the shell's area, the share the views gave a label
+    min_agreement: float = 0.8        # of that, the share with the same label
+
+    def problems(self) -> list[str]:
+        return [f"{name} must be above 0 and at most 1" for name, value in asdict(self).items()
+                if not 0.0 < value <= 1.0]
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def shell_vote(fused: Mapping, components: Sequence[int], areas: Sequence[float],
+               parameters: VoteParameters | None = None) -> dict:
+    """One label per shell, decided by what the views say of it.
+
+    For a mesh of which someone has said that every shell is one thing. A shell
+    gets the label most of its labelled area has, when enough of it is labelled
+    and the labels agree; then all its faces have that label, also the few the
+    views labelled otherwise. Any other shell is left unknown as a whole: half a
+    label on a thing that is one thing is no label.
+
+    Returns `labels`, `probabilities`, `by_shell` (the label of every shell,
+    `unknown` where none was decided) and `summary`.
+    """
+    parameters = parameters or VoteParameters()
+    problems = parameters.problems()
+    if problems:
+        raise ValueError("; ".join(problems))
+    given = list(fused["labels"])
+    if not len(given) == len(fused["probabilities"]) == len(components) == len(areas):
+        raise ValueError("Labels, probabilities, components and areas must cover the same faces.")
+    members: dict[int, list[int]] = {}
+    for face, number in enumerate(components):
+        members.setdefault(number, []).append(face)
+    total = sum(areas) or 1.0
+    labels = [UNKNOWN] * len(given)
+    probabilities: list[dict[str, float] | None] = [None] * len(given)
+    by_shell: dict[int, str] = {}
+    shells, overruled, dropped = [], [], []
+    for number, faces in sorted(members.items()):
+        area = sum(areas[face] for face in faces)
+        by_label: dict[str, float] = {}
+        for face in faces:
+            if given[face] != UNKNOWN:
+                by_label[given[face]] = by_label.get(given[face], 0.0) + areas[face]
+        decided = sum(by_label.values())
+        best = max(sorted(by_label), key=by_label.get) if by_label else None
+        agreement = by_label[best] / decided if decided else 0.0
+        if not decided or not area or decided < parameters.min_decided_share * area:
+            outcome = "not_enough_evidence"
+        elif agreement < parameters.min_agreement:
+            outcome = "labels_disagree"
+        else:
+            outcome = "decided"
+        by_shell[number] = best if outcome == "decided" else UNKNOWN
+        for face in faces:
+            if outcome == "decided":
+                labels[face] = best
+                probabilities[face] = {best: round(agreement, 6)}
+                if given[face] not in (UNKNOWN, best):
+                    overruled.append(face)
+            elif given[face] != UNKNOWN:
+                dropped.append(face)
+        shells.append({
+            "shell": number, "face_count": len(faces), "area_ratio": round(area / total, 6),
+            "decided_share": round(decided / area, 6) if area else 0.0,
+            "agreement": round(agreement, 6), "label": best, "outcome": outcome})
+
+    def share(faces) -> float:
+        return round(sum(areas[face] for face in faces) / total, 6)
+
+    won = [shell for shell in shells if shell["outcome"] == "decided"]
+    listed = sorted(shells, key=lambda shell: (-shell["area_ratio"], shell["shell"]))
+    return {
+        "labels": labels, "probabilities": probabilities, "by_shell": by_shell,
+        "summary": {
+            "parameters": parameters.as_dict(),
+            "shell_count": len(shells),
+            "shells_by_outcome": {name: sum(shell["outcome"] == name for shell in shells)
+                                  for name in VOTE_OUTCOMES},
+            "decided_area_ratio": round(sum(shell["area_ratio"] for shell in won), 6),
+            # Faces the views labelled otherwise than their shell was decided.
+            "overruled_face_count": len(overruled), "overruled_area_ratio": share(overruled),
+            # Faces the views labelled in a shell that was left unknown.
+            "dropped_face_count": len(dropped), "dropped_area_ratio": share(dropped),
+            "shells": listed[:LISTED_SHELLS], "shells_listed": min(len(shells), LISTED_SHELLS),
+        },
+    }
+

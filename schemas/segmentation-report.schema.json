@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.9"
+      "const": "1.10"
     },
     "created_at": {
       "type": "string",
@@ -1913,6 +1913,147 @@
                   "supported_face_count": {
                     "type": "integer",
                     "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "shell_vote": {
+          "type": "object",
+          "description": "Present when a label per shell was asked for: each shell (a piece of surface sharing no edge with the rest) given the label most of its labelled area has, or left unknown as a whole. Made after the counts above.",
+          "required": [
+            "parameters",
+            "shell_count",
+            "shells_by_outcome",
+            "decided_area_ratio",
+            "overruled_face_count",
+            "overruled_area_ratio",
+            "dropped_face_count",
+            "dropped_area_ratio",
+            "shells",
+            "shells_listed",
+            "label_file"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "parameters": {
+              "type": "object"
+            },
+            "shell_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shells_by_outcome": {
+              "type": "object",
+              "required": [
+                "decided",
+                "not_enough_evidence",
+                "labels_disagree"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "decided": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "not_enough_evidence": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "labels_disagree": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "decided_area_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "overruled_face_count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Faces the views labelled otherwise than their shell was decided."
+            },
+            "overruled_area_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dropped_face_count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Faces the views labelled in a shell that was left unknown."
+            },
+            "dropped_area_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "shells_listed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "label_file": {
+              "type": "string",
+              "description": "The decided labels as a shell label file, to complete and give back."
+            },
+            "shells": {
+              "type": "array",
+              "description": "The largest shells by area.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "shell",
+                  "face_count",
+                  "area_ratio",
+                  "decided_share",
+                  "agreement",
+                  "label",
+                  "outcome"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "shell": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "face_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "area_ratio": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "decided_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Share of the shell's area the views gave a label."
+                  },
+                  "agreement": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "label": {
+                    "enum": [
+                      "body",
+                      "clothing",
+                      "accessory",
+                      null
+                    ]
+                  },
+                  "outcome": {
+                    "enum": [
+                      "decided",
+                      "not_enough_evidence",
+                      "labels_disagree"
+                    ]
                   }
                 }
               }

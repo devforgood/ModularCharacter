@@ -24,7 +24,7 @@ from modularcharacter.adapters.blender.runner import (
 )
 from modularcharacter.adapters.vision import sam2
 from modularcharacter.core.segmentation.shells import (
-    labels_from_shells, list_shells, shell_evidence, shell_label_template,
+    labels_from_shells, list_shells, shell_evidence, shell_label_template, shell_vote,
 )
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
@@ -50,7 +50,7 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.9"
+REPORT_SCHEMA_VERSION = "1.10"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
@@ -121,6 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
         "to fill in. Implies --render-views."))
     parser.add_argument("--shell-labels", type=Path, help=(
         "A label per shell, as in the file --list-shells writes."))
+    parser.add_argument("--shell-vote", action="store_true", help=(
+        "For a mesh of which every shell is one thing: give each shell the label most "
+        "of its masked area has, and leave a shell unknown when the masks say too "
+        "little or disagree. Writes the result as a shell label file to complete."))
     parser.add_argument("--shell-evidence", action="store_true", help=(
         "Give the faces no view decided the label of their shell, where what the views "
         "show of that shell is nearly all labelled alike. An inference, off by default."))
@@ -275,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Give the labels by one of --labels, --shell-labels, "
                              "--vertex-group, --masks and a model (--sam2-text, --sam2-seeds, --sam2-prompts, "
                              "which go together).")
+        if args.shell_vote and args.shell_evidence:
+            raise ValueError("Give one of --shell-vote and --shell-evidence.")
         if not 0.0 < args.grounding_threshold <= 1.0:
             raise ValueError("--grounding-threshold must be above 0 and at most 1.")
         if not 64 <= args.view_size <= 4096 or not 1 <= args.render_samples <= 1024:
@@ -377,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     shutil.rmtree(shell_dir, ignore_errors=True)
     names = {"features": "face-features.json", "input": "labels-input.json",
              "shells": "shells.json", "shell_labels": "shell-labels.json",
+             "voted": "shell-labels-voted.json",
              "refined": "labels-refined.json", "cut": "segmented.blend",
              "cut_labels": "labels-segmented.json"}
     for name in (REPORT_NAME, *names.values()):   # an earlier result does not describe this run
@@ -634,6 +641,23 @@ def main(argv: list[str] | None = None) -> int:
             silent = [view["name"] for view in evidence["views"] if not view["masks"]]
             fused = fuse_views(graph.face_count, voting, graph.areas, fusion)
             report["evidence"] = {**fused["summary"], "views_without_masks": silent}
+            if args.shell_vote:
+                # The person who asked says every shell is one thing; the views say which.
+                voted = shell_vote(fused, graph.components(), graph.areas)
+                fused = {**fused, "labels": voted["labels"],
+                         "probabilities": voted["probabilities"]}
+                report["evidence"]["shell_vote"] = {
+                    **voted["summary"], "label_file": names["voted"]}
+                _write(workspace / names["voted"], {
+                    **shell_label_template(target["name"], graph.components()),
+                    "shells": {str(number): label
+                               for number, label in voted["by_shell"].items()}})
+                left = (voted["summary"]["shell_count"]
+                        - voted["summary"]["shells_by_outcome"]["decided"])
+                if left:
+                    report["warnings"].append(
+                        f"{left} of {voted['summary']['shell_count']} shells were left "
+                        f"unknown; complete {names['voted']} and give it with --shell-labels.")
             if args.shell_evidence:
                 # Not an observation: what the views say of a shell, said of all of it.
                 by_shell = shell_evidence(fused, graph.components(), graph.areas)

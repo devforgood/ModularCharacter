@@ -5,7 +5,8 @@ import pytest
 
 from modularcharacter.core.segmentation.labels import LabelError
 from modularcharacter.core.segmentation.shells import (
-    ShellParameters, labels_from_shells, list_shells, shell_evidence, shell_label_template,
+    ShellParameters, VoteParameters, labels_from_shells, list_shells, shell_evidence,
+    shell_label_template, shell_vote,
 )
 
 
@@ -157,4 +158,65 @@ def test_a_label_per_shell_becomes_a_label_per_face() -> None:
 def test_shell_labels_that_are_not_of_this_mesh_are_refused(wrong: object) -> None:
     with pytest.raises(LabelError):
         labels_from_shells(wrong, COMPONENTS)
+
+
+# --- one label per shell, decided by the views -----------------------------------------
+
+def vote(faces, components, areas=None, **changes) -> dict:
+    return shell_vote(fused(*faces), components, areas or [1.0] * len(faces),
+                      VoteParameters(**changes))
+
+
+def test_a_shell_takes_the_label_most_of_its_labelled_area_has() -> None:
+    # A tenth of the shell was masked: under the assumption that it is one thing,
+    # that says what all of it is.
+    found = vote(["clothing"] + [""] * 5 + [None] * 4, [0] * 10)
+    assert found["labels"] == ["clothing"] * 10
+    assert found["probabilities"] == [{"clothing": 1.0}] * 10
+    assert found["by_shell"] == {0: "clothing"}
+    summary = found["summary"]
+    assert summary["shells_by_outcome"] == {"decided": 1, "not_enough_evidence": 0,
+                                            "labels_disagree": 0}
+    assert summary["decided_area_ratio"] == 1.0 and summary["overruled_face_count"] == 0
+    assert summary["shells"] == [{"shell": 0, "face_count": 10, "area_ratio": 1.0,
+                                  "decided_share": 0.1, "agreement": 1.0,
+                                  "label": "clothing", "outcome": "decided"}]
+
+
+def test_the_few_faces_labelled_otherwise_are_overruled_and_counted() -> None:
+    found = vote(["clothing"] * 9 + ["body"] + [None] * 10, [0] * 20)
+    assert found["labels"] == ["clothing"] * 20
+    assert found["probabilities"][9] == {"clothing": 0.9}
+    assert found["summary"]["overruled_face_count"] == 1
+    assert found["summary"]["overruled_area_ratio"] == 0.05
+
+
+def test_a_shell_the_views_disagree_on_is_left_unknown_as_a_whole() -> None:
+    # A body with clothes modelled into its surface: one shell, two things.
+    found = vote(["clothing"] * 6 + ["body"] * 4 + [None] * 2 + ["accessory"] * 3,
+                 [0] * 12 + [1] * 3)
+    assert found["labels"] == ["unknown"] * 12 + ["accessory"] * 3
+    assert found["probabilities"][0] is None
+    assert found["by_shell"] == {0: "unknown", 1: "accessory"}
+    summary = found["summary"]
+    assert summary["shells_by_outcome"]["labels_disagree"] == 1
+    assert summary["dropped_face_count"] == 10 and summary["decided_area_ratio"] == 0.2
+    assert vote(["clothing"] * 6 + ["body"] * 4, [0] * 10,
+                min_agreement=0.6)["labels"] == ["clothing"] * 10
+
+
+def test_a_shell_with_a_speck_of_label_is_left_unknown() -> None:
+    # A mask that spills over the edge of its neighbour is not a vote for it.
+    found = vote(["body"] + [None] * 29, [0] * 30)
+    assert found["labels"] == ["unknown"] * 30
+    assert found["summary"]["shells"][0]["outcome"] == "not_enough_evidence"
+    assert found["summary"]["dropped_face_count"] == 1
+    assert vote([None] * 4, [0] * 4)["summary"]["shells"][0]["label"] is None
+
+
+def test_vote_parameters_and_sizes_are_checked() -> None:
+    with pytest.raises(ValueError):
+        vote(["body"], [0], min_agreement=0.0)
+    with pytest.raises(ValueError):
+        shell_vote(fused("body", "body"), [0], [1.0, 1.0])
 

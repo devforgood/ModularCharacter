@@ -1047,3 +1047,34 @@ def test_shells_are_listed_pictured_and_labelled_one_by_one(
     assert run(character, tmp_path / "out", "--shell-labels", str(labels),
                "--labels", str(labels))[0] == 2
 
+
+def test_a_shell_vote_decides_whole_shells_and_leaves_a_file_to_complete(
+        blender: str, character: Path, rendered: Path, tmp_path: Path, capsys) -> None:
+    masks = paint(blender, rendered, character, tmp_path / "masks")
+    code, report, workspace = segment_with(character, tmp_path / "out", masks, "--shell-vote")
+    assert schema_errors(report) == []
+    vote = report["evidence"]["shell_vote"]
+    # The tube carries body and clothing in one surface, so no vote decides it; the
+    # piece apart from it is one thing.
+    assert vote["shells_by_outcome"] == {"decided": 1, "not_enough_evidence": 0,
+                                         "labels_disagree": 1}
+    assert vote["shells"][0]["outcome"] == "labels_disagree" and vote["dropped_face_count"] > 0
+    given = read(workspace / "labels-input.json")["labels"]
+    assert set(given) == {"unknown", "accessory"}
+    assert code == 1 and "unknown_area_too_large" in report["review_reasons"]
+    voted = read(workspace / vote["label_file"])
+    assert sorted(voted["shells"].values()) == ["accessory", "unknown"]
+    assert report["files"]["shell-labels-voted.json"] == digest(workspace / vote["label_file"])
+    assert any("1 of 2 shells were left unknown" in warning for warning in report["warnings"])
+
+    # The file it leaves is a shell label file: given back, it gives the same labels.
+    kept = tmp_path / "voted.json"
+    kept.write_bytes((workspace / vote["label_file"]).read_bytes())
+    code, workspace = run(character, tmp_path / "out", "--shell-labels", str(kept),
+                          "--solver", "none")
+    assert read(workspace / "labels-input.json")["labels"] == given
+
+    assert run(character, tmp_path / "out", "--masks", str(masks), "--view-size", str(SIZE),
+               "--shell-vote", "--shell-evidence")[0] == 2
+    assert "--shell-vote" in capsys.readouterr().err
+

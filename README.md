@@ -116,7 +116,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 ### 1. Finish single-mesh segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13))
 
-- Use the mesh's own structure. The real character tried is made of 63 separate shells; labelling them one by one from pictures (`--list-shells`, `--shell-labels`) gave the first complete labelling of a real character. Measured against it, masks from the models are right on 98 % of the area they label but cover under a third of it, and filling the rest in from neighbouring faces ends 11 to 30 % wrong. Next: let the masks decide the label of a whole shell.
+- Use the mesh's own structure. The real character tried is made of 63 separate shells; labelling them one by one from pictures (`--list-shells`, `--shell-labels`) gave the first complete labelling of a real character. Measured against it, masks from the models are right on 98 % of the area they label but cover under a third of it, and filling the rest in from neighbouring faces ends 11 to 30 % wrong. Letting the masks decide whole shells instead (`--shell-vote`) labelled 35 of the 63 shells with none wrong and left 28 for a person. Next: masks that reach more shells, and a second real character.
 - Reference labels confirmed by a person who knows the asset. The ones above were set by eye during development.
 - A recorded approval step for results sent to review. How that should work is a decision for the project owner.
 - Phase 5: validation on real characters and calibration of the parameters and of the confidence bands.
