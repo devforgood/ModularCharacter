@@ -4,7 +4,7 @@ the same surface and in the same material, and a separate accessory.
 Usage: blender --background --python make_segmentation_fixture.py -- <out.blend> [--shield]
 
 With --shield a second mesh object stands in front of the character and hides
-part of it from the front. With --no-shape-keys the mesh has none. With
+part of it from the front. With --no-shape-keys the mesh has none; with --wider its shape key is on. With
 --custom-normals every face corner has a normal of its own, tilted off the
 surface's. With --paint the clothes are red and the skin is not, in two more
 materials, so that a model that looks at pictures has something to see.
@@ -96,6 +96,8 @@ def main() -> None:
     if "--no-shape-keys" not in sys.argv:
         obj.shape_key_add(name="Basis")
         key = obj.shape_key_add(name="Wider")
+        # Blender 5 starts a new key at 1. --wider leaves it on: the tube draws wider.
+        key.value = 1.0 if "--wider" in sys.argv else 0.0
         for point in key.data:
             point.co.x *= 1.1
     if "--custom-normals" in sys.argv:

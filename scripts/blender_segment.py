@@ -187,10 +187,17 @@ NOTHING = -1
 
 
 def world_triangles(obj) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
-    """World positions, triangles as vertex indices, and each triangle's polygon."""
+    """World positions, triangles as vertex indices, and each triangle's polygon.
+
+    Positions are where the render draws the vertices: with shape keys at their
+    values and modifiers applied, when that keeps the vertices; the mesh as stored
+    otherwise (a modifier that adds geometry), and the silhouette check then shows it.
+    """
     mesh = obj.data
     positions = numpy.empty(len(mesh.vertices) * 3, dtype=numpy.float64)
-    mesh.vertices.foreach_get("co", positions)
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    (evaluated if len(evaluated.vertices) == len(mesh.vertices) else mesh).vertices.foreach_get(
+        "co", positions)
     matrix = numpy.array(obj.matrix_world, dtype=numpy.float64)
     positions = positions.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
     mesh.calc_loop_triangles()

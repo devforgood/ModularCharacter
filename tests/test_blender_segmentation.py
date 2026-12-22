@@ -235,6 +235,20 @@ def rendered(character: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return workspace
 
 
+def test_the_face_map_is_drawn_where_the_render_draws_the_mesh(
+        blender: str, tmp_path: Path) -> None:
+    """A shape key that is on moves the vertices; the face map follows them."""
+    wider = tmp_path / "wider.blend"
+    result = subprocess.run(
+        [blender, "--background", "--python-exit-code", "1", "--python", str(MAKE_FIXTURE),
+         "--", str(wider), "--wider"], capture_output=True, text=True, timeout=300, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    code, workspace = run(wider, tmp_path / "out", "--render-views", "--view-size", str(SIZE))
+    assert code == 0
+    for view in read(workspace / "segmentation-report.json")["views"]["views"]:
+        assert view["silhouette_mismatch"] < 0.005, view["name"]
+
+
 def paint(blender: str, rendered: Path, character: Path, output: Path, *more: str) -> Path:
     blender_script(blender, MAKE_MASKS, str(rendered / "views"),
                    str(character.parent / "labels-truth.json"), str(output), *more)
