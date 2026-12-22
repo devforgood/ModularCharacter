@@ -108,6 +108,36 @@ class ComfyUIClient:
             raise ComfyUIError("ComfyUI did not return a prompt id.")
         return answer["prompt_id"]
 
+    def cancel(self, prompt_id: str) -> None:
+        """Take a job off the queue, or stop it when it runs. Best effort: the caller is
+        already giving up on it."""
+        try:
+            self._open("/queue", data=json.dumps({"delete": [prompt_id]}).encode(),
+                       headers={"Content-Type": "application/json"})
+            self._open("/interrupt", data=json.dumps({"prompt_id": prompt_id}).encode(),
+                       headers={"Content-Type": "application/json"})
+        except ComfyUIError:
+            pass
+
+    def lacking(self, workflow: dict) -> list[str]:
+        """Node types and files the workflow names that this server does not have."""
+        found = []
+        for kind in sorted({node["class_type"] for node in workflow.values()}):
+            known = self._json("/object_info/" + urllib.parse.quote(kind))
+            if not isinstance(known, dict) or kind not in known:
+                found.append(f"node type {kind}")
+                continue
+            inputs = (known[kind].get("input") or {}).get("required") or {}
+            for node in workflow.values():
+                if node["class_type"] != kind:
+                    continue
+                for key, value in node["inputs"].items():
+                    choices = (inputs.get(key) or [None])[0]
+                    if (key.endswith("_name") and isinstance(value, str)
+                            and isinstance(choices, list) and value not in choices):
+                        found.append(f"{key} {value}")
+        return found
+
     def wait(self, prompt_id: str, *, timeout_seconds: float = 1800.0,
              poll_seconds: float = 1.0) -> dict:
         """The history entry of a finished job; raises if it failed or did not finish."""
@@ -123,6 +153,7 @@ class ComfyUIClient:
                 if status.get("completed", True):
                     return entry
             if time.monotonic() >= deadline:
+                self.cancel(prompt_id)
                 raise ComfyUIError(
                     f"The ComfyUI job did not finish within {timeout_seconds:g} seconds.")
             time.sleep(poll_seconds)

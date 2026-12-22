@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
 from conftest import run_blender
+from fake_comfyui import FakeComfyUI
 from jsonschema import Draft202012Validator
 
 from modularcharacter.cli import main
@@ -205,6 +207,102 @@ def test_a_face_with_every_fault_has_each_of_them_named(
         ("see_through", "HeadMaterial"), ("metallic_skin", "HeadMaterial"),
         ("normal_without_image", "HeadMaterial"),
         ("texels_shared", "face_skin"), ("texels_shared", "lips")}
+
+
+@pytest.fixture(scope="module")
+def diagnosed(faulty: Path, blender: str, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    from modularcharacter.adapters.vision import face_landmarks
+    folder = tmp_path_factory.mktemp("diagnosed")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(face_landmarks, "run_landmarker", painter(blender, folder))
+        return regions(faulty, folder, blender, *model_files(folder), action="diagnose")[2]
+
+
+def repair(folder: Path, blender: str, *extra: str) -> tuple[int, dict]:
+    code = main(["face", "repair", str(folder), "--blender", blender, *extra])
+    report = json.loads((folder / "repair" / "face-repair.json").read_text(encoding="utf-8"))
+    schema = json.loads((ROOT / "schemas" / "face-repair.schema.json").read_text("utf-8"))
+    Draft202012Validator(schema).validate(report)
+    return code, report
+
+
+def test_a_model_nobody_approved_paints_nothing(diagnosed: Path, blender: str) -> None:
+    with FakeComfyUI() as fake:
+        code, report = repair(diagnosed, blender, "--comfyui-url", fake.url)
+        assert fake.prompts == [] and fake.uploads == {}
+    assert code == 1 and report["status"] == "failed" and report["ai_stage"] == "blocked"
+    assert report["review_reasons"] == ["model_not_approved"] and report["result"] is None
+    code, report = repair(diagnosed, blender, "--comfyui-url", "http://127.0.0.1:9")
+    assert code == 1 and report["status"] == report["ai_stage"] == "unavailable"
+
+
+def test_a_painting_is_kept_only_with_the_detail_of_a_face_and_only_inside_its_mask(
+        diagnosed: Path, blender: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from modularcharacter.adapters.vision import face_landmarks
+
+    def still(python, script, job, *rest, **more):
+        return {"views": [{"points": [[0.0, 0.0], [100.0, 0.0]]}, {"points": [[1.0, 0.0],
+                                                                            [101.0, 0.0]]}]}
+    monkeypatch.setattr(face_landmarks, "run_landmarker", still)
+    # The first painting is flat, the second a wild pattern, the third and all after it fine.
+    with FakeComfyUI(colour=(180, 140, 120), size=(256, 256), grains=(0, 120, 12)) as fake:
+        code, report = repair(diagnosed, blender, "--comfyui-url", fake.url, "--attempts", "3",
+                              "--allow-unapproved-model", "--seed", "40", "--describe",
+                              "an old sailor", "--part", "eyes", "--part", "lips",
+                              *model_files(tmp_path))
+        sent = [prompt["prompt"] for prompt in fake.prompts]
+    assert code == 1 and report["status"] == "needs_review" and report["review_required"]
+    assert report["ai_stage"] == "completed" and report["applied_to_asset"] is False
+    assert [(job["name"], job["accepted"], [one["passed"] for one in job["attempts"]])
+            for job in report["jobs"]] == [("eyes", 42, [False, False, True]), ("lips", 40, [True])]
+    assert all(one["max_change_outside_mask"] == 0.0 for job in report["jobs"]
+               for one in job["attempts"])
+    assert all(job["covered"] == [] for job in report["jobs"])
+    assert report["jobs"][1]["attempts"][0]["iris_hue_change"] is None
+    assert report["jobs"][0]["attempts"][2]["iris_hue_change"] < 0.1
+    assert set(report["review_reasons"]) == {"painted_by_an_image_model", "artifacts_left",
+                                             "model_not_approved", "model_file_not_verified"}
+    assert {entry["finding"] for entry in report["left"]} == {
+        "see_through", "metallic_skin", "normal_without_image"}
+    assert report["landmarks"]["moved"] == 0.01 and report["landmarks"]["passed"]
+    assert [one["8"]["inputs"]["seed"] for one in sent] == [40, 41, 42, 40]
+    assert sent[0]["8"]["inputs"]["denoise"] == 0.65 and sent[3]["8"]["inputs"]["denoise"] == 0.5
+    assert sent[0]["4"]["inputs"]["text"].startswith("an old sailor, close-up")
+    out = diagnosed / "repair"
+    assert report["files"]["repaired.png"] == sha256_file(out / "repaired.png")
+    # The lips were painted into the picture that already had the eyes.
+    assert (out / "repaired.png").read_bytes() == (out / "lips_40_composite.png").read_bytes()
+
+
+def test_a_folder_changed_since_its_diagnosis_is_refused(
+        diagnosed: Path, blender: str, tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    copy = tmp_path / "face"
+    shutil.copytree(diagnosed, copy)
+    labels = copy / "face-region-labels.json"
+    labels.write_text(labels.read_text("utf-8").replace("lips", "face_skin"), encoding="utf-8")
+    assert main(["face", "repair", str(copy), "--blender", blender]) == 2
+    assert "run it again" in capsys.readouterr().err
+    (copy / "face-diagnosis.json").unlink()
+    assert main(["face", "repair", str(copy), "--blender", blender]) == 2
+    assert "face diagnose" in capsys.readouterr().err
+    assert main(["face", "repair", str(diagnosed), "--blender", blender, "--comfyui-url",
+                 "http://example.com:8188"]) == 2
+    assert "not this machine" in capsys.readouterr().err
+
+
+@pytest.mark.comfyui
+def test_a_real_comfyui_paints_and_is_never_the_last_word(diagnosed: Path, blender: str) -> None:
+    """Real inference: that server, model and workflow run together. The figure is no face,
+    so whether the painting passes is open; what holds either way is asserted."""
+    url = os.environ.get("COMFYUI_URL")
+    if not url:
+        pytest.skip("No real ComfyUI here; set COMFYUI_URL.")
+    code, report = repair(diagnosed, blender, "--comfyui-url", url, "--part", "lips",
+                          "--allow-unapproved-model", "--attempts", "1")
+    assert code == 1 and report["review_required"] and report["server"]["comfyui_version"]
+    one = report["jobs"][0]["attempts"][0]
+    assert one["painted_size"] == [768, 768] and one["max_change_outside_mask"] == 0.0
+    assert (diagnosed / "repair" / one["painted_file"]).is_file()
 
 
 @pytest.mark.landmarks

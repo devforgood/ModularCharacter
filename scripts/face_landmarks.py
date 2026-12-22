@@ -75,11 +75,12 @@ def main() -> None:
             found = landmarker.detect(mediapipe.Image(image_format=mediapipe.ImageFormat.SRGB,
                                                       data=numpy.ascontiguousarray(picture)))
             entry = {"view": view, "detected": bool(found.face_landmarks), "masks": [],
-                     "landmark_count": 0, "face_box": None}
+                     "landmark_count": 0, "face_box": None, "points": None}
             if found.face_landmarks:
                 points = numpy.array([[mark.x * size, mark.y * size]
                                       for mark in found.face_landmarks[0]], dtype=numpy.float64)
                 entry["landmark_count"] = len(points)
+                entry["points"] = numpy.round(points, 2).tolist()
                 low, high = points.min(axis=0), points.max(axis=0)
                 entry["face_box"] = [round(float(value), 1) for value in (*low, *high)]
                 drawn = {}

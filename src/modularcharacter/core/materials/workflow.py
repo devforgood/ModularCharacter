@@ -14,7 +14,8 @@ from typing import Any
 
 # Placeholder -> whether a workflow must contain it.
 PLACEHOLDERS = {"{{image}}": True, "{{mask}}": True, "{{prompt}}": False,
-                "{{negative_prompt}}": False, "{{seed}}": False}
+                "{{negative_prompt}}": False, "{{seed}}": False, "{{denoise}}": False,
+                "{{steps}}": False, "{{cfg}}": False}
 # Inputs that name a model file, by the names ComfyUI's loader nodes give them.
 MODEL_INPUTS = ("ckpt_name", "unet_name", "vae_name", "lora_name", "control_net_name",
                 "clip_name", "model_name")

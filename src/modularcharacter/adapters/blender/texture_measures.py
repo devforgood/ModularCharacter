@@ -39,6 +39,16 @@ def smooth_within(values: numpy.ndarray, mask: numpy.ndarray, sigma: float) -> n
     return smooth(values * mask, sigma) / numpy.maximum(smooth(mask.astype(float), sigma), 1e-6)
 
 
+def fine_within(picture: numpy.ndarray, mask: numpy.ndarray) -> float | None:
+    """The measure of `detail` over a masked area, whatever regions lie in it."""
+    luma = picture[..., :3] @ numpy.array(LUMA)
+    inside = smooth(mask.astype(float), 3.0) > 0.995
+    if inside.sum() < MIN_PIXELS:
+        return None
+    lost = numpy.abs(luma - smooth_within(luma, mask, SIGMA))
+    return round(float(numpy.percentile(lost[inside], PERCENTILE)), 4)
+
+
 def detail(picture: numpy.ndarray, regions: numpy.ndarray) -> dict:
     """Per part: `pixels`, and `fine`, how much brightness (0 to 255) smoothing one pixel
     wide takes from three quarters of them at most. None when the part is too small.

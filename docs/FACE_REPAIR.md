@@ -1,6 +1,6 @@
 # Face Texture Repair
 
-From [issue #14](https://github.com/devforgood/ModularCharacter/issues/14). **Only the first step exists ([issue #15](https://github.com/devforgood/ModularCharacter/issues/15)): finding where the parts of a face lie on the mesh, and what is wrong with their textures, materials and UVs. Nothing is repaired.**
+From [issue #14](https://github.com/devforgood/ModularCharacter/issues/14). Two steps exist: finding the parts of a face on the mesh and what is wrong with them ([issue #15](https://github.com/devforgood/ModularCharacter/issues/15)), and painting parts without detail anew with a local image model ([issue #16](https://github.com/devforgood/ModularCharacter/issues/16)). **The painting is a picture of the face. It is not put into the asset's texture yet, and a person has to look at every one.**
 
 ## Finding the regions
 
@@ -99,6 +99,64 @@ What did not work, so that it is not tried again:
 - Shattered UVs on all three generated characters.
 - Skin with metallic 1.0 and UVs in other tiles on Guardian.
 
+## Repair
+
+```powershell
+python -m modularcharacter face repair <face folder> --comfyui-models D:\ComfyUI\models `
+    --describe "a weathered bearded pirate man" --seed 7
+```
+
+`<face folder>` is the one `face diagnose` wrote; if a file it needs has changed since, it is refused. Start ComfyUI first. Only a ComfyUI on this machine is used, and there is no option to allow another.
+
+1. **What.** Parts with the finding `lacks_fine_detail`. Eyes and brows are one job, lips one, skin one; skin first. Metal or see-through skin and normal maps are settings, not pictures: they are listed under `left`, for [material refinement](MATERIAL_REFINEMENT.md). A face with `regions_out_of_place` is refused, because it would be painted in the wrong place.
+2. **Where.** Inside a smooth outline around the part in the close-up of `face diagnose`, never on another object. The regions themselves are too ragged on generated meshes to draw an eye in.
+3. **How.** `config/comfyui/face_workflows.json` gives each kind of job a workflow file, a version and its settings, and holds the prompts; `--describe` is put before them. The cut-out is given a little grain first (below).
+4. **Kept or not.** The painting is laid over the picture through the mask; the file is read back, and a change outside the mask fails the run. Then the fine detail inside the outline has to lie between that of damaged faces and half more than that of the most detailed authored one. If not, the next seed is tried, up to `--attempts` (2). A job without an accepted painting is left as it was.
+5. **Same face?** The landmark model compares the picture before and after. More than 3 % of the face's width on average gives `face_moved`.
+
+Written to `<face folder>/repair/`: `repaired.png`, every input, mask, painting and composite, and `face-repair.json` ([schema](../schemas/face-repair.schema.json)) with the server's versions, the hashes of workflow and model, all settings, seeds and measurements.
+
+| Status | Meaning |
+|---|---|
+| `needs_review` | something was painted; the reasons say what to look at. There is no better status: nothing judges whether a painted eye is a good one |
+| `nothing_to_repair` | no part asked for lacks detail; the only case with exit code 0 |
+| `unavailable` | no ComfyUI answered; nothing was painted |
+| `failed` | a model that is not approved (`ai_stage: blocked`), a node or file the server lacks, a job that failed or ran out of time (it is cancelled), or no painting that passed |
+
+### Models have to be approved
+
+`config/comfyui/models.json` ([schema](../schemas/model-registry.schema.json)) lists each model file with its hash, source, revision and license. A file that is not listed, is `disallowed`, or whose hash is another one is refused. A `pending` one runs only with `--allow-unapproved-model`, and the result says so. **Stable Diffusion XL base 1.0 is `pending`**: its license allows commercial use with restrictions on what is made, and accepting that is the project owner's decision. To approve it, read the license and set `status`, `approved_by` and `approved_on`.
+
+### What made it work
+
+Tried on Pirate_T, a face an image-to-3D model left without eyes, before the settings were fixed:
+
+| Tried | Result |
+|---|---|
+| Painting inside the regions as they lie on the mesh | smudges: no room for an eye |
+| Inside an outline around eye and brow, denoise 0.65 | an eye in the right place, but as blurred as the face around it |
+| Each eye again, enlarged, denoise 0.35 and 0.5 | no sharper |
+| Denoise 0.85 | sharp, another person's eyes |
+| ControlNet Union, repaint | gave the picture back almost unchanged |
+| **Grain of 0.04 in the masked input** | sharp eyes that fit the face |
+| Grain of 0.15 | a woven pattern; its detail measures 15, authored eyes 0.7 to 4.2 |
+
+The model continues the blur it sees. Grain gives it something to turn into lashes and pores. Skin gets 0.015: with 0.04 the grain stayed.
+
+### Results
+
+Run on 2026-12-23 with ComfyUI 0.49.0 and SDXL base on a GTX 1060 6 GB, 74 to 220 s a painting, judged by eye. The third face is Pirate with her texture blurred on purpose, so the original is known.
+
+| Face | Eyes and brows | Lips | Skin | Landmarks moved |
+|---|---|---|---|---|
+| Pirate_T (generated, no eyes) | good; the hair beside the brow became skin | **bad**: a wrinkled pattern where the mouth should be, and it passed | — | 0.043, `face_moved` |
+| Pirate_t1 (generated, no eyes) | good, sharper than the face around them | fair, a hint of teeth | — | 0.024 |
+| Pirate, blurred | close to the original; the brow lighter and redder | close to the original | fine grain back, no features changed | 0.023 |
+
+- **The words matter.** Described as "a young woman with brown skin", Pirate's blue eyes came out brown and rounder (`face_moved`); described with blue eyes, blue. `iris_colour_changed` was added after that. `--part eyes --denoise 0.5` keeps more of what is there.
+- **An eye was painted on her eye patch**, where the regions wrongly put one. An eye whose outline has a hue more than 0.2 from the skin's is now left out (`covered`), and the skin job leaves out pixels of such a hue. The patch is at 0.23, the next of eighteen faces at 0.18: one example, a narrow margin.
+- **Detail is no judge of beauty.** Of seven mouths painted with these settings or near them two were grotesque, one with teeth outside its lips, and passed. Try other seeds and look.
+
 ## Limits
 
 - **A part that is present but wrong is not seen**: a doubled eye, a displaced brow or a stain has enough detail. There is no detector for wrong colours.
@@ -111,8 +169,8 @@ What did not work, so that it is not tried again:
 
 ## Not done
 
-From issue #15: colour anomalies and edge coherence, telling smears from blur, normal passes, a map from pixels to texels (which mesh face a pixel shows is kept in `*_faces.npy.gz`), SAM 2 refinement of the masks, eyelashes, nostrils and ears. Issues #16 to #18: inpainting, compositing, quality checks.
+From issue #15: colour anomalies and edge coherence, telling smears from blur, normal passes, a map from pixels to texels (which mesh face a pixel shows is kept in `*_faces.npy.gz`), SAM 2 refinement of the masks, eyelashes, nostrils and ears. Issues #17 and #18: putting the painting into the texture, brows and lashes as geometry, more than one view, quality checks of the painting itself. Until #17 a repaired face exists as a picture only.
 
 ## Tests
 
-`tests/test_face_regions.py` and `tests/test_face_detectors.py` run without Blender. `tests/test_blender_face_regions.py` runs the command on a generated figure with painted masks in place of the model, sound and with every fault at once. The test marked `landmarks` runs the real model on a character named by `FACE_SAMPLE`; it passed on Black Maria.
+`tests/test_face_regions.py` and `tests/test_face_detectors.py` run without Blender. `tests/test_blender_face_regions.py` runs the command on a generated figure with painted masks in place of the model, sound and with every fault at once, and `face repair` against a stand-in server; one marked `comfyui` paints with a real one (`COMFYUI_URL`), passed on 2026-12-23. `tests/test_face_repair.py` runs without Blender. The test marked `landmarks` runs the real model on a character named by `FACE_SAMPLE`; it passed on Black Maria.

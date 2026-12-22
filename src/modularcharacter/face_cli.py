@@ -1,4 +1,4 @@
-"""`python -m modularcharacter face regions|diagnose`: a face on a mesh, and what is wrong with it.
+"""`python -m modularcharacter face regions|diagnose|repair`: a face on a mesh.
 
 Draws the head from five directions, asks a local MediaPipe Face Landmarker where
 the brows, eyes, irises and lips are in each picture, and projects that onto the
@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from modularcharacter import __version__
+from modularcharacter import __version__, face_repair_run
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -42,6 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     for name, summary in (("regions", "find brows, eyes, irises, lips and skin"),
                           ("diagnose", "find them, and what is wrong with their textures")):
         _arguments(commands.add_parser(name, help=summary))
+    face_repair_run.add_arguments(commands.add_parser(
+        "repair", help="paint the parts a diagnosis found without detail, in a picture"))
     return parser
 
 
@@ -63,6 +65,8 @@ def _arguments(regions: argparse.ArgumentParser) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.action == "repair":
+        return face_repair_run.repair(args)
     source = args.input.expanduser().resolve()
     try:
         if not source.is_file():
@@ -80,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     asset_id = "asset-" + source_hash[:16]
     workspace = args.output_root.expanduser().resolve() / asset_id / "face"
     view_dir, mask_dir = workspace / "views", workspace / "masks"
-    for directory in (view_dir, mask_dir, workspace / "closeup"):
+    for directory in (view_dir, mask_dir, workspace / "closeup", workspace / "repair"):
         shutil.rmtree(directory, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
     for name in (REPORT_NAME, LABELS_NAME, DIAGNOSIS_NAME):   # an earlier result does not describe this run

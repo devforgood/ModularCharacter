@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "workflows": {
+    "face_detail_restore": {
+      "version": "1.0",
+      "purpose": "Eyes with their brows that have no detail left: drawn anew over what is there.",
+      "file": "face_inpaint.sdxl_base.json",
+      "size": 768,
+      "steps": 26,
+      "cfg": 5.5,
+      "denoise": 0.65,
+      "grain": 0.04
+    },
+    "face_texture_cleanup": {
+      "version": "1.0",
+      "purpose": "Skin without fine detail: grain added, features and colour kept.",
+      "file": "face_inpaint.sdxl_base.json",
+      "size": 768,
+      "steps": 26,
+      "cfg": 5.5,
+      "denoise": 0.35,
+      "grain": 0.015
+    },
+    "face_texture_inpaint": {
+      "version": "1.0",
+      "purpose": "A smeared or blurred part whose shape is still there, such as lips: detail and texture put back.",
+      "file": "face_inpaint.sdxl_base.json",
+      "size": 768,
+      "steps": 26,
+      "cfg": 5.5,
+      "denoise": 0.5,
+      "grain": 0.04
+    }
+  },
+  "prompts": {
+    "eyes": {
+      "positive": "close-up of a human face texture, two clearly drawn open eyes looking straight ahead, sharp iris and pupil, eyelashes, defined eyebrows, natural skin, flat even lighting, game character albedo",
+      "negative": "blurry, smeared, closed eyes, extra eyes, deformed, shadow, glare, text, cartoon, makeup"
+    },
+    "lips": {
+      "positive": "close-up of a human face texture, clearly drawn closed lips, natural lip creases, natural skin around the mouth, flat even lighting, game character albedo",
+      "negative": "blurry, smeared, open mouth, teeth, tongue, deformed, shadow, glare, text, cartoon, lipstick"
+    },
+    "skin": {
+      "positive": "close-up of a human face texture, natural skin with fine pores, flat even lighting, game character albedo",
+      "negative": "blurry, smeared, plastic, wax, deformed, shadow, glare, text, cartoon, makeup, tattoo"
+    }
+  }
+}

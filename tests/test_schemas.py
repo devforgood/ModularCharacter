@@ -33,6 +33,8 @@ def test_expected_schemas_exist() -> None:
         "deformation-profile.schema.json",
         "face-diagnosis.schema.json",
         "face-regions.schema.json",
+        "face-repair.schema.json",
+        "model-registry.schema.json",
         "inspection-report.schema.json",
         "manifest.schema.json",
         "material-profile.schema.json",

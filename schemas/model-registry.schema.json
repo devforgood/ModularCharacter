@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/model-registry.schema.json",
+  "title": "Model registry",
+  "description": "Image model files a workflow may load, with their licenses. Only the project's owner sets a model to approved.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "models"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file_name",
+          "sha256",
+          "revision",
+          "source",
+          "license",
+          "license_url",
+          "license_checked_on",
+          "permitted_use",
+          "redistribution",
+          "status",
+          "approved_by",
+          "approved_on"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": "string"
+          },
+          "license_checked_on": {
+            "type": "string"
+          },
+          "permitted_use": {
+            "type": "string"
+          },
+          "redistribution": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "pending",
+              "disallowed"
+            ]
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "status": {
+              "const": "approved"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "approved_by": {
+              "type": "string",
+              "minLength": 1
+            },
+            "approved_on": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,398 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/face-repair.schema.json",
+  "title": "Face repair",
+  "description": "What an image model on this machine painted into the close-up of a diagnosed face (modularcharacter face repair). The asset is not changed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "asset_id",
+    "source",
+    "object",
+    "view",
+    "status",
+    "ai_stage",
+    "review_required",
+    "review_reasons",
+    "workflows",
+    "server",
+    "models",
+    "jobs",
+    "left",
+    "landmarks",
+    "result",
+    "applied_to_asset",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool": {
+      "type": "object"
+    },
+    "asset_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object"
+    },
+    "object": {
+      "type": "string"
+    },
+    "view": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "needs_review",
+        "nothing_to_repair",
+        "unavailable",
+        "failed"
+      ],
+      "description": "There is no status for a repair that needs no look: nothing judges whether a painted face is a good one."
+    },
+    "ai_stage": {
+      "enum": [
+        "not_run",
+        "completed",
+        "partial",
+        "blocked",
+        "unavailable",
+        "failed"
+      ]
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "regions_not_trusted",
+          "model_not_approved",
+          "painted_by_an_image_model",
+          "regions_need_review",
+          "not_every_part_repaired",
+          "artifacts_left",
+          "face_moved",
+          "face_not_compared",
+          "model_file_not_verified",
+          "iris_colour_changed"
+        ]
+      }
+    },
+    "workflows": {
+      "type": "object",
+      "required": [
+        "file",
+        "sha256"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "server": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file_name",
+          "sha256",
+          "revision",
+          "license",
+          "license_url",
+          "status",
+          "file_verified"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "pending",
+              "disallowed"
+            ]
+          },
+          "file_verified": {
+            "type": "boolean",
+            "description": "Whether the file the server loads was found and has the registered hash."
+          }
+        }
+      }
+    },
+    "jobs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "parts",
+          "workflow",
+          "workflow_version",
+          "workflow_sha256",
+          "size",
+          "steps",
+          "cfg",
+          "denoise",
+          "grain",
+          "prompt",
+          "negative_prompt",
+          "painted_share",
+          "window",
+          "accepted",
+          "attempts",
+          "covered"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "skin",
+              "eyes",
+              "lips"
+            ]
+          },
+          "parts": {
+            "type": "array"
+          },
+          "workflow": {
+            "type": "string"
+          },
+          "workflow_version": {
+            "type": "string"
+          },
+          "workflow_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "steps": {
+            "type": "integer"
+          },
+          "cfg": {
+            "type": "number"
+          },
+          "denoise": {
+            "type": "number"
+          },
+          "grain": {
+            "type": "number"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "negative_prompt": {
+            "type": "string"
+          },
+          "painted_share": {
+            "type": "number"
+          },
+          "window": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "accepted": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seed of the painting kept; null when none had the detail of a face."
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "seed",
+                "prompt_id",
+                "seconds",
+                "painted_file",
+                "composite_file",
+                "painted_size",
+                "max_change_outside_mask",
+                "mean_change_inside_mask",
+                "fine_before",
+                "fine_after",
+                "colour_before",
+                "colour_after",
+                "passed",
+                "iris_hue_change"
+              ],
+              "properties": {
+                "seed": {
+                  "type": "integer"
+                },
+                "prompt_id": {
+                  "type": "string"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "painted_file": {
+                  "type": "string"
+                },
+                "composite_file": {
+                  "type": "string"
+                },
+                "painted_size": {
+                  "type": "array"
+                },
+                "max_change_outside_mask": {
+                  "type": "number",
+                  "maximum": 0.002
+                },
+                "mean_change_inside_mask": {
+                  "type": "number"
+                },
+                "fine_before": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "fine_after": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "colour_before": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "colour_after": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "iris_hue_change": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "How far the hue inside the irises moved, 0 to 2. Of an eye that was not there, it says nothing."
+                }
+              }
+            }
+          },
+          "covered": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Eyes left out because something of another hue than skin lies where they should be."
+          }
+        }
+      }
+    },
+    "left": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "finding",
+          "where"
+        ]
+      },
+      "description": "Artifacts of the diagnosis that are settings, not pictures; material refinement is for those."
+    },
+    "landmarks": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "moved": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "limit": {
+          "type": "number"
+        },
+        "passed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "result": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "applied_to_asset": {
+      "const": false
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  }
+}
