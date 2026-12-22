@@ -83,6 +83,7 @@ STAGING_DIR = ".extraction-staging"
 ASSEMBLIES_DIR = "assemblies"
 PLAN_NAME = "assembly-plan.json"
 POSE_PROFILE_NAME = "pose-profile.json"
+SEGMENTATION_REPORT_NAME = "segmentation-report.json"
 DERIVED_DIR = "derived"
 EXPORT_DIR = "export"
 EXPORT_MANIFEST_NAME = "export.json"
@@ -575,8 +576,27 @@ def load_target_profile(target: Path) -> dict[str, Any]:
 
 
 def load_workspace_parts(workspace: Path) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    """Read the part records of a job workspace and check each part file's hash."""
+    """Read the part records of a job workspace and check each part file's hash.
+
+    The segmentation folder of a workspace is read as the parts `segment --separate`
+    cut out by face labels, in place of the parts `extract` made.
+    """
     workspace = workspace.expanduser().resolve()
+    if (workspace / SEGMENTATION_REPORT_NAME).is_file():
+        report = read_json(workspace / SEGMENTATION_REPORT_NAME)
+        listed = (report.get("separation") or {}).get("parts") or []
+        if (report.get("separation") or {}).get("status") != "separated" or not listed:
+            raise UsageError(f"No separated parts in {workspace}; run `segment --separate`.")
+        parts, states = [], {}
+        for entry in listed:
+            record = read_json(workspace / entry["record"])
+            # Paths in these records start at the asset's folder, the one above.
+            part_file = workspace.parent / record["file"]["path"]
+            states[record["part_id"]] = (
+                "missing" if not part_file.is_file() else
+                "ok" if sha256_file(part_file) == record["file"].get("sha256") else "changed")
+            parts.append(record)
+        return parts, states
     if not (workspace / CHARACTER_NAME).is_file():
         raise UsageError(f"Not a job workspace (no {CHARACTER_NAME}): {workspace}")
     manifest_path = workspace / MANIFEST_NAME

@@ -54,6 +54,7 @@ Checked for every part, whatever its class.
 | `coordinate_system_unknown` / `coordinate_system_mismatch` | Coordinate system not recorded, or different from the target's |
 | `unit_scale_unknown` / `unit_scale_mismatch` | Unit scale not recorded, or different from the target's |
 | `pose_unknown` / `pose_not_validated` / `pose_not_target` | See [Pose requirement](#pose-requirement) |
+| `segmentation_needs_review` | The part was cut out of a mesh by face labels (`segment --separate`) and its record says the segmentation needs review, or that the part did not keep what the source had. Parts made by `extract` are not affected |
 | `part_file_missing` / `part_file_changed` | The part file is gone, or its SHA-256 no longer matches the record |
 
 The plan lists codes in `reason_codes` and the matching sentences in `reasons`.

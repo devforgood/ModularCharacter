@@ -37,7 +37,8 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [ ] Evaluate replaceable local AI candidates on licensed character fixtures.
 - [x] Boundary reconstruction (issue #13, Phase 3): the boundary is smoothed as a curve and the faces along it are cut in a derived copy, with checks of what the copy kept and rollback (`--boundary-refine cut`).
 - [x] Separation into one part file per label (issue #13, Phase 4): open edges left open and counted apart from the source's, every part read again and compared with the source (names, transform, bones, positions, weights, shape keys, UVs, custom normals, colour attributes, materials) with rollback, part records with an extended `segmentation` object (part schema 1.3), a note in the job manifest (`--separate`).
-- [ ] Use of segmented parts in `plan` / `assemble`: segmentation of a pose-normalized asset, pose profile on the part records.
+- [x] Use of segmented parts in `plan` / `assemble`: `segment --job-workspace` puts the job's pose profile on the part records, `plan` reads the workspace's `segmentation` folder, and the gate rejects a part whose segmentation needs review (`segmentation_needs_review`). Run to the end on a generated box only.
+- [ ] A recorded way for a person to approve a segmentation that was sent to review.
 - [x] Confidence score and bands for a segmentation (issue #13, section 8), uncalibrated; a result below the threshold needs review (`--confidence-threshold`).
 - [ ] Validation on real characters and calibration (issue #13, Phase 5).
 - [ ] Confidence thresholds, provenance, and review artifacts.

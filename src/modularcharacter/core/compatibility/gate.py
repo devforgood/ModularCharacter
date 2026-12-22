@@ -47,6 +47,10 @@ REASONS = {
     "pose_unknown": "Part has no pose profile; its pose has not been classified or normalized.",
     "pose_not_validated": "Part's pose profile did not pass; it needs review.",
     "pose_not_target": "Part's pose is not the target pose.",
+    "segmentation_needs_review": (
+        "Part was cut out of a mesh by face labels, and that segmentation needs review "
+        "or did not keep what the source had."
+    ),
     "part_file_missing": "Part file is missing.",
     "part_file_changed": "Part file does not match the hash in its record.",
 }
@@ -119,6 +123,12 @@ def missing_requirements(
             reasons.append("pose_not_validated")
         elif transform.get("pose") != TARGET_POSE:
             reasons.append("pose_not_target")
+    # A part cut out by face labels is taken only when nothing sent it to review.
+    segmentation = part.get("segmentation") or {}
+    if segmentation.get("label") is not None and (
+            segmentation.get("review_required", True)
+            or (segmentation.get("preservation") or {}).get("result") != "passed"):
+        reasons.append("segmentation_needs_review")
     if file_state in ("missing", "changed"):
         reasons.append(f"part_file_{file_state}")
     return reasons

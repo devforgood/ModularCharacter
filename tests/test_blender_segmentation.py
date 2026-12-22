@@ -574,7 +574,7 @@ def test_the_mesh_is_separated_into_parts_that_keep_what_the_source_had(
         assert part_errors(record) == []
         assert record["schema_version"] == "1.3" and record["category"] == label
         assert record["part_id"] == part["part_id"]
-        assert record["file"] == {"path": part["file"], "format": "blend",
+        assert record["file"] == {"path": f"segmentation/{part['file']}", "format": "blend",
                                   "sha256": digest(workspace / part["file"])}
         assert record["source_file_sha256"] == before
         assert record["extraction"] == {"method": "segmentation", "object_name": "Character",

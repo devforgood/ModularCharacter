@@ -39,6 +39,7 @@ from modularcharacter.core.segmentation.pipeline import (
     ReviewThresholds, analyze_mesh, evidence_review_reasons, segment_mesh,
 )
 from modularcharacter.core.segmentation.reconstruction import plan_cut
+from modularcharacter.core.pose.profile import part_pose
 from modularcharacter.core.rigging.fingerprint import profiles_from_report
 from modularcharacter.core.segmentation.refinement import SOLVERS, RefinementParameters
 from modularcharacter.core.segmentation.separation import (
@@ -49,6 +50,7 @@ REPORT_SCHEMA_VERSION = "1.4"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 MANIFEST_NAME = "manifest.json"
+POSE_PROFILE_NAME = "pose-profile.json"   # as modularcharacter.cli names it
 MANIFEST_SCHEMA_VERSION = "1.3"   # the one modularcharacter.cli writes
 MASK_OFF_TARGET_WARNING = 0.2   # share of a mask's pixels that show nothing of the object
 REPORT_NAME = "segmentation-report.json"
@@ -64,6 +66,10 @@ def build_parser() -> argparse.ArgumentParser:
                     "Without labels only the analysis is written.")
     parser.add_argument("input", type=Path)
     parser.add_argument("--output-root", type=Path, default=Path("data/output/segmentation"))
+    parser.add_argument("--job-workspace", type=Path, help=(
+        "The job workspace `extract` made for this very file. The result goes into "
+        "its segmentation folder and the parts take the pose profile recorded there, "
+        "which assembly requires. Overrides --output-root."))
     parser.add_argument("--blender", type=Path)
     parser.add_argument("--object", help="The mesh object the labels are for. Needed when the "
                                          "asset has several and the labels do not say.")
@@ -165,6 +171,26 @@ def face_features(target: dict, graph) -> dict:
     }
 
 
+def job_of(directory: Path, source_hash: str) -> tuple[str, dict | None]:
+    """The asset ID a job workspace has for a file, and what its pose profile says
+    for a part. Raises ValueError when the workspace is not that file's."""
+    try:
+        manifest = json.loads((directory / MANIFEST_NAME).read_text(encoding="utf-8"))
+        recorded = manifest["source"]["sha256"]
+        asset_id, stages = manifest["asset_id"], manifest["stages"]
+    except (OSError, json.JSONDecodeError, KeyError, TypeError) as error:
+        raise ValueError(f"Not a job workspace: {directory} ({error})") from error
+    if recorded != source_hash:
+        raise ValueError(f"{directory} is the workspace of another file. Give the file "
+                         "`extract` worked on: for a converted pose, the one under derived/.")
+    try:
+        profile = json.loads((directory / POSE_PROFILE_NAME).read_text(encoding="utf-8"))
+        current = stages["pose_normalization"]["pose_profile_id"] == profile["pose_profile_id"]
+    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+        return asset_id, None
+    return asset_id, part_pose(profile) if current else None
+
+
 def record_in_manifest(workspace: Path, report: dict) -> bool:
     """Note this run in the manifest of the job workspace around `workspace`, if
     there is one for the same asset. Returns whether there was."""
@@ -240,8 +266,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     source_hash = sha256_file(source)
-    asset_id = "asset-" + source_hash[:16]
+    asset_id, pose = "asset-" + source_hash[:16], None
     workspace = args.output_root.expanduser().resolve() / asset_id / "segmentation"
+    if args.job_workspace:
+        try:
+            job_directory = args.job_workspace.expanduser().resolve()
+            asset_id, pose = job_of(job_directory, source_hash)
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
+        workspace = job_directory / "segmentation"
     view_dir, parts_dir = workspace / VIEW_DIR, workspace / PARTS_DIR
     masks: list[dict] = []
     if args.masks:
@@ -626,12 +660,14 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 listed.update(file=f"{PARTS_DIR}/{file_name}",
                               record=f"{PARTS_DIR}/{part['part_id']}.json")
-                part["file"] = {"path": listed["file"], "format": part["file"]["format"]}
+                # In a part record the path is from the asset's folder, as extraction's is.
+                part["file"] = {"path": f"{workspace.name}/{listed['file']}",
+                                "format": part["file"]["format"]}
                 records.append(finish_part_record(
                     build_part_record(
                         part, asset_id=asset_id, source=inspection["source"],
                         unit_scale=inspection["scene"].get("scale_length"),
-                        material_textures=textures, skeleton_profiles=profiles,
+                        material_textures=textures, skeleton_profiles=profiles, pose=pose,
                         file_sha256=sha256_file(staging / file_name)),
                     part_segmentation(
                         label=part["label"], method=report["method"], model=report["model"],
@@ -644,8 +680,8 @@ def main(argv: list[str] | None = None) -> int:
             if records:
                 parts_dir.mkdir(parents=True, exist_ok=True)
                 for found in records:
-                    (staging / Path(found["file"]["path"]).name).replace(
-                        workspace / found["file"]["path"])
+                    name = Path(found["file"]["path"]).name
+                    (staging / name).replace(parts_dir / name)
                     _write(parts_dir / f"{found['part_id']}.json", found)
         except (BlenderRunError, OSError, json.JSONDecodeError, KeyError, ValueError) as error:
             shutil.rmtree(parts_dir, ignore_errors=True)

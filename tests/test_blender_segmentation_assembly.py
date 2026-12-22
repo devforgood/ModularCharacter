@@ -1,0 +1,149 @@
+"""Parts cut out of one mesh by face labels, taken through `plan` and `assemble`.
+
+The asset is the generated A-pose humanoid: a box on a rig. Half of its faces are
+called clothing, which says nothing about real garments; the point is the path.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from modularcharacter.cli import main
+
+pytestmark = pytest.mark.blender
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+LABELS = ["clothing"] * 3 + ["body"] * 3
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def errors(schema: str, record: dict) -> list[str]:
+    return [error.message for error in
+            Draft202012Validator(read(SCHEMAS / schema)).iter_errors(record)]
+
+
+@pytest.fixture(scope="module")
+def job(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """The job workspace of the humanoid after `extract`, and labels for its box."""
+    root = tmp_path_factory.mktemp("segmented_assembly")
+    config = root / "pipeline.yaml"
+    config.write_text("extraction:\n  export_format: blend\n", encoding="utf-8")
+    source = assets / "humanoid_a.fbx"
+    assert main(["extract", str(source), "--output-root", str(root), "--blender", blender,
+                 "--config", str(config)]) == 0
+    workspace = root / ("asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16])
+    labels = root / "labels.json"
+    labels.write_text(json.dumps({"schema_version": "1.0", "object": "Body",
+                                  "face_count": 6, "labels": LABELS}), encoding="utf-8")
+    return {"root": root, "source": source, "workspace": workspace, "labels": labels,
+            "blender": blender, "assets": assets}
+
+
+def segment(job: dict, *more: str) -> int:
+    return main(["segment", str(job["source"]), "--job-workspace", str(job["workspace"]),
+                 "--blender", job["blender"], "--labels", str(job["labels"]),
+                 "--solver", "none", "--separate", *more])
+
+
+def plan(job: dict, name: str, *workspaces: Path) -> tuple[int, dict, Path]:
+    output = job["root"] / name / "assembly-plan.json"
+    code = main(["plan", *map(str, workspaces), "--target", str(job["workspace"]),
+                 "--output", str(output), "--output-root", str(job["root"])])
+    found = read(output)
+    assert errors("assembly-plan.schema.json", found) == []
+    return code, found, output
+
+
+def test_parts_that_need_review_are_not_planned(job: dict) -> None:
+    # A box cut along its edges has a boundary of right angles: no confidence in that.
+    assert segment(job) == 1
+    folder = job["workspace"] / "segmentation"
+    report = read(folder / "segmentation-report.json")
+    assert report["asset_id"] == job["workspace"].name
+    assert report["review_reasons"] == ["low_confidence"]
+    assert report["separation"]["status"] == "separated"
+    code, found, _ = plan(job, "review", folder)
+    assert code == 1 and found["status"] == "rejected"
+    assert [entry["reason_codes"] for entry in found["parts"]] == [
+        ["segmentation_needs_review"]] * 2
+
+
+def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict) -> None:
+    extracted_before = read(job["workspace"] / "manifest.json")["stages"]["extraction"]
+    # The person who looked lowers the threshold; nothing else stood in the way.
+    assert segment(job, "--confidence-threshold", "0") == 0
+    folder = job["workspace"] / "segmentation"
+    report = read(folder / "segmentation-report.json")
+    pose = read(job["workspace"] / "pose-profile.json")
+    assert pose["status"] == "passed"
+    for part in report["separation"]["parts"]:
+        record = read(folder / part["record"])
+        assert errors("part.schema.json", record) == []
+        assert record["source_asset_id"] == job["workspace"].name
+        assert record["pose_profile_id"] == pose["pose_profile_id"]
+        assert record["pose_status"] == "passed" and record["transform"]["pose"] == "a_pose"
+        assert record["file"]["path"] == f"segmentation/{part['file']}"
+        assert not record["segmentation"]["review_required"]
+    manifest = read(job["workspace"] / "manifest.json")
+    assert errors("manifest.schema.json", manifest) == []
+    assert manifest["stages"]["segmentation"]["part_count"] == 2
+    assert manifest["stages"]["extraction"] == extracted_before
+
+    code, found, path = plan(job, "taken", folder)
+    assert code == 0 and found["status"] == "planned"
+    assert sorted(entry["category"] for entry in found["parts"]) == ["body", "clothing"]
+    assert all(entry["accepted"] and entry["reason_codes"] == [] for entry in found["parts"])
+    assert not found["policy"]["experimental_override"]      # the pose gate was not relaxed
+    assert main(["assemble", str(path), "--output-root", str(job["root"]),
+                 "--blender", job["blender"]]) == 0
+    assembled = read(path)
+    assert assembled["status"] == "assembled" and len(assembled["assembly"]["parts"]) == 2
+    # Each half of the box is open along the eight edges the separation cut.
+    for part in assembled["assembly"]["parts"]:
+        assert part["source_geometry"]["cut_boundary_edge_count"] == 8
+    assert (path.parent / assembled["output"]["path"]).is_file()
+
+    # A part file changed after the fact is not taken.
+    part_file = job["workspace"] / found["parts"][0]["file"]["path"]
+    original = part_file.read_bytes()
+    part_file.write_bytes(original + b"x")
+    try:
+        code, found, _ = plan(job, "changed", folder)
+        assert code == 1 and "part_file_changed" in found["parts"][0]["reason_codes"]
+    finally:
+        part_file.write_bytes(original)
+
+    # The workspace itself still gives the parts `extract` made, as before.
+    code, found, _ = plan(job, "extracted", job["workspace"])
+    assert [entry["part_id"] for entry in found["parts"]] == [
+        entry["part_id"] for entry in read(job["workspace"] / "character.json")["parts"]]
+
+
+def test_without_a_job_the_parts_have_no_pose_and_are_refused(job: dict, tmp_path: Path) -> None:
+    assert main(["segment", str(job["source"]), "--output-root", str(tmp_path),
+                 "--blender", job["blender"], "--labels", str(job["labels"]),
+                 "--solver", "none", "--separate", "--confidence-threshold", "0"]) == 0
+    folder = next(tmp_path.iterdir()) / "segmentation"
+    code, found, _ = plan(job, "no_pose", folder)
+    assert code == 1
+    assert [entry["reason_codes"] for entry in found["parts"]] == [["pose_unknown"]] * 2
+
+
+def test_the_workspace_must_be_the_one_of_the_file(job: dict, tmp_path: Path, capsys) -> None:
+    other = job["assets"] / "humanoid_t.fbx"
+    assert main(["segment", str(other), "--job-workspace", str(job["workspace"]),
+                 "--blender", job["blender"]]) == 2
+    assert "workspace of another file" in capsys.readouterr().err
+    assert main(["segment", str(job["source"]), "--job-workspace", str(tmp_path),
+                 "--blender", job["blender"]]) == 2
+    # A segmentation folder without separated parts is not a source of parts.
+    assert main(["segment", str(job["source"]), "--output-root", str(tmp_path),
+                 "--blender", job["blender"]]) == 0
+    assert main(["plan", str(next(tmp_path.iterdir()) / "segmentation"),
+                 "--target", str(job["workspace"]), "--output", str(tmp_path / "p.json")]) == 2

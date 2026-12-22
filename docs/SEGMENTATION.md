@@ -7,7 +7,7 @@
 3. 요청하면 에셋의 복사본에서 경계를 따라 면을 잘라, 메시의 변만으로는 낼 수 없는 매끄러운 경계를 만든다 (Phase 3).
 4. 요청하면 라벨마다 파츠 파일 하나씩으로 메시를 나누고, 저장한 파츠를 다시 열어 원본이 가진 것을 그대로 가졌는지 검사한 뒤 파츠 레코드를 쓴다 (Phase 4).
 
-**하지 않는 것:** **AI 모델을 실행하지 않는다.** SAM 2와 Grounding DINO 어댑터는 없으며, 마스크는 사람이나 저장소 밖의 도구가 그린 PNG 파일로 받는다. 정점을 옮기지 않는다. 분리로 열린 경계를 막거나 메우지 않고, 의상 아래의 몸을 지우지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본과 라벨별 파츠 파일·파츠 레코드이다. 기존 `extract`(오브젝트/재질 기준 추출)의 동작은 그대로이다. **이 명령이 쓴 파츠는 아직 `plan` / `assemble`이 읽지 않는다**([알려진 한계](#알려진-한계)).
+**하지 않는 것:** **AI 모델을 실행하지 않는다.** SAM 2와 Grounding DINO 어댑터는 없으며, 마스크는 사람이나 저장소 밖의 도구가 그린 PNG 파일로 받는다. 정점을 옮기지 않는다. 분리로 열린 경계를 막거나 메우지 않고, 의상 아래의 몸을 지우지 않는다. 결과물은 보고서, 렌더, 라벨 파일, 그리고 요청했을 때 경계의 면이 잘린 `.blend` 복사본과 라벨별 파츠 파일·파츠 레코드이다. 기존 `extract`(오브젝트/재질 기준 추출)의 동작은 그대로이다. 분리한 파츠는 [조립으로 넘길 수 있다](#조립으로-넘기기).
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
@@ -15,7 +15,7 @@
 | 2 | 다중 시점 렌더링과 면 ID 매핑, 마스크 파일 어댑터, 시점 증거 융합 | 구현됨 (이 문서) |
 | 2 | SAM 2 / Grounding DINO 어댑터 (로컬 모델 추론) | 미구현 |
 | 3 | 경계 재구성: 경계 곡선 스무딩, 경계 면의 국소 분할, 속성 보존 검사와 되돌리기 | 구현됨 (이 문서) |
-| 4 | Body / Clothing 메시 분리, 속성 보존 검증, 파츠 레코드 | 구현됨 (이 문서). 조립 단계와의 연결은 미구현 |
+| 4 | Body / Clothing 메시 분리, 속성 보존 검증, 파츠 레코드, 조립 단계 연결 | 구현됨 (이 문서) |
 | 5 | 실제 캐릭터 검증과 임계값 보정 | 미구현 |
 
 ## 명령
@@ -44,6 +44,9 @@ python -m modularcharacter segment "D:\Assets\character.fbx" --labels labels.jso
 
 # 라벨마다 파츠 파일로 나눈다 (경계를 잘랐으면 잘린 복사본에서)
 python -m modularcharacter segment "D:\Assets\character.fbx" --labels labels.json --boundary-refine cut --separate
+
+# extract가 만든 작업 폴더 안에서 분할해, 파츠가 그 에셋의 Pose Profile을 갖게 한다
+python -m modularcharacter segment "D:\Assets\character.fbx" --job-workspace "data\output\asset-0123456789abcdef" --labels labels.json --separate
 ```
 
 Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX/OBJ/GLB/glTF와 `.blend`이다. 원본 파일은 읽기만 하며, 읽은 뒤 해시가 그대로인지 확인해 `source.unchanged`에 적는다.
@@ -70,6 +73,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 | `--confidence-threshold` | 0.90 | 신뢰도 점수가 이보다 낮으면 검토 대상이다. 점수가 다른 검토 사유를 풀어 주지는 않는다. |
 | `--weld-tolerance` | 1e-5 | 같은 자리로 보는 정점 사이 거리. |
 | `--output-root` | `data/output/segmentation` | |
+| `--job-workspace DIR` | | **바로 이 파일**로 `extract`가 만든 작업 폴더. 결과를 그 안의 `segmentation/`에 쓰고 파츠에 그 폴더의 Pose Profile을 싣는다. `--output-root`보다 우선한다. |
 
 종료 코드: 0 분석·렌더링·정제 완료, 1 실패했거나 사람이 확인해야 함, 2 입력이 잘못됨.
 
@@ -261,11 +265,31 @@ E(L) = Σ_i D_i(L_i) + smoothness × Σ_(i,j) w_ij × [L_i ≠ L_j]
 | `segmentation.review_required`, `review_reasons` | 보고서의 검토 사유. `unknown` 파츠에는 `unknown_label`이 더해진다 |
 | `segmentation.preservation` | 검사 결과(`passed`), 수행한 검사 이름, 검사하지 않은 것 |
 | `segmentation.confidence` | 그 실행 전체의 신뢰도 점수. 파츠별 점수가 아니다 |
-| `pose_profile_id`, `compatibility` | 포즈는 분류하지 않았으므로 null, 호환성은 `unknown` |
+| `file.path` | 에셋 폴더 기준 경로 (`segmentation/parts/<part_id>.blend`) |
+| `pose_profile_id`, `pose_status` | `--job-workspace`를 주면 그 작업 폴더의 Pose Profile, 아니면 null |
+| `compatibility` | 다른 파츠와 같이 `unknown`. 판정은 호환성 게이트가 한다 |
+
+### 조립으로 넘기기
+
+```powershell
+# 1. 포즈를 분류·정규화하고 작업 폴더를 만든다
+python -m modularcharacter extract "D:\Assets\character.fbx"
+# 2. 그 작업 폴더 안에서 분할하고 분리한다
+python -m modularcharacter segment "D:\Assets\character.fbx" --job-workspace "data\output\asset-0123456789abcdef" --labels labels.json --separate
+# 3. 작업 폴더 대신 그 안의 segmentation 폴더를 plan에 준다
+python -m modularcharacter plan "data\output\asset-0123456789abcdef\segmentation" --target "data\output\asset-0123456789abcdef"
+python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assembly-plan.json"
+```
+
+- `--job-workspace`는 그 작업 폴더의 manifest에 적힌 원본 해시가 입력 파일과 같은지 확인하고, 다르면 종료 코드 2로 끝난다. `extract`가 포즈를 A 포즈로 변환했다면 조립에 쓰이는 것은 변환된 에셋이므로, 변환된 파일(`derived/<asset_id>.blend`)과 **그 에셋의** 작업 폴더를 준다.
+- `plan`에 작업 폴더를 주면 지금까지와 같이 `extract`의 파츠를, 그 안의 `segmentation` 폴더를 주면 분리한 파츠를 읽는다. 두 가지가 섞이지 않는다.
+- **게이트는 느슨해지지 않는다.** 분리한 파츠도 Pose Profile이 통과 상태여야 하고(이슈 #4의 기본 정책), 스켈레톤 지문이 대상과 같아야 하며, `unknown` 파츠는 `category_unknown`으로 거부된다. 여기에 더해 레코드의 `segmentation.review_required`가 참이거나 보존 검사가 통과가 아니면 `segmentation_needs_review`로 거부된다([Compatibility Gate](COMPATIBILITY.md)). `--job-workspace` 없이 분리한 파츠는 Pose Profile이 없어 `pose_unknown`으로 거부된다.
+- 검토 대상이 된 분할을 사람이 확인한 뒤 승인으로 바꾸는 절차는 따로 없다. 점수 때문에 걸린 경우에는 `--confidence-threshold`를 낮춰 다시 실행할 수 있고, 그 밖의 사유는 원인을 고쳐야 한다.
+- 조립 뒤의 `validate`는 분리로 열린 경계를 `seams`에서, 몸과 의상이 겹치는 곳을 `intersections`에서 그대로 보고한다. 분리만으로는 이 검사를 통과하지 못하는 것이 정상이다.
 
 ### 작업 폴더의 manifest
 
-`--output-root`가 `extract` 등이 쓰는 작업 폴더의 루트(기본 `data/output`)와 같으면 결과는 그 에셋의 작업 폴더 안 `segmentation/`에 놓인다. 그 폴더에 같은 에셋의 `manifest.json`이 이미 있으면, 실행할 때마다 `stages.segmentation`(상태, 보고서 경로, 파츠 수, 파일 목록)과 `files`의 `segmentation/` 항목을 갱신한다(manifest 스키마 1.3). 다른 단계의 기록은 건드리지 않는다. manifest가 없으면 만들지 않는다.
+`--job-workspace`를 주었거나 `--output-root`가 `extract` 등이 쓰는 작업 폴더의 루트(기본 `data/output`)와 같으면 결과는 그 에셋의 작업 폴더 안 `segmentation/`에 놓인다. 그 폴더에 같은 에셋의 `manifest.json`이 이미 있으면, 실행할 때마다 `stages.segmentation`(상태, 보고서 경로, 파츠 수, 파일 목록)과 `files`의 `segmentation/` 항목을 갱신한다(manifest 스키마 1.3). 다른 단계의 기록은 건드리지 않는다. manifest가 없으면 만들지 않는다.
 
 ## 경계 지표
 
@@ -381,7 +405,7 @@ pytest tests/test_segmentation.py tests/test_segmentation_fusion.py tests/test_s
 pytest -m blender tests/test_blender_segmentation.py
 ```
 
-이슈가 요구한 픽스처 가운데 다루는 것: 한 오브젝트 안의 떨어진 조각, 한 표면으로 이어진 몸/의상, 같은 재질, 고르지 않은 폴리곤 크기와 톱니 경계, 얇은 의상(끈, 늘어진 끝), UV 이음매와 여러 UV 레이어, 재질 슬롯, 리깅된 메시, 셰이프 키와 사용자 속성(재고 조사만), 낮은 폴리곤 밀도, 다른 오브젝트에 의한 가림과 시점 불일치, 쓸 수 없는 마스크 입력, 해법 실패, 커스텀 노멀, 경계 절단의 되돌리기, 파츠 분리와 그 되돌리기, `unknown` 파츠. 분리된 파츠는 도구 자신의 검사와 별개로, 면을 정점 위치로 짝지어 UV·재질·가중치·셰이프 키를 비교하는 스크립트(`tests/blender/check_part.py`)로도 확인한다. 다루지 않는 것: 겨드랑이·목처럼 실제 인체 형상의 경계, 모델 어댑터의 미설치·추론 실패(어댑터가 없음).
+이슈가 요구한 픽스처 가운데 다루는 것: 한 오브젝트 안의 떨어진 조각, 한 표면으로 이어진 몸/의상, 같은 재질, 고르지 않은 폴리곤 크기와 톱니 경계, 얇은 의상(끈, 늘어진 끝), UV 이음매와 여러 UV 레이어, 재질 슬롯, 리깅된 메시, 셰이프 키와 사용자 속성(재고 조사만), 낮은 폴리곤 밀도, 다른 오브젝트에 의한 가림과 시점 불일치, 쓸 수 없는 마스크 입력, 해법 실패, 커스텀 노멀, 경계 절단의 되돌리기, 파츠 분리와 그 되돌리기, `unknown` 파츠, 분리한 파츠의 계획·조립(`tests/test_blender_segmentation_assembly.py`). 분리된 파츠는 도구 자신의 검사와 별개로, 면을 정점 위치로 짝지어 UV·재질·가중치·셰이프 키를 비교하는 스크립트(`tests/blender/check_part.py`)로도 확인한다. 다루지 않는 것: 겨드랑이·목처럼 실제 인체 형상의 경계, 모델 어댑터의 미설치·추론 실패(어댑터가 없음).
 
 ## 알려진 한계
 
@@ -390,7 +414,7 @@ pytest -m blender tests/test_blender_segmentation.py
 - 방향 이름은 캐릭터가 -Y를 본다고 가정한다. 다른 방향을 보는 에셋에서도 동작하지만 이름이 실제 방향과 맞지 않는다.
 - 렌더는 원본 재질 그대로 Cycles로 그린다. 텍스처 경로가 깨진 에셋은 분홍색으로 나온다.
 - 면 지도는 순수 Python 루프로 삼각형을 하나씩 래스터화한다. 면 14,566개, 2048픽셀, 10방향에서 전체 93초였다.
-- **분리한 파츠는 조립에 쓸 수 없다.** `plan` / `assemble`은 `extract`가 만든 작업 폴더의 파츠만 읽고, 이 명령은 포즈를 분류하지 않으므로 파츠 레코드에 Pose Profile이 없다(이슈 #4의 기본 정책에 따라 그런 파츠는 조립 대상이 아니다). 포즈 정규화를 거친 에셋을 분할해 조립까지 잇는 경로는 구현되지 않았다.
+- 조립 경로는 생성한 상자 메시 하나로만 끝까지 실행해 보았다(면 6개를 반씩 나눔). 실제 캐릭터의 분리 파츠를 조립해 본 적은 없다. 검토 대상이 된 분할을 승인으로 바꾸는 절차가 없고, 조립된 몸과 의상 사이의 열린 경계와 겹침은 `validate`가 보고할 뿐 고치지 않는다.
 - 파츠 파일은 `.blend`만 쓴다. FBX/GLB로 내보낸 파츠의 보존은 검사하지 않았다.
 - 분리 검사는 색 속성 외의 사용자 속성과 변 데이터(sharp, crease, seam)를 보지 않는다. 파츠의 재질 슬롯은 쓰이지 않는 것도 남아 있다.
 - 의상 아래의 몸은 그대로 남고, 분리로 열린 경계는 열려 있다. 의상과 몸 사이의 관통이나 틈은 재지 않는다.

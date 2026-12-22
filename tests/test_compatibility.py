@@ -213,3 +213,47 @@ def test_plan_matches_the_schema(parts: list[dict]) -> None:
         assert entry["accepted"] == (not entry["reason_codes"])
         assert len(entry["reasons"]) == len(entry["reason_codes"])
         assert set(entry["reason_codes"]) <= set(REASONS)
+
+
+def segmented(**changes) -> dict:
+    """A part cut out of a mesh by face labels, as `segment --separate` records it."""
+    record = part(category="clothing")
+    record["segmentation"] = {
+        "method": "topology_only", "model": None, "confidence": 0.95, "mask_domain": "face",
+        "label": "clothing", "review_required": False, "review_reasons": [],
+        "preservation": {"result": "passed", "checks": ["uvs"], "not_checked": []}}
+    record["segmentation"].update(changes)
+    return record
+
+
+def test_a_segmented_part_nothing_sent_to_review_is_accepted() -> None:
+    assert codes(segmented()) == ("exact", [], True)
+
+
+@pytest.mark.parametrize("changes", [
+    {"review_required": True, "review_reasons": ["low_confidence"]},
+    {"preservation": {"result": "failed", "checks": ["uvs"], "not_checked": []}},
+    {"preservation": None},
+])
+def test_a_segmented_part_that_needs_review_is_rejected(changes: dict) -> None:
+    assert codes(segmented(**changes)) == ("exact", ["segmentation_needs_review"], False)
+
+
+def test_a_segmented_part_that_does_not_say_is_rejected() -> None:
+    record = segmented()
+    del record["segmentation"]["review_required"]
+    assert codes(record) == ("exact", ["segmentation_needs_review"], False)
+
+
+def test_the_pose_is_required_of_segmented_parts_as_of_any_other() -> None:
+    record = segmented()
+    record["pose_profile_id"] = None
+    assert codes(record) == ("exact", ["pose_unknown"], False)
+
+
+def test_extracted_parts_are_judged_as_before() -> None:
+    # Extraction marks a part it could not name for review; that is `category_unknown`.
+    record = part(category="unknown")
+    assert record["segmentation"]["review_required"]
+    assert codes(record) == ("exact", ["category_unknown"], False)
+    assert "segmentation_needs_review" in REASONS
