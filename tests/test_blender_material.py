@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -276,6 +277,8 @@ def test_full_mode_repaints_the_materials_own_texels_and_no_others(
     assert manifest_errors(manifest) == []
     assert manifest["schema_version"] == "1.4" and manifest["mode"] == "full"
     assert manifest["status"] == "completed" and manifest["ai_stage"] == "completed"
+    # Nothing judges what an image model painted: a person must look at it.
+    assert manifest["review_required"] is True
     assert manifest["preservation"]["status"] == "passed"
     assert manifest["ai"]["preservation"]["status"] == "passed"
     assert manifest["ai"]["server"] == {"comfyui_version": "fake-1"}
@@ -293,6 +296,8 @@ def test_full_mode_repaints_the_materials_own_texels_and_no_others(
     assert made["changed_texel_fraction"] == made["mask_coverage"]
     assert made["max_difference_outside_mask"] == 0.0
     assert made["prompt_id"] == "job1"
+    tiles = made["tile_changes"]
+    assert tiles["tile_size"] == 32 and tiles["tiles_measured"] in (0, 1)
 
     check = tmp_path / "check.py"
     check.write_text(CHECK_COMPOSITE, encoding="utf-8")
@@ -601,3 +606,24 @@ def test_named_materials_take_the_profile_given_for_each(
     assert main(["material", "refine", str(outfit), "--profile", "velvet", *common]) == 2
     assert "There are: aged_wood, natural_skin, worn_leather, worn_metal, woven_fabric" \
         in capsys.readouterr().err
+
+
+@pytest.mark.comfyui
+def test_full_mode_against_a_real_local_comfyui(blender: str, outfit: Path,
+                                                tmp_path: Path) -> None:
+    """Real inference, not the stand-in: that the server, the workflow and the model run
+    together and the result is kept only inside the mask. Nothing is asserted of how the
+    painted texture looks; that is for a person (docs/MATERIAL_REFINEMENT.md)."""
+    url, workflow = os.environ.get("COMFYUI_URL"), os.environ.get("COMFYUI_WORKFLOW")
+    if not url or not workflow or not Path(workflow).is_file():
+        pytest.skip("No real ComfyUI here; set COMFYUI_URL and COMFYUI_WORKFLOW.")
+    code = main(["material", "refine", str(outfit), "--mode", "full", "--workflow", workflow,
+                 "--comfyui-url", url, "--output-root", str(tmp_path), "--blender", blender,
+                 "--seed", "3"])
+    manifest = read(workspace_of(tmp_path, outfit) / "material-manifest.json")
+    assert code == 0, manifest.get("warnings")
+    assert manifest["ai_stage"] == "completed" and manifest["review_required"] is True
+    assert manifest["ai"]["server"].get("comfyui_version") not in (None, "fake-1")
+    made = manifest["materials"][0]["ai"]
+    assert made["max_difference_outside_mask"] == 0.0
+    assert (workspace_of(tmp_path, outfit) / "ai" / made["generated_file"]).is_file()

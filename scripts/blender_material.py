@@ -445,6 +445,7 @@ def apply_ai(job: dict) -> list[dict]:
         bpy.data.images.remove(mask_image)
         bpy.data.images.remove(generated_image)
         inside = mask[..., 0] > 0
+        tiles = tile_changes(before, result, mask[..., 0], height)
         applied.append({
             "refined_material": material.name, "source_image": original.name,
             "image": composite.name, "composite_file": item["composite_file"],
@@ -453,8 +454,43 @@ def apply_ai(job: dict) -> list[dict]:
             "max_difference_outside_mask": outside,
             "mean_change_inside_mask": round(float(difference[inside][:, :3].mean()), 6)
             if inside.any() else 0.0,
+            "tile_changes": tiles,
         })
     return applied
+
+
+TILE = 32   # texels; a tile is measured when the mask covers at least half of it
+
+
+def tile_changes(before, after, mask, height: int) -> dict:
+    """How much the repaint changed each tile of the texture the mask mostly covers.
+
+    The change of a tile is the mean absolute difference of its colour channels, on a
+    0-255 scale. A model that keeps the texture's pattern and adds grain changes tiles
+    a little; one that paints over an emblem, a seam or lettering changes a few tiles
+    a lot. These are measured for the reviewer, with the worst tiles located (x, y from
+    the image's top-left corner, as image editors show it); no limit is judged.
+    """
+    import numpy
+    rows, columns = before.shape[0] // TILE, before.shape[1] // TILE
+    found = []
+    for row in range(rows):
+        for column in range(columns):
+            window = (slice(row * TILE, (row + 1) * TILE), slice(column * TILE, (column + 1) * TILE))
+            if mask[window].mean() < 0.5:
+                continue
+            change = float(numpy.abs(after[window][..., :3] - before[window][..., :3]).mean())
+            found.append((change * 255.0, column * TILE, height - (row + 1) * TILE))
+    if not found:
+        return {"tile_size": TILE, "tiles_measured": 0, "median": None, "p95": None,
+                "max": None, "worst": []}
+    changes = numpy.array([entry[0] for entry in found])
+    worst = sorted(found, reverse=True)[:5]
+    return {"tile_size": TILE, "tiles_measured": len(found),
+            "median": round(float(numpy.median(changes)), 3),
+            "p95": round(float(numpy.percentile(changes, 95)), 3),
+            "max": round(float(changes.max()), 3),
+            "worst": [{"x": x, "y": y, "change": round(change, 3)} for change, x, y in worst]}
 
 
 # -- baking ------------------------------------------------------------------------------

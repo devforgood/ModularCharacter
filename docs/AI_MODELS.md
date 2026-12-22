@@ -13,6 +13,16 @@
 
 `material refine --mode full` ([Material Refinement](MATERIAL_REFINEMENT.md#full-mode)) talks to a ComfyUI server the user runs. ComfyUI's source, its custom nodes and every model a workflow loads are not part of this repository and are not distributed with it; each has its own license, which the user must check for their use. The run manifest records the workflow file's hash and the model file names the workflow gives. It cannot record model checksums or license URLs, which the policy above asks for: add them by hand where a result is to be published.
 
+## Models used in recorded runs
+
+Weights are never in this repository. Licenses are as the model pages state them on 2026-12-22; check them again before publishing anything made with them.
+
+| Model | File and SHA-256 | License | Used by |
+|---|---|---|---|
+| SAM 2.1 small | `sam2.1_hiera_small.pt`, `6d1aa6f3…5dc4d38` | Apache 2.0 | `segment --sam2-*` |
+| Grounding DINO tiny | `model.safetensors`, `1a2412ef99bd…042f3` | Apache 2.0 | `segment --sam2-text` |
+| Stable Diffusion XL base 1.0 | `sd_xl_base_1.0.safetensors`, `31e35c80…3f7e5b` | CreativeML Open RAIL++-M | `material refine --mode full` with `config/comfyui/refine_base_color.sdxl_base.json` |
+
 ## Candidate capability groups
 
 | Capability | Candidate direction | Notes |

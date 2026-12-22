@@ -40,7 +40,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | Validate | tested; real runs reach review | structure, weights, materials, follow and bend tests, intersections, open edges | calibrated intersection and seam limits; multi-bone poses; self-intersection |
 | Export | tested | FBX read back and compared in Blender | — |
 | Unreal | verified for import and skinning | skinned vertices match Blender for posed bones | runtime part swapping, Leader Pose/Copy Pose demonstration, animation checks, Mutable evaluation |
-| Material refinement (#11) | tested with a stand-in | profiles, compositing, baking, validation against `fake_comfyui` | a run against the real local ComfyUI with a real model |
+| Material refinement (#11) | verified once | profiles, compositing, baking, validation against `fake_comfyui`; one real character repainted by a real local ComfyUI (SDXL base), files and preservation checked, result looked at (KI-26) | details damaged inside the mask; no measure that judges a repaint, so every repaint needs review |
 | Face texture repair (#14–#18) | none | — | everything |
 | Customization (#5) | implemented in part | catalog, shape-key profile, presets and preview; shoulder/hip bone parameters held for review | height and build, morph generation/transfer, baking |
 | Orchestration | none | each stage has its own command and job workspace | one entry point, stage dependencies, retries, one report |
@@ -54,7 +54,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | 3 | Skeleton compatibility validated | met for rigs Blender wrote (fingerprint v2); other exporters unchecked |
 | 4 | Assembly and fitting acceptable | not met: no fitting |
 | 5 | Validation catches geometry and deformation problems | partly: deformation limits calibrated; intersections, seams, self-intersection are not |
-| 6 | Material refinement with real local inference | not met |
+| 6 | Material refinement with real local inference | runs with real inference (one character); results are not yet acceptable without review |
 | 7 | Face repair with real local inference | not met |
 | 8 | Exports import correctly into UE 5.9 | met for import and skinning on generated and real exports |
 | 9 | Runtime part swapping | not met |
@@ -73,7 +73,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 Following the brief's phases, adjusted where a dependency requires it:
 
 1. **Segmentation scored on real characters (Phase B, #13).** Reference labels from authors' own object splits, a scoring command, the automatic path run with one fixed word list on four characters, and the changes the scores justify. Done first because every later stage takes its parts from here, and because the models are now available locally. *First unit done on 2026-12-22 ([results](SEGMENTATION.md#정답-라벨과-채점)): `segment-score`, four reference cases, `--shell-unit raw`, shells left open by a vote stay open through refinement. Second unit, same day: vote thresholds calibrated, an optional skin colour step, and the finding that no signal a run has of itself follows its error. Left in this item: a reference for a mesh with body and clothes in one surface (the Mixamo characters), and a per-shell review list so a person checks only what the vote left open.*
-2. **Pose and validation calibration (#8, #6):** intersection and seam limits from the same real characters; self-intersection; failed assets kept from approval.
+2. **Pose and validation calibration (#8, #6):** intersection and seam limits from the same real characters; self-intersection; failed assets kept from approval. *A first measure of body showing through clothing did not separate sound from damaged characters (KI-27); deferred.*
 3. **Material refinement against the real ComfyUI (#11)**, then **face repair #15 → #16 → #17 → #18**, reusing the material path's ComfyUI client and the segmentation renders. Moved before assembly fitting because the real ComfyUI is available now and the brief requires real inference for both.
 4. **Assembly fitting and customization (#5).**
 5. **Unreal runtime part swapping.**

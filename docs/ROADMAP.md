@@ -108,5 +108,10 @@ Design and scope are decided in [Numeric Customization](CUSTOMIZATION.md); the f
 - [x] Presets, and a Blender preview of an exported character with a preset applied, checked for edge stretch and new intersections (`modularcharacter customize`, [Customization Parameters](PARAMETERS.md#presets-and-preview)).
 - [ ] Baking a customized character as a skinned derived copy.
 
+## Material refinement (issue #11)
+- [x] Inventory, five PBR profiles, baking, validation command ([Material Refinement](MATERIAL_REFINEMENT.md)).
+- [~] Repaint through a local ComfyUI. Run once against a real server with SDXL base on a real character (2026-12-22): runs, keeps everything outside the mask, damages small details (KI-26); every repaint needs review; a real-server test (`-m comfyui`) beside the stand-in tests.
+- [ ] A measure that can judge a repaint; keeping details out of the mask.
+
 ## Definition of done
 Every phase requires reproducible inputs/configuration, automated tests or documented validation, structured diagnostics, sample outputs, known limitations, and license review. Syntax checks alone are not end-to-end validation.

@@ -284,7 +284,14 @@ def main(argv: list[str] | None = None) -> int:
         kept = refining and status != "failed" and output_file.is_file()
         if not kept:
             output_file.unlink(missing_ok=True)
-        manifest.update(status=status, review_required=status != "completed",
+        # A repaint by an image model is judged by no calibrated measure yet: a person
+        # looks at it, starting from the tiles it changed most (materials[].ai).
+        painted = manifest.get("ai_stage") in ("completed", "partial")
+        if painted and kept:
+            messages.append("The repainted textures need a person's review: nothing "
+                            "judges an image model's result yet (see materials[].ai."
+                            "tile_changes for the tiles changed most).")
+        manifest.update(status=status, review_required=status != "completed" or painted,
                         output=output_file.name if kept else None)
         if not kept:
             manifest["materials"] = []

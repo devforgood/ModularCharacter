@@ -110,7 +110,7 @@ The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The o
 - **Assembly does no fitting.** Parts are placed where they were authored. A garment made for another body shape will cut into the body, and validation will say so.
 - **Only rigged humanoids in T-pose or A-pose.** Other poses and unrigged meshes are rejected.
 - **Unreal** imports and skins the export; runtime part swapping, animation set-up and Mutable are not built.
-- **ComfyUI repainting** has only been run against a stand-in server.
+- **ComfyUI repainting** has run once against a real local ComfyUI with SDXL base on a real character: it ran end to end and kept everything outside the mask, and it damaged small details (an emblem, a coin). A repaint therefore always needs review.
 
 ## What comes next
 
@@ -134,7 +134,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 ### 4. Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)) and material refinement ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11))
 
 - Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Not started.
-- Run the existing ComfyUI path against a real server and image model.
+- Done once (2026-12-22, [Material Refinement](docs/MATERIAL_REFINEMENT.md#a-run-against-a-real-comfyui)); next: keeping details out of the mask or below the model's reach, and a measure that can judge a repaint.
 
 ### 5. Customization ([issue #5](https://github.com/devforgood/ModularCharacter/issues/5))
 
@@ -166,7 +166,7 @@ Parts fall into six categories: `head`, `hair`, `body`, `clothing`, `accessory`,
 | `src/modularcharacter/adapters/` | Running Blender, local vision models and ComfyUI |
 | `scripts/` | Code that runs inside Blender (`blender_*.py`) or inside the model environment (`sam2_masks.py`) |
 | `schemas/` | JSON Schema contracts for every report and record |
-| `config/` | Example pipeline settings, material profiles, a ComfyUI workflow |
+| `config/` | Example pipeline settings, material profiles, ComfyUI workflows |
 | `tools/`, `unreal/` | Unreal Engine import verification and its project |
 | `tests/` | Unit tests, and Blender tests that build their own assets |
 | `docs/` | One page per stage; start with [Architecture](docs/ARCHITECTURE.md) and [Pipeline](docs/PIPELINE.md) |

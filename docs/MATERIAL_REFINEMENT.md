@@ -2,7 +2,7 @@
 
 From [issue #11](https://github.com/devforgood/ModularCharacter/issues/11). Phase 1: a material inventory and profile-driven changes to the numbers of a Principled BSDF, written to a derived copy. Phase 2: optionally, the base colour texture of a refined material repainted by a ComfyUI server on this machine, inside a mask of the material's own texels ([Full mode](#full-mode)). Phase 3: the refined material baked to textures ([Baking](#baking)) and a command that checks a finished refinement ([Validation](#validation)); its Unreal Engine 5.9 check is not done. Phase 4: profiles for leather, fabric, metal, wood and skin, several in one run; its optional segmentation adapter is not done.
 
-**Full mode has only been run against a stand-in server that returns a flat colour.** No real ComfyUI and no image model has been used with it; whether the example workflow runs, and what the textures look like, is unverified.
+**Full mode has been run once against a real local ComfyUI with a real image model** (2026-12-22, [below](#a-run-against-a-real-comfyui)). It ran end to end and kept everything outside the mask, and it damaged small details of the texture. A repaint is therefore always sent to review: nothing judges what an image model painted.
 
 ## Commands
 
@@ -23,7 +23,7 @@ Blender is found from `--blender`, then `BLENDER_BIN`, then `PATH`. Results are 
 | `inventory.json` | `inspect` | every material of the asset |
 | `refined.blend` | `refine` | the asset with the refined materials in place |
 | `refined.json` | `refine` | the inventory, what was changed and the preservation check |
-| `ai/NN_*.png` | `refine --mode full` | per refined material: the base colour sent, its mask, what came back, the composite |
+| `ai/NN_*.png` | `refine --mode full` | per refined material: the base colour sent, its mask, what came back, the composite; the manifest's `materials[].ai.tile_changes` lists how much each 32-texel tile changed and where the most changed ones are |
 | `textures/T_<material>_<channel>.png` | `refine --bake` | base colour, roughness and normal of each refined material |
 | `material-manifest.json` | `inspect`, `refine` | what was run and with what result (`schemas/material-manifest.schema.json`, 1.4) |
 | `validation.json` | `validate` | every check and what it found (`schemas/material-validation.schema.json`) |
@@ -107,6 +107,24 @@ Only Base Color is repainted. Roughness, normal and height textures are not gene
 
 The manifest's `ai` entry records the server address and what it says about itself, the workflow file's name and SHA-256, the model files the workflow names, the prompts, the seed and the mask settings; each material's `ai` entry records the files, the job id, the share of texels changed and the largest difference outside the mask. **Checksums and licenses of the models are not recorded**: the server's API does not give them. They are yours to check ([AI model policy](AI_MODELS.md)).
 
+## A run against a real ComfyUI
+
+Run on 2026-12-22: ComfyUI 0.49.0 on this machine (PyTorch 2.7.0+cu126, GTX 1060 6 GB), Blender 5.3.0, Stable Diffusion XL base 1.0 (`sd_xl_base_1.0.safetensors`, SHA-256 `31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b`, CreativeML Open RAIL++-M license according to its model page; not distributed here). Workflow `config/comfyui/refine_base_color.sdxl_base.json`: SDXL base is not an inpainting model, so instead of blanking the mask (`VAEEncodeForInpaint`, the other example) it encodes the texture and lets the sampler change only the masked latent (`SetLatentNoiseMask`), at denoise 0.45, 24 steps, `dpmpp_2m` / `karras`, CFG 6. Prompts are the profile's.
+
+Asset: the costume material of one real character (BlackMaria, the joined reference case of [Segmentation](SEGMENTATION.md)), base colour 1024×1024, profile `worn_leather`, seed 7. The mask covered 94.9 % of the texture; 5,152 triangles have UVs outside the unit square and were left out of it. 2 min 17 s for the whole refinement, most of it the model.
+
+| Check | Result |
+|---|---|
+| Preservation (geometry, UVs, slots, weights, armature, three times) | passed |
+| Outside the mask | unchanged (largest difference 0) |
+| `material validate` | every check passed |
+| Change inside the mask, per 32-texel tile (0–255) | median 5.5, 95th percentile 12.9, largest 24.3 |
+| Looked at | leather grain and creases added over the whole costume; **a small gold coin vanished, the gold diamond emblem became a brown stain, the white panel got stains** |
+
+The largest-change tiles listed in the manifest found the vanished coin and an eyelet of the lacing; the emblem's tile is not among them, because the mask covers less than half of it and such tiles are not measured. The measures are recorded to point a reviewer at places; no limit is set on them.
+
+Because of this, **a refinement whose AI stage painted anything is `review_required: true`**, with a message saying so, even when every check passed. The repaint changes the texture as a whole, so details a model does not recognise (emblems, coins, lettering) are at risk; a mask that leaves them out, or a lower denoise, are the levers, and neither was tried.
+
 ## Baking
 
 `refine --bake` bakes each refined material with Cycles on the CPU, after refinement and after the AI stage if there was one, into four 8-bit PNG files of one size:
@@ -151,7 +169,7 @@ Passing means the files are what the manifest says they are. It does not say a m
 
 ## Scope and limitations
 
-- Full mode is tested with a stand-in server only (`tests/fake_comfyui.py`): the calls, the mask, the composite and the failure paths. Nothing here shows that a generated texture is good, tiles across UV seams, or keeps the lighting out of the albedo.
+- Full mode is tested with a stand-in server (`tests/fake_comfyui.py`: the calls, the mask, the composite and the failure paths) and, when `COMFYUI_URL` and `COMFYUI_WORKFLOW` are set, against a real server (`-m comfyui`: that the server, workflow and model run and the composite stays inside the mask). One real character was refined and looked at. Nothing shows that a generated texture is good in general, tiles across UV seams, or keeps the lighting out of the albedo.
 - The mask is in UV space. An image model sees a flat texture, not the garment; islands that are neighbours on the mesh are not neighbours in the image.
 - A base colour image with more than 8 bits per channel is sent and composited as 8-bit (`reduced_to_8_bit` in the manifest). UDIM tiles and UVs outside the unit square are not handled; such triangles are counted and left out of the mask.
 - The texture is sent whole, at its own size. Nothing tiles or downsizes it for a model's working resolution.
