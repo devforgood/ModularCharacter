@@ -12,7 +12,7 @@ class MaterialProfileError(ValueError):
 
 
 PROFILE_DIR = Path(__file__).resolve().parents[4] / "config" / "material-profiles"
-PROFILE_VERSIONS = ("1.0", "1.1")
+PROFILE_VERSIONS = ("1.0", "1.1", "1.2")
 PBR_KEYS = ("metallic", "roughness", "ior", "coat_weight", "normal_strength", "bump_strength")
 
 

@@ -9,6 +9,10 @@
 - Do not redistribute weights or datasets unless their terms explicitly permit it.
 - Record model version, checksum, license URL, and inference settings in each run manifest.
 
+## ComfyUI
+
+`material refine --mode full` ([Material Refinement](MATERIAL_REFINEMENT.md#full-mode)) talks to a ComfyUI server the user runs. ComfyUI's source, its custom nodes and every model a workflow loads are not part of this repository and are not distributed with it; each has its own license, which the user must check for their use. The run manifest records the workflow file's hash and the model file names the workflow gives. It cannot record model checksums or license URLs, which the policy above asks for: add them by hand where a result is to be published.
+
 ## Candidate capability groups
 
 | Capability | Candidate direction | Notes |

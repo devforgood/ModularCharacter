@@ -23,7 +23,11 @@ def arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--action", choices=["inspect", "refine"], required=True)
+    parser.add_argument("--action", choices=["inspect", "refine", "apply-ai"], required=True)
+    parser.add_argument("--ai-dir", type=Path)
+    parser.add_argument("--mask-expand", type=int, default=4)
+    parser.add_argument("--mask-feather", type=int, default=4)
+    parser.add_argument("--job", type=Path)
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--all-materials", action="store_true")
     parser.add_argument("--material", action="append", default=[])
@@ -226,6 +230,224 @@ def refine(records, profile, all_materials, named=()):
     return selected, unchanged
 
 
+# -- textures for the AI stage -----------------------------------------------------------
+
+def pixels_of(image):
+    """The image as an array [height, width, 4], rows from the bottom as Blender has them."""
+    import numpy
+    width, height = image.size
+    flat = numpy.empty(width * height * 4, dtype=numpy.float32)
+    image.pixels.foreach_get(flat)
+    return flat.reshape(height, width, 4)
+
+
+def save_png(name: str, array, path: Path, colorspace: str = "sRGB") -> None:
+    height, width = array.shape[:2]
+    image = bpy.data.images.new(name, width=width, height=height, alpha=True)
+    image.colorspace_settings.name = colorspace
+    image.pixels.foreach_set(array.astype("float32").ravel())
+    image.filepath_raw = str(path)
+    image.file_format = "PNG"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save()
+    bpy.data.images.remove(image)
+    if not path.is_file():
+        raise RuntimeError(f"Blender did not write {path.name}.")
+
+
+def rasterize(triangles, width: int, height: int):
+    """Texels whose centre lies in a UV triangle or within half a texel of it.
+
+    Returns (mask, triangles outside the unit square). The half texel keeps the
+    seams between triangles and the border of an island inside the mask.
+    """
+    import numpy
+    mask = numpy.zeros((height, width), dtype=bool)
+    outside = 0
+    for (ax, ay), (bx, by), (cx, cy) in triangles:
+        if min(ax, bx, cx) < 0 or max(ax, bx, cx) > 1 or min(ay, by, cy) < 0 or max(
+                ay, by, cy) > 1:
+            outside += 1
+            continue
+        points = [(ax * width, ay * height), (bx * width, by * height), (cx * width, cy * height)]
+        area = ((points[1][0] - points[0][0]) * (points[2][1] - points[0][1])
+                - (points[2][0] - points[0][0]) * (points[1][1] - points[0][1]))
+        if area < 0:
+            points = [points[0], points[2], points[1]]
+        left = max(int(min(p[0] for p in points) - 1), 0)
+        right = min(int(max(p[0] for p in points) + 2), width)
+        low = max(int(min(p[1] for p in points) - 1), 0)
+        high = min(int(max(p[1] for p in points) + 2), height)
+        if right <= left or high <= low:
+            continue
+        xs = numpy.arange(left, right) + 0.5
+        ys = (numpy.arange(low, high) + 0.5)[:, None]
+        inside = numpy.ones((high - low, right - left), dtype=bool)
+        for (px, py), (qx, qy) in zip(points, points[1:] + points[:1], strict=True):
+            length = max(((qx - px) ** 2 + (qy - py) ** 2) ** 0.5, 1e-12)
+            # Signed distance to the edge, positive inside.
+            inside &= ((qx - px) * (ys - py) - (qy - py) * (xs - px)) / length >= -0.5
+        mask[low:high, left:right] |= inside
+    return mask, outside
+
+
+def dilated(mask, texels: int):
+    import numpy
+    for _ in range(max(texels, 0)):
+        padded = numpy.pad(mask, 1)
+        mask = (padded[1:-1, 1:-1] | padded[:-2, 1:-1] | padded[2:, 1:-1]
+                | padded[1:-1, :-2] | padded[1:-1, 2:])
+    return mask
+
+
+def blurred(values, radius: int):
+    """Box blur, twice, so that an edge falls off over about 2 * radius texels."""
+    import numpy
+    if radius <= 0:
+        return values
+    for _ in range(2):
+        for axis in (0, 1):
+            padded = numpy.pad(values, [(radius + 1, radius) if a == axis else (0, 0)
+                                        for a in (0, 1)], mode="edge")
+            total = numpy.cumsum(padded, axis=axis, dtype=numpy.float64)
+            size = values.shape[axis]
+            upper = numpy.take(total, range(2 * radius + 1, 2 * radius + 1 + size), axis=axis)
+            lower = numpy.take(total, range(0, size), axis=axis)
+            values = (upper - lower) / (2 * radius + 1)
+    return values
+
+
+def uv_triangles(material, image) -> tuple[list, list]:
+    """UV triangles of the polygons that use `material`, and of those that use another
+    material with the same image: texels of the second kind are not `material`'s to change."""
+    own, others = [], []
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or not obj.data.uv_layers.active:
+            continue
+        uses_image = [slot.material is not None and slot.material != material
+                      and slot.material.node_tree is not None
+                      and any(node.type == "TEX_IMAGE" and node.image == image
+                              for node in slot.material.node_tree.nodes)
+                      for slot in obj.material_slots]
+        is_own = [slot.material == material for slot in obj.material_slots]
+        if not any(is_own) and not any(uses_image):
+            continue
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        uv = mesh.uv_layers.active.data
+        for triangle in mesh.loop_triangles:
+            index = triangle.material_index
+            if index >= len(is_own):
+                continue
+            corners = [tuple(uv[loop].uv) for loop in triangle.loops]
+            if is_own[index]:
+                own.append(corners)
+            elif uses_image[index]:
+                others.append(corners)
+    return own, others
+
+
+def prepare_ai_input(entry: dict, index: int, directory: Path, expand: int, feather: int) -> None:
+    """Write the base colour texture of one refined material and the mask of its texels.
+
+    Sets entry["ai_input"], or entry["ai_skipped"] with the reason when the
+    material has nothing an image model could safely be given.
+    """
+    import numpy
+    material = bpy.data.materials[entry["refined_material"]]
+    shader = principled(material)
+    images = [node.image for node in nodes_behind(shader.inputs["Base Color"])
+              if node.type == "TEX_IMAGE" and node.image]
+    images = list(dict.fromkeys(images))
+    if len(images) != 1:
+        entry["ai_skipped"] = (f"{len(images)} images drive Base Color; exactly one is needed")
+        return
+    image = images[0]
+    width, height = image.size
+    if width == 0 or height == 0:
+        entry["ai_skipped"] = f"image {image.name} cannot be read"
+        return
+    own, others = uv_triangles(material, image)
+    if not own:
+        entry["ai_skipped"] = "no polygon with a UV map uses the material"
+        return
+    hard, outside = rasterize(own, width, height)
+    taken, _ = rasterize(others, width, height)
+    if not hard.any():
+        entry["ai_skipped"] = "the material's UVs cover no texel inside the unit square"
+        return
+    soft = numpy.maximum(blurred(dilated(hard, expand).astype(numpy.float64), feather),
+                         hard.astype(numpy.float64))
+    overlap = int((hard & taken).sum())
+    soft[taken] = 0.0  # texels another material shows are never changed
+    soft = numpy.round(soft * 255.0) / 255.0  # as the 8-bit file will hold it
+    mask = numpy.zeros((height, width, 4), dtype=numpy.float32)
+    mask[..., :3] = soft[..., None]
+    mask[..., 3] = 1.0
+    stem = f"{index:02d}"
+    save_png("ai_base_color", pixels_of(image), directory / f"{stem}_base_color.png",
+             image.colorspace_settings.name)
+    save_png("ai_mask", mask, directory / f"{stem}_mask.png", "Non-Color")
+    entry["ai_input"] = {
+        "image": image.name, "size": [width, height],
+        "base_color_file": f"{stem}_base_color.png", "mask_file": f"{stem}_mask.png",
+        "mask_expand_texels": expand, "mask_feather_texels": feather,
+        "mask_coverage": round(float((soft > 0).mean()), 6),
+        "texels_shared_with_other_materials": overlap,
+        "triangles_outside_unit_square": outside,
+        "reduced_to_8_bit": bool(image.is_float),
+    }
+
+
+def apply_ai(job: dict) -> list[dict]:
+    """Composite each generated texture over its original through the mask and use it."""
+    import numpy
+    directory = Path(job["directory"])
+    applied = []
+    for item in job["materials"]:
+        material = bpy.data.materials[item["refined_material"]]
+        original = bpy.data.images[item["image"]]
+        width, height = original.size
+        before = pixels_of(original)
+        mask_image = bpy.data.images.load(str(directory / item["mask_file"]))
+        mask = pixels_of(mask_image)[..., 0:1].astype(numpy.float64)
+        generated_image = bpy.data.images.load(str(directory / item["generated_file"]))
+        generated_size = list(generated_image.size)
+        if generated_size != [width, height]:
+            generated_image.scale(width, height)
+        generated = pixels_of(generated_image)
+        result = before.astype(numpy.float64).copy()
+        result[..., :3] = before[..., :3] * (1.0 - mask) + generated[..., :3] * mask
+        untouched = mask[..., 0] == 0
+        difference = numpy.abs(result - before)
+        outside = float(difference[untouched].max()) if untouched.any() else 0.0
+        if outside != 0.0:
+            raise RuntimeError(f"{item['refined_material']}: the composite differs from the "
+                               "original outside the mask.")
+        save_png("ai_composite", result, directory / item["composite_file"],
+                 original.colorspace_settings.name)
+        composite = bpy.data.images.load(str(directory / item["composite_file"]))
+        composite.name = original.name + "_ai"
+        composite.colorspace_settings.name = original.colorspace_settings.name
+        composite.pack()
+        for node in material.node_tree.nodes:  # the refined copy only; the source keeps its image
+            if node.type == "TEX_IMAGE" and node.image == original:
+                node.image = composite
+        bpy.data.images.remove(mask_image)
+        bpy.data.images.remove(generated_image)
+        inside = mask[..., 0] > 0
+        applied.append({
+            "refined_material": material.name, "source_image": original.name,
+            "image": composite.name, "composite_file": item["composite_file"],
+            "generated_size": generated_size, "resized": generated_size != [width, height],
+            "changed_texel_fraction": round(float(inside.mean()), 6),
+            "max_difference_outside_mask": outside,
+            "mean_change_inside_mask": round(float(difference[inside][:, :3].mean()), 6)
+            if inside.any() else 0.0,
+        })
+    return applied
+
+
 def digest(values) -> str:
     return hashlib.sha256(repr(values).encode("utf-8")).hexdigest()[:16]
 
@@ -287,6 +509,24 @@ def main():
         print(f"Material inspect report: {args.output}")
         return
 
+    if args.action == "apply-ai":
+        # The refined file is the open file. Its materials already hold the profile's values.
+        job = json.loads(args.job.read_text(encoding="utf-8"))
+        before = snapshot()
+        applied = apply_ai(job)
+        after = snapshot()
+        bpy.ops.wm.save_mainfile()
+        bpy.ops.wm.open_mainfile(filepath=bpy.data.filepath)
+        kept = preservation(before, after, snapshot())
+        kept["compared"] = ["refined file", "after compositing", "refined file opened again"]
+        missing = [item["image"] for item in applied if item["image"] not in bpy.data.images]
+        if missing:
+            kept["status"], kept["missing_images"] = "failed", missing
+        args.output.write_text(json.dumps({"applied": applied, "preservation": kept}, indent=2),
+                               encoding="utf-8")
+        print(f"Material apply-ai report: {args.output}")
+        return
+
     if not args.profile or not args.profile.is_file():
         raise SystemExit("A valid --profile JSON file is required for refinement.")
     profile = json.loads(args.profile.read_text(encoding="utf-8"))
@@ -302,6 +542,9 @@ def main():
     if changes:
         renamed = {entry["refined_material"]: entry["source_material"] for entry in changes}
         after = snapshot(renamed)
+        if args.ai_dir:
+            for index, entry in enumerate(changes):
+                prepare_ai_input(entry, index, args.ai_dir, args.mask_expand, args.mask_feather)
         try:  # the refined file must not depend on where the source's textures lie
             bpy.ops.file.pack_all()
         except RuntimeError as error:

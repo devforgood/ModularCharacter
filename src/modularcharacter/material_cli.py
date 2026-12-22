@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,13 @@ from modularcharacter.adapters.blender.runner import (
 from modularcharacter.core.materials.profiles import (
     MaterialProfileError, load_profile, profile_path,
 )
+from modularcharacter.adapters.comfyui.client import (
+    DEFAULT_URL, ComfyUIClient, ComfyUIError, ComfyUIUnavailable,
+)
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
+from modularcharacter.core.materials.workflow import (
+    WorkflowError, fill_workflow, load_workflow, models_used,
+)
 
 
 def _sha256(path: Path) -> str:
@@ -40,15 +47,58 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument(
                 "--material", action="append", default=[], metavar="NAME",
                 help="Refine this material, whatever its name suggests. May be repeated.")
+            command.add_argument("--workflow", type=Path, help=(
+                "Full mode: a ComfyUI workflow in API format with {{image}} and {{mask}} inputs."))
+            command.add_argument("--comfyui-url", default=DEFAULT_URL)
+            command.add_argument("--allow-remote-comfyui", action="store_true", help=(
+                "Send the textures to a ComfyUI server that is not on this machine."))
+            command.add_argument("--comfyui-timeout", type=float, default=1800.0,
+                                 help="Seconds to wait for one texture.")
+            command.add_argument("--prompt", help="Full mode: overrides the profile's prompt.")
+            command.add_argument("--negative-prompt")
+            command.add_argument("--seed", type=int, default=0)
+            command.add_argument("--mask-expand", type=int, default=4, help=(
+                "Texels by which the mask reaches past the material's UV islands."))
+            command.add_argument("--mask-feather", type=int, default=4,
+                                 help="Texels over which the mask's edge fades.")
     return parser
 
 
-MANIFEST_SCHEMA_VERSION = "1.1"
+MANIFEST_SCHEMA_VERSION = "1.2"
+AI_DIR = "ai"
+
+
+def generate_textures(client: ComfyUIClient, workflow: dict, entries: list[dict],
+                      directory: Path, asset_id: str, values: dict, timeout: float) -> None:
+    """Have ComfyUI repaint the base colour of every entry that has an input for it.
+
+    Adds entry["ai_job"] with what was asked and what came back.
+    """
+    for entry in entries:
+        made = entry.get("ai_input")
+        if not made:
+            continue
+        stem = made["base_color_file"].split("_")[0]
+        uploaded = {
+            "{{image}}": client.upload_image(directory / made["base_color_file"],
+                                             f"{asset_id}_{made['base_color_file']}"),
+            "{{mask}}": client.upload_image(directory / made["mask_file"],
+                                            f"{asset_id}_{made['mask_file']}"),
+        }
+        prompt_id = client.queue(fill_workflow(workflow, {**values, **uploaded}))
+        images = client.output_images(client.wait(prompt_id, timeout_seconds=timeout))
+        if len(images) != 1:
+            raise ComfyUIError(f"The workflow saved {len(images)} images for "
+                               f"{entry['source_material']}; exactly one is needed.")
+        generated = client.download(images[0], directory / f"{stem}_generated.png")
+        entry["ai_job"] = {"prompt_id": prompt_id, "generated_file": generated.name,
+                           "composite_file": f"{stem}_composite.png"}
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Exit codes: 0 done, 1 the run failed or nothing could be refined, 2 bad input."""
+    """Exit codes: 0 done, 1 the run failed or was not done in full, 2 bad input."""
     args = build_parser().parse_args(argv)
+    workflow = workflow_hash = client = None
     try:
         source = args.input.expanduser().resolve()
         if not source.is_file():
@@ -56,10 +106,16 @@ def main(argv: list[str] | None = None) -> int:
         if source.suffix.lower() not in IMPORT_EXTENSIONS and source.suffix.lower() != ".blend":
             raise ValueError(f"Unsupported input format: {source.suffix}")
         refining = args.action == "refine"
+        full = refining and args.mode == "full"
         profile = load_profile(args.profile) if refining else None
-        if refining and args.mode == "full":
-            raise ValueError("Full mode requires the Phase 2 ComfyUI adapter; it is not "
-                             "implemented yet. Use --mode parameters.")
+        if full:
+            if args.workflow is None:
+                raise ValueError("Full mode needs --workflow: a ComfyUI workflow in API format. "
+                                 "See config/comfyui/inpaint_base_color.example.json.")
+            if args.mask_expand < 0 or args.mask_feather < 0:
+                raise ValueError("--mask-expand and --mask-feather cannot be negative.")
+            workflow, workflow_hash = load_workflow(args.workflow.expanduser().resolve())
+            client = ComfyUIClient(args.comfyui_url, allow_remote=args.allow_remote_comfyui)
         blender = find_blender(args.blender)
         script = script_path("blender_material.py")
     except (FileNotFoundError, ValueError, MaterialProfileError, BlenderNotFoundError) as error:
@@ -67,21 +123,92 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     source_hash = _sha256(source)
-    workspace = args.output_root.expanduser().resolve() / ("asset-" + source_hash[:16]) / "materials"
+    asset_id = "asset-" + source_hash[:16]
+    workspace = args.output_root.expanduser().resolve() / asset_id / "materials"
     workspace.mkdir(parents=True, exist_ok=True)
     output_file = workspace / "refined.blend"
+    ai_dir = workspace / AI_DIR
     # Blender writes the report of a refinement beside the refined file.
     report_path = workspace / ("refined.json" if refining else "inventory.json")
-    script_args = ["--input", str(source), "--action", args.action,
-                   "--output", str(output_file if refining else report_path)]
+    manifest: dict = {
+        "schema_version": MANIFEST_SCHEMA_VERSION,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "source": {"file_name": source.name, "sha256": source_hash},
+        "operation": args.action,
+        "profile_id": profile["profile_id"] if profile else None,
+        "profile_version": profile["schema_version"] if profile else None,
+        "mode": args.mode if refining else "inspect",
+        "status": "failed", "report": report_path.name, "output": None,
+        "ai_stage": "not_requested", "review_required": True, "warnings": [],
+        "preservation": None, "materials": [], "files": {},
+    }
+
+    def finish(status: str, messages: list[str]) -> int:
+        kept = refining and status != "failed" and output_file.is_file()
+        if not kept:
+            output_file.unlink(missing_ok=True)
+        manifest.update(status=status, review_required=status != "completed",
+                        output=output_file.name if kept else None)
+        if not kept:
+            manifest["materials"] = []
+        names = [report_path, *([output_file] if kept else []),
+                 *(sorted(ai_dir.glob("*.png")) if ai_dir.is_dir() else [])]
+        manifest["files"] = {path.relative_to(workspace).as_posix(): _sha256(path)
+                             for path in names if path.is_file()}
+        (workspace / "material-manifest.json").write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"Material {args.action}: {status}")
+        for message in messages:
+            print(f"  {message}")
+        for warning in manifest["warnings"]:
+            print(f"  warning: {warning}")
+        if report_path.is_file():
+            print(f"Report: {report_path}")
+        if kept:
+            print(f"Derived Blender file: {output_file}")
+        return 0 if status == "completed" else 1
+
     if refining:
         for old in (output_file, report_path):  # an earlier result does not describe this run
             old.unlink(missing_ok=True)
+        shutil.rmtree(ai_dir, ignore_errors=True)
+    values: dict = {}
+    if full:
+        defaults = profile.get("ai") or {}
+        values = {"{{prompt}}": args.prompt or defaults.get("prompt", ""),
+                  "{{negative_prompt}}": args.negative_prompt
+                  or defaults.get("negative_prompt", ""),
+                  "{{seed}}": args.seed}
+        manifest["ai"] = {
+            "url": client.url,
+            "workflow": {"file": args.workflow.name, "sha256": workflow_hash},
+            "models": models_used(workflow),
+            "prompt": values["{{prompt}}"], "negative_prompt": values["{{negative_prompt}}"],
+            "seed": args.seed, "mask_expand_texels": args.mask_expand,
+            "mask_feather_texels": args.mask_feather,
+        }
+        # Asked before any work: a full refinement without the AI stage is not one.
+        try:
+            stats = client.system_stats()
+        except ComfyUIError as error:
+            manifest["ai_stage"] = "unavailable"
+            print(f"error: {error}", file=sys.stderr)
+            return finish("failed", ["Full mode needs a running ComfyUI. Nothing was refined; "
+                                     "use --mode parameters for the numbers alone."])
+        manifest["ai"]["server"] = stats.get("system") or {}
+        manifest["ai_stage"] = "not_applicable"  # until a texture has been repainted
+
+    script_args = ["--input", str(source), "--action", args.action,
+                   "--output", str(output_file if refining else report_path)]
+    if refining:
         script_args += ["--profile", str(profile_path(args.profile))]
         if args.all_materials:
             script_args.append("--all-materials")
         for name in args.material:
             script_args += ["--material", name]
+        if full:
+            script_args += ["--ai-dir", str(ai_dir), "--mask-expand", str(args.mask_expand),
+                            "--mask-feather", str(args.mask_feather)]
     try:
         run_blender_script(blender, script, script_args, timeout_seconds=1800)
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -94,48 +221,80 @@ def main(argv: list[str] | None = None) -> int:
 
     refinement = report.get("refinement", {})
     status = refinement.get("status", "completed")
-    if status == "failed":  # a check did not pass: the refined file is not kept
-        output_file.unlink(missing_ok=True)
-    kept = refining and status == "completed"
-    warnings = list(refinement.get("warnings", []))
-    warnings += [f"{entry['source_material']}: {key} not set, {reason}"
-                 for entry in refinement.get("changes", [])
-                 for key, reason in entry.get("skipped", {}).items()]
-    manifest = {
-        "schema_version": MANIFEST_SCHEMA_VERSION,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "source": {"file_name": source.name, "sha256": source_hash},
-        "operation": args.action,
-        "profile_id": profile["profile_id"] if profile else None,
-        "profile_version": profile["schema_version"] if profile else None,
-        "mode": args.mode if refining else "inspect",
-        "status": status,
-        "report": report_path.name,
-        "output": output_file.name if kept else None,
-        "ai_stage": "not_requested",
-        "review_required": status != "completed",
-        "warnings": warnings,
-        "preservation": refinement.get("preservation"),
-        "materials": [{key: entry[key] for key in (
-            "source_material", "refined_material", "material_type",
-            "classification_confidence", "classification_method", "changes", "skipped")}
-            for entry in refinement.get("changes", [])] if kept else [],
-        "files": {path.name: _sha256(path)
-                  for path in ((report_path, output_file) if kept else (report_path,))},
-    }
-    (workspace / "material-manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Material {args.action}: {status}")
+    entries = refinement.get("changes", [])
+    manifest["preservation"] = refinement.get("preservation")
+    manifest["warnings"] = list(refinement.get("warnings", [])) + [
+        f"{entry['source_material']}: {key} not set, {reason}"
+        for entry in entries for key, reason in entry.get("skipped", {}).items()]
+    messages = []
     if status == "needs_review":
-        print(f"  {refinement.get('reason', 'Nothing was refined.')}")
+        messages.append(refinement.get("reason", "Nothing was refined."))
     if status == "failed":
-        failed = [kind for kind, result in refinement["preservation"]["checks"].items()
-                  if result == "failed"]
-        print("  The refined file changed what it must keep: " + ", ".join(failed)
-              + ". It was not kept.")
-    for warning in warnings:
-        print(f"  warning: {warning}")
-    print(f"Report: {report_path}")
-    if kept:
-        print(f"Derived Blender file: {output_file}")
-    return 0 if status == "completed" else 1
+        messages.append(failed_checks(refinement["preservation"]))
+
+    if full and status == "completed":
+        manifest["ai_stage"] = "failed"
+        try:
+            generate_textures(client, workflow, entries, ai_dir, asset_id, values,
+                              args.comfyui_timeout)
+            jobs = [entry for entry in entries if "ai_job" in entry]
+            if jobs:
+                job_path, result_path = workspace / ".ai-job.json", workspace / ".ai-result.json"
+                job_path.write_text(json.dumps({"directory": str(ai_dir), "materials": [
+                    {"refined_material": entry["refined_material"],
+                     "image": entry["ai_input"]["image"],
+                     "mask_file": entry["ai_input"]["mask_file"], **{
+                         key: entry["ai_job"][key] for key in ("generated_file",
+                                                               "composite_file")}}
+                    for entry in jobs]}), encoding="utf-8")
+                try:
+                    run_blender_script(
+                        blender, script,
+                        ["--action", "apply-ai", "--job", str(job_path),
+                         "--output", str(result_path)],
+                        startup_file=output_file, timeout_seconds=1800)
+                    applied = json.loads(result_path.read_text(encoding="utf-8"))
+                finally:
+                    job_path.unlink(missing_ok=True)
+                    result_path.unlink(missing_ok=True)
+                for entry, made in zip(jobs, applied["applied"], strict=True):
+                    entry["ai_job"].update(made)
+                manifest["ai"]["preservation"] = applied["preservation"]
+                if applied["preservation"]["status"] == "failed":
+                    status = "failed"
+                    messages.append(failed_checks(applied["preservation"]))
+            if _sha256(source) != source_hash:
+                raise RuntimeError("Source asset hash changed during the AI stage.")
+            skipped = [entry for entry in entries if "ai_job" not in entry]
+            for entry in skipped:
+                manifest["warnings"].append(
+                    f"{entry['source_material']}: base colour not repainted, "
+                    + entry.get("ai_skipped", "no input was made for it"))
+            if status != "failed":
+                manifest["ai_stage"] = ("completed" if not skipped else
+                                        "partial" if jobs else "not_applicable")
+                if skipped:  # asked for in full, done in part: say so, and keep what was done
+                    status = "needs_review"
+                    messages.append("The AI stage was not done for every refined material.")
+        except (ComfyUIError, WorkflowError, BlenderRunError, OSError, json.JSONDecodeError,
+                RuntimeError, KeyError, ValueError) as error:
+            if isinstance(error, ComfyUIUnavailable):
+                manifest["ai_stage"] = "unavailable"
+            status = "failed"
+            messages.append(f"The AI stage failed: {error}")
+
+    manifest["materials"] = [
+        {**{key: entry[key] for key in (
+            "source_material", "refined_material", "material_type",
+            "classification_confidence", "classification_method", "changes", "skipped")},
+         **({"ai": {**entry.get("ai_input", {}), **entry.get("ai_job", {}),
+                    **({"skipped": entry["ai_skipped"]} if "ai_skipped" in entry else {})}}
+            if full else {})}
+        for entry in entries]
+    return finish(status, messages)
+
+
+def failed_checks(result: dict) -> str:
+    failed = [kind for kind, outcome in result["checks"].items() if outcome == "failed"]
+    return ("The refined file changed what it must keep: " + ", ".join(failed)
+            + ". It was not kept.")

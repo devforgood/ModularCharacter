@@ -27,9 +27,9 @@ bpy.ops.wm.save_as_mainfile(filepath=str(out))
 
 # With a second argument, a second file: a skinned mesh with several materials, for
 # everything refinement must tell apart or leave alone.
-#   Leather_Coat    numbers only, a Normal Map and a Bump node behind the Normal input
-#   Leather_Strap   roughness driven by a texture
-#   Linen_Shirt     another type: never touched by a leather profile
+#   Leather_Coat    numbers, a base colour texture, a Normal Map and a Bump node
+#   Leather_Strap   roughness driven by a texture, no base colour texture
+#   Linen_Shirt     another type, showing other texels of the coat's base colour texture
 #   Material.001    unknown name, and an image node without an image
 #   (plain mode: only Linen_Shirt, so a leather profile finds nothing)
 if len(raw) > 1:
@@ -57,8 +57,9 @@ if len(raw) > 1:
         body.data.materials.append(made)
         return made, node
 
-    def image(name: str):
-        made = bpy.data.images.new(name, width=4, height=4)
+    def image(name: str, size: int = 4, colour=(0.0, 0.0, 0.0)):
+        made = bpy.data.images.new(name, width=size, height=size)
+        made.pixels = [*colour, 1.0] * (size * size)
         made.filepath_raw = str(rich.parent / (name + ".png"))
         made.file_format = "PNG"
         made.save()
@@ -81,12 +82,21 @@ if len(raw) > 1:
         tree.links.new(normal.outputs["Normal"], bump.inputs["Normal"])
         tree.links.new(bump.outputs["Normal"], coat_shader.inputs["Normal"])
 
+        # One base colour image for the coat and, as in a texture atlas, for the shirt.
+        atlas = image("outfit_color", 32, (0.5, 0.25, 0.125))
+        colour = tree.nodes.new("ShaderNodeTexImage")
+        colour.image = atlas
+        tree.links.new(colour.outputs["Color"], coat_shader.inputs["Base Color"])
+
         strap, strap_shader = material("Leather_Strap")
         rough = strap.node_tree.nodes.new("ShaderNodeTexImage")
         rough.image = image("strap_roughness")
         strap.node_tree.links.new(rough.outputs["Color"], strap_shader.inputs["Roughness"])
 
-        material("Linen_Shirt", roughness=0.3)
+        shirt, shirt_shader = material("Linen_Shirt", roughness=0.3)
+        shared = shirt.node_tree.nodes.new("ShaderNodeTexImage")
+        shared.image = atlas
+        shirt.node_tree.links.new(shared.outputs["Color"], shirt_shader.inputs["Base Color"])
         unknown, _ = material("Material.001", roughness=0.1)
         unknown.node_tree.nodes.new("ShaderNodeTexImage")  # no image in it
         for index, polygon in enumerate(body.data.polygons):

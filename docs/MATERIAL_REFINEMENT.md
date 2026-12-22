@@ -1,6 +1,8 @@
-# Material Refinement (Phase 1)
+# Material Refinement (Phases 1 and 2)
 
-Phase 1 of [issue #11](https://github.com/devforgood/ModularCharacter/issues/11): a material inventory and profile-driven changes to the numbers of a Principled BSDF, written to a derived copy. It starts with the `worn_leather` profile. No texture is generated or changed.
+From [issue #11](https://github.com/devforgood/ModularCharacter/issues/11). Phase 1: a material inventory and profile-driven changes to the numbers of a Principled BSDF, written to a derived copy. Phase 2: optionally, the base colour texture of a refined material repainted by a ComfyUI server on this machine, inside a mask of the material's own texels ([Full mode](#full-mode)). It starts with the `worn_leather` profile.
+
+**Full mode has only been run against a stand-in server that returns a flat colour.** No real ComfyUI and no image model has been used with it; whether the example workflow runs, and what the textures look like, is unverified.
 
 ## Commands
 
@@ -17,9 +19,10 @@ Blender is found from `--blender`, then `BLENDER_BIN`, then `PATH`. Results are 
 | `inventory.json` | `inspect` | every material of the asset |
 | `refined.blend` | `refine` | the asset with the refined materials in place |
 | `refined.json` | `refine` | the inventory, what was changed and the preservation check |
-| `material-manifest.json` | both | what was run and with what result (`schemas/material-manifest.schema.json`, 1.1) |
+| `ai/NN_*.png` | `refine --mode full` | per refined material: the base colour sent, its mask, what came back, the composite |
+| `material-manifest.json` | both | what was run and with what result (`schemas/material-manifest.schema.json`, 1.2) |
 
-Exit codes: `0` done, `1` the run failed or nothing was refined, `2` bad input (no such file, unsupported format, unknown or invalid profile, `--mode full`, Blender not found).
+Exit codes: `0` done, `1` the run failed, nothing was refined, or full mode was not done in full, `2` bad input (no such file, unsupported format, unknown or invalid profile, full mode without a usable workflow or with a server on another machine, Blender not found).
 
 ## Inventory
 
@@ -51,6 +54,47 @@ An input that a texture or node drives is not changed, because its number has no
 
 The source material is never edited. The refined material is a copy named `<material>_refined_<profile>`, put into the slots the source material had; the source material stays in `refined.blend`, unused, for comparison. Textures are packed into `refined.blend`.
 
+## Full mode
+
+```powershell
+python -m modularcharacter material refine "D:\Assets\character.fbx" --mode full `
+    --material Jacket_MAT --workflow my_inpaint_workflow.json --seed 7
+```
+
+ComfyUI is not part of this package and is not started by it. Start it yourself; the default address is `http://127.0.0.1:8188` (`--comfyui-url`). A server on another machine is refused unless `--allow-remote-comfyui` is given, because the asset's textures are sent to it.
+
+**The workflow is yours.** `--workflow` names a workflow exported from ComfyUI with "Save (API Format)". It is sent as it is, except that an input whose value is exactly one of these strings is replaced:
+
+| Placeholder | Replaced by | Required |
+| --- | --- | --- |
+| `{{image}}` | the uploaded base colour texture, for a `LoadImage` node | yes |
+| `{{mask}}` | the uploaded mask, white where the model may paint, for a `LoadImageMask` node reading the red channel | yes |
+| `{{prompt}}`, `{{negative_prompt}}` | `--prompt` / `--negative-prompt`, else the profile's `ai` entry | no |
+| `{{seed}}` | `--seed` (default 0) | no |
+
+The workflow must save exactly one image. `config/comfyui/inpaint_base_color.example.json` shows the shape with ComfyUI's built-in nodes; put the name of an inpainting checkpoint you have into it. It has not been run on a real server.
+
+What happens:
+
+1. The server is asked for `/system_stats` before any work. If nothing answers, the run fails: status `failed`, `ai_stage: unavailable`, exit code `1`, no refined file. A full refinement without its AI stage is not reported as anything else; use `--mode parameters` for the numbers alone.
+2. The numbers are refined as in parameters mode.
+3. For each refined material whose Base Color is driven by exactly one readable image, Blender writes that image and a mask. The mask covers the UV triangles of the polygons that use the material, reaches `--mask-expand` texels (default 4) past them and fades over about twice `--mask-feather` texels (default 4). Texels under the UV triangles of another material that uses the same image are always zero in the mask.
+4. Each pair is uploaded, the workflow queued, and its image downloaded.
+5. Blender composites: `original * (1 - mask) + generated * mask` on the colour channels, alpha kept, the generated image resized to the texture if its size differs. The composite must equal the original wherever the mask is zero, or the run fails. The refined material's image nodes are pointed at the composite, packed into `refined.blend`; the source material keeps the original image.
+6. The preservation check runs again over the refined file.
+
+Only Base Color is repainted. Roughness, normal and height textures are not generated.
+
+| `ai_stage` | Meaning | Status |
+| --- | --- | --- |
+| `completed` | every refined material was repainted | `completed` |
+| `partial` | some were; the others are listed with the reason as warnings and under `materials[].ai.skipped` | `needs_review`, refined file kept |
+| `not_applicable` | none could be (no single base colour image, no UVs) | `needs_review`, refined file kept with the numbers |
+| `unavailable` | no server answered | `failed`, nothing kept |
+| `failed` | the server refused the workflow, the job failed or saved no single image, or compositing failed | `failed`, nothing kept |
+
+The manifest's `ai` entry records the server address and what it says about itself, the workflow file's name and SHA-256, the model files the workflow names, the prompts, the seed and the mask settings; each material's `ai` entry records the files, the job id, the share of texels changed and the largest difference outside the mask. **Checksums and licenses of the models are not recorded**: the server's API does not give them. They are yours to check ([AI model policy](AI_MODELS.md)).
+
 ## What is checked
 
 - The source file has the same SHA-256 after the run as before.
@@ -59,8 +103,11 @@ The source material is never edited. The refined material is a copy named `<mate
 
 ## Scope and limitations
 
-- `--mode full` fails with a message: the ComfyUI adapter of Phase 2 does not exist. `ai_stage` is always `not_requested`.
-- There is no `material validate` command, no UV mask, no texture inpainting, no baking and no check in Unreal Engine 5.9. An FBX or GLB with the refined materials is not written; `refined.blend` is the result.
+- Full mode is tested with a stand-in server only (`tests/fake_comfyui.py`): the calls, the mask, the composite and the failure paths. Nothing here shows that a generated texture is good, tiles across UV seams, or keeps the lighting out of the albedo.
+- The mask is in UV space. An image model sees a flat texture, not the garment; islands that are neighbours on the mesh are not neighbours in the image.
+- A base colour image with more than 8 bits per channel is sent and composited as 8-bit (`reduced_to_8_bit` in the manifest). UDIM tiles and UVs outside the unit square are not handled; such triangles are counted and left out of the mask.
+- The texture is sent whole, at its own size. Nothing tiles or downsizes it for a model's working resolution.
+- There is no `material validate` command, no baking and no check in Unreal Engine 5.9. An FBX or GLB with the refined materials is not written; `refined.blend` is the result.
 - Height connections, UV islands and image file formats are not in the inventory.
 - The material stage has its own output directory and manifest. It is not a stage of the job workspace that `extract` writes, and `export` does not read it.
 - Custom split normals, shape keys and vertex colours are not part of the preservation check.

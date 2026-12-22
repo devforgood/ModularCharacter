@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "profile_id", "material_type", "display_name", "pbr"],
   "properties": {
-    "schema_version": {"enum": ["1.0", "1.1"]},
+    "schema_version": {"enum": ["1.0", "1.1", "1.2"]},
     "profile_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
     "material_type": {"enum": ["leather", "fabric", "metal", "wood", "skin"]},
     "display_name": {"type": "string", "minLength": 1},
@@ -24,6 +24,11 @@
       "minProperties": 1
     },
     "ranges": {"type": "object"},
+    "ai": {
+      "description": "Since 1.2. What full mode asks the image model for, unless the command line says otherwise.",
+      "type": "object", "additionalProperties": false,
+      "properties": {"prompt": {"type": "string"}, "negative_prompt": {"type": "string"}}
+    },
     "notes": {"type": "array", "items": {"type": "string"}}
   }
 }

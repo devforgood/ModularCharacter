@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from fake_comfyui import FakeComfyUI
 from modularcharacter.cli import main
 
 pytestmark = pytest.mark.blender
@@ -74,15 +75,6 @@ def test_inspect_and_refine_preserve_source(blender: str, tmp_path: Path) -> Non
     assert digest(source) == before
 
 
-def test_full_mode_fails_explicitly_without_comfyui(blender: str, tmp_path: Path,
-                                                    capsys: pytest.CaptureFixture) -> None:
-    source = tmp_path / "missing.blend"
-    source.write_bytes(b"placeholder")
-    assert main(["material", "refine", str(source), "--mode", "full",
-                 "--output-root", str(tmp_path / "out"), "--blender", blender]) == 2
-    assert "Phase 2 ComfyUI adapter" in capsys.readouterr().err
-
-
 def test_inventory_says_what_drives_each_input_and_what_is_missing(
     blender: str, outfit: Path, tmp_path: Path
 ) -> None:
@@ -118,7 +110,7 @@ def test_refinement_changes_one_material_and_keeps_everything_else(
     manifest = read(workspace / "material-manifest.json")
     assert manifest_errors(manifest) == []
     assert manifest["status"] == "completed" and manifest["review_required"] is False
-    assert manifest["profile_id"] == "worn_leather" and manifest["profile_version"] == "1.1"
+    assert manifest["profile_id"] == "worn_leather" and manifest["profile_version"] == "1.2"
     assert manifest["preservation"]["status"] == "passed"
     assert manifest["preservation"]["checks"] == {
         "geometry": "passed", "uvs": "passed", "material_assignments": "passed",
@@ -224,3 +216,166 @@ def test_a_named_material_is_refined_whatever_it_is_called(
     assert main(["material", "refine", str(outfit), "--material", "Nothing", *common]) == 1
     assert "No material named Nothing. The asset has: Leather_Coat" in capsys.readouterr().err
     assert not (workspace_of(tmp_path, outfit) / "refined.blend").exists()
+
+
+# -- full mode: the base colour repainted by a (stand-in) ComfyUI ------------------------
+
+WORKFLOW = ROOT / "config" / "comfyui" / "inpaint_base_color.example.json"
+# Where the composite must be the generated colour, and where it must be the original:
+# the middle of every UV triangle of the coat, and of every triangle of the shirt.
+CHECK_COMPOSITE = """
+import json, sys
+import bpy, numpy
+out = sys.argv[sys.argv.index("--") + 1]
+def pixels(image):
+    flat = numpy.empty(image.size[0] * image.size[1] * 4, dtype=numpy.float32)
+    image.pixels.foreach_get(flat)
+    return flat.reshape(image.size[1], image.size[0], 4)
+mesh = bpy.data.objects["Outfit"]
+names = [slot.material.name for slot in mesh.material_slots]
+new, old = pixels(bpy.data.images["outfit_color_ai"]), pixels(bpy.data.images["outfit_color"])
+mesh.data.calc_loop_triangles()
+uv = mesh.data.uv_layers.active.data
+found = {}
+for triangle in mesh.data.loop_triangles:
+    u = sum(uv[loop].uv[0] for loop in triangle.loops) / 3
+    v = sum(uv[loop].uv[1] for loop in triangle.loops) / 3
+    x, y = int(u * new.shape[1]), int(v * new.shape[0])
+    found.setdefault(names[triangle.material_index], []).append(
+        {"new": [round(float(c), 3) for c in new[y, x]],
+         "old": [round(float(c), 3) for c in old[y, x]]})
+json.dump({"materials": found, "images": sorted(image.name for image in bpy.data.images),
+           "packed": bpy.data.images["outfit_color_ai"].packed_file is not None,
+           "shirt_image": [n.image.name for n in bpy.data.materials["Linen_Shirt"].node_tree.nodes
+                           if n.type == "TEX_IMAGE"]}, open(out, "w"))
+"""
+
+
+def full(outfit: Path, root: Path, blender: str, url: str, *extra: str) -> int:
+    return main(["material", "refine", str(outfit), "--mode", "full", "--workflow",
+                 str(WORKFLOW), "--comfyui-url", url, "--output-root", str(root),
+                 "--blender", blender, *extra])
+
+
+def test_full_mode_repaints_the_materials_own_texels_and_no_others(
+    blender: str, outfit: Path, tmp_path: Path
+) -> None:
+    before = digest(outfit)
+    with FakeComfyUI(colour=(0, 255, 0)) as fake:
+        assert full(outfit, tmp_path, blender, fake.url, "--seed", "11") == 0
+        assert len(fake.uploads) == 2 and len(fake.prompts) == 1
+        sent = fake.prompts[0]["prompt"]
+    assert sent["7"]["inputs"]["seed"] == 11
+    assert "worn leather" in sent["4"]["inputs"]["text"]  # the profile's prompt
+    assert sent["2"]["inputs"]["image"].endswith("_00_base_color.png")
+    assert sent["3"]["inputs"]["image"].endswith("_00_mask.png")
+    assert digest(outfit) == before
+
+    workspace = workspace_of(tmp_path, outfit)
+    manifest = read(workspace / "material-manifest.json")
+    assert manifest_errors(manifest) == []
+    assert manifest["schema_version"] == "1.2" and manifest["mode"] == "full"
+    assert manifest["status"] == "completed" and manifest["ai_stage"] == "completed"
+    assert manifest["preservation"]["status"] == "passed"
+    assert manifest["ai"]["preservation"]["status"] == "passed"
+    assert manifest["ai"]["server"] == {"comfyui_version": "fake-1"}
+    assert manifest["ai"]["workflow"] == {"file": WORKFLOW.name, "sha256": digest(WORKFLOW)}
+    assert [model["input"] for model in manifest["ai"]["models"]] == ["ckpt_name"]
+    assert manifest["ai"]["seed"] == 11
+    assert sorted(manifest["files"]) == [
+        "ai/00_base_color.png", "ai/00_composite.png", "ai/00_generated.png", "ai/00_mask.png",
+        "refined.blend", "refined.json"]
+    assert all(manifest["files"][name] == digest(workspace / name) for name in manifest["files"])
+    made = manifest["materials"][0]["ai"]
+    assert made["image"] == "outfit_color_ai" and made["source_image"] == "outfit_color"
+    assert made["size"] == [32, 32] and made["generated_size"] == [8, 8] and made["resized"]
+    assert 0.0 < made["mask_coverage"] < 1.0
+    assert made["changed_texel_fraction"] == made["mask_coverage"]
+    assert made["max_difference_outside_mask"] == 0.0
+    assert made["prompt_id"] == "job1"
+
+    check = tmp_path / "check.py"
+    check.write_text(CHECK_COMPOSITE, encoding="utf-8")
+    result = subprocess.run(
+        [blender, "--background", str(workspace / "refined.blend"), "--python-exit-code", "1",
+         "--python", str(check), "--", str(tmp_path / "check.json")],
+        capture_output=True, text=True, timeout=300, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    found = read(tmp_path / "check.json")
+    original = [pytest.approx(v, abs=0.01) for v in (0.5, 0.25, 0.125, 1.0)]
+    assert len(found["materials"]["Leather_Coat_refined_worn_leather"]) == 4
+    for texel in found["materials"]["Leather_Coat_refined_worn_leather"]:
+        assert texel["new"] == [0.0, 1.0, 0.0, 1.0] and texel["old"] == original
+    # The shirt shows other texels of the same image: none of them changed. (The strap
+    # and the unknown material do not use the image; the mask may reach under them.)
+    assert len(found["materials"]["Linen_Shirt"]) == 2
+    for texel in found["materials"]["Linen_Shirt"]:
+        assert texel["new"] == texel["old"] == original
+    assert found["packed"] and found["shirt_image"] == ["outfit_color"]
+
+
+def test_full_mode_without_a_server_fails_and_keeps_nothing(
+    blender: str, outfit: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    with FakeComfyUI() as fake:
+        url = fake.url  # closed again below: nothing answers there
+    assert full(outfit, tmp_path, blender, url) == 1
+    printed = capsys.readouterr()
+    assert "No ComfyUI server answered" in printed.err
+    assert "Material refine: failed" in printed.out and "--mode parameters" in printed.out
+    workspace = workspace_of(tmp_path, outfit)
+    manifest = read(workspace / "material-manifest.json")
+    assert manifest_errors(manifest) == []
+    assert manifest["status"] == "failed" and manifest["ai_stage"] == "unavailable"
+    assert manifest["output"] is None and manifest["materials"] == []
+    assert manifest["review_required"] is True
+    assert not (workspace / "refined.blend").exists()
+
+
+def test_a_failed_job_fails_the_run_and_keeps_no_refined_file(
+    blender: str, outfit: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    with FakeComfyUI(fail_jobs=True) as fake:
+        assert full(outfit, tmp_path, blender, fake.url) == 1
+    assert "The AI stage failed: The ComfyUI job failed" in capsys.readouterr().out
+    workspace = workspace_of(tmp_path, outfit)
+    manifest = read(workspace / "material-manifest.json")
+    assert manifest_errors(manifest) == []
+    assert manifest["status"] == "failed" and manifest["ai_stage"] == "failed"
+    assert not (workspace / "refined.blend").exists()
+
+
+def test_a_material_without_a_base_colour_texture_makes_the_result_partial(
+    blender: str, outfit: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    with FakeComfyUI() as fake:
+        assert full(outfit, tmp_path, blender, fake.url, "--all-materials") == 1
+        assert len(fake.prompts) == 1
+    printed = capsys.readouterr().out
+    assert "Material refine: needs_review" in printed
+    assert "Leather_Strap: base colour not repainted, 0 images drive Base Color" in printed
+    workspace = workspace_of(tmp_path, outfit)
+    manifest = read(workspace / "material-manifest.json")
+    assert manifest_errors(manifest) == []
+    assert manifest["status"] == "needs_review" and manifest["ai_stage"] == "partial"
+    assert manifest["output"] == "refined.blend" and (workspace / "refined.blend").is_file()
+    coat, strap = manifest["materials"]
+    assert coat["ai"]["image"] == "outfit_color_ai"
+    assert strap["ai"] == {"skipped": "0 images drive Base Color; exactly one is needed"}
+
+
+def test_full_mode_refuses_bad_requests_before_anything_runs(
+    blender: str, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    source = tmp_path / "asset.blend"
+    source.write_bytes(b"placeholder")
+    common = ["material", "refine", str(source), "--mode", "full",
+              "--output-root", str(tmp_path / "out"), "--blender", blender]
+    assert main(common) == 2
+    assert "Full mode needs --workflow" in capsys.readouterr().err
+    assert main([*common, "--workflow", str(WORKFLOW),
+                 "--comfyui-url", "http://192.168.0.10:8188"]) == 2
+    assert "is not this machine" in capsys.readouterr().err
+    assert main([*common, "--workflow", str(tmp_path / "none.json")]) == 2
+    assert "Cannot read workflow" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()

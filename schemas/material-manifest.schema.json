@@ -17,7 +17,8 @@
     "schema_version": {
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "created_at": {
@@ -81,9 +82,15 @@
       ]
     },
     "ai_stage": {
+      "description": "completed, partial, not_applicable, unavailable and failed since 1.2. partial: some refined materials were repainted and others could not be. not_applicable: full mode ran and no refined material could be repainted. unavailable: no ComfyUI server answered.",
       "enum": [
         "not_requested",
-        "not_implemented"
+        "not_implemented",
+        "completed",
+        "partial",
+        "not_applicable",
+        "unavailable",
+        "failed"
       ]
     },
     "review_required": {
@@ -98,7 +105,7 @@
       }
     },
     "files": {
-      "description": "Since 1.1. SHA-256 of every file this run wrote beside the manifest.",
+      "description": "Since 1.1. SHA-256 of every file this run wrote, by path below the manifest's directory.",
       "type": "object",
       "additionalProperties": {
         "type": "string",
@@ -180,10 +187,107 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "ai": {
+            "description": "Since 1.2, in full mode. The texture and mask given to the image model, the job and the composite, or `skipped` with the reason.",
+            "type": "object"
           }
         },
         "additionalProperties": false
       }
+    },
+    "ai": {
+      "description": "Since 1.2. Present in full mode: what was asked of which ComfyUI server.",
+      "type": "object",
+      "required": [
+        "url",
+        "workflow",
+        "models",
+        "prompt",
+        "negative_prompt",
+        "seed",
+        "mask_expand_texels",
+        "mask_feather_texels"
+      ],
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "server": {
+          "description": "The `system` entry of the server's /system_stats answer.",
+          "type": "object"
+        },
+        "workflow": {
+          "type": "object",
+          "required": [
+            "file",
+            "sha256"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "models": {
+          "description": "Model files the workflow names. Their checksums and licenses are not known to this tool.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "node",
+              "class_type",
+              "input",
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "node": {
+                "type": "string"
+              },
+              "class_type": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "negative_prompt": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "mask_expand_texels": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mask_feather_texels": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "preservation": {
+          "type": "object",
+          "required": [
+            "status",
+            "checks"
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   }
 }
