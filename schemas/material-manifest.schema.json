@@ -4,19 +4,186 @@
   "title": "Material Refinement Manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "created_at", "source", "operation", "status", "report", "ai_stage"],
+  "required": [
+    "schema_version",
+    "created_at",
+    "source",
+    "operation",
+    "status",
+    "report",
+    "ai_stage"
+  ],
   "properties": {
-    "schema_version": {"const": "1.0"},
-    "created_at": {"type": "string", "format": "date-time"},
-    "source": {"type": "object", "required": ["file_name", "sha256"], "properties": {
-      "file_name": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
-    }, "additionalProperties": false},
-    "operation": {"enum": ["inspect", "refine"]},
-    "profile_id": {"type": ["string", "null"]},
-    "mode": {"type": "string"},
-    "status": {"enum": ["completed", "needs_review"]},
-    "report": {"type": "string"},
-    "output": {"type": ["string", "null"]},
-    "ai_stage": {"enum": ["not_requested", "not_implemented"]}
+    "schema_version": {
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file_name",
+        "sha256"
+      ],
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "operation": {
+      "enum": [
+        "inspect",
+        "refine"
+      ]
+    },
+    "profile_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profile_version": {
+      "description": "Since 1.1.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "type": "string"
+    },
+    "status": {
+      "description": "failed since 1.1: a check did not pass and no refined file was kept.",
+      "enum": [
+        "completed",
+        "needs_review",
+        "failed"
+      ]
+    },
+    "report": {
+      "type": "string"
+    },
+    "output": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ai_stage": {
+      "enum": [
+        "not_requested",
+        "not_implemented"
+      ]
+    },
+    "review_required": {
+      "description": "Since 1.1.",
+      "type": "boolean"
+    },
+    "warnings": {
+      "description": "Since 1.1.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "files": {
+      "description": "Since 1.1. SHA-256 of every file this run wrote beside the manifest.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    },
+    "preservation": {
+      "description": "Since 1.1. Whether geometry, UVs, material assignments, skin weights and armatures are the same in the source as read, after refinement, and in the refined file opened again.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "status",
+        "checks"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "checks": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "passed",
+              "failed"
+            ]
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "materials": {
+      "description": "Since 1.1. One entry per material the profile was applied to.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source_material",
+          "refined_material",
+          "material_type",
+          "classification_confidence",
+          "classification_method",
+          "changes"
+        ],
+        "properties": {
+          "source_material": {
+            "type": "string"
+          },
+          "refined_material": {
+            "type": "string"
+          },
+          "material_type": {
+            "type": "string"
+          },
+          "classification_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "classification_method": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "before",
+                "after"
+              ]
+            }
+          },
+          "skipped": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
   }
 }

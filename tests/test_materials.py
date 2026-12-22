@@ -16,7 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_worn_leather_profile_has_expected_starting_values() -> None:
     profile = load_profile("worn_leather", ROOT / "config" / "material-profiles")
     assert profile["material_type"] == "leather"
-    assert profile["pbr"] == {"metallic": 0.0, "roughness": 0.68, "ior": 1.45}
+    assert profile["pbr"] == {"metallic": 0.0, "roughness": 0.68, "ior": 1.45,
+                              "coat_weight": 0.0, "normal_strength": 0.25,
+                              "bump_strength": 0.12}
 
 
 def test_profile_refinement_only_returns_supported_sockets() -> None:
@@ -44,3 +46,26 @@ def test_invalid_profile_value_is_rejected(tmp_path: Path) -> None:
     (tmp_path / "bad.json").write_text(json.dumps(profile), encoding="utf-8")
     with pytest.raises(MaterialProfileError, match="outside its valid range"):
         load_profile("bad", tmp_path)
+
+
+def test_a_value_outside_the_profiles_own_range_is_rejected(tmp_path: Path) -> None:
+    profile = {"schema_version": "1.1", "profile_id": "tight", "pbr": {"roughness": 0.3},
+               "ranges": {"roughness": {"minimum": 0.48, "maximum": 0.88}}}
+    (tmp_path / "tight.json").write_text(json.dumps(profile), encoding="utf-8")
+    with pytest.raises(MaterialProfileError, match="outside the range the profile allows"):
+        load_profile("tight", tmp_path)
+
+
+def test_a_value_no_profile_can_set_is_rejected(tmp_path: Path) -> None:
+    profile = {"schema_version": "1.1", "profile_id": "odd", "pbr": {"sheen": 0.3}}
+    (tmp_path / "odd.json").write_text(json.dumps(profile), encoding="utf-8")
+    with pytest.raises(MaterialProfileError, match="not one a profile can set"):
+        load_profile("odd", tmp_path)
+
+
+def test_the_shipped_profile_matches_its_schema() -> None:
+    from jsonschema import Draft202012Validator
+    schema = json.loads((ROOT / "schemas" / "material-profile.schema.json").read_text("utf-8"))
+    profile = json.loads(
+        (ROOT / "config" / "material-profiles" / "worn_leather.json").read_text("utf-8"))
+    assert list(Draft202012Validator(schema).iter_errors(profile)) == []

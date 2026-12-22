@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "profile_id": "worn_leather",
   "material_type": "leather",
   "display_name": "Worn Leather",
@@ -7,7 +7,10 @@
   "pbr": {
     "metallic": 0.0,
     "roughness": 0.68,
-    "ior": 1.45
+    "ior": 1.45,
+    "coat_weight": 0.0,
+    "normal_strength": 0.25,
+    "bump_strength": 0.12
   },
   "ranges": {
     "roughness": {"minimum": 0.48, "maximum": 0.88}

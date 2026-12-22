@@ -24,3 +24,71 @@ shader.inputs["Roughness"].default_value = 0.2
 shader.inputs["Metallic"].default_value = 0.4
 obj.data.materials.append(mat)
 bpy.ops.wm.save_as_mainfile(filepath=str(out))
+
+# With a second argument, a second file: a skinned mesh with several materials, for
+# everything refinement must tell apart or leave alone.
+#   Leather_Coat    numbers only, a Normal Map and a Bump node behind the Normal input
+#   Leather_Strap   roughness driven by a texture
+#   Linen_Shirt     another type: never touched by a leather profile
+#   Material.001    unknown name, and an image node without an image
+#   (plain mode: only Linen_Shirt, so a leather profile finds nothing)
+if len(raw) > 1:
+    rich = Path(raw[1]).resolve()
+    plain = len(raw) > 2 and raw[2] == "plain"
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.object.armature_add(location=(0.0, 0.0, 0.0))
+    rig = bpy.context.object
+    rig.name = "Rig"
+    bpy.ops.mesh.primitive_cube_add(location=(0.0, 0.0, 1.0))
+    body = bpy.context.object
+    body.name = "Outfit"
+    body.data.uv_layers[0].name = "UVMap"
+    body.vertex_groups.new(name="Bone").add(
+        [vertex.index for vertex in body.data.vertices], 1.0, "REPLACE")
+    body.modifiers.new("Armature", "ARMATURE").object = rig
+    body.parent = rig
+
+    def material(name: str, roughness: float = 0.2):
+        made = bpy.data.materials.new(name)
+        made.use_nodes = True
+        node = next(n for n in made.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        node.inputs["Roughness"].default_value = roughness
+        node.inputs["Metallic"].default_value = 0.4
+        body.data.materials.append(made)
+        return made, node
+
+    def image(name: str):
+        made = bpy.data.images.new(name, width=4, height=4)
+        made.filepath_raw = str(rich.parent / (name + ".png"))
+        made.file_format = "PNG"
+        made.save()
+        return made
+
+    if plain:
+        material("Linen_Shirt")
+    else:
+        coat, coat_shader = material("Leather_Coat")
+        coat_shader.inputs["Coat Weight"].default_value = 0.5
+        tree = coat.node_tree
+        picture = tree.nodes.new("ShaderNodeTexImage")
+        picture.image = image("coat_normal")
+        picture.image.colorspace_settings.name = "Non-Color"
+        normal = tree.nodes.new("ShaderNodeNormalMap")
+        normal.inputs["Strength"].default_value = 1.0
+        bump = tree.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 1.0
+        tree.links.new(picture.outputs["Color"], normal.inputs["Color"])
+        tree.links.new(normal.outputs["Normal"], bump.inputs["Normal"])
+        tree.links.new(bump.outputs["Normal"], coat_shader.inputs["Normal"])
+
+        strap, strap_shader = material("Leather_Strap")
+        rough = strap.node_tree.nodes.new("ShaderNodeTexImage")
+        rough.image = image("strap_roughness")
+        strap.node_tree.links.new(rough.outputs["Color"], strap_shader.inputs["Roughness"])
+
+        material("Linen_Shirt", roughness=0.3)
+        unknown, _ = material("Material.001", roughness=0.1)
+        unknown.node_tree.nodes.new("ShaderNodeTexImage")  # no image in it
+        for index, polygon in enumerate(body.data.polygons):
+            polygon.material_index = index % 4
+    bpy.ops.wm.save_as_mainfile(filepath=str(rich))
