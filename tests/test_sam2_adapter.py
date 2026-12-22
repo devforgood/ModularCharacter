@@ -232,3 +232,88 @@ def test_asking_by_words_needs_the_words_and_a_detector(tmp_path: Path, monkeypa
     assert main([*base, "--grounding-model", str(tmp_path),
                  "--grounding-threshold", "0"]) == 2
     assert "--grounding-threshold" in capsys.readouterr().err
+
+
+SKIN, CLOTH = (220, 170, 140), (40, 60, 160)
+
+
+def picture_of(size: int, split: int):
+    """Skin left of column `split`, cloth from it on."""
+    numpy = pytest.importorskip("numpy")
+    picture = numpy.zeros((size, size, 3), dtype=numpy.uint8)
+    picture[:, :split] = SKIN
+    picture[:, split:] = CLOTH
+    return picture
+
+
+def test_the_skin_colour_is_learnt_from_face_masks_and_found_elsewhere(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    size = 40
+    # Left half skin, right half cloth; the face mask covers part of the skin and a little
+    # cloth that a clothing mask also covers, so that cloth is not taken as skin.
+    picture = picture_of(size, 20)
+    ids = numpy.zeros((size, size), dtype=numpy.int32)
+    face = numpy.zeros((size, size), dtype=bool)
+    face[:, 0:22] = True
+    cloth = numpy.zeros((size, size), dtype=bool)
+    cloth[:, 20:40] = True
+    drawn = {"front": [{"label": "body", "phrase": "face", "mask": face},
+                       {"label": "clothing", "phrase": "dress", "mask": cloth}],
+             "back": []}
+    pictures = {"front": picture, "back": picture}
+    maps = {"front": ids, "back": ids}
+    masks, summary = script.skin_colour({"phrases": ["face"], "threshold": 9.21}, drawn,
+                                        pictures, maps)
+    assert summary["status"] == "completed" and summary["sample_pixel_count"] == 800
+    assert masks["front"][:, :20].all() and not masks["front"][:, 20:].any()
+    # The back view has no masks of its own: its skin is found by colour, its cloth not.
+    assert masks["back"][:, :20].all() and not masks["back"][:, 20:].any()
+    # Off the mesh nothing is skin.
+    maps["back"] = numpy.full((size, size), -1, dtype=numpy.int32)
+    masks, _ = script.skin_colour({"phrases": ["face"], "threshold": 9.21}, drawn,
+                                  pictures, maps)
+    assert not masks["back"].any()
+
+
+def test_too_little_skin_to_learn_from_gives_no_masks(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    picture = picture_of(10, 10)
+    face = numpy.ones((10, 10), dtype=bool)
+    masks, summary = script.skin_colour(
+        {"phrases": ["face"], "threshold": 9.21},
+        {"front": [{"label": "body", "phrase": "face", "mask": face}]},
+        {"front": picture}, {"front": numpy.zeros((10, 10), dtype=numpy.int32)})
+    assert masks == {} and summary["status"] == "too_few_samples"
+    assert summary["sample_pixel_count"] == 100
+
+
+def test_outliers_in_the_sample_do_not_widen_the_colour(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    rng = numpy.random.default_rng(3)
+    skin = rng.normal([110.0, 150.0], 2.0, size=(900, 2))
+    eyes = rng.normal([128.0, 128.0], 1.0, size=(100, 2))
+    mean, covariance = script.fit_colour(numpy.concatenate([skin, eyes]), 9.21)
+    assert numpy.allclose(mean, [110.0, 150.0], atol=0.5)
+    assert covariance[0, 0] < 10.0 and covariance[1, 1] < 10.0
+
+
+def test_the_skin_colour_needs_words_and_a_body_word_to_learn_from(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    from modularcharacter.segment_cli import main as segment
+    source = tmp_path / "character.blend"
+    source.write_bytes(b"not read: the arguments are refused first")
+    assert segment([str(source), "--output-root", str(tmp_path / "out"), "--skin-colour",
+                    "--render-views"]) == 2
+    assert "give --sam2-text" in capsys.readouterr().err
+    for name in ("python.exe", "sam2.1_hiera_small.pt"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "dino").mkdir()
+    (tmp_path / "dino" / "config.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("SAM2_PYTHON", str(tmp_path / "python.exe"))
+    monkeypatch.setenv("SAM2_CHECKPOINT", str(tmp_path / "sam2.1_hiera_small.pt"))
+    monkeypatch.setenv("GROUNDING_DINO_MODEL", str(tmp_path / "dino"))
+    words = tmp_path / "words.json"
+    words.write_text(json.dumps({"clothing": ["dress"], "body": ["hair"]}), encoding="utf-8")
+    assert segment([str(source), "--output-root", str(tmp_path / "out"), "--skin-colour",
+                    "--sam2-text", str(words)]) == 2
+    assert "None of --skin-phrases is a body word" in capsys.readouterr().err

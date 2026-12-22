@@ -200,6 +200,88 @@ class Detector:
                                 self.settings["max_figure_fraction"])
 
 
+SKIN_CONFIDENCE = 0.5       # weight of a colour mask's vote; uncalibrated
+SKIN_MIN_SAMPLE = 500       # pixels of the sample masks needed to learn a colour from
+SKIN_MIN_LUMA = 20.0        # darker pixels have no reliable chroma
+
+
+def chroma(picture: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Luma and (Cb, Cr) of an RGB picture, BT.601, 0 to 255."""
+    rgb = picture.astype(numpy.float64)
+    luma = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    cb = 128.0 - 0.168736 * rgb[..., 0] - 0.331264 * rgb[..., 1] + 0.5 * rgb[..., 2]
+    cr = 128.0 + 0.5 * rgb[..., 0] - 0.418688 * rgb[..., 1] - 0.081312 * rgb[..., 2]
+    return luma, numpy.stack([cb, cr], axis=-1)
+
+
+def fit_colour(samples: numpy.ndarray, threshold: float) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Mean and covariance of the bulk of `samples` (N x 2): start at the median and
+    refit on the samples within `threshold` (squared Mahalanobis distance), so eyes,
+    lips and stray hair in a face mask do not widen the colour."""
+    mean = numpy.median(samples, axis=0)
+    spread = numpy.median(numpy.abs(samples - mean), axis=0) * 1.4826 + 1.0
+    covariance = numpy.diag(spread ** 2)
+    for _ in range(4):
+        inside = distance(samples, mean, covariance) < threshold
+        if inside.sum() < 10:
+            break
+        mean = samples[inside].mean(axis=0)
+        covariance = numpy.cov(samples[inside].T) + numpy.eye(2)
+    return mean, covariance
+
+
+def distance(values: numpy.ndarray, mean: numpy.ndarray, covariance: numpy.ndarray):
+    inverse = numpy.linalg.inv(covariance)
+    offset = values - mean
+    return numpy.einsum("...i,ij,...j->...", offset, inverse, offset)
+
+
+def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
+    """Masks of the pixels whose colour is that of this character's own skin.
+
+    The sample is what the masks drawn for `settings["phrases"]` (body words such as
+    face and hand) cover on the mesh, less anything another label's mask covers in
+    that view. A pixel of a view joins the view's mask when its chroma is within
+    `settings["threshold"]` of the sample's and no mask of another label covers it.
+    Returns (masks as {view: bool array}, summary).
+    """
+    phrases = set(settings["phrases"])
+    threshold = float(settings["threshold"])
+    samples = []
+    for view, found in drawn.items():
+        others = numpy.zeros(maps[view].shape, dtype=bool)
+        for entry in found:
+            if entry["label"] != "body":
+                others |= entry["mask"]
+        luma, colour = chroma(pictures[view])
+        for entry in found:
+            if entry["label"] == "body" and entry["phrase"] in phrases:
+                chosen = entry["mask"] & ~others & (maps[view] >= 0) & (luma > SKIN_MIN_LUMA)
+                samples.append(colour[chosen])
+    sample = numpy.concatenate(samples) if samples else numpy.empty((0, 2))
+    summary = {"phrases": sorted(phrases), "threshold": threshold,
+               "sample_pixel_count": int(len(sample)), "confidence": SKIN_CONFIDENCE,
+               "colour_space": "YCbCr (BT.601) chroma", "mean": None, "covariance": None,
+               "status": "too_few_samples", "masks": 0}
+    if len(sample) < SKIN_MIN_SAMPLE:
+        return {}, summary
+    mean, covariance = fit_colour(sample, threshold)
+    summary.update(mean=[round(float(value), 3) for value in mean],
+                   covariance=[[round(float(value), 3) for value in row] for row in covariance],
+                   status="completed")
+    masks = {}
+    for view, found in drawn.items():
+        luma, colour = chroma(pictures[view])
+        others = numpy.zeros(maps[view].shape, dtype=bool)
+        for entry in found:
+            if entry["label"] != "body":
+                others |= entry["mask"]
+        near = distance(colour, mean, covariance) < threshold
+        masks[view] = near & (maps[view] >= 0) & ~others & (luma > SKIN_MIN_LUMA)
+    summary["masks"] = sum(1 for mask in masks.values() if mask.any())
+    return masks, summary
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", type=Path, required=True)
@@ -227,8 +309,12 @@ def main() -> None:
     detections = []
 
     confidences, masks, skipped = {}, [], []
+    drawn, pictures, maps = {}, {}, {}   # kept for the skin colour step
     for view in job["views"]:
         picture = numpy.array(Image.open(view_dir / f"{view}_color.png").convert("RGB"))
+        pictures[view] = picture
+        maps[view] = face_map(view_dir / f"{view}_faces.npy.gz")
+        drawn[view] = []
         if picture.shape[:2] != (size, size):
             raise SystemExit(f"The render of {view} is not {size}x{size}.")
         # Every way of saying where to look that was given; what they ask for adds up.
@@ -271,6 +357,8 @@ def main() -> None:
                 # the box is kept beside it and not mixed in: it is no probability, and
                 # right boxes score about 0.4 to 0.7.
                 score = round(float(min(1.0, max(0.0, scores[best]))), 4)
+                drawn[view].append({"label": prompt["label"], "phrase": prompt.get("phrase"),
+                                    "mask": mask})
                 confidences[name] = score
                 masks.append({"file": name, "view": view, "label": prompt["label"],
                               "source": prompt["source"], "points": prompt["points"],
@@ -279,6 +367,19 @@ def main() -> None:
                               "phrase": prompt.get("phrase"),
                               "detection_score": prompt.get("detection_score"),
                               "score": score, "pixel_count": int(mask.sum())})
+    skin = None
+    if job.get("skin_colour"):
+        found, skin = skin_colour(job["skin_colour"], drawn, pictures, maps)
+        for view, mask in found.items():
+            if not mask.any():
+                continue
+            name = f"{view}_body_skin.png"
+            Image.fromarray((mask * 255).astype(numpy.uint8), mode="L").save(out_dir / name)
+            confidences[name] = SKIN_CONFIDENCE
+            masks.append({"file": name, "view": view, "label": "body", "source": "skin_colour",
+                          "points": [], "box": None, "seed_pixel_count": None, "phrase": None,
+                          "detection_score": None, "score": SKIN_CONFIDENCE,
+                          "pixel_count": int(mask.sum())})
     (out_dir / "masks.json").write_text(json.dumps(confidences, indent=2), encoding="utf-8")
     args.result.write_text(json.dumps({
         "adapter": "sam2", "config": job["config"],
@@ -289,7 +390,7 @@ def main() -> None:
         "device": device,
         "device_name": torch.cuda.get_device_name(0) if device == "cuda" else None,
         "seconds": round(time.perf_counter() - started, 2),
-        "views_without_prompts": skipped, "masks": masks,
+        "views_without_prompts": skipped, "masks": masks, "skin_colour": skin,
         "grounding": None if not detector else {
             "adapter": "grounding_dino", "model": detector.directory.name,
             "files": detector.files(), "transformers": detector.version,

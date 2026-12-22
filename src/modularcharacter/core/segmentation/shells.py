@@ -201,9 +201,12 @@ VOTE_OUTCOMES = ("decided", "not_enough_evidence", "labels_disagree")
 
 @dataclass(frozen=True)
 class VoteParameters:
-    """Uncalibrated; chosen on one real character labelled by eye."""
-    min_decided_share: float = 0.05   # of the shell's area, the share the views gave a label
-    min_agreement: float = 0.8        # of that, the share with the same label
+    """Set on four real characters scored against their authors' objects (2026-12-22,
+    docs/SEGMENTATION.md): with these, at most 2.2 % of what a vote labelled was wrong on
+    each; the earlier 0.05 and 0.8 got up to 24 % wrong. Chosen for few wrong labels: a
+    shell left unknown goes to a person, a wrong one passes unnoticed."""
+    min_decided_share: float = 0.2    # of the shell's area, the share the views gave a label
+    min_agreement: float = 0.99       # of that, the share with the same label
 
     def problems(self) -> list[str]:
         return [f"{name} must be above 0 and at most 1" for name, value in asdict(self).items()

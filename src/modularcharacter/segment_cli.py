@@ -24,8 +24,8 @@ from modularcharacter.adapters.blender.runner import (
 )
 from modularcharacter.adapters.vision import sam2
 from modularcharacter.core.segmentation.shells import (
-    SHELL_UNITS, labels_from_shells, list_shells, shell_evidence, shell_label_template,
-    shell_vote,
+    SHELL_UNITS, VoteParameters, labels_from_shells, list_shells, shell_evidence,
+    shell_label_template, shell_vote,
 )
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
@@ -55,6 +55,7 @@ REPORT_SCHEMA_VERSION = "1.11"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
+SKIN_THRESHOLD = 9.21   # chi-squared, two degrees of freedom, 99 %
 MANIFEST_NAME = "manifest.json"
 POSE_PROFILE_NAME = "pose-profile.json"   # as modularcharacter.cli names it
 MANIFEST_SCHEMA_VERSION = "1.3"   # the one modularcharacter.cli writes
@@ -105,6 +106,15 @@ def build_parser() -> argparse.ArgumentParser:
                         default=sam2.GROUNDING_THRESHOLD, help=(
         "Score a box needs to be used, above 0 and at most 1. "
         f"Default: {sam2.GROUNDING_THRESHOLD}."))
+    parser.add_argument("--skin-colour", action="store_true", help=(
+        "With --sam2-text: learn this character's skin colour from the masks of the "
+        "body words in --skin-phrases, and add, in every view, a body mask of the pixels "
+        "of that colour that no other label's mask covers."))
+    parser.add_argument("--skin-phrases", default="face,hand,bare skin", help=(
+        "Comma-separated body words of the --sam2-text file whose masks show skin."))
+    parser.add_argument("--skin-threshold", type=float, default=SKIN_THRESHOLD, help=(
+        "Squared Mahalanobis distance in chroma within which a pixel is the skin colour "
+        f"(default {SKIN_THRESHOLD}, the 99%% point for two dimensions; uncalibrated)."))
     parser.add_argument("--sam2-python", type=Path, help=(
         f"Python of an environment with PyTorch and sam2. Default: ${sam2.PYTHON_VARIABLE}."))
     parser.add_argument("--sam2-checkpoint", type=Path, help=(
@@ -126,6 +136,12 @@ def build_parser() -> argparse.ArgumentParser:
         "For a mesh of which every shell is one thing: give each shell the label most "
         "of its masked area has, and leave a shell unknown when the masks say too "
         "little or disagree. Writes the result as a shell label file to complete."))
+    parser.add_argument("--vote-min-decided", type=float,
+                        default=VoteParameters.min_decided_share, help=(
+        "With --shell-vote: the share of a shell's area the views must have labelled."))
+    parser.add_argument("--vote-min-agreement", type=float,
+                        default=VoteParameters.min_agreement, help=(
+        "With --shell-vote: the share of that labelled area that must carry one label."))
     parser.add_argument("--shell-evidence", action="store_true", help=(
         "Give the faces no view decided the label of their shell, where what the views "
         "show of that shell is nearly all labelled alike. An inference, off by default."))
@@ -285,6 +301,11 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Give the labels by one of --labels, --shell-labels, "
                              "--vertex-group, --masks and a model (--sam2-text, --sam2-seeds, --sam2-prompts, "
                              "which go together).")
+        problems = VoteParameters(min_decided_share=args.vote_min_decided,
+                                  min_agreement=args.vote_min_agreement).problems()
+        if problems:
+            raise ValueError("; ".join(problems).replace("min_decided_share", "--vote-min-decided")
+                             .replace("min_agreement", "--vote-min-agreement"))
         if args.shell_vote and args.shell_evidence:
             raise ValueError("Give one of --shell-vote and --shell-evidence.")
         if not 0.0 < args.grounding_threshold <= 1.0:
@@ -325,6 +346,20 @@ def main(argv: list[str] | None = None) -> int:
                             data, [name for name, _ in directions], args.view_size)
                 model["sources"][kind] = {"data": data, "record": {
                     "kind": kind, "file_name": asked.name, "sha256": sha256_file(asked)}}
+        skin = None
+        if args.skin_colour:
+            if model is None or "text" not in model["sources"]:
+                raise ValueError("--skin-colour learns the colour from word masks; "
+                                 "give --sam2-text.")
+            if not 0.0 < args.skin_threshold <= 100.0:
+                raise ValueError("--skin-threshold must be above 0 and at most 100.")
+            words = model["sources"]["text"]["data"]
+            asked = [phrase.strip() for phrase in args.skin_phrases.split(",") if phrase.strip()]
+            chosen = [phrase for phrase in asked if words.get(phrase) == "body"]
+            if not chosen:
+                raise ValueError("None of --skin-phrases is a body word of the --sam2-text "
+                                 f"file ({', '.join(asked)}).")
+            skin = {"phrases": chosen, "threshold": args.skin_threshold}
         rendering = (args.render_views or args.list_shells or bool(args.masks)
                      or model is not None)
         fusion = FusionParameters(unmasked_label=args.unmasked_label)
@@ -547,6 +582,7 @@ def main(argv: list[str] | None = None) -> int:
                         "model_dir": str(model["grounding"]), "phrases": given["text"],
                         "threshold": args.grounding_threshold,
                         "max_figure_fraction": sam2.MAX_FIGURE_FRACTION},
+                    "skin_colour": skin,
                 }, workspace / ".sam2-job.json", workspace / ".sam2-result.json")
                 masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
                 job_path.write_text(json.dumps({
@@ -624,6 +660,7 @@ def main(argv: list[str] | None = None) -> int:
                     **({"additional_prompt_sources": records[1:]} if records[1:] else {}),
                     "views_without_prompts": ran["views_without_prompts"],
                     "grounding": ran.get("grounding"),
+                    "skin_colour": ran.get("skin_colour"),
                     "prompts": [{**{key: made[key] for key in (
                         "file", "points", "box", "seed_pixel_count")},
                         "source": made.get("source"),
@@ -652,7 +689,9 @@ def main(argv: list[str] | None = None) -> int:
             report["evidence"] = {**fused["summary"], "views_without_masks": silent}
             if args.shell_vote:
                 # The person who asked says every shell is one thing; the views say which.
-                voted = shell_vote(fused, shell_components, graph.areas)
+                voted = shell_vote(fused, shell_components, graph.areas, VoteParameters(
+                    min_decided_share=args.vote_min_decided,
+                    min_agreement=args.vote_min_agreement))
                 fused = {**fused, "labels": voted["labels"],
                          "probabilities": voted["probabilities"]}
                 report["evidence"]["shell_vote"] = {

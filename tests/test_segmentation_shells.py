@@ -171,7 +171,7 @@ def vote(faces, components, areas=None, **changes) -> dict:
 def test_a_shell_takes_the_label_most_of_its_labelled_area_has() -> None:
     # A tenth of the shell was masked: under the assumption that it is one thing,
     # that says what all of it is.
-    found = vote(["clothing"] + [""] * 5 + [None] * 4, [0] * 10)
+    found = vote(["clothing"] + [""] * 5 + [None] * 4, [0] * 10, min_decided_share=0.05)
     assert found["labels"] == ["clothing"] * 10
     assert found["probabilities"] == [{"clothing": 1.0}] * 10
     assert found["by_shell"] == {0: "clothing"}
@@ -185,7 +185,7 @@ def test_a_shell_takes_the_label_most_of_its_labelled_area_has() -> None:
 
 
 def test_the_few_faces_labelled_otherwise_are_overruled_and_counted() -> None:
-    found = vote(["clothing"] * 9 + ["body"] + [None] * 10, [0] * 20)
+    found = vote(["clothing"] * 9 + ["body"] + [None] * 10, [0] * 20, min_agreement=0.8)
     assert found["labels"] == ["clothing"] * 20
     assert found["probabilities"][9] == {"clothing": 0.9}
     assert found["summary"]["overruled_face_count"] == 1
@@ -234,3 +234,11 @@ def test_a_shell_label_file_is_read_only_for_the_shells_it_numbers() -> None:
     assert labels_from_shells(older, COMPONENTS)["labelled_shell_count"] == 1
     with pytest.raises(LabelError, match="numbers welded shells"):
         labels_from_shells(older, COMPONENTS, "raw")
+
+
+def test_by_default_a_vote_needs_a_fifth_of_the_shell_and_near_full_agreement() -> None:
+    # Calibrated on four real characters: few wrong labels before many labels.
+    assert vote(["clothing"] + [""] * 9, [0] * 10)["labels"] == ["unknown"] * 10
+    assert vote(["clothing"] * 2 + [""] * 8, [0] * 10)["labels"] == ["clothing"] * 10
+    disagreeing = vote(["clothing"] * 99 + ["body"] * 2, [0] * 101)
+    assert disagreeing["summary"]["shells_by_outcome"]["labels_disagree"] == 1

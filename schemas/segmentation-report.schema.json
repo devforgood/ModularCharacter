@@ -1442,6 +1442,7 @@
                       "text",
                       "seeds",
                       "prompts",
+                      "skin_colour",
                       null
                     ],
                     "description": "Which kind of file this mask was asked for by."
@@ -1602,6 +1603,70 @@
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
                   }
+                }
+              }
+            },
+            "skin_colour": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "With --skin-colour: the skin colour learnt from the masks of the body words named, and how many views got a colour mask. Null or absent when not asked for.",
+              "required": [
+                "phrases",
+                "threshold",
+                "sample_pixel_count",
+                "confidence",
+                "colour_space",
+                "mean",
+                "covariance",
+                "status",
+                "masks"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "phrases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "threshold": {
+                  "type": "number"
+                },
+                "sample_pixel_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "colour_space": {
+                  "type": "string"
+                },
+                "mean": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "covariance": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "completed",
+                    "too_few_samples"
+                  ]
+                },
+                "masks": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }
