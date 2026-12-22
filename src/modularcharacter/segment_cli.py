@@ -26,6 +26,9 @@ from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import sha256_file
+from modularcharacter.core.segmentation.confidence import (
+    ConfidenceParameters, mean_margin, score_segmentation,
+)
 from modularcharacter.core.segmentation.labels import (
     LABEL_FILE_VERSION, LABELS, LabelError, check_labels, parse_label_data, read_label_file,
 )
@@ -42,7 +45,7 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.3"
+REPORT_SCHEMA_VERSION = "1.4"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 MANIFEST_NAME = "manifest.json"
@@ -95,6 +98,10 @@ def build_parser() -> argparse.ArgumentParser:
         "that the boundaries run smoother. No vertex is moved."))
     parser.add_argument("--cut-shape-keys", action="store_true", help=(
         "Allow --boundary-refine cut on a mesh that has shape keys."))
+    parser.add_argument("--confidence-threshold", type=float,
+                        default=ConfidenceParameters().threshold, help=(
+        "A result whose confidence score is below this needs review. The score "
+        "never clears what another check has stopped."))
     parser.add_argument("--separate", action="store_true", help=(
         "Write one part file per label, from the cut copy when there is one, and "
         "check each against the source. Open edges are left open."))
@@ -223,6 +230,9 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("; ".join(parameters.problems()))
         if args.weld_tolerance < 0:
             raise ValueError("--weld-tolerance cannot be negative.")
+        scoring = ConfidenceParameters(threshold=args.confidence_threshold)
+        if scoring.problems():
+            raise ValueError("; ".join(scoring.problems()))
         blender = find_blender(args.blender)
         script = script_path("blender_segment.py")
     except (FileNotFoundError, ValueError, BlenderNotFoundError) as error:
@@ -278,8 +288,8 @@ def main(argv: list[str] | None = None) -> int:
         "label_counts": None, "components": None, "refinement": None, "boundary": None,
         "review_thresholds": None, "views": None, "vision": None, "evidence": None,
         "reconstruction": None, "separation": None,
-        # There is nothing yet to base a confidence on; none is made up.
-        "confidence": None,
+        # Scored once there are labels to score; none is made up before.
+        "confidence": None, "confidence_details": None,
         "review_required": True, "review_reasons": [], "warnings": [], "files": {},
     }
 
@@ -415,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
             report["evidence"] = {**fused["summary"], "views_without_masks": silent}
             report["stages"]["evidence_fusion"] = "completed"
             given = {"labels": fused["labels"], "probabilities": refinement_evidence(fused)}
+            raw_probabilities = fused["probabilities"]
             report["label_source"] = {
                 "kind": "views", "file_name": None, "sha256": None, "has_probabilities": True,
                 "vertex_groups": None, "default_label": None, "conflicting_face_count": None}
@@ -450,6 +461,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return finish("failed", [str(error)], code=2)
 
+    if not masks:
+        raw_probabilities = given["probabilities"]
     report["stages"]["label_input"] = "completed"
     _write(workspace / names["features"], face_features(target, graph), indent=None)
     _write(workspace / names["input"], {
@@ -532,6 +545,28 @@ def main(argv: list[str] | None = None) -> int:
         }.get(outcome["status"], f"Boundary cut {outcome['status']}: "
                                  + ", ".join(outcome["reasons"]))
 
+    def judge(*kept: bool) -> None:
+        """Score the result as it stands; `kept` says of every derived file that
+        was checked against the source whether it passed. Runs once."""
+        if report["confidence_details"] is not None or \
+                result["refinement"]["status"] == "no_labels":
+            return
+        cut = report["reconstruction"]
+        applied_cut = cut is not None and cut["status"] == "applied"
+        if cut is not None and cut["status"] == "rolled_back":
+            kept = (False, *kept)
+        found = score_segmentation(
+            unknown_area_ratio=result["label_counts"]["after"]["unknown"]["area_ratio"],
+            inferred_area_ratio=result["refinement"]["inferred_area_ratio"],
+            changed_area_ratio=result["refinement"]["changed_area_ratio"],
+            boundary=cut["boundary"]["after"] if applied_cut else result["boundary"]["after"],
+            non_manifold_edge_count=graph.non_manifold_edge_count,
+            evidence=report["evidence"], margin=mean_margin(raw_probabilities, graph.areas),
+            preservation=(True, *kept) if applied_cut else kept, parameters=scoring)
+        report["confidence"], report["confidence_details"] = found["score"], found
+        if not found["meets_threshold"]:
+            result["review_reasons"].append("low_confidence")
+
     separation_message = None
     if separating:
         base = names["cut"] if cut_labels is not None else "source"
@@ -571,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
             elif any(part["label"] == "unknown" for part in separated["parts"]):
                 # Faces nobody could name were set apart, not approved.
                 result["review_reasons"].append("unknown_part")
+            judge(outcome["status"] == "separated")
             textures = {material["name"]: material.get("textures", [])
                         for entry in inspection["objects"] for material in entry["materials"]
                         if material}
@@ -603,6 +639,7 @@ def main(argv: list[str] | None = None) -> int:
                         boundary_refinement="cut" if cut_labels is not None else "none",
                         base=base, source_boundary_edge_count=part["source_boundary_edge_count"],
                         review_reasons=result["review_reasons"], checks=part["checks"],
+                        confidence=report["confidence"],
                         not_checked=separated["not_checked"])))
             if records:
                 parts_dir.mkdir(parents=True, exist_ok=True)
@@ -633,6 +670,7 @@ def main(argv: list[str] | None = None) -> int:
             if outcome["status"] == "separated" else
             f"Separation {outcome['status']}: " + ", ".join(outcome["reasons"]))
 
+    judge()
     record, boundary = result["refinement"], result["boundary"]
     messages = [
         f"Object {target['name']}: {graph.face_count} faces, "
@@ -646,6 +684,10 @@ def main(argv: list[str] | None = None) -> int:
         messages.append(cut_message)
     if separation_message:
         messages.append(separation_message)
+    if report["confidence_details"]:
+        scored = report["confidence_details"]
+        messages.append(f"Confidence {scored['score']} ({scored['band']}); weakest: "
+                        f"{scored['weakest_factor']}.")
     if record["error"]:
         messages.append(f"The given labels were kept: {record['error']}")
     if result["review_reasons"]:

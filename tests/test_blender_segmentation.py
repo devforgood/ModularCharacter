@@ -26,6 +26,9 @@ MAKE_FIXTURE = ROOT / "tests" / "blender" / "make_segmentation_fixture.py"
 MAKE_MASKS = ROOT / "tests" / "blender" / "make_view_masks.py"
 CHECK_PART = ROOT / "tests" / "blender" / "check_part.py"
 SIZE = 256
+# The ragged labels score about 0.88, a result to approve only after a second
+# look. Tests of what comes after that look say so by lowering the threshold.
+VERIFIED = ("--confidence-threshold", "0.75")
 
 
 def read(path: Path) -> dict:
@@ -104,7 +107,7 @@ def test_analysis_alone_describes_the_mesh_and_changes_nothing(
 def test_ragged_labels_from_a_file_are_refined(character: Path, tmp_path: Path) -> None:
     before = digest(character)
     code, workspace = run(character, tmp_path, "--labels",
-                          str(character.parent / "labels-ragged.json"))
+                          str(character.parent / "labels-ragged.json"), *VERIFIED)
     assert code == 0
     assert digest(character) == before
     report = read(workspace / "segmentation-report.json")
@@ -177,7 +180,11 @@ def test_solver_none_measures_without_changing(character: Path, tmp_path: Path) 
     ragged = character.parent / "labels-ragged.json"
     code, workspace = run(character, tmp_path, "--labels", str(ragged), "--solver", "none")
     report = read(workspace / "segmentation-report.json")
-    assert code == 0 and schema_errors(report) == []
+    assert schema_errors(report) == []
+    # Nothing was smoothed, and a boundary that ragged is not passed on its own.
+    assert code == 1 and report["review_reasons"] == ["low_confidence"]
+    assert report["confidence_details"]["weakest_factor"] == "boundary_shape"
+    assert report["confidence_details"]["band"] == "no_auto_approval"
     assert report["refinement"]["solver"] == "none"
     assert report["boundary"]["before"] == report["boundary"]["after"]
     assert read(workspace / "labels-refined.json")["labels"] == read(ragged)["labels"]
@@ -277,7 +284,9 @@ def test_perfect_masks_give_back_the_true_face_labels(
     assert code == 0 and digest(character) == before
     assert schema_errors(report) == []
     assert report["status"] == "completed" and report["method"] == "multi_view_masks"
-    assert report["model"] is None and report["confidence"] is None
+    assert report["model"] is None and report["confidence"] == 1.0
+    assert report["confidence_details"]["factors"]["view_agreement"] == 1.0
+    assert report["confidence_details"]["factors"]["view_coverage"] == 1.0
     assert report["label_source"]["kind"] == "views"
     for stage in ("multi_view_rendering", "vision", "evidence_fusion", "refinement"):
         assert report["stages"][stage] == "completed"
@@ -403,7 +412,7 @@ CHECKS = {"names", "counts", "positions", "weights", "shape_keys", "uvs", "mater
 def test_a_mesh_with_shape_keys_is_not_cut_unless_asked(character: Path, tmp_path: Path) -> None:
     code, workspace = run(character, tmp_path, "--labels",
                           str(character.parent / "labels-ragged.json"),
-                          "--boundary-refine", "cut")
+                          "--boundary-refine", "cut", *VERIFIED)
     report = read(workspace / "segmentation-report.json")
     assert schema_errors(report) == []
     assert code == 1 and report["status"] == "needs_review"
@@ -421,7 +430,7 @@ def test_the_cut_is_applied_to_a_copy_that_keeps_what_the_source_had(
     before = digest(character)
     code, workspace = run(character, tmp_path, "--labels",
                           str(character.parent / "labels-ragged.json"),
-                          "--boundary-refine", "cut", "--cut-shape-keys")
+                          "--boundary-refine", "cut", "--cut-shape-keys", *VERIFIED)
     report = read(workspace / "segmentation-report.json")
     assert schema_errors(report) == []
     assert code == 0 and report["status"] == "completed" and digest(character) == before
@@ -489,7 +498,8 @@ def test_custom_normals_are_put_back_and_a_failed_check_rolls_the_cut_back(
     source = tmp_path / "normals.blend"
     blender_script(blender, MAKE_FIXTURE, str(source), "--no-shape-keys", "--custom-normals")
     code, workspace = run(source, tmp_path / "out", "--labels",
-                          str(tmp_path / "labels-ragged.json"), "--boundary-refine", "cut")
+                          str(tmp_path / "labels-ragged.json"), "--boundary-refine", "cut",
+                          *VERIFIED)
     report = read(workspace / "segmentation-report.json")
     assert code == 0 and schema_errors(report) == []
     assert report["objects"][0]["attributes"]["custom_split_normals"]
@@ -535,7 +545,8 @@ def test_the_mesh_is_separated_into_parts_that_keep_what_the_source_had(
         blender: str, character: Path, tmp_path: Path) -> None:
     before = digest(character)
     labels = character.parent / "labels-ragged.json"
-    code, workspace = run(character, tmp_path, "--labels", str(labels), "--separate")
+    code, workspace = run(character, tmp_path, "--labels", str(labels), "--separate",
+                          *VERIFIED)
     report = read(workspace / "segmentation-report.json")
     assert schema_errors(report) == []
     assert code == 0 and report["status"] == "completed" and digest(character) == before
@@ -576,7 +587,9 @@ def test_the_mesh_is_separated_into_parts_that_keep_what_the_source_had(
         assert (kept["label"], kept["method"], kept["label_source"]) == (
             label, "topology_only", "file")
         assert (kept["base"], kept["boundary_refinement"]) == ("source", "none")
-        assert not kept["review_required"] and kept["confidence"] is None
+        assert not kept["review_required"]
+        assert kept["confidence"] == report["confidence"] >= 0.75
+        assert report["confidence_details"]["factors"]["attribute_preservation"] == 1.0
         assert kept["preservation"]["result"] == "passed"
         assert record["rig"]["status"] == "skinned" and record["rig"]["armature_id"] == "Rig"
         assert record["rig"]["weight_status"] == "valid"
@@ -609,7 +622,7 @@ def test_the_mesh_is_separated_into_parts_that_keep_what_the_source_had(
     assert opened["body"] == opened["clothing"] > 0 and opened["accessory"] == 0
 
     # A later run that does not separate leaves no parts behind.
-    code, workspace = run(character, tmp_path, "--labels", str(labels))
+    code, workspace = run(character, tmp_path, "--labels", str(labels), *VERIFIED)
     report = read(workspace / "segmentation-report.json")
     assert code == 0 and report["separation"] is None
     assert report["stages"]["separation"] == "not_requested"
@@ -621,7 +634,8 @@ def test_parts_are_cut_from_the_copy_whose_boundary_was_cut(
         character: Path, tmp_path: Path) -> None:
     code, workspace = run(character, tmp_path, "--labels",
                           str(character.parent / "labels-ragged.json"),
-                          "--boundary-refine", "cut", "--cut-shape-keys", "--separate")
+                          "--boundary-refine", "cut", "--cut-shape-keys", "--separate",
+                          *VERIFIED)
     report = read(workspace / "segmentation-report.json")
     assert code == 0 and schema_errors(report) == []
     cut, found = report["reconstruction"], report["separation"]
@@ -659,7 +673,9 @@ def test_faces_without_a_label_become_a_part_a_person_must_look_at(
     assert "unknown_label" in record["segmentation"]["review_reasons"]
     # Whatever sent the run to review is on every part of it.
     assert code == 1 and report["status"] == "needs_review"
-    assert report["review_reasons"] == ["unknown_part"]     # too few to trip the area limit
+    # Too few to trip the area limit, enough to lower the score.
+    assert report["review_reasons"] == ["unknown_part", "low_confidence"]
+    assert report["confidence_details"]["weakest_factor"] == "known_area"
     for part in found["parts"]:
         kept = read(workspace / part["record"])["segmentation"]
         assert kept["review_required"]
@@ -723,4 +739,39 @@ def test_a_job_workspace_around_it_records_the_segmentation(
         assert manifest["stages"][name] == stages
     for name, found in before["files"].items():
         assert manifest["files"][name] == found
+
+
+# --- confidence -------------------------------------------------------------------
+
+def test_labels_that_needed_much_smoothing_are_not_passed_without_a_look(
+        character: Path, tmp_path: Path) -> None:
+    labels = character.parent / "labels-ragged.json"
+    code, workspace = run(character, tmp_path, "--labels", str(labels), "--separate")
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 1 and report["status"] == "needs_review"
+    assert report["review_reasons"] == ["low_confidence"]
+    scored = report["confidence_details"]
+    assert report["confidence"] == scored["score"] and 0.75 <= scored["score"] < 0.90
+    assert scored["band"] == "approval_after_verification" and not scored["meets_threshold"]
+    assert scored["weakest_factor"] == "refinement_stability"
+    # No views were used, so the factors about views say nothing.
+    assert scored["factors"]["view_agreement"] is None
+    assert scored["factors"]["view_coverage"] is None
+    assert scored["factors"]["attribute_preservation"] == 1.0
+    # The parts were written and checked, and each says a person must look.
+    assert report["separation"]["status"] == "separated"
+    for part in report["separation"]["parts"]:
+        kept = read(workspace / part["record"])["segmentation"]
+        assert kept["review_required"] and kept["review_reasons"] == ["low_confidence"]
+        assert kept["confidence"] == scored["score"]
+
+    # The same labels as they are true score in full, and a threshold out of range is refused.
+    code, workspace = run(character, tmp_path, "--labels",
+                          str(character.parent / "labels-truth.json"))
+    report = read(workspace / "segmentation-report.json")
+    assert code == 0 and report["confidence"] == 1.0
+    assert report["confidence_details"]["band"] == "auto_approval_candidate"
+    assert run(character, tmp_path, "--labels", str(labels),
+               "--confidence-threshold", "1.5")[0] == 2
 

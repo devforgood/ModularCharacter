@@ -67,6 +67,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 | `--boundary-refine` | `none` | `cut`이면 복사본에서 경계를 따라 면을 자른다. |
 | `--cut-shape-keys` | | 셰이프 키가 있는 메시도 자르도록 허용한다. |
 | `--separate` | | 라벨마다 파츠 파일 하나씩으로 나누고 검사한다. |
+| `--confidence-threshold` | 0.90 | 신뢰도 점수가 이보다 낮으면 검토 대상이다. 점수가 다른 검토 사유를 풀어 주지는 않는다. |
 | `--weld-tolerance` | 1e-5 | 같은 자리로 보는 정점 사이 거리. |
 | `--output-root` | `data/output/segmentation` | |
 
@@ -76,7 +77,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 | 파일 | 내용 |
 | --- | --- |
-| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.3) |
+| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.4) |
 | `face-features.json` | 대상 오브젝트의 면별 측정값과 면 사이 연결 |
 | `labels-input.json` | 받은 라벨. 마스크에서 만든 경우 면별 확률도 들어 있다. |
 | `segmented.blend` | `--boundary-refine cut`이 적용됐을 때: 경계의 면이 잘린 에셋 복사본 |
@@ -259,7 +260,7 @@ E(L) = Σ_i D_i(L_i) + smoothness × Σ_(i,j) w_ij × [L_i ≠ L_j]
 | `segmentation.source_boundary_edge_count` | 분리 전부터 열려 있던 변 수 |
 | `segmentation.review_required`, `review_reasons` | 보고서의 검토 사유. `unknown` 파츠에는 `unknown_label`이 더해진다 |
 | `segmentation.preservation` | 검사 결과(`passed`), 수행한 검사 이름, 검사하지 않은 것 |
-| `segmentation.confidence` | 항상 null. 신뢰도 점수는 아직 계산하지 않는다 |
+| `segmentation.confidence` | 그 실행 전체의 신뢰도 점수. 파츠별 점수가 아니다 |
 | `pose_profile_id`, `compatibility` | 포즈는 분류하지 않았으므로 null, 호환성은 `unknown` |
 
 ### 작업 폴더의 manifest
@@ -278,7 +279,7 @@ E(L) = Σ_i D_i(L_i) + smoothness × Σ_(i,j) w_ij × [L_i ≠ L_j]
 
 ## 검토 판정
 
-confidence 점수는 아직 없다. `confidence`는 항상 `null`이고 지어내지 않는다. 대신 다음 사유가 하나라도 있으면 `status`가 `needs_review`, `review_required`가 참이 되고 종료 코드가 1이다.
+다음 사유가 하나라도 있으면 `status`가 `needs_review`, `review_required`가 참이 되고 종료 코드가 1이다. [신뢰도 점수](#신뢰도-점수)는 이 사유들 위에 하나를 더할 뿐, 사유가 있는 결과를 통과시키지 않는다.
 
 | 사유 | 조건 |
 | --- | --- |
@@ -294,8 +295,29 @@ confidence 점수는 아직 없다. `confidence`는 항상 `null`이고 지어�
 | `boundary_cut_not_applied` | `--boundary-refine cut`을 요청했으나 적용되지 않았다 |
 | `separation_not_completed` | `--separate`를 요청했으나 파츠가 남지 않았다 (검사 실패로 되돌림, 또는 Blender 실패) |
 | `unknown_part` | `unknown` 라벨의 면이 남아 따로 파츠로 쓰였다 |
+| `low_confidence` | 신뢰도 점수가 `--confidence-threshold`보다 낮다 |
 
 **이 임계값과 정제 파라미터는 모두 생성한 메시 하나에서 정한 값이며 실제 캐릭터로 보정되지 않았다.** `completed`는 라벨링이 이 검사를 통과했다는 뜻일 뿐, 라벨이 옳다는 뜻이 아니다. `--separate`로 쓴 파츠 레코드는 이 판정을 그대로 물려받고(`segmentation.review_required`, `review_reasons`), 호환성은 다른 파츠와 같이 `unknown`으로 시작한다. 이 단계가 파츠를 조립용으로 승인하는 일은 없다.
+
+## 신뢰도 점수
+
+라벨이 있는 실행마다 0에서 1 사이의 점수를 `confidence`에, 계산 내역을 `confidence_details`에 적는다. 점수는 아래 인자들의 **곱**이다. 그래서 가장 약한 인자보다 좋을 수 없고, 약한 인자가 여럿이면 함께 깎인다. 그 실행에 해당하지 않는 인자는 `null`로 적고 곱에서 뺀다.
+
+| 인자 | 무엇을 보는가 | 1인 곳 → 0인 곳 |
+| --- | --- | --- |
+| `known_area` | 정제 후 `unknown`으로 남은 면적 비율 | 0 → 10% |
+| `evidence_coverage` | 증거 없이 이웃 라벨로 채운 면적 비율 | 0 → 25% |
+| `refinement_stability` | 정제가 바꾼 면적 비율 | 2% 이하 → 40% |
+| `boundary_shape` | 최종 경계(잘랐으면 자른 뒤)의 불규칙성. 라벨 쌍이 하나인데 경계가 갈라지면 절반 | 30도 이하 → 90도 |
+| `topology` | welded 기준 non-manifold 변이 있으면 0.5 | |
+| `view_agreement` | 시점끼리 엇갈린 면적 비율 (마스크를 쓴 실행만) | 0 → 10% |
+| `view_coverage` | 어느 시점에서든 보인 면적 비율 (마스크를 쓴 실행만) | |
+| `probability_margin` | 면별 확률에서 1위와 2위 라벨의 차이, 면적 평균 (확률이 있을 때만) | |
+| `attribute_preservation` | 잘린 복사본과 파츠의 보존 검사가 모두 통과했으면 1, 아니면 0 (검사한 파일이 있을 때만) | |
+
+점수 구간(`band`)은 이슈 #13의 초기 제안 그대로다: 0.90 이상 `auto_approval_candidate`, 0.75 이상 `approval_after_verification`, 0.50 이상 `retry_or_review`, 그 아래 `no_auto_approval`. **구간은 승인이 아니다.** 판정은 `review_required`가 하고, 점수가 높아도 다른 검토 사유가 있으면 검토 대상이다.
+
+**모든 수치는 생성한 메시 하나에서 정한 값이며 실제 캐릭터로 보정되지 않았다.** 그 메시에서 정답 라벨은 1.0, 면의 20%에 잡음을 넣은 톱니 라벨은 정제 후 0.88(정제가 면적의 약 7%를 바꿈)로 기본 임계값에서 검토 대상이 되고, 같은 라벨을 정제 없이 그대로 두면 0.18이다. 실제 캐릭터 한 개(본 그룹을 라벨 대신 사용)는 non-manifold 변 때문에 0.5였다. 이 점수가 실제 분할의 옳고 그름과 얼마나 맞는지는 재지 않았다.
 
 ## 측정 결과
 
@@ -355,7 +377,7 @@ confidence 점수는 아직 없다. `confidence`는 항상 `null`이고 지어�
 ## 테스트
 
 ```powershell
-pytest tests/test_segmentation.py tests/test_segmentation_fusion.py tests/test_segmentation_reconstruction.py tests/test_segmentation_separation.py   # Blender 없이
+pytest tests/test_segmentation.py tests/test_segmentation_fusion.py tests/test_segmentation_reconstruction.py tests/test_segmentation_separation.py tests/test_segmentation_confidence.py   # Blender 없이
 pytest -m blender tests/test_blender_segmentation.py
 ```
 
@@ -375,6 +397,6 @@ pytest -m blender tests/test_blender_segmentation.py
 - 경계 절단은 경계가 변 평균 길이 이내로만 움직인다. 라벨 자체가 한 줄 넘게 어긋난 곳은 고치지 못한다. 경계가 끝나거나 갈라지는 곳과 얇은 영역 둘레는 그대로 남는다.
 - 절단으로 생긴 면은 n각형일 수 있고(한 변에 정점이 추가된 이웃 면), 모양이 길쭉할 수 있다. 면의 종횡비는 재지 않는다. 면적이 평균의 1만분의 1보다 작은 조각만 거부한다.
 - 절단 검사는 색 속성과 그 밖의 사용자 속성을 보지 않는다. 절단된 메시의 변형(스키닝) 품질은 확인하지 않았다.
-- 정제·융합 파라미터와 검토 임계값은 보정되지 않았다. 실제 캐릭터의 라벨이나 마스크로 측정한 적이 없다.
+- 정제·융합 파라미터, 검토 임계값, 신뢰도 점수의 인자와 구간은 보정되지 않았다. 실제 캐릭터의 라벨이나 마스크로 측정한 적이 없다.
 - 순수 Python 구현이다. 면 14,566개에서 3.5초였고, 그보다 훨씬 큰 메시의 시간은 재지 않았다.
 - 명령의 출력 메시지와 보고서의 키는 저장소의 다른 명령과 같이 영어이다.

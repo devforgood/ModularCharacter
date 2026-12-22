@@ -58,7 +58,8 @@ def part_segmentation(*, label: str, method: str, model: str | None, source_obje
                       label_source: str, boundary_refinement: str, base: str,
                       source_boundary_edge_count: int, review_reasons: Sequence[str],
                       checks: Mapping[str, Mapping[str, Any]],
-                      not_checked: Sequence[str]) -> dict[str, Any]:
+                      not_checked: Sequence[str],
+                      confidence: float | None = None) -> dict[str, Any]:
     """The `segmentation` object of the record of a part that was cut out by label.
 
     The edges the separation opened are in the record's
@@ -70,8 +71,8 @@ def part_segmentation(*, label: str, method: str, model: str | None, source_obje
         reasons.append("unknown_label")
     return {
         "method": method, "model": model,
-        # No confidence is computed yet; none is made up.
-        "confidence": None,
+        # The score of the whole segmentation, not of this part alone.
+        "confidence": confidence,
         "review_required": bool(reasons), "review_reasons": reasons,
         "mask_domain": "face", "label": label, "source_object": source_object,
         "label_source": label_source, "boundary_refinement": boundary_refinement,
