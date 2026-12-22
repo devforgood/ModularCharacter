@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.8"
+      "const": "1.9"
     },
     "created_at": {
       "type": "string",
@@ -493,7 +493,8 @@
           "enum": [
             "file",
             "vertex_groups",
-            "views"
+            "views",
+            "shells"
           ]
         },
         "file_name": {
@@ -541,6 +542,11 @@
             "null"
           ],
           "minimum": 0
+        },
+        "labelled_shell_count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "For labels given per shell: the shells that were given a label other than unknown."
         }
       }
     },
@@ -2727,6 +2733,38 @@
           "additionalProperties": {
             "type": "number"
           }
+        }
+      }
+    },
+    "shell_listing": {
+      "type": "object",
+      "description": "Present when the shells were listed: where the list, the pictures and the label file to fill in are.",
+      "required": [
+        "file",
+        "label_template",
+        "picture_directory",
+        "shell_count",
+        "pictured_shell_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "label_template": {
+          "type": "string"
+        },
+        "picture_directory": {
+          "type": "string"
+        },
+        "shell_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pictured_shell_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Shells some view shows. The others have no picture."
         }
       }
     }

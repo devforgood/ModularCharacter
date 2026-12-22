@@ -294,7 +294,77 @@ def count_masks(job: dict) -> dict:
     return {"object": target.name, "face_count": len(target.data.polygons), "views": views}
 
 
+HIGHLIGHT = (1.0, 0.0, 1.0)     # a colour characters seldom wear
+
+
+def read_picture(path: Path, size: int) -> numpy.ndarray:
+    """A view render as it was written: rows bottom to top, three channels."""
+    image = bpy.data.images.load(str(path))
+    try:
+        if tuple(image.size) != (size, size):
+            raise SystemExit(f"{path.name} is not {size}x{size}.")
+        pixels = numpy.empty(size * size * 4, dtype=numpy.float32)
+        image.pixels.foreach_get(pixels)
+    finally:
+        bpy.data.images.remove(image)
+    return pixels.reshape(size, size, 4)[:, :, :3]
+
+
+def shell_pictures(job: dict) -> dict:
+    """One picture per shell: the view that shows most of it, dimmed, with the shell
+    in a loud colour, cut to the shell and some of what is around it.
+
+    Made from the renders and face maps an earlier run wrote; nothing is drawn again.
+    """
+    size, view_dir, out_dir = job["size"], Path(job["view_dir"]), Path(job["output_dir"])
+    shell_of = numpy.array(job["components"], dtype=numpy.int64)
+    count = int(shell_of.max()) + 1
+    out_dir.mkdir(parents=True, exist_ok=True)
+    maps, pixels_in = {}, {}
+    for name in job["views"]:
+        with gzip.open(view_dir / f"{name}_faces.npy.gz", "rb") as stream:
+            ids = numpy.load(stream)
+        if ids.shape != (size, size) or ids.max() >= len(shell_of):
+            raise SystemExit(f"The face map of {name} is not of this mesh at this size.")
+        shells = numpy.where(ids >= 0, shell_of[numpy.clip(ids, 0, None)], -1)
+        maps[name] = shells
+        pixels_in[name] = numpy.bincount(shells[shells >= 0], minlength=count)
+    pictures, found = {}, []
+    for shell in range(count):
+        best = max(job["views"], key=lambda name: int(pixels_in[name][shell]))
+        shown = int(pixels_in[best][shell])
+        entry = {"shell": shell, "view": None, "pixel_count": 0, "picture": None,
+                 "pixel_counts": {name: int(pixels_in[name][shell]) for name in job["views"]}}
+        found.append(entry)
+        if not shown:
+            continue      # hidden from every view: there is nothing to show
+        if best not in pictures:
+            pictures[best] = read_picture(view_dir / f"{best}_color.png", size)
+        here = maps[best] == shell
+        drawn = pictures[best] * 0.35 + 0.25
+        drawn[here] = pictures[best][here] * 0.35 + numpy.array(HIGHLIGHT) * 0.65
+        rows, columns = numpy.nonzero(here)
+        # A square around the shell, never less than a third of the frame: a button
+        # alone on a picture says nothing of where it sits.
+        side = min(size, max(size // 3, int(1.5 * max(numpy.ptp(rows), numpy.ptp(columns))) + 48))
+        low = int(min(max((rows.min() + rows.max()) // 2 - side // 2, 0), size - side))
+        left = int(min(max((columns.min() + columns.max()) // 2 - side // 2, 0), size - side))
+        cut = drawn[low:low + side, left:left + side]
+        picture = bpy.data.images.new(f"shell_{shell}", width=side, height=side, alpha=False)
+        picture.pixels.foreach_set(numpy.concatenate(
+            [cut, numpy.ones((side, side, 1), dtype=numpy.float32)], axis=2
+        ).astype(numpy.float32).ravel())
+        picture.filepath_raw = str(out_dir / f"shell_{shell:03d}.png")
+        picture.file_format = "PNG"
+        picture.save()
+        bpy.data.images.remove(picture)
+        entry.update({"view": best, "pixel_count": shown, "picture": f"shell_{shell:03d}.png"})
+    return {"shells": found}
+
+
 def render_views(job: dict) -> dict:
+    if job.get("shell_pictures"):
+        return shell_pictures(job)
     if job.get("count_only"):
         return count_masks(job)
     scene = bpy.context.scene

@@ -1002,3 +1002,48 @@ def test_shell_evidence_is_an_option_and_says_what_it_labelled(
     for key in ("observed_face_count", "unobserved_face_count", "undecided_face_count"):
         assert report["evidence"][key] == plain["evidence"][key]
 
+
+def test_shells_are_listed_pictured_and_labelled_one_by_one(
+        character: Path, tmp_path: Path, capsys) -> None:
+    code, workspace = run(character, tmp_path / "out", "--list-shells", "--view-size", str(SIZE))
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert code == 0 and report["status"] == "rendered"
+    assert report["shell_listing"] == {
+        "file": "shells.json", "label_template": "shell-labels.json",
+        "picture_directory": "shells", "shell_count": 2, "pictured_shell_count": 2}
+    listed = read(workspace / "shells.json")
+    assert listed["object"] == "Character" and listed["source_sha256"] == digest(character)
+    mesh = tube()
+    assert sum(shell["face_count"] for shell in listed["shells"]) == len(mesh["polygons"])
+    for shell in listed["shells"]:
+        picture = workspace / "shells" / shell["picture"]
+        assert picture.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and shell["pixel_count"] > 0
+        assert report["files"][f"shells/{shell['picture']}"] == digest(picture)
+    template = read(workspace / "shell-labels.json")
+    assert template["shells"] == {"0": "unknown", "1": "unknown"}
+
+    # The small piece apart from the tube is one thing; the tube holds two and is left.
+    small = min(listed["shells"], key=lambda shell: shell["face_count"])
+    template["shells"][str(small["shell"])] = "accessory"
+    labels = tmp_path / "my-shells.json"
+    labels.write_text(json.dumps(template), encoding="utf-8")
+    code, workspace = run(character, tmp_path / "out", "--shell-labels", str(labels),
+                          "--solver", "none")
+    report = read(workspace / "segmentation-report.json")
+    assert schema_errors(report) == []
+    assert report["label_source"]["kind"] == "shells"
+    assert report["label_source"]["labelled_shell_count"] == 1
+    assert report["label_source"]["sha256"] == digest(labels)
+    given = read(workspace / "labels-input.json")["labels"]
+    assert given.count("accessory") == small["face_count"]
+    assert given.count("unknown") == len(given) - small["face_count"]
+    assert "unknown_area_too_large" in report["review_reasons"]
+
+    template["shells"]["7"] = "body"
+    labels.write_text(json.dumps(template), encoding="utf-8")
+    assert run(character, tmp_path / "out", "--shell-labels", str(labels))[0] == 2
+    assert "no shell '7'" in capsys.readouterr().err
+    assert run(character, tmp_path / "out", "--shell-labels", str(labels),
+               "--labels", str(labels))[0] == 2
+

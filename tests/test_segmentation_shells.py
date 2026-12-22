@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import pytest
 
-from modularcharacter.core.segmentation.shells import ShellParameters, shell_evidence
+from modularcharacter.core.segmentation.labels import LabelError
+from modularcharacter.core.segmentation.shells import (
+    ShellParameters, labels_from_shells, list_shells, shell_evidence, shell_label_template,
+)
 
 
 def fused(*faces) -> dict:
@@ -104,3 +107,54 @@ def test_parameters_and_sizes_are_checked() -> None:
         run(["body"], [0], min_observed_share=1.5)
     with pytest.raises(ValueError):
         shell_evidence(fused("body", "body"), [0], [1.0, 1.0])
+
+
+# --- a label per shell ---------------------------------------------------------------
+
+COMPONENTS = [0, 0, 1, 0, 2, 2, 1]
+
+
+def test_shells_are_listed_with_size_place_and_vertex_group() -> None:
+    listed = list_shells(COMPONENTS, [1.0, 1.0, 2.0, 2.0, 1.0, 1.0, 2.0],
+                         centers=[[0, 0, 0], [2, 0, 0], [0, 0, 5], [1, 0, 0], [0, 1, 0],
+                                  [0, 3, 0], [0, 0, 7]],
+                         groups=["arm", "leg", None, "leg", None, None, "head"])
+    assert listed == [
+        {"shell": 0, "face_count": 3, "area_ratio": 0.4, "center": [1.0, 0.0, 0.0],
+         "dominant_vertex_group": "leg"},
+        {"shell": 1, "face_count": 2, "area_ratio": 0.4, "center": [0.0, 0.0, 6.0],
+         "dominant_vertex_group": "head"},
+        {"shell": 2, "face_count": 2, "area_ratio": 0.2, "center": [0.0, 2.0, 0.0],
+         "dominant_vertex_group": None}]
+    assert list_shells(COMPONENTS, [1.0] * 7)[0]["center"] is None
+
+
+def test_the_file_to_fill_in_names_every_shell_and_labels_none() -> None:
+    template = shell_label_template("Hero", COMPONENTS)
+    assert template == {"schema_version": "1.0", "object": "Hero", "face_count": 7,
+                        "shell_count": 3, "shells": {"0": "unknown", "1": "unknown",
+                                                     "2": "unknown"}}
+    with pytest.raises(LabelError, match="labels no shell"):
+        labels_from_shells(template, COMPONENTS)
+
+
+def test_a_label_per_shell_becomes_a_label_per_face() -> None:
+    found = labels_from_shells({"shells": {"0": "body", "2": "clothing", "1": "unknown"}},
+                               COMPONENTS)
+    assert found == {"labels": ["body", "body", "unknown", "body", "clothing", "clothing",
+                                "unknown"], "labelled_shell_count": 2}
+    # A shell that is not named stays unknown.
+    assert labels_from_shells({"shells": {"1": "accessory"}, "face_count": 7,
+                               "shell_count": 3}, COMPONENTS)["labels"].count("unknown") == 5
+
+
+@pytest.mark.parametrize("wrong", [
+    [], {}, {"shells": []}, {"shells": {}}, {"shells": {"3": "body"}},
+    {"shells": {"-1": "body"}}, {"shells": {"x": "body"}}, {"shells": {"0": "skin"}},
+    {"shells": {"0": "body", "00": "clothing"}},
+    {"shells": {"0": "body"}, "face_count": 8}, {"shells": {"0": "body"}, "shell_count": 2},
+])
+def test_shell_labels_that_are_not_of_this_mesh_are_refused(wrong: object) -> None:
+    with pytest.raises(LabelError):
+        labels_from_shells(wrong, COMPONENTS)
+

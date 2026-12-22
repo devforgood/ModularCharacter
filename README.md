@@ -103,7 +103,7 @@ The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The o
 
 - **Nothing is approved on a real character.** Eight third-party samples run through inspection, pose and extraction; none ends as an accepted automatic assembly. Sample files are not in the repository.
 - **Limits are uncalibrated.** Validation limits, segmentation parameters and the segmentation confidence score were set on generated meshes. Only the pose deformation limits were calibrated on real data.
-- **Segmentation always needs review on a real character.** On the one tried, words and hand-placed points gave a label to 27 % of the surface; 26 % of it is hidden from every view; non-manifold edges alone send it to review. There is no recorded way for a person to approve a reviewed result.
+- **Segmentation always needs review on a real character.** On the one tried, labels given per shell cover everything, but the source's non-manifold edges alone send it to review; masks from models reach a clothing IoU of 0.78 at best against those labels. There is no recorded way for a person to approve a reviewed result.
 - **The gate is strict on purpose.** The same rig saved through GLB instead of FBX is rejected (fingerprint v2 is planned). Parts on different skeletons are never combined.
 - **Assembly does no fitting.** Parts are placed where they were authored. A garment made for another body shape will cut into the body, and validation will say so.
 - **Only rigged humanoids in T-pose or A-pose.** Other poses and unrigged meshes are rejected.
@@ -116,8 +116,8 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 ### 1. Finish single-mesh segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13))
 
-- Evidence for faces no camera sees. The real character tried is made of 63 separate shells, and every hidden face belongs to a shell that is partly visible. A first, optional use of that structure (`--shell-evidence`) labelled 3.4 % of its surface; it helps only where masks cover most of a shell, so better masks and labelling by shell come first.
-- True labels for at least one real character, so that the quality of masks from models can be measured, not judged by eye.
+- Use the mesh's own structure. The real character tried is made of 63 separate shells; labelling them one by one from pictures (`--list-shells`, `--shell-labels`) gave the first complete labelling of a real character. Measured against it, masks from the models are right on 98 % of the area they label but cover under a third of it, and filling the rest in from neighbouring faces ends 11 to 30 % wrong. Next: let the masks decide the label of a whole shell.
+- Reference labels confirmed by a person who knows the asset. The ones above were set by eye during development.
 - A recorded approval step for results sent to review. How that should work is a decision for the project owner.
 - Phase 5: validation on real characters and calibration of the parameters and of the confidence bands.
 

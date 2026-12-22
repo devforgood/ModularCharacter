@@ -7,7 +7,11 @@ shell gets no evidence from any view. When what the views show of a shell is
 nearly all labelled, and labelled alike, the rest of that shell is taken to be
 the same thing.
 
-This is an inference from the mesh's structure, not an observation. It is off
+Shells are also a quick way for a person to say what is what: a character of
+fourteen thousand faces may be sixty shells, and `labels_from_shells` turns a
+label per shell into a label per face.
+
+`shell_evidence` is an inference from the mesh's structure, not an observation. It is off
 unless asked for, says how much it labelled, and never touches a face the views
 decided. A shell that holds two things, such as a body with clothes modelled
 into its surface, does not qualify; neither does one of which only a part was
@@ -18,7 +22,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
-from modularcharacter.core.segmentation.labels import UNKNOWN
+from modularcharacter.core.segmentation.labels import LABELS, UNKNOWN, LabelError
+
+SHELL_LABEL_FILE_VERSION = "1.0"
 
 LISTED_SHELLS = 20
 OUTCOMES = ("supported", "nothing_to_support", "not_observed_enough", "not_decided_enough",
@@ -111,3 +117,71 @@ def shell_evidence(fused: Mapping, components: Sequence[int], areas: Sequence[fl
             "shells": shells[:LISTED_SHELLS], "shells_listed": min(len(shells), LISTED_SHELLS),
         },
     }
+
+
+def list_shells(components: Sequence[int], areas: Sequence[float],
+                centers: Sequence[Sequence[float]] | None = None,
+                groups: Sequence[str | None] | None = None) -> list[dict]:
+    """Every shell with its number, size, where it lies and the vertex group most of
+    its area is weighted to. A shell's number is that of `components`: shells are
+    numbered in the order of their first face, so it holds for one mesh only."""
+    total = sum(areas) or 1.0
+    found: dict[int, dict] = {}
+    for face, number in enumerate(components):
+        entry = found.setdefault(number, {"faces": 0, "area": 0.0, "sum": [0.0, 0.0, 0.0],
+                                          "groups": {}})
+        entry["faces"] += 1
+        entry["area"] += areas[face]
+        if centers is not None:
+            for axis in range(3):
+                entry["sum"][axis] += centers[face][axis] * areas[face]
+        if groups is not None and groups[face] is not None:
+            entry["groups"][groups[face]] = entry["groups"].get(groups[face], 0.0) + areas[face]
+    return [{
+        "shell": number, "face_count": entry["faces"],
+        "area_ratio": round(entry["area"] / total, 6),
+        "center": ([round(value / entry["area"], 6) for value in entry["sum"]]
+                   if centers is not None and entry["area"] else None),
+        "dominant_vertex_group": (max(sorted(entry["groups"]), key=entry["groups"].get)
+                                  if entry["groups"] else None),
+    } for number, entry in sorted(found.items())]
+
+
+def shell_label_template(object_name: str, components: Sequence[int]) -> dict:
+    """A shell label file with every shell unknown, for a person to fill in."""
+    return {"schema_version": SHELL_LABEL_FILE_VERSION, "object": object_name,
+            "face_count": len(components), "shell_count": len(set(components)),
+            "shells": {str(number): UNKNOWN for number in sorted(set(components))}}
+
+
+def labels_from_shells(data: object, components: Sequence[int]) -> dict:
+    """A label per face from a label per shell.
+
+    `{"shells": {"0": "body", "3": "clothing"}}`, with optional `face_count` and
+    `shell_count` that must be those of this mesh. A shell not named, or named
+    `unknown`, leaves its faces unknown: a shell that holds two things cannot
+    be labelled this way. Returns `labels` and `labelled_shell_count`.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("shells"), dict):
+        raise LabelError('A shell label file holds {"shells": {"<number>": "<label>"}}.')
+    numbers = set(components)
+    for key, expected in (("face_count", len(components)), ("shell_count", len(numbers))):
+        if data.get(key) is not None and data[key] != expected:
+            raise LabelError(f"The shell label file is for a mesh with {key} {data[key]}; "
+                             f"this one has {expected}.")
+    by_shell: dict[int, str] = {}
+    for key, label in data["shells"].items():
+        if not isinstance(key, str) or not key.isdecimal() or int(key) not in numbers:
+            raise LabelError(f"There is no shell {key!r}; shells are numbered 0 to "
+                             f"{len(numbers) - 1}.")
+        if label not in LABELS:
+            raise LabelError(f"Shell {key}: unknown label {label!r}. "
+                             f"Known: {', '.join(LABELS)}.")
+        if int(key) in by_shell:
+            raise LabelError(f"Shell {int(key)} is given twice.")
+        by_shell[int(key)] = label
+    labelled = sum(label != UNKNOWN for label in by_shell.values())
+    if not labelled:
+        raise LabelError("The shell label file labels no shell.")
+    return {"labels": [by_shell.get(number, UNKNOWN) for number in components],
+            "labelled_shell_count": labelled}

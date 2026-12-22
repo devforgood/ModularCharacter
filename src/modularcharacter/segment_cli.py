@@ -23,7 +23,9 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
 from modularcharacter.adapters.vision import sam2
-from modularcharacter.core.segmentation.shells import shell_evidence
+from modularcharacter.core.segmentation.shells import (
+    labels_from_shells, list_shells, shell_evidence, shell_label_template,
+)
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
@@ -48,9 +50,10 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.8"
+REPORT_SCHEMA_VERSION = "1.9"
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
+SHELL_DIR = "shells"
 MANIFEST_NAME = "manifest.json"
 POSE_PROFILE_NAME = "pose-profile.json"   # as modularcharacter.cli names it
 MANIFEST_SCHEMA_VERSION = "1.3"   # the one modularcharacter.cli writes
@@ -113,6 +116,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--view-size", type=int, default=768,
                         help="Side of the square renders in pixels.")
     parser.add_argument("--render-samples", type=int, default=4)
+    parser.add_argument("--list-shells", action="store_true", help=(
+        "Write a list of the mesh's shells, a picture of each and a shell label file "
+        "to fill in. Implies --render-views."))
+    parser.add_argument("--shell-labels", type=Path, help=(
+        "A label per shell, as in the file --list-shells writes."))
     parser.add_argument("--shell-evidence", action="store_true", help=(
         "Give the faces no view decided the label of their shell, where what the views "
         "show of that shell is nearly all labelled alike. An inference, off by default."))
@@ -262,9 +270,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"Unsupported input format: {source.suffix}")
         groups = vertex_group_labels(args.vertex_group)
         with_model = bool(args.sam2_prompts or args.sam2_seeds or args.sam2_text)
-        if sum(map(bool, (groups, args.labels, args.masks, with_model))) > 1:
-            raise ValueError("Give the labels by one of --labels, --vertex-group, --masks "
-                             "and a model (--sam2-text, --sam2-seeds, --sam2-prompts, "
+        if sum(map(bool, (groups, args.labels, args.shell_labels, args.masks,
+                          with_model))) > 1:
+            raise ValueError("Give the labels by one of --labels, --shell-labels, "
+                             "--vertex-group, --masks and a model (--sam2-text, --sam2-seeds, --sam2-prompts, "
                              "which go together).")
         if not 0.0 < args.grounding_threshold <= 1.0:
             raise ValueError("--grounding-threshold must be above 0 and at most 1.")
@@ -304,9 +313,11 @@ def main(argv: list[str] | None = None) -> int:
                             data, [name for name, _ in directions], args.view_size)
                 model["sources"][kind] = {"data": data, "record": {
                     "kind": kind, "file_name": asked.name, "sha256": sha256_file(asked)}}
-        rendering = args.render_views or bool(args.masks) or model is not None
+        rendering = (args.render_views or args.list_shells or bool(args.masks)
+                     or model is not None)
         fusion = FusionParameters(unmasked_label=args.unmasked_label)
-        label_path = args.labels.expanduser().resolve() if args.labels else None
+        label_path = args.labels or args.shell_labels
+        label_path = label_path.expanduser().resolve() if label_path else None
         # Read now: the file may be one an earlier run left in the workspace, which is cleared.
         label_data = read_label_file(label_path) if label_path else None
         label_hash = sha256_file(label_path) if label_path else None
@@ -344,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         workspace = job_directory / "segmentation"
     view_dir, parts_dir = workspace / VIEW_DIR, workspace / PARTS_DIR
+    shell_dir = workspace / SHELL_DIR
     mask_dir = workspace / sam2.MASK_DIR
     masks: list[dict] = []
     if args.masks:
@@ -362,7 +374,9 @@ def main(argv: list[str] | None = None) -> int:
     shutil.rmtree(view_dir, ignore_errors=True)
     shutil.rmtree(parts_dir, ignore_errors=True)
     shutil.rmtree(mask_dir, ignore_errors=True)
+    shutil.rmtree(shell_dir, ignore_errors=True)
     names = {"features": "face-features.json", "input": "labels-input.json",
+             "shells": "shells.json", "shell_labels": "shell-labels.json",
              "refined": "labels-refined.json", "cut": "segmented.blend",
              "cut_labels": "labels-segmented.json"}
     for name in (REPORT_NAME, *names.values()):   # an earlier result does not describe this run
@@ -407,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
                 report["stages"][stage] = "not_run"
         report["files"] = {name: sha256_file(workspace / name) for name in names.values()
                            if (workspace / name).is_file()}
-        for directory in (view_dir, mask_dir, parts_dir):
+        for directory in (view_dir, mask_dir, shell_dir, parts_dir):
             if directory.is_dir():
                 report["files"].update({
                     f"{directory.name}/{path.name}": sha256_file(path)
@@ -539,10 +553,45 @@ def main(argv: list[str] | None = None) -> int:
                 job_path.unlink(missing_ok=True)
                 result_path.unlink(missing_ok=True)
             report["model"] = model["checkpoint"].stem
+        if args.list_shells:
+            try:
+                components = graph.components()
+                job_path.write_text(json.dumps({
+                    "shell_pictures": True, "view_dir": str(view_dir),
+                    "output_dir": str(shell_dir), "size": args.view_size,
+                    "views": [name for name, _ in directions], "components": components}),
+                    encoding="utf-8")
+                run_blender_script(blender, script, [
+                    "--action", "views", "--input", str(source), "--output", str(result_path),
+                    "--job", str(job_path)])
+                pictured = {entry["shell"]: entry for entry in json.loads(
+                    result_path.read_text(encoding="utf-8"))["shells"]}
+            except (BlenderRunError, OSError, json.JSONDecodeError, KeyError) as error:
+                shutil.rmtree(shell_dir, ignore_errors=True)
+                return finish("failed", [f"The shells could not be pictured: {error}"])
+            finally:
+                job_path.unlink(missing_ok=True)
+                result_path.unlink(missing_ok=True)
+            listed = [{**entry, **{key: pictured[entry["shell"]][key] for key in (
+                "view", "pixel_count", "picture")}} for entry in list_shells(
+                components, graph.areas, graph.centers, target["dominant_groups"])]
+            _write(workspace / names["shells"], {
+                "object": target["name"], "face_count": graph.face_count,
+                "source_sha256": source_hash, "shell_count": len(listed),
+                "picture_directory": SHELL_DIR, "shells": listed})
+            _write(workspace / names["shell_labels"],
+                   shell_label_template(target["name"], components))
+            report["shell_listing"] = {
+                "file": names["shells"], "label_template": names["shell_labels"],
+                "picture_directory": SHELL_DIR, "shell_count": len(listed),
+                "pictured_shell_count": sum(entry["picture"] is not None for entry in listed)}
         if not masks:
             return finish("rendered", [
                 f"{len(evidence['views'])} views of {target['name']} in {view_dir}.",
-                "Draw masks over the *_color.png files and give them with --masks."])
+                *([f"{len(listed)} shells listed in {workspace / names['shells']}; copy "
+                   f"{names['shell_labels']}, fill it in and give it with --shell-labels."]
+                  if args.list_shells else
+                  ["Draw masks over the *_color.png files and give them with --masks."])])
 
     try:
         if masks:
@@ -602,6 +651,14 @@ def main(argv: list[str] | None = None) -> int:
             report["label_source"] = {
                 "kind": "views", "file_name": None, "sha256": None, "has_probabilities": True,
                 "vertex_groups": None, "default_label": None, "conflicting_face_count": None}
+        elif args.shell_labels:
+            by_shell = labels_from_shells(label_data, graph.components())
+            given = {"labels": by_shell["labels"], "probabilities": None}
+            report["label_source"] = {
+                "kind": "shells", "file_name": label_path.name, "sha256": label_hash,
+                "has_probabilities": False, "vertex_groups": None, "default_label": None,
+                "conflicting_face_count": None,
+                "labelled_shell_count": by_shell["labelled_shell_count"]}
         elif label_path:
             given = parse_label_data(label_data, graph.face_count)
             report["label_source"] = {
