@@ -61,7 +61,7 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 - The classifier assumes an upright, symmetric humanoid centred on X = 0 and facing −Y; anything else is `unknown`.
 
 ### KI-19 — Baseline extraction only separates what the asset already separates
-- A single-material mesh containing several things (a body with painted-on clothes, a head joined to a torso) stays one part until Phase 3 segmentation.
+- A single-material mesh containing several things (a body with painted-on clothes, a head joined to a torso) stays one part. `segment` can smooth face labels given for such a mesh but does not cut it (KI-25).
 - GLB part and assembly files are written with every bone influence. Until this was fixed the exporter's default kept only the four strongest weights per vertex, silently changing the skinning of any vertex with more. FBX and `.blend` output never had the limit. A consumer that supports only four influences will reduce them itself.
 - Boundary edges opened by a material split are counted (`geometry.cut_boundary_edge_count`) but not closed.
 - A material split drops loose vertices and edges, and does not verify that custom normals match the source. Shape-key shapes are compared in tests on a generated asset only; the pipeline itself records key names and does not measure shapes.
@@ -104,6 +104,15 @@ Eight real rigged characters were run through every command ([Results on Real Ch
 - Three more characters (125,336 vertices each) were refused by `export` because their open-edge count changed by 4 to 33 in the FBX. Fixed: the mesh was the same vertex by vertex, moved by at most 0.0000003; welding snaps to a grid, and on a mesh with thousands of vertices about one weld tolerance apart that rounding changes which ones meet. Export now accepts a mesh whose vertices and triangles match by index and uses the counts only otherwise.
 - Extraction, assembly and export each read their files again and compare triangle counts and open and non-manifold edges. Vertex positions, weights, UVs and normals are compared across stages in tests only (`tests/test_blender_mesh_preservation.py`), not in a run.
 - Conversion and validation write a coloured review file when a limit is exceeded ([Validation](VALIDATION.md#pose-deformation)). Nobody has yet gone through the samples with them to say which exceedances are damage; that is issue #8.
+
+### KI-25 — Segmentation of a single mesh stops at refined labels (issue #13)
+Phase 1 of five is implemented ([Segmentation](SEGMENTATION.md), in Korean): `modularcharacter segment` analyses a mesh, smooths `body` / `clothing` / `accessory` face labels given by a file or by vertex groups, and measures the boundary before and after.
+- Nothing produces the labels. No renders, no SAM 2 or Grounding DINO adapter, no fusion of views.
+- No mesh is cut and no part is written; `extract` and the `segmentation` object of a part record are unchanged. Shape keys, custom normals and weights are listed, not checked.
+- A boundary only moves along existing edges. Vertices are not moved and nothing is subdivided.
+- There is no confidence score (`confidence` is always null). The review limits and every refinement parameter were set on one generated mesh and are uncalibrated.
+- Measured on that generated mesh only: irregularity down 63 to 67 %, clothing IoU 0.89 to 0.98. One real character was run to see that it runs (14,566 faces, 3.5 s) with bone groups standing in for labels, which says nothing about quality.
+- A protrusion one quad wide and up to three long is taken for a tooth and removed.
 
 ### KI-24 — The compatibility gate rejects the same rig saved through GLB (issue #7)
 The gate requires equal fingerprints. One real rig saved again as GLB came back with bone positions up to 0.000007 away, which changed 2 of 780 quantized values and got it rejected as `bind_pose_mismatch`; two different characters on the same bone names differ by 0.07 or more ([Results on Real Characters](REAL_CHARACTER_RESULTS.md#skeleton-identity)). Saved again as FBX, the same rig was accepted. Decision (issue #6): the exact policy stays for now. A fingerprint v2 is to be considered separately, with coordinates and scale normalized so that a rig is recognized across files and armature scales, and with rotation not hashed at an absolute quantum (KI-20).

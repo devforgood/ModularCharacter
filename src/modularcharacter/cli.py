@@ -1360,6 +1360,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["material"]:
         from modularcharacter.material_cli import main as material_main
         return material_main(effective_argv[1:])
+    if effective_argv[:1] == ["segment"]:
+        from modularcharacter.segment_cli import main as segment_main
+        return segment_main(effective_argv[1:])
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config)

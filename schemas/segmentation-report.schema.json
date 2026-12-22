@@ -1,0 +1,1094 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/segmentation-report.schema.json",
+  "title": "Segmentation report",
+  "description": "What `modularcharacter segment` found and did. Version 1.0 covers topology-only segmentation: mesh analysis, refinement of face labels that were given, and boundary measurements. No model takes part and no mesh is cut.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "environment",
+    "asset_id",
+    "source",
+    "method",
+    "model",
+    "status",
+    "stages",
+    "weld_tolerance",
+    "objects",
+    "target_object",
+    "label_source",
+    "label_counts",
+    "components",
+    "refinement",
+    "boundary",
+    "review_thresholds",
+    "confidence",
+    "review_required",
+    "review_reasons",
+    "warnings",
+    "files"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": [
+        "blender_version",
+        "blender_python_version",
+        "python_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "blender_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blender_python_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "python_version": {
+          "type": "string"
+        }
+      }
+    },
+    "asset_id": {
+      "type": "string",
+      "pattern": "^asset-[0-9a-f]{16}$"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file_name",
+        "sha256",
+        "unchanged"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unchanged": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the source file had the same hash after it was read. Null when the run ended before that."
+        }
+      }
+    },
+    "method": {
+      "const": "topology_only"
+    },
+    "model": {
+      "type": "null",
+      "description": "No model is used in this version."
+    },
+    "status": {
+      "enum": [
+        "analyzed",
+        "completed",
+        "needs_review",
+        "failed"
+      ]
+    },
+    "stages": {
+      "type": "object",
+      "required": [
+        "mesh_analysis",
+        "label_input",
+        "refinement",
+        "boundary_measurement",
+        "multi_view_rendering",
+        "vision",
+        "boundary_reconstruction",
+        "separation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mesh_analysis": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        },
+        "label_input": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        },
+        "refinement": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        },
+        "boundary_measurement": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        },
+        "multi_view_rendering": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        },
+        "vision": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        },
+        "boundary_reconstruction": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        },
+        "separation": {
+          "enum": [
+            "completed",
+            "failed",
+            "not_requested",
+            "not_run",
+            "not_implemented"
+          ]
+        }
+      }
+    },
+    "weld_tolerance": {
+      "type": "number",
+      "minimum": 0
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "vertex_count",
+          "edge_count",
+          "polygon_count",
+          "loop_count",
+          "materials",
+          "attributes",
+          "armature",
+          "analysis"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "vertex_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "edge_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "polygon_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "loop_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "attributes": {
+            "type": "object",
+            "required": [
+              "uv_layers",
+              "color_attributes",
+              "vertex_groups",
+              "shape_keys",
+              "custom_split_normals",
+              "other_attributes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "uv_layers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "color_attributes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "vertex_groups": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "shape_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "other_attributes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "custom_split_normals": {
+                "type": "boolean"
+              }
+            }
+          },
+          "armature": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "analysis": {
+            "type": "object",
+            "required": [
+              "face_count",
+              "total_area",
+              "degenerate_face_count",
+              "raw",
+              "welded",
+              "seam_link_count",
+              "single_connected_surface",
+              "components",
+              "components_listed"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "face_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total_area": {
+                "type": "number",
+                "minimum": 0
+              },
+              "degenerate_face_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "raw": {
+                "type": "object",
+                "required": [
+                  "connected_component_count",
+                  "boundary_edge_count",
+                  "non_manifold_edge_count"
+                ],
+                "properties": {
+                  "connected_component_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "boundary_edge_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "non_manifold_edge_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "tolerance": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "vertex_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              },
+              "welded": {
+                "type": "object",
+                "required": [
+                  "connected_component_count",
+                  "boundary_edge_count",
+                  "non_manifold_edge_count"
+                ],
+                "properties": {
+                  "connected_component_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "boundary_edge_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "non_manifold_edge_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "tolerance": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "vertex_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              },
+              "seam_link_count": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Pairs of faces that touch only because vertices at the same place were counted as one."
+              },
+              "single_connected_surface": {
+                "type": "boolean",
+                "description": "Whether the object is one surface after welding. One object is not assumed to be one surface."
+              },
+              "components": {
+                "type": "array",
+                "description": "Welded components, largest area first; at most the first 20.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "face_count",
+                    "area_ratio"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "face_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "area_ratio": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "components_listed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "target_object": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "label_source": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "kind",
+        "file_name",
+        "sha256",
+        "has_probabilities",
+        "vertex_groups",
+        "default_label",
+        "conflicting_face_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "file",
+            "vertex_groups"
+          ]
+        },
+        "file_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "has_probabilities": {
+          "type": "boolean"
+        },
+        "vertex_groups": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "enum": [
+              "body",
+              "clothing",
+              "accessory",
+              "unknown"
+            ]
+          }
+        },
+        "default_label": {
+          "enum": [
+            "body",
+            "clothing",
+            "accessory",
+            "unknown",
+            null
+          ]
+        },
+        "conflicting_face_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "label_counts": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "before",
+        "after"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "type": "object",
+          "required": [
+            "body",
+            "clothing",
+            "accessory",
+            "unknown"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "clothing": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "accessory": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "unknown": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "after": {
+          "type": "object",
+          "required": [
+            "body",
+            "clothing",
+            "accessory",
+            "unknown"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "clothing": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "accessory": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "unknown": {
+              "type": "object",
+              "required": [
+                "face_count",
+                "area_ratio"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "area_ratio": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "components": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "before",
+        "after"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "type": "object",
+          "required": [
+            "component_count",
+            "pure_component_count",
+            "mixed_component_count",
+            "mixed_area_ratio",
+            "separable_without_cutting"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "component_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pure_component_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mixed_component_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mixed_area_ratio": {
+              "type": "number",
+              "minimum": 0
+            },
+            "separable_without_cutting": {
+              "type": "boolean"
+            }
+          }
+        },
+        "after": {
+          "type": "object",
+          "required": [
+            "component_count",
+            "pure_component_count",
+            "mixed_component_count",
+            "mixed_area_ratio",
+            "separable_without_cutting"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "component_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pure_component_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mixed_component_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mixed_area_ratio": {
+              "type": "number",
+              "minimum": 0
+            },
+            "separable_without_cutting": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "refinement": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "solver",
+        "parameters",
+        "status",
+        "energy_before",
+        "energy_after",
+        "changed_face_count",
+        "changed_face_ratio",
+        "changed_area_ratio",
+        "inferred_face_count",
+        "inferred_area_ratio",
+        "islands_removed",
+        "island_faces_relabelled",
+        "solver_changes",
+        "protected_face_count",
+        "thin_region_faces_restored",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solver": {
+          "enum": [
+            "graph_cut",
+            "none"
+          ]
+        },
+        "parameters": {
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "refined",
+            "unchanged",
+            "no_labels",
+            "kept_original"
+          ]
+        },
+        "energy_before": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "energy_after": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "changed_face_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed_face_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "changed_area_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "inferred_face_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Faces without a label that took the label of the nearest labelled face."
+        },
+        "inferred_area_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "islands_removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "island_faces_relabelled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "solver_changes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "protected_face_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "thin_region_faces_restored": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Faces the solver relabelled that were put back because the change removed a thin region."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "boundary": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "before",
+        "after",
+        "irregularity_change"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "type": "object",
+          "required": [
+            "edge_count",
+            "length",
+            "loop_count",
+            "open_chain_count",
+            "branch_point_count",
+            "end_point_count",
+            "short_edge_count",
+            "edges_by_label_pair",
+            "irregularity",
+            "max_turning_degrees"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "edge_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "length": {
+              "type": "number",
+              "minimum": 0
+            },
+            "loop_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "open_chain_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "branch_point_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end_point_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "short_edge_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edges_by_label_pair": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "irregularity": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 180,
+              "description": "Mean turning angle in degrees at boundary vertices where two boundary edges meet."
+            },
+            "max_turning_degrees": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 180
+            }
+          }
+        },
+        "after": {
+          "type": "object",
+          "required": [
+            "edge_count",
+            "length",
+            "loop_count",
+            "open_chain_count",
+            "branch_point_count",
+            "end_point_count",
+            "short_edge_count",
+            "edges_by_label_pair",
+            "irregularity",
+            "max_turning_degrees"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "edge_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "length": {
+              "type": "number",
+              "minimum": 0
+            },
+            "loop_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "open_chain_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "branch_point_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end_point_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "short_edge_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edges_by_label_pair": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "irregularity": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 180,
+              "description": "Mean turning angle in degrees at boundary vertices where two boundary edges meet."
+            },
+            "max_turning_degrees": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 180
+            }
+          }
+        },
+        "irregularity_change": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "(after - before) / before; -0.5 is half as ragged."
+        }
+      }
+    },
+    "review_thresholds": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "confidence": {
+      "type": "null",
+      "description": "Not computed in this version; no value is made up."
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "no_labelled_faces",
+          "optimization_failed",
+          "unknown_area_too_large",
+          "too_much_inferred_without_evidence",
+          "labels_changed_too_much",
+          "boundary_branches",
+          "non_manifold_edges"
+        ]
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "files": {
+      "type": "object",
+      "description": "Files written beside the report, with their SHA-256.",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  }
+}
