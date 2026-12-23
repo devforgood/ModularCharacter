@@ -1,8 +1,18 @@
 # ModularCharacter
 
-**A local-first pipeline that takes existing 3D characters apart into reusable parts and puts new characters together from them, for Unreal Engine 5.9.**
+<p align="center">
+  <img src="docs/images/modularcharacter-overview.svg" alt="ModularCharacter end-to-end overview" width="100%">
+</p>
 
-Status: a working prototype on generated test assets, run on a handful of real characters. **No real character has yet gone through the whole pipeline and been approved.** What works, what does not and what comes next are listed below.
+<p align="center">
+  <strong>A local-first 3D character processing pipeline for reusable modular characters in Unreal Engine 5.9.</strong>
+</p>
+
+ModularCharacter is a Blender- and Python-based asset preparation system. It inspects heterogeneous character files, normalizes supported humanoid poses, separates joined meshes into reusable parts, checks skeleton compatibility, assembles accepted parts, validates the result, and exports assets for Unreal Engine.
+
+It addresses a practical production problem: AI-generated, marketplace, and legacy character assets rarely share the same mesh layout, materials, UVs, rig hierarchy, bind pose, or coordinate conventions. ModularCharacter makes these differences explicit and automates only the transformations it can verify.
+
+> **Project status — prototype, not production-ready.** The pipeline has substantial automated coverage and has been exercised on third-party characters, but no real character has yet completed the full process and received an approved automatic assembly. Some stages are experimental and require human review. See [What works today](#what-works-today), [Known limitations](#current-limitations-and-maturity), and [real-character measurements](docs/REAL_CHARACTER_RESULTS.md).
 
 ## The problem
 
@@ -15,7 +25,15 @@ ModularCharacter automates those steps as far as they can be automated safely, a
 - **Everything runs on this machine.** No asset is sent to a service. AI models are optional, replaceable, installed separately and never required.
 - **Every claim is measured.** Each stage writes a JSON report that validates against a schema in [schemas/](schemas/), and re-reads its own output to check what it kept.
 
-## How it works
+## System overview
+
+The repository is organized around a local processing core, Blender execution adapters, optional local AI adapters, and an Unreal verification project. Blender/Python performs asset preparation and deterministic validation; Unreal Engine is the downstream import/runtime target.
+
+<p align="center">
+  <img src="docs/images/pipeline-stages.svg" alt="Seven stages of the ModularCharacter pipeline" width="100%">
+</p>
+
+### Main processing flow
 
 `Inspect → Pose → (Segment) → Extract → Plan → Assemble → Validate → Export → Unreal`
 
@@ -34,7 +52,10 @@ ModularCharacter automates those steps as far as they can be automated safely, a
 | Export | `export` | Writes FBX files for Unreal and a review GLB, with an export manifest | [Export](docs/EXPORT.md) |
 | Unreal | `tools/verify_unreal.py` | Imports the export into Unreal Engine 5.9 and compares the result with Blender | [Unreal Verification](docs/UNREAL_VERIFICATION.md) |
 
-Beside the main line:
+### Supporting workflows
+
+The main character pipeline is complemented by two asset-quality workflows:
+
 
 | Area | Command | What it does | Details |
 | --- | --- | --- | --- |
@@ -89,7 +110,45 @@ Nothing below is a dependency; the package itself imports neither PyTorch nor an
 
 No model decides what is clothing. A person says so, with points, seed faces or words; the models outline it; geometry and checks decide what is kept.
 
+## Architecture and engineering principles
+
+<p align="center">
+  <img src="docs/images/quality-and-provenance.svg" alt="Source immutability, provenance and review gates" width="100%">
+</p>
+
+### Separation of responsibilities
+
+- **Core (`src/modularcharacter/core/`)** — Blender-independent data models and decisions: inspection records, topology diagnostics, part taxonomy, segmentation labels, pose and skeleton profiles, compatibility verdicts, assembly plans, validation results, export metadata, and customization parameters.
+- **Blender adapters and scripts (`src/modularcharacter/adapters/`, `scripts/`)** — headless Blender orchestration and operations that touch Blender data: importing, rendering views, mesh editing, pose conversion, extraction, assembly, validation, baking, and export.
+- **Vision adapters** — optional local model processes. SAM 2 supplies prompted masks; Grounding DINO can locate prompt concepts before SAM 2 segmentation; MediaPipe Face Landmarker supplies face landmarks. These are isolated from the base package.
+- **ComfyUI integration** — optional local workflow execution for texture repainting. It is a helper, not an authority: generated pixels must pass review.
+- **Unreal verification (`tools/`, `unreal/`)** — a small Unreal Engine 5.9 project and scripts that import exports and compare skinning results with Blender reference poses.
+
+### Data and safety model
+
+1. The source file is identified by a SHA-256-derived asset ID. The pipeline reads it but does not overwrite it.
+2. Each processing stage writes derived artifacts in a job workspace under `data/output/`.
+3. Reports and records are validated against versioned JSON Schemas in `schemas/`.
+4. Manifests record stage status, source/output identity, settings and provenance.
+5. A failed check or uncertain result becomes `needs_review` or a rejection with a reason code. A downstream stage must not silently bypass that decision.
+6. Human approval is tied to the exact reviewed file hashes. Changing the files invalidates the approval context.
+
+### What the pipeline preserves and checks
+
+Where supported by the operation, the pipeline checks source-to-output consistency for mesh transforms, vertex positions, topology, UV maps, material assignments, skin weights, shape keys, custom normals, colour attributes, armature data and textures. Exported parts are read back for verification instead of trusting only the in-memory Blender scene.
+
+### Skeleton compatibility policy
+
+The project follows a **hybrid, preserve-first skeleton policy**:
+
+- Keep each imported asset's original skeleton and skin weights by default.
+- Build a versioned skeleton profile and structural/bind-pose fingerprints.
+- The first automated assembly path accepts exact same-skeleton matches only.
+- Do not silently retarget unrelated rigs. A future canonical skeleton conversion must be explicit and validated.
+- Pose normalization and skeleton compatibility are separate checks: matching an A-pose does not make two rigs compatible.
+
 ## What works today
+
 
 Measured by about 800 automated tests, most of them running real Blender on generated assets, plus the runs on real characters recorded in [Results on Real Characters](docs/REAL_CHARACTER_RESULTS.md).
 
@@ -102,9 +161,9 @@ Measured by about 800 automated tests, most of them running real Blender on gene
 - **Customization parameters** mapped from existing shape keys, carried into the export manifest, and previewed with presets in Blender.
 - **Material refinement**: inventory, five PBR profiles, baking and a validation command.
 
-## What does not work yet
+## Current limitations and maturity
 
-The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The ones that matter most:
+The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The project deliberately distinguishes implemented code from a verified production workflow. In particular:
 
 - **Nothing is approved on a real character.** Eight third-party samples run through inspection, pose and extraction; none ends as an accepted automatic assembly. Sample files are not in the repository.
 - **Limits are uncalibrated.** Validation limits, segmentation parameters and the segmentation confidence score were set on generated meshes. Only the pose deformation limits were calibrated on real data.
@@ -115,7 +174,7 @@ The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The o
 - **Unreal** imports and skins the export; runtime part swapping, animation set-up and Mutable are not built.
 - **ComfyUI repainting** has run once against a real local ComfyUI with SDXL base on a real character: it ran end to end and kept everything outside the mask, and it damaged small details (an emblem, a coin). A repaint therefore always needs review.
 
-## What comes next
+## Roadmap and next milestones
 
 In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
@@ -151,7 +210,7 @@ In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
 
 - Unrigged characters (landmark estimation, auto-rigging), poses other than T and A, a canonical skeleton with explicit conversion, combining parts across skeletons, and fitting garments to other body shapes.
 
-## Product decisions
+## Product decisions and supported scope
 
 - **Skeleton policy: hybrid, preserve first.** Each source skeleton and its weights are kept. Conversion to a project skeleton happens only through explicit, validated mapping.
 - **First automated assembly: same skeleton only.** Parts need matching structural and bind-pose fingerprints. Unrelated rigs are not silently retargeted.
@@ -174,7 +233,7 @@ Parts fall into six categories: `head`, `hair`, `body`, `clothing`, `accessory`,
 | `tests/` | Unit tests, and Blender tests that build their own assets |
 | `docs/` | One page per stage; start with [Architecture](docs/ARCHITECTURE.md) and [Pipeline](docs/PIPELINE.md) |
 
-## Development
+## Development and testing
 
 ```powershell
 python -m pip install -e ".[dev]"
