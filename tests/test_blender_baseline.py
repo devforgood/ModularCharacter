@@ -66,6 +66,11 @@ def test_a_baseline_of_a_converted_copy_says_what_it_was_measured_on(
     # The T-pose asset is converted first; its parts are cut from the copy.
     record = checked(extract(blender, assets / "humanoid_t_sleeve.fbx", tmp_path))
     assert record["measured_on"] == "derived_copy"
+    # It was also measured as the asset was before the conversion.
+    source = read(tmp_path / record["before_conversion"]["asset_id"] / "manifest.json")
+    assert record["before_conversion"] == {
+        "asset_id": source["asset_id"], "sha256": source["source"]["sha256"],
+        "status": "measured", "reason": None}
 
 
 RULES = ("extraction:\n  category_rules:\n"
@@ -135,14 +140,36 @@ def test_a_baseline_of_other_part_files_is_not_used(
     assert plan["validation"]["intersection_origins"][0]["origin"] == "no_baseline"
 
 
-def test_a_crossing_in_a_converted_copy_is_still_reviewed(
+def test_a_crossing_a_pose_conversion_added_to_is_still_reviewed(
     blender: str, assets: Path, tmp_path: Path
 ) -> None:
-    # The band asset in T-pose: its parts are cut from the A-pose copy.
+    # The band asset in T-pose: its parts are cut from the A-pose copy, and half of
+    # the band came down with the arm, into a face of the body it did not cross.
     plan = validated(blender, tmp_path, assets / "humanoid_t_band.fbx")
     [known] = plan["assembly"]["intersection_baselines"]
     assert known["measured_on"] == "derived_copy"
+    added = known["pair"]["added_by_conversion"]
+    assert added["in_a"]["faces"] + added["in_b"]["faces"] > 0
     [origin] = plan["validation"]["intersection_origins"]
     assert origin["origin"] == "derived_copy" and origin["growth"] == []
+    assert [entry["figure"] for entry in origin["added_by_conversion"]] == ["area"]
     assert plan["validation"]["intersections"] == "needs_review"
-    assert "not known" in plan["validation"]["findings"]["intersections"][0]
+    assert "the pose conversion before that added to it" in (
+        plan["validation"]["findings"]["intersections"][0])
+
+
+def test_a_crossing_the_asset_had_before_its_pose_was_converted_passes(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    # A band at the hip, where lowering the arms changes neither it nor the body.
+    plan = validated(blender, tmp_path, assets / "humanoid_t_hip_band.fbx")
+    [known] = plan["assembly"]["intersection_baselines"]
+    assert known["measured_on"] == "derived_copy" and known["pair"]["face_pairs"] > 0
+    assert known["pair"]["before_conversion"]["face_pairs"] > 0
+    assert known["pair"]["added_by_conversion"] == {
+        "in_a": {"faces": 0, "area": 0.0}, "in_b": {"faces": 0, "area": 0.0}}
+    [origin] = plan["validation"]["intersection_origins"]
+    assert origin["origin"] == "before_conversion"
+    assert origin["growth"] == [] and origin["added_by_conversion"] == []
+    assert plan["validation"]["intersections"] == "passed"
+    assert "intersections" not in plan["validation"]["findings"]

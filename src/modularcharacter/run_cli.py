@@ -200,6 +200,7 @@ def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> d
             state.setdefault("files", []).append(
                 job.workspace / "derived" / f"{manifest['asset_id']}.blend" if derived
                 else source)
+            state.setdefault("converted_from", []).append(job.source if derived else None)
             outputs.append(workspace / cli.MANIFEST_NAME)
             findings.append(
                 f"{source.name}: asset {manifest['asset_id']}, {count} parts, pose "
@@ -207,6 +208,7 @@ def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> d
                 "the same settings and unchanged since, not extracted again.")
             continue
         job, records = job.extract()
+        state.setdefault("converted_from", []).append(job.converted_from)
         workspaces.append(job.workspace)
         state.setdefault("files", []).append(job.source)   # the copy, when the pose was converted
         outputs.append(job.workspace / cli.MANIFEST_NAME)
@@ -322,6 +324,8 @@ def segment_stage(config: PipelineConfig, state: dict) -> dict:
         with contextlib.redirect_stdout(said), contextlib.redirect_stderr(errors):
             code = segment_cli.main([
                 str(source), "--job-workspace", str(workspace), *options(str(labels)),
+                *(["--converted-from", str(state["converted_from"][0])]
+                  if state.get("converted_from", [None])[0] else []),
                 "--separate", "--blender", str(cli.find_blender(config.blender.executable))])
         if code == 2 or not (folder / SEGMENTATION_REPORT).is_file():
             raise Stopped("failed", [line for line in errors.getvalue().splitlines() if line]

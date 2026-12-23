@@ -19,7 +19,8 @@
     "schema_version": {
       "type": "string",
       "enum": [
-        "1.0"
+        "1.0",
+        "1.1"
       ]
     },
     "asset_id": {
@@ -56,6 +57,40 @@
         "derived_copy"
       ]
     },
+    "before_conversion": {
+      "description": "Present when the parts were cut from a copy in a converted pose and the measurement was asked to compare with the asset as it was given (`asset_id`, `sha256`). measured: every crossing pair also has `before_conversion` and `added_by_conversion`. not_measured: `reason` says why, and nothing is known of what the conversion added. Since 1.1.",
+      "type": "object",
+      "required": [
+        "asset_id",
+        "sha256",
+        "status",
+        "reason"
+      ],
+      "properties": {
+        "asset_id": {
+          "type": "string",
+          "pattern": "^asset-[0-9a-f]{16}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "not_measured"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "parts": {
       "description": "The part files that were measured: part ID to SHA-256. The record describes these files and no others.",
       "type": "object",
@@ -89,6 +124,75 @@
           "face_pairs": {
             "type": "integer",
             "minimum": 1
+          },
+          "before_conversion": {
+            "description": "The same two parts with every vertex where the asset as it was given has it: `face_pairs`, and per part (`in_a`, `in_b`) `faces`, `area` and `max_distance`. Since 1.1.",
+            "type": "object",
+            "required": [
+              "face_pairs"
+            ],
+            "properties": {
+              "face_pairs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "in_a": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "in_b": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": false
+          },
+          "added_by_conversion": {
+            "description": "Per part, the triangles that cross now and did not before the conversion: how many (`faces`) and their area. Since 1.1.",
+            "type": "object",
+            "required": [
+              "in_a",
+              "in_b"
+            ],
+            "properties": {
+              "in_a": {
+                "type": "object",
+                "required": [
+                  "faces",
+                  "area"
+                ],
+                "properties": {
+                  "faces": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "area": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              },
+              "in_b": {
+                "type": "object",
+                "required": [
+                  "faces",
+                  "area"
+                ],
+                "properties": {
+                  "faces": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "area": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": true

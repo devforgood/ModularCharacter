@@ -95,7 +95,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 | --- | --- |
 | `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.11) |
 | `masks/` | SAM 2가 그린 마스크와 `masks.json` (SAM 2를 썼을 때만; 실행할 때마다 지워진다) |
-| `intersection-baseline.json` | 분리한 파트끼리 서로 교차하는 곳 (`--separate`를 썼을 때만; [Validation](VALIDATION.md#intersections)) |
+| `intersection-baseline.json` | 분리한 파트끼리 서로 교차하는 곳 (`--separate`를 썼을 때만; [Validation](VALIDATION.md#intersections)). 입력이 포즈 변환으로 만든 사본이면 `--converted-from 원본파일`을 함께 주어 변환 전의 교차도 재게 한다 (`run`은 스스로 넘긴다) |
 | `shells.json`, `shells/`, `shell-labels.json` | 껍질 목록, 껍질마다 그림 한 장, 채워 넣을 껍질 라벨 파일 (`--list-shells`를 썼을 때만; 실행할 때마다 지워진다) |
 | `face-features.json` | 대상 오브젝트의 면별 측정값과 면 사이 연결 |
 | `labels-input.json` | 받은 라벨. 마스크에서 만든 경우 면별 확률도 들어 있다. |

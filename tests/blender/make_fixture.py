@@ -128,7 +128,7 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
 
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
-                   body_x: float = 0.0, morph: bool = False, band: bool = False, cape: bool | str = False,
+                   body_x: float = 0.0, morph: bool = False, band: bool | str = False, cape: bool | str = False,
                    skirt: bool | str = False,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False) -> None:
@@ -228,8 +228,9 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         mesh.to_mesh(body.data)
         mesh.free()
     vertex_indices = [vertex.index for vertex in body.data.vertices]
-    for name in names:
-        body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(names), "REPLACE")
+    followed = [chest_name] if band == "hip" else names   # "hip": the arms move nothing
+    for name in followed:
+        body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(followed), "REPLACE")
     if morph:  # two shape keys, one of them not at rest, and a second material on one face
         trim = bpy.data.materials.new("Trim")
         trim.use_nodes = True
@@ -250,8 +251,11 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     bpy.context.view_layer.update()
     body.matrix_parent_inverse = rig.matrix_world.inverted()  # stay put under a scaled rig
 
-    if band:  # a box across the left shoulder: its inner half follows the chest
-        bpy.ops.mesh.primitive_cube_add(size=0.2, location=(0.18, 0.0, 1.45))
+    if band:  # a box across the left shoulder: its inner half follows the chest.
+        # "hip": a box across the body's lower corner instead, all of it following
+        # the chest as the body then does, so that lowering the arms changes nothing
+        bpy.ops.mesh.primitive_cube_add(
+            size=0.2, location=(0.18, 0.0, 1.05 if band == "hip" else 1.45))
         strap = bpy.context.active_object
         strap.name = "Band"
         cloth = bpy.data.materials.new("Strap")
@@ -260,7 +264,8 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         inner = strap.vertex_groups.new(name=chest_name)
         outer = strap.vertex_groups.new(name=left_upper_arm)
         for vertex in strap.data.vertices:
-            (outer if vertex.co.x > 0 else inner).add([vertex.index], 1.0, "REPLACE")
+            (outer if vertex.co.x > 0 and band != "hip" else inner).add(
+                [vertex.index], 1.0, "REPLACE")
         strap.modifiers.new("Armature", "ARMATURE").object = rig
         strap.parent = rig
 
@@ -400,6 +405,7 @@ def main() -> None:
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_t_band": {"left_arm": 0.0, "band": True},
+        "humanoid_t_hip_band": {"left_arm": 0.0, "band": "hip"},
         "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
         "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True},
         "humanoid_t_skirt": {"left_arm": 0.0, "skirt": True},

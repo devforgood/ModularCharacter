@@ -177,6 +177,8 @@ class Job:
         self.sha256 = sha256_file(source)
         self.asset_id = asset_id or asset_id_from_sha256(self.sha256)
         self.derived_from = derived_from
+        # The file a pose conversion made this one from, while that is known.
+        self.converted_from: Path | None = None
         self.pose_profile = pose_profile
         self.workspace = (config.output_root / self.asset_id).resolve()
         self.blender = find_blender(config.blender.executable)
@@ -448,6 +450,7 @@ class Job:
         converted["parameters"]["review_file"] = review_relative if reviewed else None
         self.record_pose(converted, [relative, *([review_relative] if reviewed else [])])
         derived.pose_profile = converted
+        derived.converted_from = self.source
         derived.classify_pose()
         return derived, converted
 
@@ -526,12 +529,14 @@ class Job:
                 self.blender,
                 [(record["part_id"], self.workspace / record["file"]["path"])
                  for record in records],
-                timeout_seconds=self.config.blender.timeout_seconds)
+                timeout_seconds=self.config.blender.timeout_seconds,
+                converted=(self.converted_from, self.source) if self.converted_from else None)
             write_json(self.workspace / BASELINE_NAME, make_baseline(
                 asset_id=self.asset_id,
                 measured_on="derived_copy" if self.derived_from else "source",
                 part_files={record["part_id"]: record["file"]["sha256"] for record in records},
-                measured=measured, measured_at=now(), tool_version=__version__))
+                measured=measured, measured_at=now(), tool_version=__version__,
+                converted_from=self.derived_from if self.converted_from else None))
         except (BlenderRunError, OSError, ValueError, KeyError) as error:
             print(f"warning: the parts' crossings were not measured: {error}", file=sys.stderr)
             return []

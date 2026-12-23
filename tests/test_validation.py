@@ -257,13 +257,22 @@ def test_a_crossing_the_asset_had_before_assembly_needs_no_review() -> None:
     assert same["results"]["intersections"] == "passed" and "intersections" not in same["findings"]
     assert same["intersection_origins"] == [{
         "a": "part-a", "b": "part-b", "face_pairs": 10, "baseline_face_pairs": 11,
-        "measured_on": "source", "growth": [], "origin": "source_asset"}]
+        "measured_on": "source", "growth": [], "added_by_conversion": None,
+        "origin": "source_asset"}]
     assert same["limits"]["intersection_growth_tolerance"] == 0.01
 
     # The same figures from a copy the pipeline changed first: a person still looks.
     copy_ = judge(measured(intersections=[crossing]), intersection_baselines=known("derived_copy"))
     assert copy_["results"]["intersections"] == "needs_review"
     assert "not known" in copy_["findings"]["intersections"][0]
+    # Measured before the conversion too, which added nothing: as the asset was given.
+    before = {**base, "before_conversion": {"face_pairs": 14, "in_a": side, "in_b": side},
+              "added_by_conversion": {"in_a": {"faces": 0, "area": 0.0},
+                                      "in_b": {"faces": 0, "area": 0.0}}}
+    kept = judge(measured(intersections=[crossing]),
+                 intersection_baselines=known("derived_copy", before))
+    assert kept["results"]["intersections"] == "passed" and "intersections" not in kept["findings"]
+    assert kept["intersection_origins"][0]["origin"] == "before_conversion"
     # More than before, parts without a baseline, and a plan nobody looked for one in.
     deeper = {**crossing, "in_a": {**side, "max_distance": 0.5}}
     grown = judge(measured(intersections=[deeper]), intersection_baselines=known("source"))

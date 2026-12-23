@@ -115,3 +115,68 @@ def test_a_crossing_without_a_usable_baseline_stays_a_matter_of_review() -> None
     # Unchanged, but the baseline is of a copy the pipeline changed first.
     copy = compare_crossing(BASE, BASE, "derived_copy", 0.01)
     assert copy["origin"] == "derived_copy" and "not known" in describe_origin(copy)
+
+
+def converted(added_a: float = 0.0, added_b: float = 0.0, **before) -> dict:
+    """BASE as measured on a converted copy, with what the conversion did to it."""
+    earlier = {"face_pairs": 14, "in_a": side(9, 0.18, 0.2385), "in_b": side(4, 0.16, 0.3041),
+               **before}
+    return {**BASE, "before_conversion": earlier, "added_by_conversion": {
+        "in_a": {"faces": 1 if added_a else 0, "area": added_a},
+        "in_b": {"faces": 1 if added_b else 0, "area": added_b}}}
+
+
+def test_a_crossing_a_pose_conversion_did_not_add_to_is_as_the_asset_was_given() -> None:
+    kept = compare_crossing(BASE, converted(), "derived_copy", 0.01)
+    assert kept["origin"] == "before_conversion" and kept["added_by_conversion"] == []
+    assert "the conversion added nothing" in describe_origin(kept)
+    # Read the same whichever way round the assembly measured the pair.
+    swapped = {"a": "part-b", "b": "part-a", "face_pairs": 10,
+               "in_a": BASE["in_b"], "in_b": BASE["in_a"]}
+    assert compare_crossing(swapped, converted(), "derived_copy", 0.01)["origin"] == (
+        "before_conversion")
+    # Within the tolerance, as a share of the crossing area, is nothing added.
+    assert compare_crossing(BASE, converted(added_b=0.001), "derived_copy", 0.01)["origin"] == (
+        "before_conversion")
+    # A baseline of the asset as given is not looked at for a conversion.
+    assert compare_crossing(BASE, converted(added_b=0.05), "source", 0.01)["origin"] == (
+        "source_asset")
+
+
+def test_a_crossing_a_pose_conversion_added_to_stays_a_matter_of_review() -> None:
+    wider = compare_crossing(BASE, converted(added_b=0.04), "derived_copy", 0.01)
+    assert wider["origin"] == "derived_copy"
+    assert wider["added_by_conversion"] == [
+        {"part": "part-b", "figure": "area", "before": 0.0, "added": 0.04}]
+    assert "area of part-b 0.04 on faces that did not cross" in describe_origin(wider)
+    # The same faces, but the conversion pushed them deeper.
+    deeper = compare_crossing(
+        BASE, converted(in_a=side(9, 0.18, 0.1)), "derived_copy", 0.01)
+    assert deeper["origin"] == "derived_copy"
+    assert deeper["added_by_conversion"] == [
+        {"part": "part-a", "figure": "max_distance", "before": 0.1, "added": 0.2385}]
+    assert "max_distance of part-a 0.1 -> 0.2385" in describe_origin(deeper)
+    # The parts did not cross before the conversion at all.
+    new = compare_crossing(BASE, {**converted(0.14, 0.135),
+                                  "before_conversion": {"face_pairs": 0}}, "derived_copy", 0.01)
+    assert new["origin"] == "derived_copy" and len(new["added_by_conversion"]) == 4
+    # Growth since the extraction comes first, whatever the conversion did.
+    more = {**BASE, "in_b": side(5, 0.2, 0.3041)}
+    assert compare_crossing(more, converted(), "derived_copy", 0.01)["origin"] == "increased"
+
+
+def test_a_baseline_records_whether_it_was_measured_before_the_conversion() -> None:
+    source = {"asset_id": "asset-" + "c" * 16, "sha256": "c" * 64, "pose_profile_id": "pose-1"}
+    pair = {**converted(), "a": "part-a", "b": "part-b"}
+    made = baseline(measured_on="derived_copy", converted_from=source, measured={
+        **measured(pair), "before_conversion": {"status": "measured", "reason": None}})
+    assert made["schema_version"] == "1.1" and made["before_conversion"] == {
+        "asset_id": source["asset_id"], "sha256": source["sha256"],
+        "status": "measured", "reason": None}
+    assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(made)] == []
+    failed = baseline(measured_on="derived_copy", converted_from=source, measured={
+        **measured(), "before_conversion": {"status": "not_measured", "reason": "why"}})
+    assert failed["before_conversion"]["status"] == "not_measured"
+    assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(failed)] == []
+    # Nobody asked: the record is as it was.
+    assert "before_conversion" not in baseline()

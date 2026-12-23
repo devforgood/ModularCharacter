@@ -80,6 +80,10 @@ def build_parser() -> argparse.ArgumentParser:
         "The job workspace `extract` made for this very file. The result goes into "
         "its segmentation folder and the parts take the pose profile recorded there, "
         "which assembly requires. Overrides --output-root."))
+    parser.add_argument("--converted-from", type=Path, help=(
+        "With --job-workspace and --separate, when the input is the copy a pose "
+        "conversion made: the file as it was given. The parts' crossings are then "
+        "also measured as they were before the conversion (docs/VALIDATION.md)."))
     parser.add_argument("--blender", type=Path)
     parser.add_argument("--object", help="The mesh object the labels are for. Needed when the "
                                          "asset has several and the labels do not say.")
@@ -404,6 +408,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {error}", file=sys.stderr)
             return 2
         workspace = job_directory / "segmentation"
+    converted_from = None
+    if args.converted_from:
+        try:
+            derived_from = json.loads((job_directory / MANIFEST_NAME).read_text(
+                encoding="utf-8")).get("derived_from") if args.job_workspace else None
+            original = args.converted_from.expanduser().resolve()
+            if not derived_from:
+                raise ValueError("--converted-from needs --job-workspace, of a copy a pose "
+                                 "conversion made.")
+            if not original.is_file() or sha256_file(original) != derived_from["sha256"]:
+                raise ValueError(f"{original} is not the file the input was converted from.")
+            converted_from = (original, derived_from)
+        except (OSError, json.JSONDecodeError, KeyError, ValueError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     view_dir, parts_dir = workspace / VIEW_DIR, workspace / PARTS_DIR
     shell_dir = workspace / SHELL_DIR
     mask_dir = workspace / sam2.MASK_DIR
@@ -972,8 +991,10 @@ def main(argv: list[str] | None = None) -> int:
                         measured=measure_parts(
                             blender, [(found["part_id"],
                                        parts_dir / Path(found["file"]["path"]).name)
-                                      for found in records], timeout_seconds=3600),
-                        measured_at=report["created_at"], tool_version=__version__))
+                                      for found in records], timeout_seconds=3600,
+                            converted=(converted_from[0], source) if converted_from else None),
+                        measured_at=report["created_at"], tool_version=__version__,
+                        converted_from=converted_from[1] if converted_from else None))
                 except (BlenderRunError, OSError, json.JSONDecodeError, KeyError,
                         ValueError) as error:
                     report["warnings"].append(

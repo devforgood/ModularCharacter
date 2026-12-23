@@ -16,7 +16,11 @@ from modularcharacter.core.validation.deformation import (
     describe_summary,
     describe_tears,
 )
-from modularcharacter.core.validation.baseline import compare_crossing, describe_origin
+from modularcharacter.core.validation.baseline import (
+    AS_GIVEN,
+    compare_crossing,
+    describe_origin,
+)
 from modularcharacter.core.validation.intersections import describe_crossing
 
 DEFAULT_LIMITS = {
@@ -218,7 +222,7 @@ def evaluate_assembly(
         intersection_origins.append(origin)
         if intersection_baselines is None:        # nobody looked for a baseline
             findings["intersections"].append(describe_crossing(pair))
-        elif origin["origin"] != "source_asset":
+        elif origin["origin"] not in AS_GIVEN:
             findings["intersections"].append(
                 describe_crossing(pair) + " " + describe_origin(origin))
     results["intersections"] = "needs_review" if findings["intersections"] else "passed"

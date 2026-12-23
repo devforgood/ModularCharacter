@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 BASELINE_NAME = "intersection-baseline.json"
-BASELINE_SCHEMA_VERSION = "1.0"
+BASELINE_SCHEMA_VERSION = "1.1"
 # What the parts were cut from: the asset as it was given, or a copy of it that the
 # pipeline changed first (a converted pose, cloth cut free and given bones).
 MEASURED_ON = ("source", "derived_copy")
@@ -19,9 +19,14 @@ MEASURED_ON = ("source", "derived_copy")
 
 def make_baseline(*, asset_id: str, measured_on: str, part_files: Mapping[str, str],
                   measured: Mapping[str, Any], measured_at: str,
-                  tool_version: str) -> dict[str, Any]:
+                  tool_version: str,
+                  converted_from: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The record of one measurement. `part_files` maps part IDs to the SHA-256 of the
-    files that were measured; the baseline describes these files and no others."""
+    files that were measured; the baseline describes these files and no others.
+
+    `converted_from` (`asset_id`, `sha256`) names the asset as it was given when the
+    parts were cut from a copy in a converted pose and the measurement was asked to
+    compare with it; whether it could is in `measured["before_conversion"]`."""
     if measured_on not in MEASURED_ON:
         raise ValueError(f"measured_on must be one of {MEASURED_ON}, not {measured_on!r}")
     known = set(part_files)
@@ -41,6 +46,10 @@ def make_baseline(*, asset_id: str, measured_on: str, part_files: Mapping[str, s
         "tool": {"name": "modularcharacter", "version": tool_version},
         "blender_version": measured["blender"]["version"],
         "measured_on": measured_on,
+        **({"before_conversion": {
+            "asset_id": converted_from["asset_id"], "sha256": converted_from["sha256"],
+            **measured["before_conversion"]}}
+           if converted_from and measured.get("before_conversion") else {}),
         "parts": dict(sorted(part_files.items())),
         "pair_count": expected,
         "pairs": pairs,
@@ -71,12 +80,15 @@ def baseline_pair(baseline: Mapping[str, Any] | None, first: str, second: str,
 ORIGINS = (
     "source_asset",   # as in the asset as it was given: nothing for a person to look at
     "derived_copy",   # as when extracted, but from a copy the pipeline changed first
+    "before_conversion",  # from a copy in a converted pose, and as before the conversion
     "increased",      # more than the baseline says
     "no_baseline",    # parts of different assets, or no baseline of these part files
 )
 # The figures a growth is judged by, per part. The number of face pairs is recorded
 # and not judged: it changes by one or two when a file format writes the same mesh.
 JUDGED = ("area", "max_distance")
+# Origins that leave nothing for a person to look at.
+AS_GIVEN = ("source_asset", "before_conversion")
 
 
 def _sides(pair: Mapping[str, Any], first: str) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
@@ -98,7 +110,7 @@ def compare_crossing(pair: Mapping[str, Any], base: Mapping[str, Any] | None,
     first, second = sorted((pair["a"], pair["b"]))
     found: dict[str, Any] = {"a": first, "b": second, "face_pairs": pair["face_pairs"],
                              "baseline_face_pairs": None, "measured_on": None,
-                             "growth": []}
+                             "growth": [], "added_by_conversion": None}
     if base is None:
         return {**found, "origin": "no_baseline"}
     found.update(baseline_face_pairs=base["face_pairs"], measured_on=measured_on)
@@ -117,7 +129,40 @@ def compare_crossing(pair: Mapping[str, Any], base: Mapping[str, Any] | None,
                                 "measured": pair["face_pairs"]})
     if found["growth"]:
         return {**found, "origin": "increased"}
-    return {**found, "origin": "source_asset" if measured_on == "source" else "derived_copy"}
+    if measured_on == "source":
+        return {**found, "origin": "source_asset"}
+    found["added_by_conversion"] = added_by_conversion(base, first, tolerance)
+    return {**found, "origin": "derived_copy" if found["added_by_conversion"] != []
+            else "before_conversion"}
+
+
+def added_by_conversion(base: Mapping[str, Any], first: str,
+                        tolerance: float) -> list[dict[str, Any]] | None:
+    """What a pose conversion added to a baseline crossing, or None when the baseline
+    was not also measured as the parts were before the conversion.
+
+    On either part, the conversion added to the crossing when the area of the
+    triangles that cross now and did not before exceeds `tolerance` as a share of
+    the crossing area, or when the crossing reaches farther than before by more
+    than `tolerance`. An empty list: the asset as it was given crossed like this.
+    """
+    earlier, added = base.get("before_conversion"), base.get("added_by_conversion")
+    if not isinstance(earlier, Mapping) or not isinstance(added, Mapping):
+        return None
+    second = base["b"] if base["a"] == first else base["a"]
+    found = []
+    for part, now, was, new in zip(
+            (first, second), _sides(base, first), _sides({**earlier, "a": base["a"]}, first),
+            _sides({**added, "a": base["a"]}, first), strict=True):
+        area, reach = now.get("area"), now.get("max_distance")
+        if new.get("area") is None or area is None or new["area"] > area * tolerance:
+            found.append({"part": part, "figure": "area", "before": 0.0,
+                          "added": new.get("area")})
+        old = was.get("max_distance")
+        if reach is not None and (old is None or reach > old * (1.0 + tolerance)):
+            found.append({"part": part, "figure": "max_distance", "before": old,
+                          "added": reach})
+    return found
 
 
 def describe_origin(found: Mapping[str, Any]) -> str:
@@ -133,9 +178,24 @@ def describe_origin(found: Mapping[str, Any]) -> str:
             for entry in found["growth"])
         return (f"More than when the parts were extracted "
                 f"({found['baseline_face_pairs']} face pairs then): {grown}.")
+    if found["origin"] == "derived_copy" and found.get("added_by_conversion"):
+        added = "; ".join(
+            f"{entry['figure']} of {entry['part']} "
+            + (f"{entry['added']:.4g} on faces that did not cross"
+               if entry["figure"] == "area" and entry["added"] is not None
+               else f"{entry['before']:.4g} -> {entry['added']:.4g}"
+               if entry["before"] is not None and entry["added"] is not None
+               else "not measured before")
+            for entry in found["added_by_conversion"])
+        return (f"As when the parts were extracted ({found['baseline_face_pairs']} face pairs), "
+                f"but the pose conversion before that added to it: {added}.")
     if found["origin"] == "derived_copy":
         return (f"As when the parts were extracted ({found['baseline_face_pairs']} face pairs), "
                 "but they were cut from a copy the pipeline had changed first (a converted "
                 "pose, cloth given bones, a cut boundary): what that change added is not known.")
+    if found["origin"] == "before_conversion":
+        return (f"As when the parts were extracted ({found['baseline_face_pairs']} face pairs) "
+                "from a copy in a converted pose, and the conversion added nothing to it: "
+                "the asset as it was given crossed there already.")
     return (f"As in the asset as it was given ({found['baseline_face_pairs']} face pairs "
             "when its parts were extracted).")

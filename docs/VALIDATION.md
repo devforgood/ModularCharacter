@@ -95,13 +95,18 @@ The finding quotes these, and `validate` writes `review/intersections.blend` bes
 | `origin` | Meaning | Result |
 |---|---|---|
 | `source_asset` | The parts cross as they did in the asset as it was given | no review |
-| `derived_copy` | They cross as when extracted, but were cut from a copy the pipeline changed first; what that change added is not known | needs review |
+| `before_conversion` | They cross as when extracted from a copy in a converted pose, and the conversion added nothing to the crossing (below) | no review |
+| `derived_copy` | They cross as when extracted, but were cut from a copy the pipeline changed first, and that change added to the crossing (`added_by_conversion` lists how) or what it added is not known | needs review |
 | `increased` | On either part the crossing area or its reach exceeds the baseline by more than `intersection_growth_tolerance`, or the parts did not cross before; `growth` lists the figures | needs review |
 | `no_baseline` | Parts of different assets, a part file that is not the one measured, or no baseline | needs review |
 
 This loosens no limit: a crossing that is new, larger or between assets is reviewed as before, and a crossing that shrank is not a finding. The number of face pairs is recorded on both sides and not judged, because a file format that writes the same mesh changes it by one: on a generated asset, across nine combinations of part format and assembly format, the faces, area and reach of each part were identical and the face pairs were 10 or 11. The tolerance (0.01, one percent) is therefore a margin for file round trips and is not calibrated on real characters. A plan assembled before baselines were recorded has none, and every crossing in it is reviewed.
 
-What this does not do: the one real character at hand is converted from T-pose first, so its crossing is `derived_copy` and still reviewed. Telling a conversion's share needs a baseline measured before the conversion, which is not made.
+**Before a pose conversion.** When the parts are cut from a copy whose pose the pipeline converted, the measurement is made a second time with every vertex of every part where the asset as it was given has it: the vertices of the parts are found in the copy by position, and the copy has the vertices of the original in the same order. The baseline then has `before_conversion` (the original's asset ID and SHA-256, `status`, `reason`), and every crossing pair has `before_conversion` (face pairs, and faces, area and reach per part, as the asset was given) and `added_by_conversion` (per part, the triangles that cross now and did not then: how many, and their area). `extract` does this by itself; `segment --separate` does it when `--converted-from` names the original file, which `run` passes. It is `not_measured`, with the reason, when the copy does not have the original's meshes and vertex counts, or a part has a vertex the copy does not have (a boundary that was cut), or one whose place in the original is ambiguous.
+
+A crossing that is no larger than its baseline is then `before_conversion`, and not reviewed, when on both parts the area of the added triangles is at most `intersection_growth_tolerance` of the part's crossing area and the crossing reaches no farther than before the conversion by more than that tolerance. Otherwise it stays `derived_copy`. A crossing the conversion took away is not a finding.
+
+Measured on the one real character at hand (a single mesh in T-pose, converted to A-pose, divided into body and clothing): before the conversion 854 face pairs (328 faces of the body, 434 of the clothing), after it 587 (244 and 282); the conversion added no crossing triangle to either part and the reach did not grow, so the crossing is `before_conversion`. On a generated asset whose band comes down with the arm, the conversion adds one triangle of the body to the crossing and it stays `derived_copy`. This compares triangles, not depth inside them: a conversion that pushes the same triangles deeper is seen only through their reach.
 
 ## Mesh attribute round-trip regression checks
 
