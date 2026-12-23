@@ -38,11 +38,18 @@ def test_missing_blender_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_command_always_sets_the_python_exit_code() -> None:
     command = runner.build_command(Path("blender"), Path("s.py"), ["--output", "o.json"])
     assert command == [
-        "blender", "--background", "--python-exit-code", "1", "--python", "s.py",
-        "--", "--output", "o.json",
+        "blender", "--background", "--factory-startup", "--offline-mode", "--disable-autoexec",
+        "--python-exit-code", "1", "--python", "s.py", "--", "--output", "o.json",
     ]
-    with_startup = runner.build_command(Path("blender"), Path("s.py"), [], Path("a.blend"))
-    assert with_startup[:3] == ["blender", "--background", "a.blend"]
+
+
+def test_command_shuts_the_users_blender_out_before_it_opens_a_file() -> None:
+    """Blender opens a file where it is named: a flag after it comes too late for that file."""
+    command = runner.build_command(Path("blender"), Path("s.py"), [], Path("a.blend"))
+    opened = command.index("a.blend")
+    for flag in ("--factory-startup", "--offline-mode", "--disable-autoexec"):
+        assert command.index(flag) < opened
+    assert opened < command.index("--python")
 
 
 def test_repository_scripts_are_found() -> None:

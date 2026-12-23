@@ -9,6 +9,7 @@ from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[4] / "scripts"
 _OUTPUT_TAIL_LINES = 25
+ISOLATION_FLAGS = ("--factory-startup", "--offline-mode", "--disable-autoexec")
 
 
 class BlenderNotFoundError(RuntimeError):
@@ -52,7 +53,10 @@ def script_path(name: str) -> Path:
 def build_command(
     blender: Path, script: Path, script_args: Sequence[str], startup_file: Path | None = None
 ) -> list[str]:
-    command = [str(blender), "--background"]
+    # A result must not depend on the Blender of the person running it: no preferences, no
+    # add-ons they enabled, no network, and no script stored in a .blend somebody else made.
+    # These come before the file, which Blender opens the moment it reads its name.
+    command = [str(blender), "--background", *ISOLATION_FLAGS]
     if startup_file is not None:
         command.append(str(startup_file))
     # Without --python-exit-code Blender exits 0 even when the script raised.

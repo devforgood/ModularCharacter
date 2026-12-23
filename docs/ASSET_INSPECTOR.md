@@ -17,7 +17,7 @@ Run from the repository root in PowerShell:
 blender --background --python-exit-code 1 --python scripts/blender_inspect.py -- --input "D:\Assets\character.fbx" --output "data\output\reports\character.json"
 ```
 
-`--python-exit-code 1` makes Blender exit with a non-zero code if the script fails; without it Blender can report success after an error.
+`--python-exit-code 1` makes Blender exit with a non-zero code if the script fails; without it Blender can report success after an error. `python -m modularcharacter inspect` adds `--factory-startup --offline-mode --disable-autoexec`, so that your preferences and add-ons, the network and scripts stored in a `.blend` have no part in the report; add them here for the same result.
 
 Supported imported formats: `.fbx`, `.obj`, `.glb`, `.gltf`.
 

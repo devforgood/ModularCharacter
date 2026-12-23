@@ -67,6 +67,8 @@ Set `REQUIRE_BLENDER=1` to fail instead of skip when Blender is missing. The `bl
 
 Always run them after changing anything under `scripts/` or `src/modularcharacter/adapters/blender/`. Pass `--python-exit-code 1` whenever you invoke a Blender script from automation; otherwise Blender exits with code 0 even when the script raised.
 
+Every command of the pipeline starts Blender with `--factory-startup --offline-mode --disable-autoexec` (`adapters/blender/runner.py`), before the file it opens: the preferences and add-ons of the person running it are not loaded, Blender does not use the network, and a script stored in a `.blend` does not run. A driver that needs Python to evaluate therefore does not evaluate. Start Blender the same way when you run a script by hand and want the result the pipeline would get.
+
 ## Two Python runtimes
 
 The repository has code for two different interpreters:
