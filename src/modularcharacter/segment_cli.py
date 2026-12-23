@@ -47,6 +47,8 @@ from modularcharacter.core.segmentation.reconstruction import plan_cut
 from modularcharacter.core.pose.profile import part_pose
 from modularcharacter.core.rigging.fingerprint import profiles_from_report
 from modularcharacter.core.segmentation.refinement import SOLVERS, RefinementParameters
+from modularcharacter.adapters.blender.baseline import measure_parts
+from modularcharacter.core.validation.baseline import BASELINE_NAME, make_baseline
 from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
@@ -426,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
              "shells": "shells.json", "shell_labels": "shell-labels.json",
              "voted": "shell-labels-voted.json",
              "refined": "labels-refined.json", "cut": "segmented.blend",
-             "cut_labels": "labels-segmented.json"}
+             "cut_labels": "labels-segmented.json", "baseline": BASELINE_NAME}
     for name in (REPORT_NAME, *names.values()):   # an earlier result does not describe this run
         (workspace / name).unlink(missing_ok=True)
     labelled = bool(groups or label_path or masks or model)
@@ -955,6 +957,26 @@ def main(argv: list[str] | None = None) -> int:
                     name = Path(found["file"]["path"]).name
                     (staging / name).replace(parts_dir / name)
                     _write(parts_dir / f"{found['part_id']}.json", found)
+                # Where the parts of this one mesh cut into each other, before anything
+                # is assembled. Without it validation reviews every crossing, as before.
+                try:
+                    changed_first = cut_labels is not None or bool(args.job_workspace and json.loads(
+                        (job_directory / MANIFEST_NAME).read_text(encoding="utf-8")
+                    ).get("derived_from"))
+                    _write(workspace / names["baseline"], make_baseline(
+                        asset_id=asset_id,
+                        measured_on="derived_copy" if changed_first else "source",
+                        part_files={found["part_id"]: found["file"]["sha256"]
+                                    for found in records},
+                        measured=measure_parts(
+                            blender, [(found["part_id"],
+                                       parts_dir / Path(found["file"]["path"]).name)
+                                      for found in records], timeout_seconds=3600),
+                        measured_at=report["created_at"], tool_version=__version__))
+                except (BlenderRunError, OSError, json.JSONDecodeError, KeyError,
+                        ValueError) as error:
+                    report["warnings"].append(
+                        f"The parts' crossings were not measured: {error}")
         except (BlenderRunError, OSError, json.JSONDecodeError, KeyError, ValueError) as error:
             shutil.rmtree(parts_dir, ignore_errors=True)
             outcome.update(status="failed", reasons=["blender_error"], parts=[])

@@ -94,6 +94,16 @@ def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict) -> None:
     assert errors("manifest.schema.json", manifest) == []
     assert manifest["stages"]["segmentation"]["part_count"] == 2
     assert manifest["stages"]["extraction"] == extracted_before
+    # Where the two parts of the one mesh cut into each other is recorded beside them.
+    baseline = read(folder / "intersection-baseline.json")
+    assert errors("intersection-baseline.schema.json", baseline) == []
+    assert baseline["asset_id"] == job["workspace"].name and baseline["measured_on"] == "source"
+    assert baseline["parts"] == {
+        part["part_id"]: read(folder / part["record"])["file"]["sha256"]
+        for part in report["separation"]["parts"]}
+    assert baseline["pair_count"] == 1
+    assert report["files"]["intersection-baseline.json"] == manifest["files"][
+        "segmentation/intersection-baseline.json"]
 
     code, found, path = plan(job, "taken", folder)
     assert code == 0 and found["status"] == "planned"
