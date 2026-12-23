@@ -63,15 +63,20 @@ def base_image(material):
     behind = images_behind(shader.inputs["Base Color"])
     if len(behind) != 1 or behind[0][0].image.size[0] == 0:
         return None
-    node = behind[0][0]
+    return with_layer(material, behind[0][0])
+
+
+def with_layer(material, node):
+    """An image node and the UV layer it reads: None for the active one."""
     link = node.inputs["Vector"].links[0] if node.inputs["Vector"].is_linked else None
     if link is not None and link.from_node.type != "UVMAP":
         raise Refused(f"{material.name}: its texture is moved by a {link.from_node.type} node.")
     return node, (link.from_node.uv_map or None) if link else None
 
 
-def triangles_of(obj):
-    """Per image: for each triangle its number and UV corners, by the object's materials."""
+def triangles_of(obj, image_of=base_image):
+    """Per image: for each triangle its number and UV corners, by the object's materials.
+    `image_of` gives a material's image node and UV layer."""
     mesh = obj.data
     mesh.calc_loop_triangles()
     count = len(mesh.loop_triangles)
@@ -80,7 +85,7 @@ def triangles_of(obj):
     mesh.loop_triangles.foreach_get("material_index", slots)
     found: dict = {}
     for slot, entry in enumerate(obj.material_slots):
-        used = base_image(entry.material) if entry.material else None
+        used = image_of(entry.material) if entry.material else None
         chosen = numpy.nonzero(slots == slot)[0]
         if used is None or not len(chosen):
             continue
@@ -101,6 +106,31 @@ def rest_digest(pixels: numpy.ndarray, changed: numpy.ndarray) -> str:
     values = numpy.round(pixels * 255.0).astype(numpy.uint8)
     values[changed] = 0
     return hashlib.sha256(values.tobytes()).hexdigest()
+
+
+def can_be_written(image) -> None:
+    if image.is_float or image.depth > 32:
+        raise Refused(f"{image.name} has more than 8 bits a channel; writing it back "
+                      "would lose them.")
+    if image.source == "TILED":
+        raise Refused(f"{image.name} is a UDIM texture.")
+
+
+def write_copy(image, pixels: numpy.ndarray, path: Path):
+    """A new image with these pixels and the settings of `image`, as a PNG and packed."""
+    height, width = pixels.shape[:2]
+    made = bpy.data.images.new(f"{image.name}_repaired", width=width, height=height,
+                               alpha=image.channels == 4)
+    made.colorspace_settings.name = image.colorspace_settings.name
+    made.alpha_mode = image.alpha_mode
+    made.pixels.foreach_set(pixels.ravel())
+    made.filepath_raw = str(path)
+    made.file_format = "PNG"
+    made.save()
+    made.source = "FILE"
+    made.reload()
+    made.pack()
+    return made
 
 
 def apply(job: dict) -> dict:
@@ -144,11 +174,7 @@ def apply(job: dict) -> dict:
         amount = int(carried["reached"].sum())
         if not amount:
             continue
-        if image.is_float or image.depth > 32:
-            raise Refused(f"{image.name} has more than 8 bits a channel; writing it back "
-                          "would lose them.")
-        if image.source == "TILED":
-            raise Refused(f"{image.name} is a UDIM texture.")
+        can_be_written(image)
         shared = float(carried["shared"].sum()) / amount
         if shared > MAX_SHARED:
             raise Refused(f"{shared:.0%} of the texels to change in {image.name} show in more "
@@ -163,17 +189,7 @@ def apply(job: dict) -> dict:
         wanted = old[changed][:, :3] + carried["add"][changed]
         new[changed, :3] = numpy.clip(wanted, 0.0, 1.0)
         name = f"texture_{number}.png"
-        made = bpy.data.images.new(f"{image.name}_repaired", width=width, height=height,
-                                   alpha=image.channels == 4)
-        made.colorspace_settings.name = image.colorspace_settings.name
-        made.alpha_mode = image.alpha_mode
-        made.pixels.foreach_set(new.ravel())
-        made.filepath_raw = str(out / name)
-        made.file_format = "PNG"
-        made.save()
-        made.source = "FILE"
-        made.reload()
-        made.pack()
+        made = write_copy(image, new, out / name)
         for material in bpy.data.materials:
             shader = principled(material)
             if shader is None:

@@ -31,6 +31,10 @@ class JudgeParameters:
     min_agree: float = 0.75       # of the pixels of the views that have a say
     unknown_area: float = 0.05
     unmeasured_area: float = 0.02
+    small: float = 0.01           # of the surface: more is not filled from beside it
+    max_misfit: float = 10.0      # L*a*b*: a donor in surroundings less alike is looked at
+    max_seam: float = 2.0         # times the change from patch to patch around the region
+    detail: tuple[float, float] = (0.4, 2.5)    # times the detail around it
 
 
 DEFAULTS = JudgeParameters()
@@ -103,3 +107,29 @@ def review_reasons(regions: Sequence[Mapping], alike: Mapping[str, float], *,
         ("colours_alike", any(share > parameters.colours_alike for share in alike.values())),
         ("labels_unknown", unknown_area > parameters.unknown_area),
         ("surface_not_measured", unmeasured_area > parameters.unmeasured_area)) if met]
+
+
+def left_alone(region: Mapping, chosen: bool | None,
+               parameters: JudgeParameters = DEFAULTS) -> list[str]:
+    """Why a region of an inspection is not repaired; empty when it may be. `chosen` is
+    whether a person asked for it by its number, None when nobody chose. A person can
+    settle a doubt; no one can make texels that show in two places show in one."""
+    found = list(region["unsafe_to_repair"])
+    if chosen is False:
+        found.append("not_chosen")
+    if chosen is None and region["type"] == "ambiguous":
+        found.append("ambiguous")
+    if region["area_ratio"] > parameters.small:
+        found.append("too_large")
+    return found
+
+
+def judge_repair(measured: Mapping, parameters: JudgeParameters = DEFAULTS) -> list[str]:
+    """What a person should look at in a region that was filled."""
+    fewest, most = parameters.detail
+    return [name for name, met in (
+        ("still_found", measured["still_found"]),
+        ("donor_unlike", measured["misfit"] > parameters.max_misfit),
+        ("seam_visible", measured["seam"] is None or measured["seam"] > parameters.max_seam),
+        ("detail_differs", measured["detail"] is None
+         or not fewest <= measured["detail"] <= most)) if met]

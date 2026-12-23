@@ -1,0 +1,614 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/texture-contamination-repair.schema.json",
+  "title": "Texture contamination repair",
+  "description": "What was done about the regions of a texture contamination report: which were filled from a clean place on the same surface, in a copy of the asset, how that was checked, and what a person still has to look at.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "asset_id",
+    "method",
+    "source",
+    "object",
+    "inspection",
+    "chosen_by_person",
+    "reviewer",
+    "status",
+    "review_required",
+    "review_reasons",
+    "messages",
+    "parameters",
+    "regions",
+    "textures",
+    "normal_maps_unchanged",
+    "preservation",
+    "result",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "asset_id": {
+      "type": "string"
+    },
+    "method": {
+      "const": "surface_clone"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_name",
+        "sha256",
+        "unchanged"
+      ],
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unchanged": {
+          "type": "boolean"
+        }
+      }
+    },
+    "object": {
+      "type": "string"
+    },
+    "inspection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "labels_sha256"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "labels_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "chosen_by_person": {
+      "type": "boolean"
+    },
+    "reviewer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "needs_review",
+        "failed"
+      ]
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "not_reviewed",
+          "quality",
+          "regions_left",
+          "new_regions"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "judge",
+        "clone"
+      ],
+      "properties": {
+        "judge": {
+          "type": "object"
+        },
+        "clone": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "lies_on",
+          "action",
+          "reasons",
+          "area_ratio",
+          "donor",
+          "maps",
+          "quality",
+          "review_reasons",
+          "picture"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": {
+            "enum": [
+              "skin_on_clothing",
+              "clothing_on_skin",
+              "boundary_bleed",
+              "ambiguous"
+            ]
+          },
+          "lies_on": {
+            "enum": [
+              "body",
+              "clothing"
+            ]
+          },
+          "action": {
+            "enum": [
+              "repaired",
+              "left_alone"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(texels_shared|no_texels|not_chosen|ambiguous|too_large|refused: .+)$"
+            },
+            "description": "Why it was left alone."
+          },
+          "area_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1.000001
+          },
+          "donor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "center",
+                  "misfit",
+                  "shift"
+                ],
+                "properties": {
+                  "center": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "misfit": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "shift": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "description": "The clean place it was filled from: its middle in the world, and in L*a*b* how unlike its surroundings are and the difference in shade that was taken away."
+              }
+            ]
+          },
+          "maps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "input",
+                "step",
+                "repaired"
+              ],
+              "properties": {
+                "input": {
+                  "enum": [
+                    "Base Color",
+                    "Roughness",
+                    "Metallic"
+                  ]
+                },
+                "step": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "How far the region differs from what lies around it, from 0 to 1. Only looked at for scalar maps."
+                },
+                "repaired": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "images": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "texels": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shared_texels": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Texels that show in another place too; they are not changed."
+                },
+                "padded_texels": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "without_detail": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1.000001,
+                  "description": "Share of the texels for which the donor had no surface; they got the shade of the rim only."
+                }
+              }
+            }
+          },
+          "quality": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "still_found",
+                  "misfit",
+                  "seam",
+                  "detail"
+                ],
+                "properties": {
+                  "still_found": {
+                    "type": "boolean"
+                  },
+                  "misfit": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "seam": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Mean colour change across the edge of the filling, in times that around it."
+                  },
+                  "detail": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Fine colour variation inside, in times that around it."
+                  }
+                }
+              }
+            ]
+          },
+          "review_reasons": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "still_found",
+                "donor_unlike",
+                "seam_visible",
+                "detail_differs",
+                "other_map_not_repaired"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file",
+                  "view"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "view": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "left_alone"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "reasons": {
+                  "minItems": 1
+                },
+                "quality": {
+                  "type": "null"
+                },
+                "picture": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "reasons": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "image",
+          "new_image",
+          "file",
+          "size",
+          "channels",
+          "colorspace",
+          "changed_texels"
+        ],
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "new_image": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "size": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "colorspace": {
+            "type": "string"
+          },
+          "changed_texels": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "normal_maps_unchanged": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "A normal map cannot be moved like a colour; these may still show the relief of what was painted over."
+    },
+    "preservation": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "checked",
+            "changed_beside_textures",
+            "texture_problems"
+          ],
+          "properties": {
+            "checked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "changed_beside_textures": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "texture_problems": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "The copy, opened again, compared with the asset. Texels that were not to change are compared bit by bit."
+        }
+      ]
+    },
+    "result": {
+      "enum": [
+        "repaired.blend",
+        null
+      ]
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "review_required": {
+            "const": false
+          },
+          "review_reasons": {
+            "maxItems": 0
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "result": {
+            "const": "repaired.blend"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "review_required": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "needs_review"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "review_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "result": {
+            "const": "repaired.blend"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "preservation": {
+            "type": "object",
+            "properties": {
+              "changed_beside_textures": {
+                "maxItems": 0
+              },
+              "texture_problems": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

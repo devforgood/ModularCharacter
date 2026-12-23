@@ -78,6 +78,31 @@ def keys(points: numpy.ndarray, labels: numpy.ndarray, low: numpy.ndarray,
     return ((cube[:, 0] * SIDE + cube[:, 1]) * SIDE + cube[:, 2]) * 16 + labels
 
 
+def among(key: numpy.ndarray, known: numpy.ndarray) -> numpy.ndarray:
+    """Which keys are in `known`, sorted and not empty; quick for a few keys and many known."""
+    return known[numpy.minimum(numpy.searchsorted(known, key), len(known) - 1)] == key
+
+
+def settled(points: numpy.ndarray, key: numpy.ndarray, known: numpy.ndarray,
+            low: numpy.ndarray, size: float) -> numpy.ndarray:
+    """The keys of points, those not among `known` (sorted) replaced by the nearest one
+    beside them. A cube the surface only clips may have got no point, and no patch."""
+    lost = numpy.nonzero(~among(key, known))[0]
+    if not len(lost):
+        return key
+    found, nearest = key.copy(), numpy.full(len(lost), numpy.inf)
+    cube, label = numpy.divmod(key[lost], 16)
+    middle = numpy.stack([cube // SIDE ** 2, cube // SIDE % SIDE, cube % SIDE], axis=1) - 0.5
+    at = (points[lost] - low) / size
+    for shift in numpy.ndindex(3, 3, 3):
+        x, y, z = (value - 1 for value in shift)
+        wanted = (cube + (x * SIDE + y) * SIDE + z) * 16 + label
+        away = numpy.linalg.norm(at - middle - (x, y, z), axis=1)
+        better = among(wanted, known) & (away < nearest)
+        found[lost[better]], nearest[better] = wanted[better], away[better]
+    return found
+
+
 def gather(key: numpy.ndarray, colours: numpy.ndarray, areas: numpy.ndarray,
            pieces: numpy.ndarray) -> dict:
     """The patches: `key`, `cube` (P x 3), `label`, `area`, mean `colour` (L*a*b*),

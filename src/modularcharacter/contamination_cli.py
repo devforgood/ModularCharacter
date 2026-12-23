@@ -1,12 +1,12 @@
-"""`python -m modularcharacter texture-contamination inspect`: skin painted on clothes, and
+"""`python -m modularcharacter texture-contamination inspect | repair`: skin painted on clothes, and
 clothes on skin.
 
-Takes an asset and a label per face (body, clothing), as `segment` writes them, and
+`inspect` takes an asset and a label per face (body, clothing), as `segment` writes them, and
 measures the base colour on the surface. A place is reported when its colour is one the
 other label is known by and is not at home where it lies; what else speaks for or against
 it is weighed in core/texture_contamination.py. Every place is then looked at in pictures of
 the asset from ten directions: a view that does not show it says nothing, and views that
-show something else make it doubtful. Nothing is repaired, nothing is confirmed
+show something else make it doubtful. It repairs nothing, confirms nothing
 and the asset is not changed. See docs/TEXTURE_CONTAMINATION.md.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from modularcharacter import __version__
+from modularcharacter import __version__, contamination_repair_run
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -51,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--object", help="the mesh object, if the label file does not name it")
     inspect.add_argument("--output-root", type=Path, default=Path("data/output/contamination"))
     inspect.add_argument("--blender", type=Path)
+    contamination_repair_run.add_arguments(commands.add_parser(
+        "repair", help="fill what was found from beside it, in a copy"))
     return parser
 
 
@@ -123,6 +125,7 @@ def inspect(args: argparse.Namespace) -> int:
     for path in written(workspace):
         path.unlink()       # an earlier result does not describe this run
     (workspace / REPORT_NAME).unlink(missing_ok=True)
+    shutil.rmtree(workspace / contamination_repair_run.FOLDER, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
     judging = JudgeParameters()
     report: dict = {
@@ -197,4 +200,5 @@ def inspect(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    return inspect(build_parser().parse_args(argv))
+    args = build_parser().parse_args(argv)
+    return {"inspect": inspect, "repair": contamination_repair_run.repair}[args.action](args)

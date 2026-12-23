@@ -80,9 +80,11 @@ def region_in_view(inside: numpy.ndarray, beside: numpy.ndarray, points: numpy.n
             "apart": float(numpy.linalg.norm(shown - numpy.asarray(colour)))}
 
 
-def crop_with_outline(inside: numpy.ndarray, picture: numpy.ndarray) -> numpy.ndarray:
+def crop_with_outline(inside: numpy.ndarray, picture: numpy.ndarray,
+                      after: numpy.ndarray | None = None) -> numpy.ndarray:
     """The place a region lies at, twice side by side: as it is, and with a line around the
-    region. A line and not a fill, because the colour is what a person has to judge."""
+    region. A line and not a fill, because the colour is what a person has to judge.
+    With a picture of it `after` a repair, that one comes third."""
     size = len(inside)
     rows, columns = _box(inside, 0)
     reach = max(rows.stop - rows.start, columns.stop - columns.start)
@@ -95,5 +97,8 @@ def crop_with_outline(inside: numpy.ndarray, picture: numpy.ndarray) -> numpy.nd
                    for values in (picture, inside))
     marked = plain.copy()
     marked[grown(here, 2 + times) & ~grown(here, times)] = OUTLINE
-    return numpy.concatenate(
-        [plain, numpy.ones((len(plain), 8, 3), dtype=plain.dtype), marked], axis=1)
+    gap = numpy.ones((len(plain), 8, 3), dtype=plain.dtype)
+    row = [plain, gap, marked]
+    if after is not None:
+        row += [gap, numpy.repeat(numpy.repeat(after[cut], times, axis=0), times, axis=1)]
+    return numpy.concatenate(row, axis=1)

@@ -179,20 +179,27 @@ def carry(change: numpy.ndarray, depth: numpy.ndarray, camera: Camera, corners: 
         if found is not None:
             numpy.add.at(uses, found[:2], 1)
     result["shared"] = reached & (uses > 1)
+    result["padded"] = pad(add, reached, uses == 0) & ~reached
+    return result
+
+
+def pad(values: numpy.ndarray, reached: numpy.ndarray, free: numpy.ndarray) -> numpy.ndarray:
+    """Carry `values`, in place, from the texels reached to those beside them that are
+    `free`. Returns which texels have a value now."""
+    height, width = reached.shape
     known = reached.copy()
     for _ in range(PADDING):
         # Past an island's edge the texture is filtered from texels no triangle covers.
-        edge = grown(known, 1) & ~known & (uses == 0)
+        edge = grown(known, 1) & ~known & free
         rows, columns = numpy.nonzero(edge)
-        amount, count = numpy.zeros((len(rows), 3)), numpy.zeros(len(rows))
+        amount, count = numpy.zeros((len(rows), values.shape[2])), numpy.zeros(len(rows))
         for up, over in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             near_rows, near_columns = rows + up, columns + over
             there = ((near_rows >= 0) & (near_rows < height) & (near_columns >= 0)
                      & (near_columns < width))
             there[there] = known[near_rows[there], near_columns[there]]
-            amount[there] += add[near_rows[there], near_columns[there]]
+            amount[there] += values[near_rows[there], near_columns[there]]
             count[there] += 1
-        add[rows, columns] = amount / numpy.maximum(count, 1)[:, None]
+        values[rows, columns] = amount / numpy.maximum(count, 1)[:, None]
         known |= edge
-    result["padded"] = known & ~reached
-    return result
+    return known

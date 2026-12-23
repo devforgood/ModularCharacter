@@ -120,6 +120,19 @@ def test_points_are_spread_by_area_and_every_triangle_has_one() -> None:
         ).tolist() == [0.0, 3.0, 2.0]
 
 
+def test_a_cube_without_a_patch_belongs_to_the_nearest_one_beside_it() -> None:
+    low, labels = numpy.zeros(3), numpy.array([BODY, BODY, CLOTHING])
+    known = numpy.sort(patches.keys(numpy.array([[5.5, 5.5, 5.5], [7.5, 5.5, 5.5],
+                                                 [6.5, 6.5, 5.5]]), labels, low, 1.0))
+    asked = numpy.array([[5.2, 5.5, 5.5], [6.1, 5.5, 5.5], [6.9, 5.5, 5.5], [20.0, 5.5, 5.5]])
+    own = patches.keys(asked, numpy.full(4, BODY), low, 1.0)
+    found = patches.settled(asked, own, known, low, 1.0)
+    left, right = patches.keys(numpy.array([[5.5, 5.5, 5.5], [7.5, 5.5, 5.5]]), labels[:2],
+                               low, 1.0)
+    # Never to the clothing, though that is as near, and what has nothing beside it stays.
+    assert found.tolist() == [left, left, right, own[3]]
+
+
 def test_lab_of_known_colours() -> None:
     found = patches.lab(numpy.array([[1.0, 1.0, 1.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]))
     assert numpy.allclose(found, [[100, 0, 0], [0, 0, 0], [53.24, 80.09, 67.2]], atol=0.1)

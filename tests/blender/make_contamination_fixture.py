@@ -3,7 +3,9 @@
 Usage: blender --background --python make_contamination_fixture.py -- <out.blend> [kind ...]
 Kinds: `stain`, a disc of skin colour on the cloth, across the UV seam; `sleeve`, one of
 cloth colour on the skin; `twin`, a second object that shows the stained texels;
-`cover`, a block around the place of the stain; `moved`, a mapping node before the texture. Beside the file: labels.json.
+`cover`, a block around the place of the stain; `moved`, a mapping node before the texture;
+`woven`, a grain in every colour; `rough`, a roughness map in which the stain is smooth.
+Beside the file: labels.json.
 """
 from __future__ import annotations
 
@@ -42,17 +44,23 @@ def main() -> None:
     pixels = numpy.ones((TALL, WIDTH, 4), dtype=numpy.float32)
     pixels[..., :3] = numpy.where((height < HEIGHT / 2)[..., None], SKIN, CLOTH)
 
-    def disc(middle: float, colour) -> None:
+    def disc(middle: float, colour, pixels=pixels) -> None:
         away = numpy.minimum(across, round_ - across)      # round the seam at angle 0
         pixels[(away ** 2 + (height - middle) ** 2) < 0.05 ** 2, :3] = colour
     if "stain" in kinds:
         disc(1.4, SKIN)
     if "sleeve" in kinds:
         disc(0.4, CLOTH)
-    image = bpy.data.images.new("Colour", WIDTH, TALL)
-    image.pixels.foreach_set(pixels.ravel())
-    image.update()
-    image.pack()
+    if "woven" in kinds:
+        pixels[..., :3] += numpy.random.default_rng(0).normal(0.0, 0.02, (TALL, WIDTH, 1))
+
+    def packed(name: str, pixels: numpy.ndarray):
+        image = bpy.data.images.new(name, WIDTH, TALL)
+        image.pixels.foreach_set(pixels.ravel())
+        image.update()
+        image.pack()
+        return image
+    image = packed("Colour", pixels)
 
     material = bpy.data.materials.new("Everything")
     material.use_nodes = True
@@ -61,6 +69,15 @@ def main() -> None:
     node.image = image
     tree.links.new(node.outputs["Color"], next(
         one for one in tree.nodes if one.type == "BSDF_PRINCIPLED").inputs["Base Color"])
+    if "rough" in kinds:
+        rough = numpy.ones((TALL, WIDTH, 4), dtype=numpy.float32)
+        rough[..., :3] = 0.8
+        disc(1.4, 0.3, rough)
+        other = tree.nodes.new("ShaderNodeTexImage")
+        other.image = packed("Rough", rough)
+        other.image.colorspace_settings.name = "Non-Color"
+        tree.links.new(other.outputs["Color"], next(
+            one for one in tree.nodes if one.type == "BSDF_PRINCIPLED").inputs["Roughness"])
     if "moved" in kinds:
         tree.links.new(tree.nodes.new("ShaderNodeMapping").outputs[0], node.inputs["Vector"])
     mesh.materials.append(material)
