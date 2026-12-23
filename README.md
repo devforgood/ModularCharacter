@@ -1,6 +1,14 @@
 # ModularCharacter
 
 <p align="center">
+  <img src="https://github.com/user-attachments/assets/60fc4ff4-2695-4b5f-a652-464b5ac13f85" alt="ModularCharacter conceptual project overview" width="100%">
+</p>
+
+<p align="center">
+  <em>Concept illustration of the ModularCharacter workflow; not a screenshot or evidence of a completed production pipeline.</em>
+</p>
+
+<p align="center">
   <img src="docs/images/modularcharacter-overview.svg" alt="ModularCharacter end-to-end overview" width="100%">
 </p>
 
