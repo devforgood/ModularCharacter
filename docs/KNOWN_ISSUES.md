@@ -84,8 +84,10 @@ Checked in Unreal Engine 5.9.0 with `tools/verify_unreal.py` on the generated sa
 - **Names.** `mixamorig:Head` becomes `Head`, `Material.001` becomes `Material_001`. The export manifest, including the bones of customization parameters, still has Blender's names. `unreal_name` in `core/export/naming.py` gives the Unreal one. `validate` notes bones, materials of a mesh and morph targets of a mesh that would become one name, and `export` copies the note into the manifest's warnings ([What an engine will change](VALIDATION.md#what-an-engine-will-change)); nothing is renamed.
 - **Weight precision.** The default is 8 bits. A character with clean weights moved by up to 0.064 cm when a bone turned 30 degrees, one with weights that do not add up to 1 and many tiny ones by up to 0.52 cm. With "Use High Precision Skin Weights" both are exact to 0.002 cm.
 - **Influences.** Vertices keep 8 bones at most by default. The generated sample has 19 on every body vertex and deforms wrongly; no real character tried has more than 5.
+- **Textures.** Metallic, specular and emission strength maps are in the FBX but not read; roughness is read as colour, which is wrong for it; alpha is not in the FBX ([Textures](UNREAL_VERIFICATION.md#textures)). They have to be connected by hand or by a script from the manifest.
+- **Triangles without area** may be left out: 327 of 23,530 on one character.
 
-Not checked: how the characters look (materials, textures, normals), animation playback, packaged builds, and Unreal's older FBX importer. The check needs an engine, so CI does not run it.
+Not checked: how the characters look, animation playback, packaged builds, and Unreal's older FBX importer. The check needs an engine, so CI does not run it.
 
 ### KI-22 — Bone-driven parameters are not applied by any runtime code
 `parameters --bone-parameters` writes bone translations for shoulder and hip width and measures them in Blender ([Customization Parameters](PARAMETERS.md#bone-driven-body-parameters-experimental)). The amounts are uncalibrated and the look is unjudged. Applied to a posed mesh in Unreal 5.9 as written, with Y flipped and metres turned into centimetres, they move the generated sample exactly as in Blender ([results](UNREAL_VERIFICATION.md#results)); applying them on top of an animation is untried.

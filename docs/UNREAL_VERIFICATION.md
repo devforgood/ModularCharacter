@@ -15,7 +15,23 @@ An export dir is the `export/` directory `modularcharacter export` wrote. The to
 3. has Unreal import the part files on one shared Skeleton and the combined file on its own, using Interchange's default settings, and skin the parts in the same poses, following the first part by Leader Pose;
 4. compares the two vertex by vertex, both ways.
 
-It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, that every slot has a material of the character and not one of the engine, that this material samples each exported texture whose link the FBX carries, that a texture feeding base colour is read as colour and one feeding normal, metallic or roughness as data, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores. The material and texture checks, and the tie of a result to the export's file hashes, were written without an engine at hand (issue #24) and **have not been run in Unreal Engine yet**: only the Blender side and the reading of the result are tested. When the engine-side code for them fails, the skinning comparison still runs and the material checks fail as not measured.
+It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, that every slot has a material of the character and not one of the engine, that this material samples each exported texture whose link the FBX carries and Unreal reads ([Textures](#textures)), that a texture feeding base colour is read as colour and one feeding normal, metallic or roughness as data, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores. The material and texture checks and the tie of a result to the export's file hashes (issue #24) were first run in Unreal on 2026-12-23. When the engine-side code for the materials fails, the skinning comparison still runs and the material checks fail as not measured.
+
+Unreal may have fewer triangles than the export only by those that collapse: its skeletal mesh build joins corners in the same place (0.00002 cm) whose UVs differ by no more than 1/1024 and whose tangents and weights agree, and leaves out a triangle that is left with two corners. Blender counts the triangles this can happen to, without looking at tangents and weights, so the count is an upper bound; none of them has an area. Fewer than that, or more than were exported, fails. The number missing is in `dropped_triangles`.
+
+### Textures
+
+What Unreal's default import takes from an FBX file written by Blender, seen on 2026-12-23 by importing a character with a different image on each input:
+
+| Principled input | In Unreal |
+|---|---|
+| Base Color, Emission Color | sampled, as colour |
+| Normal | sampled, as a normal map |
+| Roughness | sampled, but **as colour (sRGB on)**, through a Phong shininess input: the check fails. Not usable as it comes in |
+| Metallic, Specular IOR Level, Emission Strength | **not sampled**: Blender links them to `ReflectionFactor`, `SpecularFactor` and `EmissiveFactor`, and Unreal does not read a texture there |
+| Alpha | the link is not in the FBX; the export's manifest warns |
+
+Links that do not arrive are no failure of the export. They are listed in `result.json` as `texture_links_not_in_fbx` and `texture_links_unreal_ignores` and printed as `connect by hand`. The files are in `textures/`, and `unreal/Scripts/materials.py` builds a material with roughness and metallic from the manifest. `passed` therefore does not mean that the character looks right without that step.
 
 The vertices are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets. Nothing is rendered.
 
@@ -36,6 +52,7 @@ At rest every vertex is within 0.0001 cm in all five. None of the four real char
 - **Bone-driven parameters:** `shoulder_width` and `hip_width`, applied as component-space bone offsets, land within 0.0001 cm of Blender's preview.
 - **Names:** the part of a name before its last `:` is dropped, spaces in bone names become `-`, and other characters an object name cannot hold become `_`. `renamed` in `result.json` lists them.
 - **Bind pose:** Unreal compares each bone's stored bind matrix with its place in the hierarchy and, when one is off by about 0.0001, discards the bind pose of the whole mesh with a warning. Cape bones laid along the cape did that, through a matrix error of 1e-5, and the mesh came in lying on its back. Pointing the bones up cured it. An asset with bones pointing down in a Y-up armature could meet the same; the check reports the warning.
+- **Pirate with a repaired face** (2026-12-23, 76 bones, one part, texture enlarged to 4096): **failed**, only on the bind pose warning, for the part and for the combined file. Largest distance 0.028 cm. The repaired base colour and the normal map are sampled, read as colour and as data. 327 of 23,530 triangles are missing; 365 can collapse. They belong to spare parts the author drew to a point.
 - g1 to g3 with [cape bones](POSE_CONVERSION.md#cape-bones) (85 bones): passed, 0.0014 cm with 16-bit weights.
 - g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".
 

@@ -71,7 +71,7 @@ Files are written to a staging directory. Each FBX is imported again into an emp
 
 If any check fails, or Blender fails, nothing is kept and an earlier export is not left in place. That includes a texture that is neither in the assembled file nor on disk.
 
-FBX carries a texture only where Blender's exporter recognizes the connection: base colour and normal map in the samples tried, not a specular or glossiness map that reaches the shader through other nodes. Such a texture is still written to `textures/`, and the manifest's `warnings` name the file, the material and the shader input for every FBX that does not connect it. The export is kept.
+FBX carries a texture only where Blender's exporter recognizes the connection: base colour and normal map in the samples tried, not a specular or glossiness map that reaches the shader through other nodes. Such a texture is still written to `textures/`, and the manifest's `warnings` name the file, the material and the shader input for every FBX that does not connect it. The export is kept. A link that is in the FBX can still be lost in Unreal, which does not read metallic, specular or emission strength maps from it ([Textures](UNREAL_VERIFICATION.md#textures)); the manifest does not say so.
 
 ## Validation requirement
 

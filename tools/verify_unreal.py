@@ -19,7 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -56,6 +56,16 @@ def renamed(expected: dict) -> dict[str, dict[str, str]]:
     return changed
 
 
+def triangle_problem(found: int, meshes: Iterable[dict]) -> str | None:
+    """Unreal may have fewer triangles only by those that have no area and collapse."""
+    meshes = list(meshes)
+    wanted = sum(mesh["triangles"] for mesh in meshes)
+    collapsible = sum(mesh["collapsible_triangles"] for mesh in meshes)
+    if wanted - collapsible <= found <= wanted:
+        return None
+    return f"{found} instead of {wanted}, of which Unreal may drop {collapsible} without area"
+
+
 def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_CM,
           posed_limit: float = POSED_DISTANCE_CM, warnings: Sequence[str] = ()) -> dict:
     """Every check with the problems it found; an empty list is a pass.
@@ -86,7 +96,7 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
             sampled = {key: texture for texture in entry["textures"]
                        for key in (texture["name"], texture.get("source_file"))}
             for texture in expected.get("textures", {}).get(name, []):
-                if not texture["in_fbx"]:
+                if not (texture["in_fbx"] and texture["read_by_unreal"]):
                     continue
                 file = Path(texture["file"])
                 used = sampled.get(file.name) or sampled.get(unreal_name(file.stem))
@@ -124,9 +134,11 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
     for name, wanted in expected["meshes"].items():
         found = unreal["parts"][name]
         bones(name, found["bones"])
-        for key in ("triangles", "bone_influences"):
-            if found[key] != wanted[key]:
-                checks[key].append(f"{name}: {found[key]} instead of {wanted[key]}")
+        if problem := triangle_problem(found["triangles"], [wanted]):
+            checks["triangles"].append(f"{name}: {problem}")
+        if found["bone_influences"] != wanted["bone_influences"]:
+            checks["bone_influences"].append(
+                f"{name}: {found['bone_influences']} instead of {wanted['bone_influences']}")
         for key in ("materials", "morph_targets"):
             if sorted(found[key]) != sorted(map(unreal_name, wanted[key])):
                 checks[key].append(f"{name}: {found[key]} instead of {wanted[key]}")
@@ -147,9 +159,8 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
     else:
         combined = unreal["combined"][0]
         bones("combined", combined["bones"])
-        triangles = sum(mesh["triangles"] for mesh in expected["meshes"].values())
-        if combined["triangles"] != triangles:
-            checks["combined"].append(f"{combined['triangles']} triangles instead of {triangles}")
+        if problem := triangle_problem(combined["triangles"], expected["meshes"].values()):
+            checks["combined"].append(f"triangles: {problem}")
         morphs = sorted({unreal_name(key) for mesh in expected["meshes"].values()
                          for key in mesh["morph_targets"]})
         if combined["morph_targets"] != morphs:
@@ -162,6 +173,21 @@ def texture_links_not_in_fbx(expected: dict) -> list[str]:
     return sorted(f"{material}: {texture['file']} ({', '.join(texture['inputs'])})"
                   for material, textures in expected.get("textures", {}).items()
                   for texture in textures if not texture["in_fbx"])
+
+
+def texture_links_unreal_ignores(expected: dict) -> list[str]:
+    """Links in the FBX file that Unreal's import does not read; to be connected by hand."""
+    return sorted(f"{material}: {texture['file']} ({', '.join(texture['inputs'])})"
+                  for material, textures in expected.get("textures", {}).items()
+                  for texture in textures
+                  if texture["in_fbx"] and not texture["read_by_unreal"])
+
+
+def dropped_triangles(expected: dict, unreal: dict) -> dict[str, int]:
+    """Triangles without area that Unreal left out, for each part that lost any."""
+    lost = {name: mesh["triangles"] - unreal["parts"][name]["triangles"]
+            for name, mesh in expected["meshes"].items()}
+    return {name: count for name, count in lost.items() if count}
 
 
 def changed_files(export: Path, recorded: dict) -> list[str]:
@@ -275,6 +301,8 @@ def main() -> int:
                   "export_directory": str(works[work]),
                   "export": expected["export"],
                   "texture_links_not_in_fbx": texture_links_not_in_fbx(expected),
+                  "texture_links_unreal_ignores": texture_links_unreal_ignores(expected),
+                  "dropped_triangles": dropped_triangles(expected, unreal),
                   "high_precision_weights": args.high_precision_weights,
                   "result": "failed" if any(checks.values()) else "passed", "checks": checks,
                   "renamed": renamed(expected),
@@ -289,6 +317,10 @@ def main() -> int:
             print(f"  {name}: {'ok' if not problems else f'{len(problems)} problems'}")
             for problem in problems[:5]:
                 print(f"    {problem}")
+        for link in result["texture_links_not_in_fbx"] + result["texture_links_unreal_ignores"]:
+            print(f"  connect by hand: {link}")
+        for name, count in result["dropped_triangles"].items():
+            print(f"  {name}: {count} triangles fewer in Unreal")
     return 0 if passed else 1
 
 

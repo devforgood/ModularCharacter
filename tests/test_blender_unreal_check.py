@@ -20,23 +20,26 @@ from verify_unreal import (  # noqa: E402
     judge,
     renamed,
     texture_links_not_in_fbx,
+    texture_links_unreal_ignores,
 )
 
 EXPECTED = {
     "bones": {"rig:Root": {"parent": None, "head": [0, 0, 1]},
               "rig:Tip": {"parent": "rig:Root", "head": [0, 0.5, 1]}},
-    "meshes": {"SK_A": {"triangles": 2, "bone_influences": 2, "materials": ["Skin.001"],
+    "meshes": {"SK_A": {"triangles": 2, "collapsible_triangles": 0, "bone_influences": 2, "materials": ["Skin.001"],
                         "morph_targets": ["Wide"]}},
     "poses": [{"name": "rest", "moves": [], "morphs": [], "meshes": ["SK_A"]},
               {"name": "turn", "moves": [{}], "morphs": [], "meshes": ["SK_A"]},
               {"name": "morph Wide", "moves": [], "morphs": ["Wide"], "meshes": ["SK_A"]}],
     "textures": {"Skin.001": [
         {"file": "textures/T_Skin Color.png", "inputs": ["Base Color"], "in_fbx": True,
-         "srgb": True},
+         "read_by_unreal": True, "srgb": True},
         {"file": "textures/T_Skin_Normal.png", "inputs": ["Normal"], "in_fbx": True,
-         "srgb": False},
+         "read_by_unreal": True, "srgb": False},
         {"file": "textures/T_Skin_Gloss.png", "inputs": ["Roughness"], "in_fbx": False,
-         "srgb": False}]},
+         "read_by_unreal": True, "srgb": False},
+        {"file": "textures/T_Skin_Metal.png", "inputs": ["Metallic"], "in_fbx": True,
+         "read_by_unreal": False, "srgb": False}]},
 }
 FOUND = {"skeleton": "S", "triangles": 2, "bone_influences": 2, "materials": ["Skin_001"],
          "morph_targets": ["Wide"],
@@ -77,11 +80,55 @@ def test_verdicts() -> None:
                                  "materials": {"Skin.001": "Skin_001"}, "morph_targets": {}}
 
 
+def test_only_triangles_without_area_may_be_missing() -> None:
+    def with_counts(collapsible: int, found: int) -> set[str]:
+        expected, unreal = copy.deepcopy(EXPECTED), copy.deepcopy(UNREAL)
+        expected["meshes"]["SK_A"].update(triangles=10, collapsible_triangles=collapsible)
+        unreal["parts"]["SK_A"]["triangles"] = found
+        unreal["combined"][0]["triangles"] = found
+        return {name for name, problems in judge(expected, unreal, distances()).items()
+                if problems}
+
+    assert with_counts(0, 10) == with_counts(3, 10) == with_counts(3, 7) == set()
+    assert with_counts(0, 9) == with_counts(3, 6) == with_counts(3, 11) == {
+        "triangles", "combined"}
+
+
+COLLAPSIBLE = """
+import sys
+sys.path.insert(0, {scripts!r})
+import bpy
+from blender_unreal_check import collapsible_triangles
+mesh = bpy.data.meshes.new("M")
+# one with an area; one drawn to an edge with equal UVs; the same with UVs apart
+mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 0)], [], [(0, 1, 2), (0, 3, 1), (0, 3, 2)])
+layer = mesh.uv_layers.new()
+for index, uv in enumerate([(0, 0), (1, 0), (0, 1), (0, 0), (0.0005, 0), (1, 0),
+                            (0, 0), (0.01, 0), (0, 1)]):
+    layer.uv[index].vector = uv
+obj = bpy.data.objects.new("O", mesh)
+bpy.context.scene.collection.objects.link(obj)
+bpy.context.view_layer.update()
+assert collapsible_triangles(obj) == 1, collapsible_triangles(obj)
+"""
+
+
+@pytest.mark.blender
+def test_blender_counts_the_triangles_unreal_may_drop(blender: str, tmp_path: Path) -> None:
+    script = tmp_path / "count.py"
+    script.write_text(COLLAPSIBLE.format(scripts=str(REPO_ROOT / "scripts")), encoding="utf-8")
+    done = run_blender(blender, "--factory-startup", "--python-exit-code", "1",
+                       "--python", str(script))
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 def test_a_part_without_a_material_or_its_textures_does_not_pass() -> None:
     """Slot names alone passed characters that came in white."""
     assert failed(UNREAL, distances()) == set()  # the link FBX did not carry is not looked for
     assert texture_links_not_in_fbx(EXPECTED) == [
         "Skin.001: textures/T_Skin_Gloss.png (Roughness)"]
+    assert texture_links_unreal_ignores(EXPECTED) == [
+        "Skin.001: textures/T_Skin_Metal.png (Metallic)"]
 
     grey = copy.deepcopy(UNREAL)
     grey["parts"]["SK_A"]["material_assets"][0].update(

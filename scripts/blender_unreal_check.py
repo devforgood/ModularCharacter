@@ -79,6 +79,14 @@ def set_shape_keys(meshes: dict, values: dict[str, float]) -> None:
 
 COLOUR_INPUTS = {"Base Color", "Emission Color", "Emission"}
 DATA_INPUTS = {"Normal", "Metallic", "Roughness"}
+# The inputs whose texture Unreal 5.9 takes from an FBX file written by Blender, seen by
+# importing a character with a different image on each. Blender links metallic, specular
+# and emission strength to factors, of which Unreal reads the number and not the texture.
+UNREAL_READS = {"Base Color", "Emission Color", "Emission", "Normal", "Roughness"}
+# How near two corners of a triangle are when Unreal's skeletal mesh build makes them one
+# vertex (UE_THRESH_POINTS_ARE_SAME, in cm, and UE_THRESH_UVS_ARE_SAME).
+SAME_POINT_CM = 0.00002
+SAME_UV = 1 / 1024
 
 
 def sha256(path: Path) -> str:
@@ -108,7 +116,8 @@ def expected_textures(manifest: dict) -> dict:
 
     `in_fbx` is false for a link the manifest warns that FBX did not carry: Unreal
     cannot have it, and it is to be connected by hand. `srgb` is None where the inputs
-    do not say whether the image is colour or data.
+    do not say whether the image is colour or data. `read_by_unreal` is false for a link
+    that is in the FBX file but that Unreal does not take a texture from.
     """
     found: dict[str, list] = {}
     for texture in manifest.get("textures", []):
@@ -118,9 +127,31 @@ def expected_textures(manifest: dict) -> dict:
                        in warning for warning in manifest.get("warnings", []))
             found.setdefault(use["material"], []).append({
                 "file": texture["file"], "inputs": sorted(inputs), "in_fbx": not lost,
+                "read_by_unreal": bool(inputs & UNREAL_READS),
                 "srgb": True if inputs & COLOUR_INPUTS else
                 False if inputs & DATA_INPUTS else None})
     return found
+
+
+def collapsible_triangles(obj) -> int:
+    """How many triangles Unreal's build may drop: two corners in one place, UVs alike.
+
+    Unreal joins such corners and leaves out a triangle that is left with two. It joins
+    them only when tangents and weights agree too, so this is the most it can drop. None
+    of them has an area. Triangles without area whose UVs differ are kept.
+    """
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    points = [obj.matrix_world @ vertex.co * 100 for vertex in mesh.vertices]
+    layers = [[item.vector.copy() for item in layer.uv] for layer in mesh.uv_layers]
+
+    def same(a: int, b: int) -> bool:
+        one, other = (points[mesh.loops[index].vertex_index] for index in (a, b))
+        return (max(map(abs, one - other)) <= SAME_POINT_CM
+                and all(max(map(abs, uv[a] - uv[b])) <= SAME_UV for uv in layers))
+
+    return sum(any(same(triangle.loops[i], triangle.loops[i - 1]) for i in range(3))
+               for triangle in mesh.loop_triangles)
 
 
 def measure(export: Path, work: Path) -> None:
@@ -151,6 +182,7 @@ def measure(export: Path, work: Path) -> None:
         described[part["mesh_name"]] = {
             "file": part["file"],
             "triangles": len(obj.data.loop_triangles),
+            "collapsible_triangles": collapsible_triangles(obj),
             "bone_influences": influences,
             "materials": sorted(slot.material.name for index, slot in enumerate(obj.material_slots)
                                 if slot.material and index in used_materials),
