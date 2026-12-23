@@ -14,6 +14,7 @@ from pathlib import Path
 import bpy
 
 ATTRIBUTE = "edge_change"
+CROSSING_ATTRIBUTE = "intersection"
 OVER_LIMIT = (1.0, 0.0, 0.0, 1.0)
 
 
@@ -51,6 +52,24 @@ def review_object(name: str, source, positions: Sequence[Sequence[float]],
     # Custom properties say what the colours mean to whoever opens the file.
     mesh["edge_change_limit"] = limit
     mesh["edge_change_max"] = max(factors, default=1.0)
+    return bpy.data.objects.new(name, mesh)
+
+
+def crossing_object(name: str, source, positions: Sequence[Sequence[float]],
+                    crossing_vertices: Sequence[int]):
+    """A static copy of `source`'s faces at world `positions`; the corners of the
+    faces that cross another part are red in the colour attribute `intersection`."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(point) for point in positions], [],
+                     [tuple(polygon.vertices) for polygon in source.data.polygons])
+    mesh.update()
+    attribute = mesh.color_attributes.new(CROSSING_ATTRIBUTE, "FLOAT_COLOR", "POINT")
+    marked = set(crossing_vertices)
+    for index, item in enumerate(attribute.data):
+        item.color = OVER_LIMIT if index in marked else (1.0, 1.0, 1.0, 1.0)
+    mesh.color_attributes.active_color = attribute
+    mesh.color_attributes.render_color_index = 0
+    mesh["intersection_vertex_count"] = len(marked)
     return bpy.data.objects.new(name, mesh)
 
 

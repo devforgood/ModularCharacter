@@ -1030,8 +1030,10 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     review_dir = plan_path.parent / REVIEW_DIR
     shutil.rmtree(review_dir, ignore_errors=True)  # an earlier run's files are not this one's
     review_file = review_dir / "pose_deformation.blend"
+    crossing_file = review_dir / "intersections.blend"
     script_args = ["--result", str(result_path), "--bend-degrees", repr(limits["bend_degrees"]),
                    "--review-file", str(review_file),
+                   "--intersection-review-file", str(crossing_file),
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
                    "--tear-limits", json.dumps(tear_limits),
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
@@ -1073,11 +1075,16 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         "findings": verdict["findings"],
         "seam_origins": verdict["seam_origins"],
         "review_files": [
-            {"file": f"{REVIEW_DIR}/{review_file.name}", "sha256": sha256_file(review_file),
-             "check": "pose_deformation",
-             "description": "The mesh that tears most, in the pose that tears it, "
-                            "coloured by edge change (attribute edge_change)."}
-        ] if review_file.is_file() else [],
+            {"file": f"{REVIEW_DIR}/{path.name}", "sha256": sha256_file(path),
+             "check": check, "description": description}
+            for path, check, description in (
+                (review_file, "pose_deformation",
+                 "The mesh that tears most, in the pose that tears it, "
+                 "coloured by edge change (attribute edge_change)."),
+                (crossing_file, "intersections",
+                 "The parts that cut into each other, at rest; the faces that cross "
+                 "another part are red (attribute intersection)."),
+            ) if path.is_file()],
         "limits": verdict["limits"],
         "result": "passed" if all_passed else (
             "failed" if verdict["overall"] == "failed" else "needs_review"),

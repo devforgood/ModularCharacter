@@ -102,4 +102,4 @@ The tolerances are set from one generated rig and one real character and are not
 
 ## Changing the algorithm
 
-Any change to what is hashed, to the serialization or to the quantum is a new `fingerprint_version`. Fingerprints of different versions are never compared; the assets are profiled again.
+Any change to what is hashed, to the serialization or to the quantum is a new `fingerprint_version`. Fingerprints of different versions are never compared; the assets are profiled again. A workspace written before the change holds part and target records that agree with each other on the old version. The gate rejects those too (`fingerprint_version_unsupported`), because assembly fingerprints the files anew with the current algorithm and would find a different skeleton. Run `extract` again.

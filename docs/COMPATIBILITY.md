@@ -40,6 +40,7 @@ Decided from the part's `rig` section and the target profile.
 | `unknown` | Part has no fingerprints | `fingerprints_missing` |
 | `unknown` | Target has no fingerprints or no deform bones | `target_fingerprints_missing` |
 | `unknown` | Fingerprint algorithm versions differ | `fingerprint_version_mismatch` |
+| `unknown` | Part and target agree on a fingerprint version this tool no longer computes (a workspace written before the algorithm changed); extract the assets again | `fingerprint_version_unsupported` |
 
 `compatible` and `convertible` are never produced. They need approved profile aliases and conversion, which do not exist. A skeleton that matches in structure but not in bind pose is reported as `incompatible`, not `convertible`.
 

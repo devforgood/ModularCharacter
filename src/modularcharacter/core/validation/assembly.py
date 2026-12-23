@@ -15,6 +15,7 @@ from modularcharacter.core.validation.deformation import (
     describe_summary,
     describe_tears,
 )
+from modularcharacter.core.validation.intersections import describe_crossing
 
 DEFAULT_LIMITS = {
     "weight_sum_tolerance": 1e-3,    # a vertex's weights may miss 1 by this much
@@ -135,9 +136,7 @@ def evaluate_assembly(
     # -- parts cutting into each other
     overlaps = [pair for pair in measured.get("intersections", []) if pair["face_pairs"]]
     for pair in overlaps:
-        findings["intersections"].append(
-            f"{pair['a']} and {pair['b']} intersect in {pair['face_pairs']} face pairs."
-        )
+        findings["intersections"].append(describe_crossing(pair))
     results["intersections"] = "needs_review" if overlaps else "passed"
 
     # -- open edges, where a part was cut from its neighbour

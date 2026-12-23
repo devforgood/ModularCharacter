@@ -77,6 +77,17 @@ Open edges always need review. Assembly records how many each part had when it w
 
 Each pair of parts is tested with a bounding-volume tree for crossing faces, at rest. A part lying entirely inside another, such as a body under a looser garment, does not cross it and passes. Clothing that cuts through a body does not.
 
+A count of crossing face pairs says little to the person who has to judge it, so each crossing pair of parts is also described (`measurements.intersections`, `in_a` and `in_b` for the two parts):
+
+| Field | Meaning |
+|---|---|
+| `faces`, `area`, `area_share` | How many of the part's triangles cross the other part, their area, and its share of the part's surface |
+| `bones` | The bones those triangles are weighted to most, up to five, with the number of triangles at each |
+| `max_distance`, `median_distance` | How far the corners of the crossing triangles lie from the other part's surface. No crossing is deeper than its faces reach, so this bounds the depth from above; it is not the depth |
+| `max_distance_ratio` | `max_distance` over `extent`, the height of the two parts together |
+
+The finding quotes these, and `validate` writes `review/intersections.blend` beside the plan: the crossing parts at rest, with the corners of the crossing faces red in the colour attribute `intersection`. It is listed under `validation.review_files` like the bend test's file. **None of these figures changes the result: any crossing needs review.** What share or depth could pass without a person is a limit to be set from real characters (issue #8), and none is set.
+
 ## Mesh attribute round-trip regression checks
 
 The Blender round-trip test suite also fingerprints mesh attributes independently
@@ -94,7 +105,7 @@ that every arbitrary third-party asset has been validated.
 
 ## What the plan records
 
-`validation` gains a result for each check, `findings` (the sentences behind every result that is not `passed`), `limits` (the settings used), `result` (`passed`, `needs_review` or `failed`), and `measurements` with the raw numbers: per mesh the weight, boundary and material figures, the follow error of each mesh, the worst edge stretch with its bone and mesh, and the crossing face pairs of each pair of parts.
+`validation` gains a result for each check, `findings` (the sentences behind every result that is not `passed`), `limits` (the settings used), `result` (`passed`, `needs_review` or `failed`), and `measurements` with the raw numbers: per mesh the weight, boundary and material figures, the follow error of each mesh, the worst edge stretch with its bone and mesh, and the crossing face pairs of each pair of parts with where and how far they cross.
 
 Assembling a plan again discards its validation. A validated plan can be exported ([Export](EXPORT.md)).
 
@@ -114,6 +125,8 @@ With `--color-attribute edge_change` a review file is drawn in its colours inste
 ```powershell
 python tools\render_views.py --blender <blender.exe> --output views --color-attribute edge_change `
     bend=review\pose_deformation.blend
+python tools\render_views.py --blender <blender.exe> --output views --color-attribute intersection `
+    crossing=review\intersections.blend
 ```
 
 An edge that lies under another surface does not show in a picture; open the `.blend` for those.

@@ -116,6 +116,26 @@ def test_intersecting_parts_need_review(setup: Setup, capsys: pytest.CaptureFixt
     assert checks["measurements"]["intersections"][0]["face_pairs"] > 0
     assert "intersect in" in checks["findings"]["intersections"][0]
     assert "needs_review intersections" in capsys.readouterr().out
+    # Where the parts cross and how far: for the person who reviews, not for the verdict.
+    crossing = checks["measurements"]["intersections"][0]
+    for side in (crossing["in_a"], crossing["in_b"]):
+        assert 0 < side["faces"] and 0 < side["area_share"] <= 1
+        # One box is the other moved by less than its width.
+        assert 0 < side["max_distance"] < crossing["extent"]
+        assert side["bones"] and sum(entry["faces"] for entry in side["bones"]) <= side["faces"]
+    assert "of its area" in checks["findings"]["intersections"][0]
+    [review] = checks["review_files"]
+    assert review["check"] == "intersections"
+    review_file = plan_path.parent / review["file"]
+    assert review["file"] == "review/intersections.blend" and review_file.is_file()
+    assert hashlib.sha256(review_file.read_bytes()).hexdigest() == review["sha256"]
+
+
+def test_parts_that_do_not_cross_leave_no_review_file(setup: Setup) -> None:
+    plan_path = setup.assembled("alone", "humanoid_a")
+    code, plan = setup.validate(plan_path)
+    assert code == 0 and plan["validation"]["review_files"] == []
+    assert not (plan_path.parent / "review" / "intersections.blend").exists()
 
 
 def test_revalidating_and_reassembling(setup: Setup) -> None:

@@ -157,3 +157,41 @@ def test_a_torn_edge_needs_review_however_few_edges_it_is() -> None:
     [finding] = verdict["findings"]["pose_deformation"]
     assert "up to 14.0% of the skeleton's height" in finding and "3 of 22604 edges (0.01%)" in finding
     assert "Shoulder (3)" in finding
+
+
+def test_a_crossing_is_described_by_where_it_is_and_how_far_it_reaches() -> None:
+    from modularcharacter.core.validation.intersections import (
+        describe_crossing,
+        summarize_crossing,
+    )
+    found = summarize_crossing(
+        [(0, 2), (0, 3), (1, 3), (4, 3)],
+        areas=([1.0, 1.0, 2.0, 2.0, 2.0], [1.0, 1.0, 0.5, 0.5]),
+        bones=(["Hips", "Hips", "Spine", None, "LeftUpLeg"], ["Hips", "Hips", "Skirt", "Skirt"]),
+        distances=({0: 0.02, 1: 0.01, 4: 0.05}, {2: 0.03, 3: 0.04}),
+        extent=2.0)
+    assert found["face_pairs"] == 4 and found["extent"] == 2.0
+    assert found["in_a"] == {
+        "faces": 3, "area": 4.0, "area_share": 0.5, "max_distance": 0.05,
+        "median_distance": 0.02, "max_distance_ratio": 0.025,
+        "bones": [{"bone": "Hips", "faces": 2}, {"bone": "LeftUpLeg", "faces": 1}]}
+    assert found["in_b"]["faces"] == 2 and found["in_b"]["area_share"] == 0.333333
+    assert found["in_b"]["bones"] == [{"bone": "Skirt", "faces": 2}]
+    text = describe_crossing({"a": "part-a", "b": "part-b", **found})
+    assert text.startswith("part-a and part-b intersect in 4 face pairs: 3 faces of part-a, "
+                           "50.0% of its area, most at Hips (2), LeftUpLeg (1), reaching at "
+                           "most 0.05 from the other part (2.50% of their height); 2 faces")
+    # Nothing crossing, and a count without the figures, read as before.
+    assert summarize_crossing([], areas=([], []), bones=([], []), distances=({}, {}),
+                              extent=None) == {"face_pairs": 0}
+    assert describe_crossing({"a": "x", "b": "y", "face_pairs": 3}) == (
+        "x and y intersect in 3 face pairs.")
+
+
+def test_figures_on_a_crossing_do_not_change_the_verdict() -> None:
+    small = {"a": "part-a", "b": "part-b", "face_pairs": 1,
+             "in_a": {"faces": 1, "area": 1e-9, "area_share": 1e-9, "max_distance": 1e-9,
+                      "median_distance": 1e-9, "max_distance_ratio": 1e-9, "bones": []},
+             "in_b": {"faces": 1, "area": 1e-9, "area_share": 1e-9, "max_distance": 1e-9,
+                      "median_distance": 1e-9, "max_distance_ratio": 1e-9, "bones": []}}
+    assert judge(measured(intersections=[small]))["results"]["intersections"] == "needs_review"

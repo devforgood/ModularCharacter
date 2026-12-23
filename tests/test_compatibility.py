@@ -147,6 +147,15 @@ def test_missing_evidence_is_unknown_not_compatible() -> None:
     other_version["rig"]["fingerprint_version"] = "v-other"
     assert codes(other_version)[:2] == ("unknown", ["fingerprint_version_mismatch"])
 
+    # Records that agree on a version the tool no longer computes: the assembler
+    # would fingerprint the files anew and find another skeleton.
+    old_part, old_target = part(), skeleton()
+    old_part["rig"]["fingerprint_version"] = old_target["fingerprint_version"] = "v1"
+    found = build_plan([old_part], old_target)
+    assert found["status"] == "rejected"
+    assert found["parts"][0]["reason_codes"] == ["fingerprint_version_unsupported"]
+    assert found["parts"][0]["compatibility_class"] == "unknown"
+
     no_rig = part()
     no_rig["rig"] = None
     assert codes(no_rig)[:2] == ("unknown", ["rig_status_unknown"])

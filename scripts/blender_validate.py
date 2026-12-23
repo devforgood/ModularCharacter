@@ -21,6 +21,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.review import (  # noqa: E402
+    crossing_object,
     review_object,
     vertex_factors,
     write_review_file,
@@ -47,6 +48,8 @@ from modularcharacter.core.validation.deformation import (  # noqa: E402
     summarize_edge_changes,
 )
 
+from modularcharacter.core.validation.intersections import summarize_crossing  # noqa: E402
+
 FOLLOW_OFFSET = Vector((0.37, -0.21, 0.53))
 
 
@@ -60,6 +63,8 @@ def arguments():
     parser.add_argument("--tear-limits", type=json.loads, default={})
     parser.add_argument("--review-file", type=Path,
                         help="where to write the worst pose when a mesh tears")
+    parser.add_argument("--intersection-review-file", type=Path,
+                        help="where to write the parts that cross, with the crossing marked")
     parser.add_argument("--weld-tolerance", type=float, default=1e-5)
     args, unknown = parser.parse_known_args(raw)
     if unknown:
@@ -123,11 +128,78 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
     }
 
 
-def bvh_of(obj) -> BVHTree:
-    # Triangles, whatever polygons the file stores: the answer must not depend on
-    # whether a format triangulated the mesh.
-    points = [Vector(point) for point in world_positions(obj, evaluated=False)]
-    return BVHTree.FromPolygons(points, triangles_of(obj), all_triangles=True)
+class Solid:
+    """A mesh at rest as triangles in world space, with what a crossing is described by."""
+
+    def __init__(self, obj) -> None:
+        self.obj = obj
+        self.points = world_positions(obj, evaluated=False)
+        self.triangles = triangles_of(obj)
+        self.tree = BVHTree.FromPolygons([Vector(point) for point in self.points],
+                                         self.triangles, all_triangles=True)
+
+    def areas(self) -> list[float]:
+        if not self.triangles:
+            return []
+        corners = self.points[numpy.array(self.triangles)]
+        cross = numpy.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        return (numpy.linalg.norm(cross, axis=1) / 2.0).tolist()
+
+    def bones(self) -> list[str | None]:
+        """For each triangle, the vertex group most of its corners are weighted to most."""
+        names = {group.index: group.name for group in self.obj.vertex_groups}
+        dominant = []
+        for vertex in self.obj.data.vertices:
+            strongest = max(vertex.groups, key=lambda g: g.weight, default=None)
+            dominant.append(names.get(strongest.group) if strongest else None)
+        found = []
+        for triangle in self.triangles:
+            first, second, third = (dominant[index] for index in triangle)
+            found.append(second if second == third else first)
+        return found
+
+    def distances(self, faces, other: Solid) -> dict[int, float]:
+        """For each of these triangles, how far its farthest corner is from `other`."""
+        far: dict[int, float] = {}
+        reach: dict[int, float] = {}
+        for face in faces:
+            worst = 0.0
+            for index in self.triangles[face]:
+                if index not in reach:
+                    nearest = other.tree.find_nearest(Vector(self.points[index]))
+                    reach[index] = nearest[3] if nearest[3] is not None else 0.0
+                worst = max(worst, reach[index])
+            far[face] = worst
+        return far
+
+
+def crossings(solids: list, review_file: Path | None) -> list[dict]:
+    """Every pair of meshes: how many of their triangles cross, where and how far."""
+    found = []
+    marked: dict[str, set[int]] = {}
+    for index, first in enumerate(solids):
+        for second in solids[index + 1:]:
+            pairs = first.tree.overlap(second.tree)
+            entry = {"a": first.obj.name, "b": second.obj.name, "face_pairs": len(pairs)}
+            if pairs:
+                in_a = sorted({pair[0] for pair in pairs})
+                in_b = sorted({pair[1] for pair in pairs})
+                both = numpy.concatenate([first.points, second.points])
+                entry.update(summarize_crossing(
+                    pairs, areas=(first.areas(), second.areas()),
+                    bones=(first.bones(), second.bones()),
+                    distances=(first.distances(in_a, second), second.distances(in_b, first)),
+                    extent=float(both[:, 2].max() - both[:, 2].min())))
+                for solid, faces in ((first, in_a), (second, in_b)):
+                    marked.setdefault(solid.obj.name, set()).update(
+                        vertex for face in faces for vertex in solid.triangles[face])
+            found.append(entry)
+    if review_file is not None and marked:
+        write_review_file(review_file, [
+            crossing_object(f"{solid.obj.name}_crossing", solid.obj, solid.points.tolist(),
+                            sorted(marked[solid.obj.name]))
+            for solid in solids if solid.obj.name in marked])
+    return found
 
 
 def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits: dict,
@@ -278,13 +350,8 @@ def main():
                                         args.edge_stretch_limit, args.tear_limits,
                                         args.review_file)
 
-    solid = [obj for obj in meshes if obj.data.polygons]
-    trees = {obj.name: bvh_of(obj) for obj in solid}
-    for index, first in enumerate(solid):
-        for second in solid[index + 1:]:
-            pairs = trees[first.name].overlap(trees[second.name])
-            result["intersections"].append(
-                {"a": first.name, "b": second.name, "face_pairs": len(pairs)})
+    result["intersections"] = crossings(
+        [Solid(obj) for obj in meshes if obj.data.polygons], args.intersection_review_file)
 
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Measured {len(meshes)} meshes.")

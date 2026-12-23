@@ -12,7 +12,11 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from modularcharacter.core.rigging.fingerprint import profile_rest_matrices, same_bind_pose
+from modularcharacter.core.rigging.fingerprint import (
+    FINGERPRINT_VERSION,
+    profile_rest_matrices,
+    same_bind_pose,
+)
 
 PLAN_SCHEMA_VERSION = "1.2"
 POLICY_VERSION = "same-skeleton-v2"
@@ -32,6 +36,10 @@ REASONS = {
     "target_fingerprints_missing": "Target skeleton has no usable fingerprints.",
     "fingerprint_version_mismatch": (
         "Part and target were fingerprinted with different algorithm versions."
+    ),
+    "fingerprint_version_unsupported": (
+        "Part and target were fingerprinted with a version this tool no longer computes; "
+        "extract the assets again."
     ),
     # the comparison was made and failed
     "weights_missing": "Part has an armature but no vertex is weighted to it.",
@@ -89,6 +97,10 @@ def classify_skeleton(
         return "unknown", ["fingerprints_missing"]
     if part_prints[0] != target_prints[0]:
         return "unknown", ["fingerprint_version_mismatch"]
+    # Files are fingerprinted again when they are assembled, with the current
+    # algorithm. Records of an older one would agree here and fail there.
+    if part_prints[0] != FINGERPRINT_VERSION:
+        return "unknown", ["fingerprint_version_unsupported"]
 
     reasons = []
     if part_prints[1] != target_prints[1]:
