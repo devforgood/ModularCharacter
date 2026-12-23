@@ -19,7 +19,8 @@
         "1.0",
         "1.1",
         "1.2",
-        "1.3"
+        "1.3",
+        "1.4"
       ]
     },
     "assembly_id": {
@@ -352,6 +353,69 @@
               "type": "string"
             }
           }
+        },
+        "intersection_origins": {
+          "description": "Since 1.4. For every crossing that was measured, how it stands to the baseline of the asset its parts are from (docs/VALIDATION.md). source_asset and before_conversion need no review. `growth` lists the figures that exceed the baseline; `added_by_conversion` what a pose conversion added, null when that was not measured.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "a",
+              "b",
+              "face_pairs",
+              "origin"
+            ],
+            "properties": {
+              "a": {
+                "type": "string"
+              },
+              "b": {
+                "type": "string"
+              },
+              "face_pairs": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "baseline_face_pairs": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "measured_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "growth": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "added_by_conversion": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object"
+                }
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "source_asset",
+                  "before_conversion",
+                  "derived_copy",
+                  "increased",
+                  "no_baseline"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": true
@@ -455,7 +519,42 @@
     "assembly": {
       "description": "What the assembler did: order, shared skeleton, and the mesh object each part became.",
       "type": "object",
-      "additionalProperties": true
+      "additionalProperties": true,
+      "properties": {
+        "intersection_baselines": {
+          "description": "Since 1.4. For every pair of planned parts that one intersection baseline describes as the files they are: what it says of the pair (`pair`, as in schemas/intersection-baseline.schema.json; `face_pairs` 0 for a pair that did not cross) and what it was measured on. Pairs of different assets, or of files that were not measured, are not listed. Absent in a plan assembled before baselines were recorded.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "a",
+              "b",
+              "measured_on",
+              "pair"
+            ],
+            "properties": {
+              "a": {
+                "type": "string"
+              },
+              "b": {
+                "type": "string"
+              },
+              "measured_on": {
+                "type": "string",
+                "enum": [
+                  "source",
+                  "derived_copy"
+                ]
+              },
+              "pair": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
     },
     "logs": {
       "description": "Since 1.3. For each of the stages assemble, validate and export that ran Blender: the file with everything Blender printed, relative to the plan, and its SHA-256. A stage that has not run, or whose log was removed by a new assembly, has no entry.",

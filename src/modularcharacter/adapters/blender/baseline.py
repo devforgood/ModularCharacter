@@ -11,7 +11,8 @@ from modularcharacter.adapters.blender.runner import run_blender_script, script_
 
 def measure_parts(blender: Path, parts: list[tuple[str, Path]], *,
                   timeout_seconds: int,
-                  converted: tuple[Path, Path] | None = None) -> dict[str, Any]:
+                  converted: tuple[Path, Path] | None = None,
+                  **log: Any) -> dict[str, Any]:
     """Where the given part files ((part ID, file) pairs) cut into each other.
 
     Measured in the order of the part IDs, so that the same parts give the same
@@ -19,7 +20,8 @@ def measure_parts(blender: Path, parts: list[tuple[str, Path]], *,
 
     `converted` names the asset as it was given and the copy of it, in a converted
     pose, that the parts were cut from: the parts are then also measured as they
-    were before the conversion, where that can be done."""
+    were before the conversion, where that can be done. `log` is passed to the
+    runner (`log_path`, `redact`), which then keeps what Blender printed."""
     parts = sorted(parts)
     with tempfile.TemporaryDirectory() as scratch:
         job, result = Path(scratch) / "job.json", Path(scratch) / "result.json"
@@ -29,5 +31,5 @@ def measure_parts(blender: Path, parts: list[tuple[str, Path]], *,
                if converted else {})}), encoding="utf-8")
         run_blender_script(blender, script_path("blender_crossing_baseline.py"),
                            ["--job", str(job), "--result", str(result)],
-                           timeout_seconds=timeout_seconds)
+                           timeout_seconds=timeout_seconds, **log)
         return json.loads(result.read_text(encoding="utf-8"))

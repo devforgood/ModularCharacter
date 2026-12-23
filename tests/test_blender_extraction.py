@@ -220,7 +220,8 @@ def test_manifest_hashes_every_file(by_material: dict, extension: str) -> None:
     assert skeletons == (0 if extension == "obj" else 1)
     # What Blender printed in each stage is kept, and listed with its hash like any file.
     logs = {name for name in on_disk if name.startswith("logs/")}
-    assert logs == {"logs/inspect.log", "logs/extract.log"}
+    assert logs == {"logs/inspect.log", "logs/extract.log",
+                    "logs/crossing_baseline.log"}
     # character, inspection, pose profile and the parts' crossings, a file and a record
     # per part, the skeleton
     assert len(on_disk) - len(logs) == 4 + 2 * len(workspace.parts) + skeletons
@@ -326,7 +327,7 @@ def test_rerun_replaces_parts_and_keeps_ids_stable(
         "character.json", "inspection.json", "pose-profile.json", skeleton,
         "intersection-baseline.json",
         # what Blender printed, listed with its hash like any file
-        "logs/inspect.log", "logs/extract.log",
+        "logs/inspect.log", "logs/extract.log", "logs/crossing_baseline.log",
         *(f"parts/{name}" for name in remaining),
     }
 

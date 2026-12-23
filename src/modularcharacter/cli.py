@@ -530,7 +530,9 @@ class Job:
                 [(record["part_id"], self.workspace / record["file"]["path"])
                  for record in records],
                 timeout_seconds=self.config.blender.timeout_seconds,
-                converted=(self.converted_from, self.source) if self.converted_from else None)
+                converted=(self.converted_from, self.source) if self.converted_from else None,
+                **blender_log(self.workspace, "crossing_baseline", self.config, self.blender,
+                              (self.source.parent, "<source>")))
             write_json(self.workspace / BASELINE_NAME, make_baseline(
                 asset_id=self.asset_id,
                 measured_on="derived_copy" if self.derived_from else "source",
