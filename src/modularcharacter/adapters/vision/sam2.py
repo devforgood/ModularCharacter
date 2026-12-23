@@ -155,6 +155,65 @@ def parse_phrases(data: Any) -> dict[str, str]:
     return phrases
 
 
+RULES_VERSION = "1.0"
+RULE_KEYS = ("max_box", "zone", "single")
+
+
+def parse_rules(data: Any, phrases: Mapping[str, str]) -> dict[str, Any]:
+    """Check rules a person wrote for the boxes of each phrase and return them.
+
+    ```json
+    {"schema_version": "1.0", "name": "humanoid gear", "query_each_phrase": false,
+     "skin_adjacent": false,
+     "phrases": {"face": {"max_box": [0.5, 0.25], "zone": [0.0, 0.3], "single": true}}}
+    ```
+
+    `max_box` is the widest and the tallest a box of the phrase may be, as shares
+    of the box around the figure in that view; `zone` is where the middle of the
+    box may lie between the top of the figure (0) and its bottom (1); `single`
+    keeps only the best box of the phrase in a view. The detector finds boxes;
+    which of them can be a face is the decision of whoever wrote the file. No
+    value is supplied here: a phrase without a rule is judged as without the file.
+    """
+    def share(value: Any) -> bool:
+        return _number(value) and 0 < value <= 1
+
+    if not isinstance(data, dict) or data.get("schema_version") != RULES_VERSION:
+        raise Sam2Error(f"The rules must be an object with schema_version {RULES_VERSION!r}.")
+    unknown = sorted(set(data) - {"schema_version", "name", "query_each_phrase",
+                                  "skin_adjacent", "phrases"})
+    if unknown:
+        raise Sam2Error("Unknown entries in the rules: " + ", ".join(unknown) + ".")
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise Sam2Error("The rules need a name.")
+    for flag in ("query_each_phrase", "skin_adjacent"):
+        if not isinstance(data.get(flag, False), bool):
+            raise Sam2Error(f"{flag} is true or false.")
+    given = data.get("phrases", {})
+    if not isinstance(given, dict):
+        raise Sam2Error("The rules' phrases are an object, a rule set per phrase.")
+    checked: dict[str, dict[str, Any]] = {}
+    for phrase, rule in given.items():
+        if phrase not in phrases:
+            raise Sam2Error(f"The rules name {phrase!r}, which is not one of the words asked for.")
+        if not isinstance(rule, dict) or not rule or set(rule) - set(RULE_KEYS):
+            raise Sam2Error(f"{phrase}: a rule set holds some of {', '.join(RULE_KEYS)}.")
+        box, zone = rule.get("max_box"), rule.get("zone")
+        if "max_box" in rule and not (isinstance(box, list) and len(box) == 2
+                                      and all(map(share, box))):
+            raise Sam2Error(f"{phrase}: max_box is [width, height], each above 0 and at most 1.")
+        if "zone" in rule and not (isinstance(zone, list) and len(zone) == 2
+                                   and all(map(_number, zone)) and 0 <= zone[0] < zone[1] <= 1):
+            raise Sam2Error(f"{phrase}: zone is [top, bottom] with 0 <= top < bottom <= 1.")
+        if not isinstance(rule.get("single", False), bool):
+            raise Sam2Error(f"{phrase}: single is true or false.")
+        checked[phrase] = {key: rule[key] for key in RULE_KEYS if key in rule}
+    return {"schema_version": RULES_VERSION, "name": name.strip(),
+            "query_each_phrase": bool(data.get("query_each_phrase", False)),
+            "skin_adjacent": bool(data.get("skin_adjacent", False)), "phrases": checked}
+
+
 def seeds_from_labels(labels: Sequence[str]) -> dict[str, list[int]]:
     """Faces someone labelled, by label. Unlabelled faces are what SAM 2 is asked about."""
     seeds = {label: [face for face, found in enumerate(labels) if found == label]

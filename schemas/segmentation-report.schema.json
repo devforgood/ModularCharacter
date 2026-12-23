@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.11"
+      "const": "1.12"
     },
     "created_at": {
       "type": "string",
@@ -1567,9 +1567,94 @@
                           "not_a_phrase_asked_for",
                           "off_the_mesh",
                           "covers_the_figure",
-                          "duplicate"
+                          "duplicate",
+                          "too_large_for_its_part",
+                          "outside_its_zone",
+                          "not_the_best_of_one"
                         ],
                         "description": "Why no mask was asked for in this box; null when one was."
+                      }
+                    }
+                  }
+                },
+                "texts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Since 1.12. Every text the detector was given in each view: all words at once, and each word alone when the rules ask for it."
+                },
+                "rules": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "Since 1.12. The rules a person wrote for the boxes of each phrase (--grounding-rules), with the file's name and SHA-256. Null or absent when none were given: then no box was dropped as too_large_for_its_part, outside_its_zone or not_the_best_of_one.",
+                  "required": [
+                    "file_name",
+                    "sha256",
+                    "schema_version",
+                    "name",
+                    "query_each_phrase",
+                    "skin_adjacent",
+                    "phrases"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "file_name": {
+                      "type": "string"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "schema_version": {
+                      "const": "1.0"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "query_each_phrase": {
+                      "type": "boolean"
+                    },
+                    "skin_adjacent": {
+                      "type": "boolean"
+                    },
+                    "phrases": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "minProperties": 1,
+                        "properties": {
+                          "max_box": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 1
+                            },
+                            "description": "Widest and tallest a box of the phrase may be, as shares of the box around the figure in the view."
+                          },
+                          "zone": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1
+                            },
+                            "description": "Where the middle of the box may lie, from the figure's top (0) to its bottom (1)."
+                          },
+                          "single": {
+                            "type": "boolean",
+                            "description": "Only the best box of the phrase in a view is used."
+                          }
+                        }
                       }
                     }
                   }
@@ -1667,6 +1752,15 @@
                 "masks": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "adjacent": {
+                  "type": "boolean",
+                  "description": "Since 1.12. True when the rules asked that skin-coloured pixels be joined to a mask of a skin word in their view."
+                },
+                "pixels_not_adjacent": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Since 1.12. Pixels of the skin colour left out, over all views, because they were not joined to such a mask."
                 }
               }
             }

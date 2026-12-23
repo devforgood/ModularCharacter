@@ -941,7 +941,7 @@ def test_words_are_handed_to_the_detector_and_what_it_found_is_reported(
     assert asked["seeds"] is None and asked["prompts"] is None
     assert asked["grounding"] == {
         "model_dir": str(detector.resolve()), "phrases": {"sleeve": "clothing", "skin": "body"},
-        "threshold": 0.4, "max_figure_fraction": 0.8}
+        "threshold": 0.4, "max_figure_fraction": 0.8, "rules": None}
     model = report["vision"]["model"]
     assert model["prompt_source"] == {"kind": "text", "file_name": "words.json",
                                       "sha256": digest(words)}

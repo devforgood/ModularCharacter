@@ -121,7 +121,7 @@ def overlap(first: list[float], second: list[float]) -> float:
 
 
 def judge_detections(found: list[dict], phrases: dict[str, str], figure: list[int] | None,
-                     max_fraction: float) -> list[dict]:
+                     max_fraction: float, rules: dict[str, dict] | None = None) -> list[dict]:
     """Decide which of the boxes a detector found are asked of SAM 2.
 
     `found` holds {phrase, score, box}; `figure` is the box around everything the
@@ -130,7 +130,13 @@ def judge_detections(found: list[dict], phrases: dict[str, str], figure: list[in
     of the figure (a word that matched the whole character says nothing about a
     part of it), or when a better box of the same phrase covers the same place.
     Every box is returned, with `label` and `dropped` (a reason or None).
+
+    `rules` holds what a person wrote for a phrase: `max_box`, the widest and
+    tallest its box may be as shares of the figure's box; `zone`, where the middle
+    of its box may lie between the figure's top (0) and bottom (1); `single`, that
+    only its best box in the view is used. A phrase without rules is judged as before.
     """
+    rules = rules or {}
     judged = []
     for item in sorted(found, key=lambda item: -item["score"]):
         box = item["box"]
@@ -144,11 +150,41 @@ def judge_detections(found: list[dict], phrases: dict[str, str], figure: list[in
         elif ((box[2] - box[0]) * (box[3] - box[1])
               > max_fraction * (figure[2] - figure[0]) * (figure[3] - figure[1])):
             entry["dropped"] = "covers_the_figure"
+        elif (reason := against_its_rules(box, figure, rules.get(entry["phrase"]) or {})):
+            entry["dropped"] = reason
         elif any(kept["dropped"] is None and kept["phrase"] == entry["phrase"]
                  and overlap(kept["box"], box) > DUPLICATE_OVERLAP for kept in judged):
             entry["dropped"] = "duplicate"
+        elif (rules.get(entry["phrase"]) or {}).get("single") and any(
+                kept["dropped"] is None and kept["phrase"] == entry["phrase"] for kept in judged):
+            entry["dropped"] = "not_the_best_of_one"      # boxes come best first
         judged.append(entry)
     return judged
+
+
+def against_its_rules(box: list[float], figure: list[int], rule: dict) -> str | None:
+    """The reason a box cannot be what its phrase names, by the rules given for it."""
+    width, height = figure[2] - figure[0], figure[3] - figure[1]
+    if "max_box" in rule and (box[2] - box[0] > rule["max_box"][0] * width
+                              or box[3] - box[1] > rule["max_box"][1] * height):
+        return "too_large_for_its_part"
+    if "zone" in rule:
+        middle = ((box[1] + box[3]) / 2 - figure[1]) / height
+        if not rule["zone"][0] <= middle <= rule["zone"][1]:
+            return "outside_its_zone"
+    return None
+
+
+def merged(found: list[dict]) -> list[dict]:
+    """The boxes of several queries as one list: of two boxes of one phrase in the
+    same place, the better one. Asking for a word alone finds what asking for all
+    words at once missed, and finds again what it did not."""
+    kept: list[dict] = []
+    for item in sorted(found, key=lambda item: -item["score"]):
+        if not any(other["phrase"] == item["phrase"]
+                   and overlap(other["box"], item["box"]) > DUPLICATE_OVERLAP for other in kept):
+            kept.append(item)
+    return kept
 
 
 class Detector:
@@ -167,6 +203,10 @@ class Detector:
         self.model = AutoModelForZeroShotObjectDetection.from_pretrained(
             self.directory, local_files_only=True).to(device).eval()
         self.text = " ".join(f"{phrase}." for phrase in settings["phrases"])
+        self.rules = settings.get("rules") or {}
+        # All words at once, and with the rule for it each word alone as well.
+        self.texts = [self.text] + ([f"{phrase}." for phrase in settings["phrases"]]
+                                    if self.rules.get("query_each_phrase") else [])
 
     def files(self) -> list[dict]:
         return [{"file_name": path.name, "sha256": sha256_file(path),
@@ -178,26 +218,31 @@ class Detector:
         import torch
         from PIL import Image
         image = Image.fromarray(picture)
-        inputs = self.processor(images=image, text=self.text, return_tensors="pt").to(self.device)
-        with torch.no_grad():
-            output = self.model(**inputs)
         threshold = self.settings["threshold"]
-        result = self.processor.post_process_grounded_object_detection(
-            output, inputs.input_ids, threshold=threshold, text_threshold=threshold,
-            target_sizes=[image.size[::-1]])[0]
-        words = result["text_labels"] if "text_labels" in result else result["labels"]
         size = picture.shape[0]
-        found = [{"phrase": str(phrase).strip(), "score": score,
-                  "box": [min(max(value, 0.0), float(size)) for value in box]}
-                 for score, phrase, box in zip(result["scores"].tolist(), words,
-                                               result["boxes"].tolist(), strict=True)]
+        found = []
+        for text in self.texts:
+            inputs = self.processor(images=image, text=text, return_tensors="pt").to(self.device)
+            with torch.no_grad():
+                output = self.model(**inputs)
+            result = self.processor.post_process_grounded_object_detection(
+                output, inputs.input_ids, threshold=threshold, text_threshold=threshold,
+                target_sizes=[image.size[::-1]])[0]
+            words = result["text_labels"] if "text_labels" in result else result["labels"]
+            found += [{"phrase": str(phrase).strip(), "score": score,
+                       "box": [min(max(value, 0.0), float(size)) for value in box]}
+                      for score, phrase, box in zip(result["scores"].tolist(), words,
+                                                    result["boxes"].tolist(), strict=True)]
         found = [item for item in found
                  if item["box"][2] - item["box"][0] >= 1 and item["box"][3] - item["box"][1] >= 1]
+        if len(self.texts) > 1:
+            found = merged(found)
         rows, columns = numpy.nonzero(ids >= 0)
         figure = ([int(columns.min()), int(rows.min()), int(columns.max()) + 1,
                    int(rows.max()) + 1] if len(rows) else None)
         return judge_detections(found, self.settings["phrases"], figure,
-                                self.settings["max_figure_fraction"])
+                                self.settings["max_figure_fraction"],
+                                self.rules.get("phrases"))
 
 
 SKIN_CONFIDENCE = 0.5       # weight of a colour mask's vote; uncalibrated
@@ -236,6 +281,24 @@ def distance(values: numpy.ndarray, mean: numpy.ndarray, covariance: numpy.ndarr
     return numpy.einsum("...i,ij,...j->...", offset, inverse, offset)
 
 
+def joined_to(known: numpy.ndarray, candidates: numpy.ndarray) -> numpy.ndarray:
+    """The candidate pixels that touch `known` or reach it through other candidates
+    (4-neighbours)."""
+    reached = candidates & known
+    edge = known.copy()
+    while True:
+        grown = numpy.zeros(edge.shape, dtype=bool)
+        grown[1:] |= edge[:-1]
+        grown[:-1] |= edge[1:]
+        grown[:, 1:] |= edge[:, :-1]
+        grown[:, :-1] |= edge[:, 1:]
+        fresh = grown & candidates & ~reached
+        if not fresh.any():
+            return reached
+        reached |= fresh
+        edge = fresh
+
+
 def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
     """Masks of the pixels whose colour is that of this character's own skin.
 
@@ -243,6 +306,10 @@ def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
     face and hand) cover on the mesh, less anything another label's mask covers in
     that view. A pixel of a view joins the view's mask when its chroma is within
     `settings["threshold"]` of the sample's and no mask of another label covers it.
+    With `settings["adjacent"]`, a pixel also has to be joined, through pixels of
+    that colour, to a mask of one of the phrases in its view: skin-coloured cloth
+    that touches no skin found by a word is left out, and so is all skin in a view
+    where no such word was found.
     Returns (masks as {view: bool array}, summary).
     """
     phrases = set(settings["phrases"])
@@ -262,7 +329,8 @@ def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
     summary = {"phrases": sorted(phrases), "threshold": threshold,
                "sample_pixel_count": int(len(sample)), "confidence": SKIN_CONFIDENCE,
                "colour_space": "YCbCr (BT.601) chroma", "mean": None, "covariance": None,
-               "status": "too_few_samples", "masks": 0}
+               "status": "too_few_samples", "masks": 0,
+               "adjacent": bool(settings.get("adjacent")), "pixels_not_adjacent": 0}
     if len(sample) < SKIN_MIN_SAMPLE:
         return {}, summary
     mean, covariance = fit_colour(sample, threshold)
@@ -278,6 +346,14 @@ def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
                 others |= entry["mask"]
         near = distance(colour, mean, covariance) < threshold
         masks[view] = near & (maps[view] >= 0) & ~others & (luma > SKIN_MIN_LUMA)
+        if settings.get("adjacent"):
+            known = numpy.zeros(maps[view].shape, dtype=bool)
+            for entry in found:
+                if entry["label"] == "body" and entry["phrase"] in phrases:
+                    known |= entry["mask"]
+            joined = joined_to(known, masks[view])
+            summary["pixels_not_adjacent"] += int((masks[view] & ~joined).sum())
+            masks[view] = joined
     summary["masks"] = sum(1 for mask in masks.values() if mask.any())
     return masks, summary
 
@@ -396,6 +472,7 @@ def main() -> None:
             "files": detector.files(), "transformers": detector.version,
             "text": detector.text, "threshold": job["grounding"]["threshold"],
             "max_figure_fraction": job["grounding"]["max_figure_fraction"],
+            "texts": detector.texts, "rules": job["grounding"].get("rules"),
             "detections": detections},
     }), encoding="utf-8")
     print(f"SAM 2 masks: {len(masks)} in {out_dir}")

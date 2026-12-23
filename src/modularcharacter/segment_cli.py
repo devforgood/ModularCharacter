@@ -54,7 +54,14 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.11"
+REPORT_SCHEMA_VERSION = "1.12"
+
+
+def with_rules_file(grounding: dict | None, record: dict | None) -> dict | None:
+    """The detector's report with the file its rules came from beside the rules."""
+    if not grounding or not grounding.get("rules"):
+        return grounding
+    return {**grounding, "rules": {**(record or {}), **grounding["rules"]}}
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
@@ -109,6 +116,9 @@ def build_parser() -> argparse.ArgumentParser:
         "label, and a local SAM 2 draw a mask in every box it finds."))
     parser.add_argument("--grounding-model", type=Path, help=(
         f"The Grounding DINO model folder. Default: ${sam2.GROUNDING_VARIABLE}."))
+    parser.add_argument("--grounding-rules", type=Path, help=(
+        "With --sam2-text: a file of rules a person wrote for the boxes of each word "
+        "(largest size, where on the figure, one only). Without it no such rule applies."))
     parser.add_argument("--grounding-threshold", type=float,
                         default=sam2.GROUNDING_THRESHOLD, help=(
         "Score a box needs to be used, above 0 and at most 1. "
@@ -353,6 +363,19 @@ def main(argv: list[str] | None = None) -> int:
                             data, [name for name, _ in directions], args.view_size)
                 model["sources"][kind] = {"data": data, "record": {
                     "kind": kind, "file_name": asked.name, "sha256": sha256_file(asked)}}
+        rules = None
+        if args.grounding_rules:
+            if model is None or "text" not in model["sources"]:
+                raise ValueError("--grounding-rules are rules for the boxes of words; "
+                                 "give --sam2-text.")
+            asked = args.grounding_rules.expanduser().resolve()
+            try:
+                rules = sam2.parse_rules(json.loads(asked.read_text(encoding="utf-8")),
+                                         model["sources"]["text"]["data"])
+            except (OSError, json.JSONDecodeError) as error:
+                raise ValueError(f"Cannot read {asked}: {error}") from error
+            # Which rules judged the boxes: the file's name and hash go into the report.
+            model["rules"] = {"file_name": asked.name, "sha256": sha256_file(asked)}
         skin = None
         if args.skin_colour:
             if model is None or "text" not in model["sources"]:
@@ -366,7 +389,8 @@ def main(argv: list[str] | None = None) -> int:
             if not chosen:
                 raise ValueError("None of --skin-phrases is a body word of the --sam2-text "
                                  f"file ({', '.join(asked)}).")
-            skin = {"phrases": chosen, "threshold": args.skin_threshold}
+            skin = {"phrases": chosen, "threshold": args.skin_threshold,
+                    "adjacent": bool(rules and rules["skin_adjacent"])}
         rendering = (args.render_views or args.list_shells or bool(args.masks)
                      or model is not None)
         fusion = FusionParameters(unmasked_label=args.unmasked_label)
@@ -603,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
                     "grounding": None if "text" not in given else {
                         "model_dir": str(model["grounding"]), "phrases": given["text"],
                         "threshold": args.grounding_threshold,
-                        "max_figure_fraction": sam2.MAX_FIGURE_FRACTION},
+                        "max_figure_fraction": sam2.MAX_FIGURE_FRACTION, "rules": rules},
                     "skin_colour": skin,
                 }, workspace / ".sam2-job.json", workspace / ".sam2-result.json")
                 masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
@@ -681,7 +705,7 @@ def main(argv: list[str] | None = None) -> int:
                     "prompt_source": records[0],
                     **({"additional_prompt_sources": records[1:]} if records[1:] else {}),
                     "views_without_prompts": ran["views_without_prompts"],
-                    "grounding": ran.get("grounding"),
+                    "grounding": with_rules_file(ran.get("grounding"), model.get("rules")),
                     "skin_colour": ran.get("skin_colour"),
                     "prompts": [{**{key: made[key] for key in (
                         "file", "points", "box", "seed_pixel_count")},

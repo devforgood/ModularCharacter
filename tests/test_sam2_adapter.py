@@ -208,6 +208,92 @@ def test_only_boxes_that_name_a_part_of_the_mesh_are_asked_of_sam2(script) -> No
         [{"phrase": "face", "score": 0.7, "box": [0, 0, 5, 5]}], phrases, None, 0.8))
 
 
+def test_rules_written_for_a_phrase_drop_the_boxes_that_cannot_be_it(script) -> None:
+    phrases = {"face": "body", "belt": "clothing", "boots": "clothing"}
+    figure = [100, 0, 300, 400]       # 200 wide, 400 tall
+    rules = {"face": {"max_box": [0.5, 0.25], "zone": [0.0, 0.3], "single": True},
+             "belt": {"zone": [0.4, 0.6]}}
+    found = [
+        {"phrase": "face", "score": 0.70, "box": [150, 300, 200, 350]},   # a hand, low down
+        {"phrase": "face", "score": 0.65, "box": [110, 0, 290, 90]},      # too wide for a face
+        {"phrase": "face", "score": 0.60, "box": [170, 10, 230, 70]},
+        {"phrase": "face", "score": 0.50, "box": [120, 20, 160, 60]},     # a second face
+        {"phrase": "belt", "score": 0.55, "box": [120, 180, 280, 210]},
+        {"phrase": "belt", "score": 0.45, "box": [100, 300, 140, 330]},   # a glove's cuff
+        {"phrase": "boots", "score": 0.40, "box": [120, 300, 180, 400]},  # no rule for boots
+    ]
+    judged = script.judge_detections(found, phrases, figure, 0.8, rules)
+    assert [(entry["phrase"], entry["score"], entry["dropped"]) for entry in judged] == [
+        ("face", 0.70, "outside_its_zone"),
+        ("face", 0.65, "too_large_for_its_part"),
+        ("face", 0.60, None),
+        ("belt", 0.55, None),
+        ("face", 0.50, "not_the_best_of_one"),
+        ("belt", 0.45, "outside_its_zone"),
+        ("boots", 0.40, None),
+    ]
+    # Without rules every one of these boxes is asked of SAM 2, as before.
+    assert all(entry["dropped"] is None
+               for entry in script.judge_detections(found, phrases, figure, 0.8))
+
+
+def test_boxes_of_several_queries_are_one_list_without_repeats(script) -> None:
+    found = script.merged([
+        {"phrase": "belt", "score": 0.40, "box": [0, 0, 10, 10]},
+        {"phrase": "belt", "score": 0.60, "box": [0, 0, 10, 11]},      # the same belt, asked alone
+        {"phrase": "gloves", "score": 0.50, "box": [0, 0, 10, 10]},    # another word, same place
+        {"phrase": "belt", "score": 0.30, "box": [50, 50, 60, 60]},
+    ])
+    assert [(item["phrase"], item["score"]) for item in found] == [
+        ("belt", 0.60), ("gloves", 0.50), ("belt", 0.30)]
+
+
+def test_rules_are_checked_and_name_only_words_that_were_asked_for() -> None:
+    phrases = {"face": "body", "belt": "clothing"}
+    rules = sam2.parse_rules({"schema_version": "1.0", "name": " gear ", "phrases": {
+        "face": {"max_box": [0.5, 0.25], "zone": [0, 0.3], "single": True}}}, phrases)
+    assert rules == {"schema_version": "1.0", "name": "gear", "query_each_phrase": False,
+                     "skin_adjacent": False,
+                     "phrases": {"face": {"max_box": [0.5, 0.25], "zone": [0, 0.3],
+                                          "single": True}}}
+    base = {"schema_version": "1.0", "name": "gear"}
+    assert sam2.parse_rules({**base, "query_each_phrase": True, "skin_adjacent": True},
+                            phrases)["phrases"] == {}
+    for wrong in (
+            [], {"name": "gear"}, {**base, "schema_version": "2.0"}, {"schema_version": "1.0"},
+            {**base, "threshold": 0.5}, {**base, "skin_adjacent": "yes"},
+            {**base, "phrases": []}, {**base, "phrases": {"boots": {"single": True}}},
+            {**base, "phrases": {"face": {}}}, {**base, "phrases": {"face": {"mirror": True}}},
+            {**base, "phrases": {"face": {"max_box": [0.5]}}},
+            {**base, "phrases": {"face": {"max_box": [0.5, 1.5]}}},
+            {**base, "phrases": {"face": {"zone": [0.5, 0.2]}}},
+            {**base, "phrases": {"face": {"zone": [0.0, True]}}},
+            {**base, "phrases": {"face": {"single": 1}}}):
+        with pytest.raises(sam2.Sam2Error):
+            sam2.parse_rules(wrong, phrases)
+
+
+def test_skin_coloured_cloth_that_touches_no_skin_can_be_left_out(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    size = 40
+    picture = picture_of(size, 40)            # the whole picture in the skin's colour
+    picture[:, 18:22] = (10, 10, 200)         # but for a strip that parts left from right
+    ids = numpy.zeros((size, size), dtype=numpy.int32)
+    face = numpy.zeros((size, size), dtype=bool)
+    face[0:30, 0:18] = True
+    drawn = {"front": [{"label": "body", "phrase": "face", "mask": face}], "back": []}
+    pictures, maps = {"front": picture, "back": picture}, {"front": ids, "back": ids}
+    settings = {"phrases": ["face"], "threshold": 9.21}
+    plain, summary = script.skin_colour(settings, drawn, pictures, maps)
+    assert plain["front"][:, 22:].all() and summary["adjacent"] is False
+    joined, summary = script.skin_colour({**settings, "adjacent": True}, drawn, pictures, maps)
+    # Left of the strip the colour is joined to the face, also below the face mask.
+    assert joined["front"][:, 0:18].all() and not joined["front"][:, 18:].any()
+    # A view in which no skin word was found keeps none of it.
+    assert not joined["back"].any()
+    assert summary["pixels_not_adjacent"] == 40 * 18 + 2 * 40 * 18 and summary["masks"] == 1
+
+
 def test_a_detector_that_was_asked_for_and_reports_nothing_is_an_error(tmp_path: Path) -> None:
     script = stand_in(tmp_path, f"json.dump({RESULT!r}, open(result, 'w'))\n")
     with pytest.raises(Sam2Error, match="detector reported nothing"):
@@ -232,6 +318,41 @@ def test_asking_by_words_needs_the_words_and_a_detector(tmp_path: Path, monkeypa
     assert main([*base, "--grounding-model", str(tmp_path),
                  "--grounding-threshold", "0"]) == 2
     assert "--grounding-threshold" in capsys.readouterr().err
+    # Rules are for the boxes of words, and name only words that were asked for.
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps({"schema_version": "1.0", "name": "gear", "phrases": {
+        "face": {"single": True}}}), encoding="utf-8")
+    assert main([*base, "--grounding-model", str(tmp_path),
+                 "--grounding-rules", str(rules)]) == 2
+    assert "not one of the words asked for" in capsys.readouterr().err
+    assert main([*base, "--grounding-model", str(tmp_path),
+                 "--grounding-rules", str(tmp_path / "none.json")]) == 2
+    assert "Cannot read" in capsys.readouterr().err
+    assert main([str(asset), "--grounding-rules", str(rules)]) == 2
+    assert "--sam2-text" in capsys.readouterr().err
+
+
+def test_the_report_says_which_rules_judged_the_boxes() -> None:
+    from jsonschema import Draft202012Validator
+
+    from modularcharacter.segment_cli import with_rules_file
+    schema = json.loads((ROOT / "schemas" / "segmentation-report.schema.json").read_text(
+        encoding="utf-8"))["properties"]["vision"]["properties"]["model"]["properties"]["grounding"]
+    rules = sam2.parse_rules({"schema_version": "1.0", "name": "gear", "phrases": {
+        "face": {"max_box": [0.5, 0.25], "zone": [0, 0.3], "single": True}}}, {"face": "body"})
+    ran = {"adapter": "grounding_dino", "model": "tiny", "files": [], "transformers": "4.0",
+           "text": "face.", "texts": ["face."], "threshold": 0.35, "max_figure_fraction": 0.8,
+           "rules": rules, "detections": [
+               {"view": "front", "phrase": "face", "label": "body", "score": 0.5,
+                "box": [0, 0, 5, 5], "dropped": "outside_its_zone"}]}
+    record = {"file_name": "rules.json", "sha256": "a" * 64}
+    reported = with_rules_file(ran, record)
+    assert reported["rules"]["sha256"] == "a" * 64 and reported["rules"]["name"] == "gear"
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(reported)] == []
+    # Without rules the report is what the detector wrote.
+    plain = {**ran, "rules": None}
+    assert with_rules_file(plain, None) is plain and with_rules_file(None, None) is None
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(plain)] == []
 
 
 SKIN, CLOTH = (220, 170, 140), (40, 60, 160)

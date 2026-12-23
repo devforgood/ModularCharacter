@@ -93,7 +93,7 @@ Blender는 `--blender`, `BLENDER_BIN`, `PATH` 순으로 찾는다. 입력은 FBX
 
 | 파일 | 내용 |
 | --- | --- |
-| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.11) |
+| `segmentation-report.json` | 무엇을 했고 무엇이 나왔는지 (`schemas/segmentation-report.schema.json`, 1.12) |
 | `masks/` | SAM 2가 그린 마스크와 `masks.json` (SAM 2를 썼을 때만; 실행할 때마다 지워진다) |
 | `intersection-baseline.json` | 분리한 파트끼리 서로 교차하는 곳 (`--separate`를 썼을 때만; [Validation](VALIDATION.md#intersections)). 입력이 포즈 변환으로 만든 사본이면 `--converted-from 원본파일`을 함께 주어 변환 전의 교차도 재게 한다 (`run`은 스스로 넘긴다) |
 | `shells.json`, `shells/`, `shell-labels.json` | 껍질 목록, 껍질마다 그림 한 장, 채워 넣을 껍질 라벨 파일 (`--list-shells`를 썼을 때만; 실행할 때마다 지워진다) |
@@ -189,6 +189,7 @@ $env:SAM2_CHECKPOINT = "$PWD\models\sam2\sam2.1_hiera_small.pt"
 | `--sam2-prompts FILE` | 시점별 점·상자 프롬프트 파일 |
 | `--sam2-text FILE` | 라벨별 낱말 파일. Grounding DINO가 필요하다 |
 | `--grounding-model DIR` | Grounding DINO 모델 폴더. 기본: 환경 변수 `GROUNDING_DINO_MODEL` |
+| `--grounding-rules FILE` | 낱말별 상자 규칙 파일(아래 [상자 규칙](#상자-규칙-grounding-rules)). 주지 않으면 이 규칙은 하나도 적용되지 않는다 |
 | `--grounding-threshold` | 상자가 쓰이려면 넘어야 하는 검출 점수 (기본 0.35, 보정하지 않은 값) |
 | `--sam2-python`, `--sam2-checkpoint` | 위 환경 변수 대신 직접 지정 |
 | `--sam2-config` | 모델 설정 이름. 체크포인트 파일 이름이 `sam2.1_hiera_{tiny,small,base_plus,large}` 등 알려진 것이면 생략 |
@@ -235,6 +236,30 @@ Grounding DINO의 코드와 이 모델은 Apache 2.0으로 배포된다(모델 �
 | `off_the_mesh` | 상자가 메시가 보이는 영역과 겹치지 않는다 |
 | `covers_the_figure` | 상자가 메시 전체를 두른 상자의 80%보다 넓다. 캐릭터 전체에 맞은 낱말은 부위를 말해 주지 않는다 |
 | `duplicate` | 같은 낱말의 더 점수 높은 상자와 70% 이상(IoU) 겹친다 |
+| `too_large_for_its_part`, `outside_its_zone`, `not_the_best_of_one` | `--grounding-rules`로 준 규칙에 걸렸다(아래). 규칙 파일이 없으면 나오지 않는다 |
+
+#### 상자 규칙 (`--grounding-rules`)
+
+검출기는 낱말에 맞는 상자를 찾을 뿐, 그 상자가 얼굴일 수 있는 크기와 위치인지는 모른다. 손을 얼굴로, 옆모습의 벨트를 장갑으로 잡는 일이 반복된다. 규칙 파일은 **사람이** 낱말마다 "이 낱말의 상자는 이럴 수 없다"를 적는 곳이다. 무엇이 옷인지를 모델이 정하지 않는다는 원칙은 그대로다.
+
+```json
+{"schema_version": "1.0", "name": "humanoid gear",
+ "query_each_phrase": false, "skin_adjacent": false,
+ "phrases": {"face": {"max_box": [0.5, 0.25], "zone": [0.0, 0.3], "single": true},
+             "belt": {"zone": [0.35, 0.65], "single": true}}}
+```
+
+| 항목 | 뜻 |
+| --- | --- |
+| `max_box` | 상자의 최대 너비와 높이. 그 시점에서 메시 전체를 두른 상자에 대한 비율 |
+| `zone` | 상자 중심의 세로 위치 범위. 메시의 맨 위가 0, 맨 아래가 1. 직립 정사영 렌더라 모든 방향에서 같은 뜻이다 |
+| `single` | 한 시점에서 그 낱말의 점수가 가장 높은 상자 하나만 쓴다 |
+| `query_each_phrase` | 모든 낱말을 한 번에 묻는 질의에 더해 낱말을 하나씩도 묻는다. 같은 낱말의 같은 자리 상자는 점수 높은 것 하나로 합친다. 시점마다 검출 횟수가 낱말 수만큼 늘어난다 |
+| `skin_adjacent` | `--skin-colour`에서, 피부색 화소가 그 시점의 피부 낱말 마스크에 닿아 있거나 피부색 화소를 따라 이어져 있을 때만 쓴다. 피부 낱말이 하나도 잡히지 않은 시점에서는 피부색 마스크가 없어진다 |
+
+규칙에 걸린 상자는 `too_large_for_its_part`, `outside_its_zone`, `not_the_best_of_one`으로 보고서에 남는다. 규칙이 없는 낱말은 파일이 없을 때와 똑같이 판정한다. 파일에 적는 낱말은 `--sam2-text`의 낱말이어야 한다. 보고서의 `vision.model.grounding.rules`에 규칙 전체와 파일 이름, SHA-256을 적고, `texts`에 검출기에 준 글을 모두 적는다.
+
+**이 저장소는 규칙 값을 하나도 제공하지 않는다.** 위 숫자는 형식을 보이는 예일 뿐 잰 값이 아니다. 규칙은 [정답 라벨과 채점](#정답-라벨과-채점)의 캐릭터들에서 `segment-score`로 재서 나아진 것만 쓰기로 했는데, 그 캐릭터 파일이 이 기능을 만든 컴퓨터에 없어서 아직 어느 규칙도 재지 못했다. `query_each_phrase`는 실제 검출기로 돌려 본 적이 없고, 나머지는 검출기 없이 상자와 그림을 만들어 시험했다.
 
 마스크의 confidence는 SAM 2의 점수이다. 검출 점수는 확률이 아니어서(맞는 상자도 0.4~0.7) 섞지 않고 따로 기록한다. 따라서 **틀린 상자에 그린 마스크도 다른 마스크와 같은 무게로 센다.** 이를 걸러내는 것은 시점 사이의 불일치(`views_disagree`, 신뢰도의 `view_agreement`)와 검토뿐이다. 모든 시점에서 아무 상자도 쓰이지 않으면 실행은 `failed`로 끝난다.
 
