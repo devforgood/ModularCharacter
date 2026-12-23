@@ -88,6 +88,8 @@ A count of crossing face pairs says little to the person who has to judge it, so
 
 The finding quotes these, and `validate` writes `review/intersections.blend` beside the plan: the crossing parts at rest, with the corners of the crossing faces red in the colour attribute `intersection`. It is listed under `validation.review_files` like the bend test's file. **None of these figures changes the result: any crossing needs review.** What share or depth could pass without a person is a limit to be set from real characters (issue #8), and none is set.
 
+**The baseline of an asset** ([issue #27](https://github.com/devforgood/ModularCharacter/issues/27)). Sound characters cross themselves: tight clothes, belts, hair on a collar. After `extract` has written the parts it reads them again and measures every pair of them the way `validate` measures an assembly, and writes `intersection-baseline.json` into the workspace: the SHA-256 of each part file measured, the pairs that cross with the figures above, and `measured_on`, which is `source` when the parts were cut from the asset as given and `derived_copy` when the pipeline changed a copy first (a converted pose, cloth given bones of its own). Of a pair, `a` is the part whose ID sorts first. If the measurement cannot be made the extraction still succeeds and no file is written. `validate` does not read the baseline yet, and `segment --separate` does not write one yet; a baseline of a derived copy includes whatever the conversion did.
+
 ## Mesh attribute round-trip regression checks
 
 The Blender round-trip test suite also fingerprints mesh attributes independently

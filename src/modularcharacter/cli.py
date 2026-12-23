@@ -75,7 +75,9 @@ from modularcharacter.core.rigging.fingerprint import (
 )
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.rigging.stray import limbs_of
+from modularcharacter.adapters.blender.baseline import measure_parts
 from modularcharacter.core.validation.assembly import evaluate_assembly
+from modularcharacter.core.validation.baseline import BASELINE_NAME, make_baseline
 
 MANIFEST_SCHEMA_VERSION = "1.3"
 REPORT_SCHEMA_VERSION = "1.3"
@@ -442,6 +444,7 @@ class Job:
         # A deformation profile describes the parts it was made from.
         (self.workspace / DEFORMATION_PROFILE_NAME).unlink(missing_ok=True)
         manifest["stages"].pop("deformation", None)
+        (self.workspace / BASELINE_NAME).unlink(missing_ok=True)  # it measured the old parts
         character_path = self.workspace / CHARACTER_NAME
         character = read_json(character_path)
         character["parts"] = []
@@ -476,9 +479,30 @@ class Job:
             for record in records
         ]
         write_json(character_path, character)
+        stage["files"] += self.record_baseline(records)
         manifest["stages"]["extraction"] = stage
         self.save_manifest(manifest)
         return records
+
+    def record_baseline(self, records: list[dict[str, Any]]) -> list[str]:
+        """Measure where the parts just extracted cut into each other and write it
+        beside them. Returns the file written, or nothing when the measurement could
+        not be made: validation then has no baseline and reviews every crossing."""
+        try:
+            measured = measure_parts(
+                self.blender,
+                [(record["part_id"], self.workspace / record["file"]["path"])
+                 for record in records],
+                timeout_seconds=self.config.blender.timeout_seconds)
+            write_json(self.workspace / BASELINE_NAME, make_baseline(
+                asset_id=self.asset_id,
+                measured_on="derived_copy" if self.derived_from else "source",
+                part_files={record["part_id"]: record["file"]["sha256"] for record in records},
+                measured=measured, measured_at=now(), tool_version=__version__))
+        except (BlenderRunError, OSError, ValueError, KeyError) as error:
+            print(f"warning: the parts' crossings were not measured: {error}", file=sys.stderr)
+            return []
+        return [BASELINE_NAME]
 
     def extract_parts(
         self, report: dict[str, Any], profiles: dict[str, Any], staging: Path

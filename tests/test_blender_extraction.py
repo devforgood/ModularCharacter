@@ -218,8 +218,9 @@ def test_manifest_hashes_every_file(by_material: dict, extension: str) -> None:
     assert workspace.manifest["files"] == on_disk
     skeletons = len(workspace.character["skeleton_profiles"])
     assert skeletons == (0 if extension == "obj" else 1)
-    # character, inspection and pose profile, a file and a record per part, the skeleton
-    assert len(on_disk) == 3 + 2 * len(workspace.parts) + skeletons
+    # character, inspection, pose profile and the parts' crossings, a file and a record
+    # per part, the skeleton
+    assert len(on_disk) == 4 + 2 * len(workspace.parts) + skeletons
 
 
 @pytest.mark.parametrize("extension", ALL_FORMATS)
@@ -320,7 +321,7 @@ def test_rerun_replaces_parts_and_keeps_ids_stable(
     skeleton = by_object.character["skeleton_profiles"][0]["record"]
     assert set(by_object.manifest["files"]) == {
         "character.json", "inspection.json", "pose-profile.json", skeleton,
-        *(f"parts/{name}" for name in remaining),
+        "intersection-baseline.json", *(f"parts/{name}" for name in remaining),
     }
 
 

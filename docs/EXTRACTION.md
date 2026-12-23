@@ -40,6 +40,7 @@ data/output/asset-<16 hex digits>/
   pose-profile.json  pose profile of the asset (schemas/pose-profile.schema.json)
   skeletons/         one skeleton profile per distinct armature (schemas/skeleton-profile.schema.json)
   character.json     character record, listing the parts (schemas/character.schema.json)
+  intersection-baseline.json   where the parts cut into each other (schemas/intersection-baseline.schema.json)
   deformation-profile.json   only after `parameters` (schemas/deformation-profile.schema.json)
   parts/
     part-<asset>-<8 hex digits>.blend  the part

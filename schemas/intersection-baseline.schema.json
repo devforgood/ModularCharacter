@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/intersection-baseline.schema.json",
+  "title": "Intersection baseline",
+  "description": "Where the parts of one asset cut into each other when they were extracted or separated, before anything was assembled. Validation compares an assembly's crossings with it. It judges nothing.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "asset_id",
+    "measured_at",
+    "tool",
+    "blender_version",
+    "measured_on",
+    "parts",
+    "pair_count",
+    "pairs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "asset_id": {
+      "type": "string",
+      "pattern": "^asset-[0-9a-f]{16}$"
+    },
+    "measured_at": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "blender_version": {
+      "type": "string"
+    },
+    "measured_on": {
+      "description": "What the parts were cut from. source: the asset as it was given. derived_copy: a copy the pipeline changed first (a converted pose, cloth cut free and given bones); what that change added to the crossings is not known from this record.",
+      "type": "string",
+      "enum": [
+        "source",
+        "derived_copy"
+      ]
+    },
+    "parts": {
+      "description": "The part files that were measured: part ID to SHA-256. The record describes these files and no others.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "pair_count": {
+      "description": "Pairs of parts that were measured: every pair of `parts`.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "pairs": {
+      "description": "The pairs that cross, with the figures `validate` records for a crossing. A pair of `parts` that is not listed was measured and does not cross.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "a",
+          "b",
+          "face_pairs"
+        ],
+        "properties": {
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          },
+          "face_pairs": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": false
+}
