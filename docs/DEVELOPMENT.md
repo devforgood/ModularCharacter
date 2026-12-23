@@ -30,6 +30,8 @@ pytest
 
 CI (`.github/workflows/python-ci.yml`) runs these steps in the `quality` job on every push and pull request to `main`.
 
+When to run which tests while working (affected tests per step, the full Blender suite once before a push) is set out in the [test rules](TESTING.md), written in Korean.
+
 ## Blender tests
 
 The Blender tests generate a small rigged asset inside Blender (`tests/blender/make_fixture.py`) and export it as FBX, GLB, OBJ and `.blend`. The asset has a skinned cube with a shape key, a rotated textured plane, a two-material cube, a two-bone armature and an action, so each reported field has something to find.
