@@ -33,7 +33,7 @@ from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.inspection.files import sha256_file
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 STAGES = ("extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -149,6 +149,38 @@ def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> d
     return {"findings": findings, "outputs": outputs}
 
 
+def shell_unit(path: str) -> list[str]:
+    """The option that says what a shell is in this label file, when the file says:
+    one completed after a vote numbers raw shells, and `segment` assumes welded ones."""
+    try:
+        unit = json.loads(Path(path).read_text(encoding="utf-8")).get("unit")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return []                      # `segment` will say what is wrong with the file
+    return ["--shell-unit", unit] if unit in ("raw", "welded") else []
+
+
+# How `segment` is asked for each kind of label file, and how its report names the file.
+SEGMENT_OPTIONS = {
+    "labels": ("file", lambda path: ["--labels", path]),
+    "shell-labels": ("shells", lambda path: ["--shell-labels", path, *shell_unit(path)]),
+    # Words for local models: only shells the masks agree on get a label, the rest
+    # stay unknown for a person. The settings are those the vote was calibrated with.
+    "words": ("text", lambda path: ["--sam2-text", path, "--unmasked-label", "unknown",
+                                    "--shell-vote", "--shell-unit", "raw"]),
+}
+VOTED_LABELS = "shell-labels-voted.json"
+
+
+def labels_of(report: dict) -> tuple[str | None, str | None]:
+    """What a segmentation report says its labels came from: kind and file hash."""
+    prompt = ((report.get("vision") or {}).get("model") or {}).get("prompt_source") or {}
+    if prompt.get("kind") == "text":
+        voted = (report.get("evidence") or {}).get("shell_vote")
+        return ("text" if voted else None), prompt.get("sha256")
+    labels = report.get("label_source") or {}
+    return labels.get("kind"), labels.get("sha256")
+
+
 def segmented_before(folder: Path, file_hash: str, kind: str, labels_hash: str) -> dict | None:
     """The report of an earlier segmentation of the same file by the same labels
     whose parts are still the files it wrote. None otherwise."""
@@ -156,10 +188,10 @@ def segmented_before(folder: Path, file_hash: str, kind: str, labels_hash: str) 
     if not path.is_file():
         return None
     report = cli.read_json(path)
-    source, labels = report.get("source") or {}, report.get("label_source") or {}
+    source = report.get("source") or {}
     separation = report.get("separation") or {}
-    if (source.get("sha256") != file_hash or labels.get("sha256") != labels_hash
-            or labels.get("kind") != kind or separation.get("status") != "separated"
+    if (source.get("sha256") != file_hash or labels_of(report) != (kind, labels_hash)
+            or separation.get("status") != "separated"
             or report.get("tool", {}).get("version") != __version__
             or (report.get("reconstruction") or {}).get("status") not in (None, "not_requested")):
         return None
@@ -177,9 +209,8 @@ def segment_stage(config: PipelineConfig, state: dict) -> dict:
     kind, labels = state["labels"]
     workspace, source = state["workspaces"][0], state["files"][0]
     folder = workspace / SEGMENTATION_DIR
-    report = segmented_before(folder, sha256_file(source),
-                              "shells" if kind == "shell-labels" else "file",
-                              sha256_file(labels))
+    recorded_as, options = SEGMENT_OPTIONS[kind]
+    report = segmented_before(folder, sha256_file(source), recorded_as, sha256_file(labels))
     findings = []
     if report is not None:
         # Segmenting again would write the same parts anew, and end an approval of them.
@@ -189,7 +220,7 @@ def segment_stage(config: PipelineConfig, state: dict) -> dict:
         said, errors = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(said), contextlib.redirect_stderr(errors):
             code = segment_cli.main([
-                str(source), "--job-workspace", str(workspace), f"--{kind}", str(labels),
+                str(source), "--job-workspace", str(workspace), *options(str(labels)),
                 "--separate", "--blender", str(cli.find_blender(config.blender.executable))])
         if code == 2 or not (folder / SEGMENTATION_REPORT).is_file():
             raise Stopped("failed", [line for line in errors.getvalue().splitlines() if line]
@@ -204,6 +235,19 @@ def segment_stage(config: PipelineConfig, state: dict) -> dict:
     if report["status"] == "failed" or separation.get("status") != "separated" or not parts:
         raise Stopped("failed", [*findings, *map(str, report.get("review_reasons") or []),
                                  *map(str, separation.get("reasons") or [])], outputs=outputs)
+    vote = (report.get("evidence") or {}).get("shell_vote") if kind == "words" else None
+    if vote:
+        decided = vote["shells_by_outcome"].get("decided", 0)
+        findings.append(f"The masks decided {decided} of {vote['shell_count']} shells "
+                        f"({vote['decided_area_ratio']:.0%} of the surface).")
+        if decided < vote["shell_count"]:
+            # Parts with a share nobody named are not planned: a person names the rest.
+            voted = folder / VOTED_LABELS
+            raise Stopped("needs_review", findings, [
+                f"{vote['shell_count'] - decided} shells have no label. Copy {voted} out of "
+                "the workspace, give each shell marked unknown its label (`segment <file> "
+                "--list-shells --shell-unit raw` draws them), and run again with "
+                "--segment-shell-labels <that file>."], [*outputs, voted])
     state["plan_from"] = [folder]
     if report["status"] != "completed":
         # Not stopped here: the gate decides, and takes a person's approval if there is one.
@@ -286,7 +330,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         labels: tuple[str, Path] | None = None) -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
-    `labels` asks for segmentation: ("labels" or "shell-labels", the file).
+    `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
     """
     sources = [source.expanduser().resolve() for source in sources]
     for source in sources:
@@ -378,6 +422,10 @@ def build_parser() -> argparse.ArgumentParser:
                              "(`segment --labels FILE --separate`)")
     labels.add_argument("--segment-shell-labels", type=Path, metavar="FILE",
                         help="the same with labels given per shell (`segment --shell-labels`)")
+    labels.add_argument("--segment-words", type=Path, metavar="FILE",
+                        help="let local models (SAM 2, Grounding DINO) label whole shells from "
+                             "words per label (`segment --sam2-text FILE --shell-vote`); the "
+                             "shells they leave open stop the run for a person")
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     parser.add_argument("--output-root", type=Path, help="override output_root")
     parser.add_argument("--blender", type=Path, help="override blender.executable")
@@ -396,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
             config.extraction.mode = args.mode
         labels = (("labels", args.segment_labels) if args.segment_labels else
                   ("shell-labels", args.segment_shell_labels) if args.segment_shell_labels
-                  else None)
+                  else ("words", args.segment_words) if args.segment_words else None)
         report, path = run(args.inputs, config, args.name, labels)
     except (ConfigError, cli.UsageError, BlenderNotFoundError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)

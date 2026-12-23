@@ -9,8 +9,12 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from modularcharacter.cli import main
+import test_blender_segmentation as segmentation
 
 pytestmark = pytest.mark.blender
+# The one-mesh character of the segmentation tests, and their stand-in for the model.
+character = segmentation.character
+sam2_stand_in = segmentation.sam2_stand_in
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 RULES = "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
 
@@ -25,7 +29,7 @@ def run(root: Path, blender: str, *sources: Path, config: str = RULES,
     settings.write_text(config, encoding="utf-8")
     code = main(["run", *map(str, sources), "--output-root", str(root), "--blender", blender,
                  "--config", str(settings), *more])
-    [path] = (root / "runs").glob("*/run-report.json")
+    path = max((root / "runs").glob("*/run-report.json"), key=lambda found: found.stat().st_mtime)
     report = read(path)
     schema = read(SCHEMAS / "run-report.schema.json")
     assert [error.message for error in Draft202012Validator(schema).iter_errors(report)] == []
@@ -209,3 +213,90 @@ def test_segmentation_in_a_run_takes_one_input_and_an_existing_label_file(
     report = read(path)
     assert report["status"] == "failed" and report["stopped_at"] == "segment"
     assert report["stages"][1]["findings"]
+
+
+def test_words_for_local_models_label_shells_and_leave_the_rest_to_a_person(
+    blender: str, character: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """The model is a stand-in that paints from the true labels; see test_sam2_local.py."""
+    from modularcharacter import segment_cli
+    painted = sam2_stand_in(blender, character)
+    hidden: list[str] = []
+
+    def run_sam2(python, script, job, *rest, **more):
+        found = painted(python, script, job, *rest, **more)
+        for label in hidden:          # as if the model had found nothing of that kind
+            for mask in Path(job["output_dir"]).glob(f"*_{label}.png"):
+                mask.unlink()
+            found["masks"] = [mask for mask in found["masks"]
+                              if not mask["file"].endswith(f"_{label}.png")]
+        return found
+
+    monkeypatch.setattr(segment_cli.sam2, "run_sam2", run_sam2)
+    checkpoint, python = tmp_path / "sam2.1_hiera_tiny.pt", tmp_path / "python"
+    checkpoint.write_bytes(b"not")
+    python.write_bytes(b"")
+    detector = tmp_path / "detector"
+    detector.mkdir()
+    (detector / "config.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("SAM2_PYTHON", str(python))
+    monkeypatch.setenv("SAM2_CHECKPOINT", str(checkpoint))
+    monkeypatch.setenv("GROUNDING_DINO_MODEL", str(detector))
+    blend = "extraction:\n  export_format: blend\n"
+
+    def words(name: str, other: str) -> Path:
+        path = tmp_path / name
+        path.write_text(json.dumps({"clothing": ["sleeve", other], "body": ["skin"]}),
+                        encoding="utf-8")
+        return path
+
+    # Every shell found: the parts go on to the gate like any others.
+    root = tmp_path / "all"
+    root.mkdir()
+    given = words("all.json", "glove")
+    code, report = run(root, blender, character, config=blend,
+                       more=("--segment-words", str(given)))
+    assert report["segmentation_labels"] == {
+        "kind": "words", "file_name": "all.json",
+        "sha256": hashlib.sha256(given.read_bytes()).hexdigest()}
+    assert statuses(report)["segment"] == "passed" and report["stopped_at"] == "plan"
+    assert "The masks decided 2 of 2 shells" in report["stages"][1]["findings"][-1]
+    code, again = run(root, blender, character, config=blend,
+                      more=("--segment-words", str(given)))
+    assert "not segmented again" in again["stages"][1]["findings"][0]
+
+    # A shell the model found nothing on has no label, and nobody plans a part of unknown.
+    hidden.append("accessory")
+    root = tmp_path / "some"
+    root.mkdir()
+    code, report = run(root, blender, character, config=blend,
+                       more=("--segment-words", str(words("some.json", "boot"))))
+    assert code == 1 and report["status"] == "needs_review"
+    assert report["stopped_at"] == "segment" and statuses(report)["plan"] == "not_run"
+    assert "The masks decided 1 of 2 shells" in report["stages"][1]["findings"][-1]
+    assert "--segment-shell-labels" in report["next_steps"][0]
+    voted = root / report["workspaces"][0] / "segmentation" / "shell-labels-voted.json"
+    assert report["stages"][1]["outputs"][-1]["path"].endswith("shell-labels-voted.json")
+    # What the person completes is a shell label file the run takes.
+    labels = read(voted)
+    assert "unknown" in json.dumps(labels["shells"])
+    completed = tmp_path / "completed.json"
+    completed.write_text(json.dumps(labels).replace('"unknown"', '"accessory"'),
+                         encoding="utf-8")
+    code, done = run(root, blender, character, config=blend,
+                     more=("--segment-shell-labels", str(completed)))
+    assert statuses(done)["segment"] in ("passed", "needs_review")
+    assert done["stopped_at"] == "plan"
+
+
+def test_words_without_a_model_fail_the_stage_and_say_what_is_missing(
+    blender: str, assets: Path, tmp_path: Path, monkeypatch
+) -> None:
+    for variable in ("SAM2_PYTHON", "SAM2_CHECKPOINT", "GROUNDING_DINO_MODEL"):
+        monkeypatch.delenv(variable, raising=False)
+    words = tmp_path / "words.json"
+    words.write_text(json.dumps({"clothing": ["sleeve"], "body": ["skin"]}), encoding="utf-8")
+    code, report = run(tmp_path, blender, assets / "humanoid_a.fbx",
+                       more=("--segment-words", str(words)))
+    assert code == 1 and report["status"] == "failed" and report["stopped_at"] == "segment"
+    assert "SAM 2 needs" in report["stages"][1]["findings"][0]

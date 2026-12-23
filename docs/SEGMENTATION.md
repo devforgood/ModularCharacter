@@ -455,7 +455,7 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 python -m modularcharacter run "D:\Assets\character.fbx" --segment-shell-labels shell-labels.json
 ```
 
-위의 세 단계와 조립·검증·내보내기를 `run`이 차례로 돌리고 보고서 하나(`run-report.json`)를 쓴다([Run](RUN.md)). 라벨 파일은 미리 만들어 둔 것을 준다(`--segment-labels`는 면별, `--segment-shell-labels`는 껍질별). 포즈가 변환된 에셋이면 변환된 복사본을 분할한다. 분할이 검토 대상이면 게이트에서 멈추고 어떤 `approve` 명령을 쓸지 알려 준다. 승인한 뒤 같은 입력으로 다시 실행하면, 추출과 분할 결과가 그대로인 한 다시 만들지 않으므로 승인이 유지된다. 경계 절단, 마스크, 모델은 `run`에서 쓸 수 없고 `segment`를 직접 실행해야 한다.
+위의 세 단계와 조립·검증·내보내기를 `run`이 차례로 돌리고 보고서 하나(`run-report.json`)를 쓴다([Run](RUN.md)). 라벨 파일은 미리 만들어 둔 것을 준다(`--segment-labels`는 면별, `--segment-shell-labels`는 껍질별). 라벨 대신 낱말 파일을 주면(`--segment-words`) 로컬 모델이 껍질 투표(`--sam2-text`, `--shell-vote`, `--shell-unit raw`, `--unmasked-label unknown`)로 라벨을 정하고, 정하지 못한 껍질이 있으면 분할 단계에서 멈춰 `shell-labels-voted.json`을 사람이 채우도록 안내한다. 포즈가 변환된 에셋이면 변환된 복사본을 분할한다. 분할이 검토 대상이면 게이트에서 멈추고 어떤 `approve` 명령을 쓸지 알려 준다. 승인한 뒤 같은 입력으로 다시 실행하면, 추출과 분할 결과가 그대로인 한 다시 만들지 않으므로 승인이 유지된다. 경계 절단, 손으로 그린 마스크, 시드와 점 프롬프트는 `run`에서 쓸 수 없고 `segment`를 직접 실행해야 한다.
 
 ### 검토 결과 승인
 

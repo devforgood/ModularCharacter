@@ -5,10 +5,11 @@
 ```powershell
 python -m modularcharacter run <asset> [<asset> ...] [--name NAME] [--mode objects|materials]
 python -m modularcharacter run <asset> --segment-shell-labels shell-labels.json
+python -m modularcharacter run <asset> --segment-words words.json
 ```
 
 - The first asset gives the target skeleton; the parts of all assets are planned against it.
-- `--segment-labels FILE` or `--segment-shell-labels FILE` divides the one asset into a part per label before planning, for a character whose body and clothing are one mesh object ([below](#segmentation-in-a-run)).
+- `--segment-labels FILE`, `--segment-shell-labels FILE` or `--segment-words FILE` divides the one asset into a part per label before planning, for a character whose body and clothing are one mesh object ([below](#segmentation-in-a-run)).
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
 Exit codes: `0` the run completed and the export was written, `1` it stopped (needs review, or failed), `2` bad input. The report is written in every case but the last.
@@ -28,18 +29,28 @@ The run stops at the first stage that does not pass. Later stages are recorded a
 
 ## Segmentation in a run
 
-With a label file the run divides the asset where `segment` would: the file `extract` worked on (the A-pose copy, when the pose was converted), inside that asset's job workspace, so that the parts carry its pose profile. The labels are a person's or a model's and are made beforehand ([Segmentation](SEGMENTATION.md)); the run takes one file of them, per face (`--segment-labels`) or per shell (`--segment-shell-labels`), and uses `segment`'s defaults. Cutting along the boundary, masks and models are not offered here.
+With a label file the run divides the asset where `segment` would: the file `extract` worked on (the A-pose copy, when the pose was converted), inside that asset's job workspace, so that the parts carry its pose profile. The run takes one file: labels per face (`--segment-labels`), labels per shell (`--segment-shell-labels`, in the shell unit the file names), or words per label for local models (`--segment-words`, below). Otherwise it uses `segment`'s defaults. Cutting along the boundary, masks drawn by hand, seeds and point prompts are not offered here.
 
 - It takes one input. Its body and clothing parts are planned against its own skeleton.
 - A segmentation that needs review is recorded as such and passed on to `plan`, where the gate rejects its parts with `segmentation_needs_review` until a person has approved it. The run then names the `approve` command.
 - A failed segmentation, one that wrote no parts, or a label file `segment` cannot use fails the run at this stage.
-- Run again, the asset is not segmented again when the report in the workspace is of the same file, the same label file and the same tool version, and every part file is the one its record describes. Other labels are another run with another ID, and write a new segmentation over the old one: an approval of the old one then no longer applies.
+- Run again, the asset is not segmented again when the report in the workspace is of the same file, the same label or word file and the same tool version, and every part file is the one its record describes. Other labels are another run with another ID, and write a new segmentation over the old one: an approval of the old one then no longer applies.
 
 ## What it never does
 
 - **It does not relax the gate.** The pose requirement is on in a run even when the configuration sets `compatibility.require_pose_profile: false`.
 - **It does not export an unvalidated plan.** `export.require_validated` is on in a run whatever the configuration says. The diagnostic `export --allow-unvalidated` stays a separate, deliberate command.
 - **It approves nothing.** When only reviews stand in the way at the gate (`pose_not_validated`, `segmentation_needs_review`), the run ends `needs_review` and names the `approve` command a person can use after looking ([Compatibility Gate](COMPATIBILITY.md#approvals)). Running again then goes on. A validation result cannot be approved.
+
+### Words for local models
+
+`--segment-words words.json` (`{"clothing": ["armor", "boots"], "body": ["face", "hair"]}`) runs `segment --sam2-text words.json --unmasked-label unknown --shell-vote --shell-unit raw`: Grounding DINO finds the words in the rendered views, SAM 2 draws masks there, and a shell gets a label only where the masks agree on it ([Segmentation](SEGMENTATION.md)). These are the settings the vote's thresholds were calibrated with; nothing is filled in from neighbouring faces.
+
+- The models are found as `segment` finds them, by `SAM2_PYTHON`, `SAM2_CHECKPOINT` and `GROUNDING_DINO_MODEL`. They are optional and local; without them the stage fails and says which is missing.
+- **Shells the masks left open stop the run at this stage** (`needs_review`). Nobody plans a part made of what has no label. The stage names `segmentation/shell-labels-voted.json`: copy it out of the workspace, give each shell marked `unknown` its label, and run again with `--segment-shell-labels` on that file. That is another run, with its own ID.
+- When every shell got a label the parts go on to the gate like any others. A vote is not an approval: on real characters every run still needs review.
+
+On the one real character at hand (2026-12-23, SAM 2.1 small and Grounding DINO tiny on a GTX 1050 Ti, the word list `data/ground_truth/segmentation/words-v2.json`): the masks decided 34 of 73 raw shells, 43 % of the surface, in 75 seconds for the whole run; 39 shells were left for a person, and the run stopped there. Run again it took 2 seconds, nothing being made anew. How right those 34 are was not measured in this run; the scores of the same vote against reference labels are in [Segmentation](SEGMENTATION.md).
 
 ## Running again
 
@@ -51,7 +62,7 @@ Planning, assembly, validation and export are always run again.
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.1; 1.0 had no `segment` stage and no `segmentation_labels`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.2; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`):
 
 | Field | Meaning |
 |---|---|
@@ -68,7 +79,7 @@ The plan file is written again by each later stage, so its hash under `assemble`
 
 ## Limits
 
-- **Labels are not made here.** A character whose body and clothing are one mesh object gets no category from extraction and, without a label file, fails at the gate (`category_unknown`); the report says so. Making the labels (by shell from pictures, with masks or a model) stays a step before the run.
+- **A person still finishes the labels.** A character whose body and clothing are one mesh object gets no category from extraction and, without labels or words, fails at the gate (`category_unknown`); the report says so. With words the local models label the shells they are sure of, less than half the surface of the real character tried, and the rest is named by hand.
 - Segmentation in a run is for one asset, with `segment`'s defaults.
 - Material refinement, face repair, customization parameters and the Unreal import are not part of the run.
 - No stage is retried. A stage that fails in Blender fails the run.
