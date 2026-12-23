@@ -26,10 +26,54 @@ library = unreal.VerifyLibrary
 assets = unreal.EditorAssetLibrary
 
 
+def used_textures(material):
+    """The textures a material samples: those of its graph, and for an instance the
+    ones its parameters are set to."""
+    textures = []
+    if isinstance(material, unreal.MaterialInstanceConstant):
+        editing = unreal.MaterialEditingLibrary
+        textures += [editing.get_material_instance_texture_parameter_value(material, name)
+                     for name in editing.get_texture_parameter_names(material)]
+    base = material.get_base_material()
+    if base is not None:
+        textures += list(unreal.MaterialEditingLibrary.get_used_textures(base))
+    found = {}
+    for texture in textures:
+        if texture is None or texture.get_path_name() in found:
+            continue
+        source = texture.get_editor_property("asset_import_data")
+        found[texture.get_path_name()] = {
+            "name": texture.get_name(),
+            "source_file": Path(source.get_first_filename()).name if source else None,
+            "srgb": bool(texture.get_editor_property("srgb")),
+            "compression": str(texture.get_editor_property("compression_settings"))}
+    return [found[path] for path in sorted(found)]
+
+
+def material_assets(mesh):
+    """What each slot of a mesh draws with. A slot left with a material of the engine has
+    no material of the character: the mesh shows grey or a checker."""
+    slots = []
+    for slot in mesh.get_editor_property("materials"):
+        material = slot.get_editor_property("material_interface")
+        path = material.get_path_name() if material is not None else None
+        slots.append({
+            "slot": str(slot.get_editor_property("material_slot_name")),
+            "material": path,
+            "default": path is None or path.startswith("/Engine/"),
+            "textures": used_textures(material) if material is not None else []})
+    return slots
+
+
 def describe(mesh):
     names, parents, heads = library.get_reference_bones(mesh)
     triangles, vertices, influences = library.get_mesh_counts(mesh)
+    try:  # a fault here must not cost the skinning comparison; the check then says so
+        materials = {"material_assets": material_assets(mesh)}
+    except Exception:
+        materials = {"materials_error": traceback.format_exc().strip().splitlines()[-1]}
     return {
+        **materials,
         "asset": mesh.get_path_name(),
         "skeleton": mesh.get_editor_property("skeleton").get_path_name(),
         "triangles": triangles, "vertices": vertices, "bone_influences": influences,

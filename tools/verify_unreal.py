@@ -13,6 +13,7 @@ Exit codes: 0 every check passed, 1 a check failed or a step did not run, 2 bad 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -63,8 +64,40 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
     """
     checks: dict[str, list[str]] = {name: [] for name in (
         "bones", "bone_positions", "shared_skeleton", "triangles", "bone_influences",
-        "materials", "morph_targets", "rest", "poses", "morph_shapes", "combined")}
+        "materials", "material_assigned", "textures", "texture_colour_space",
+        "morph_targets", "rest", "poses", "morph_shapes", "combined")}
     checks["import_warnings"] = list(warnings)
+
+    def materials(label: str, wanted: list[str], found: dict) -> None:
+        """Each slot has a material of its own that samples the textures FBX carried."""
+        if "material_assets" not in found:  # not measured is not passed
+            why = found.get("materials_error", "the import script did not report them")
+            for check in ("material_assigned", "textures"):
+                checks[check].append(f"{label}: materials were not measured: {why}")
+            return
+        slots = {entry["slot"]: entry for entry in found["material_assets"]}
+        for name in wanted:
+            entry = slots.get(unreal_name(name))
+            if entry is None or entry["default"]:
+                checks["material_assigned"].append(
+                    f"{label}: {name} has " + ("no slot" if entry is None else
+                                               f"the engine's {entry['material']}"))
+                continue
+            sampled = {key: texture for texture in entry["textures"]
+                       for key in (texture["name"], texture.get("source_file"))}
+            for texture in expected.get("textures", {}).get(name, []):
+                if not texture["in_fbx"]:
+                    continue
+                file = Path(texture["file"])
+                used = sampled.get(file.name) or sampled.get(unreal_name(file.stem))
+                if used is None:
+                    checks["textures"].append(
+                        f"{label}: the material for {name} does not use {texture['file']}")
+                elif texture["srgb"] is not None and used["srgb"] != texture["srgb"]:
+                    checks["texture_colour_space"].append(
+                        f"{label}: {texture['file']} ({', '.join(texture['inputs'])}) is read "
+                        + ("as data, not as colour" if texture["srgb"] else
+                           "as colour, not as data"))
 
     def bones(label: str, found: dict) -> None:
         wanted = {unreal_name(name, bone=True): {
@@ -97,6 +130,7 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
         for key in ("materials", "morph_targets"):
             if sorted(found[key]) != sorted(map(unreal_name, wanted[key])):
                 checks[key].append(f"{name}: {found[key]} instead of {wanted[key]}")
+        materials(name, wanted["materials"], found)
         for pose in expected["poses"]:
             if name not in pose["meshes"]:
                 continue
@@ -121,6 +155,23 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
         if combined["morph_targets"] != morphs:
             checks["combined"].append(f"morph targets {combined['morph_targets']}")
     return checks
+
+
+def texture_links_not_in_fbx(expected: dict) -> list[str]:
+    """Links the export manifest says FBX did not carry; no check looks for them in Unreal."""
+    return sorted(f"{material}: {texture['file']} ({', '.join(texture['inputs'])})"
+                  for material, textures in expected.get("textures", {}).items()
+                  for texture in textures if not texture["in_fbx"])
+
+
+def changed_files(export: Path, recorded: dict) -> list[str]:
+    """Files of the export that are no longer the ones measured, after everything ran."""
+    def digest(path: Path) -> str | None:
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+    names = {"export.json": recorded["manifest_sha256"], **recorded["files"]}
+    return sorted(f"{name} changed while it was checked" for name, wanted in names.items()
+                  if digest(export / name) != wanted)
 
 
 def import_warnings(log: str, export: Path) -> list[str]:
@@ -216,13 +267,17 @@ def main() -> int:
             print(f"{work.name}: NOT CHECKED; see {error if error.is_file() else log}")
             continue
         unreal, compared = read(work / "unreal.json"), read(work / "compared.json")
-        checks = judge(read(work / "expected.json"), unreal, compared, warnings=import_warnings(
+        expected = read(work / "expected.json")
+        checks = judge(expected, unreal, compared, warnings=import_warnings(
             log.read_text(encoding="utf-8", errors="replace"), works[work]))
+        checks["export_files"] = changed_files(works[work], expected["export"])
         result = {"name": work.name, "engine": unreal["engine"],
                   "export_directory": str(works[work]),
+                  "export": expected["export"],
+                  "texture_links_not_in_fbx": texture_links_not_in_fbx(expected),
                   "high_precision_weights": args.high_precision_weights,
                   "result": "failed" if any(checks.values()) else "passed", "checks": checks,
-                  "renamed": renamed(read(work / "expected.json")),
+                  "renamed": renamed(expected),
                   "morph_weight_from_leader": unreal["morph_weight_from_leader"],
                   "distances": compared}
         (work / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

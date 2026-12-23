@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import array
 import copy
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -13,7 +14,13 @@ from modularcharacter.cli import main
 from conftest import REPO_ROOT, run_blender
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
-from verify_unreal import import_warnings, judge, renamed  # noqa: E402
+from verify_unreal import (  # noqa: E402
+    changed_files,
+    import_warnings,
+    judge,
+    renamed,
+    texture_links_not_in_fbx,
+)
 
 EXPECTED = {
     "bones": {"rig:Root": {"parent": None, "head": [0, 0, 1]},
@@ -23,9 +30,23 @@ EXPECTED = {
     "poses": [{"name": "rest", "moves": [], "morphs": [], "meshes": ["SK_A"]},
               {"name": "turn", "moves": [{}], "morphs": [], "meshes": ["SK_A"]},
               {"name": "morph Wide", "moves": [], "morphs": ["Wide"], "meshes": ["SK_A"]}],
+    "textures": {"Skin.001": [
+        {"file": "textures/T_Skin Color.png", "inputs": ["Base Color"], "in_fbx": True,
+         "srgb": True},
+        {"file": "textures/T_Skin_Normal.png", "inputs": ["Normal"], "in_fbx": True,
+         "srgb": False},
+        {"file": "textures/T_Skin_Gloss.png", "inputs": ["Roughness"], "in_fbx": False,
+         "srgb": False}]},
 }
 FOUND = {"skeleton": "S", "triangles": 2, "bone_influences": 2, "materials": ["Skin_001"],
          "morph_targets": ["Wide"],
+         "material_assets": [{
+             "slot": "Skin_001", "material": "/Game/Check/A/Skin_001.Skin_001", "default": False,
+             "textures": [  # one found by the file it was imported from, one by its name
+                 {"name": "Tex", "source_file": "T_Skin Color.png", "srgb": True,
+                  "compression": "TC_DEFAULT"},
+                 {"name": "T_Skin_Normal", "source_file": None, "srgb": False,
+                  "compression": "TC_NORMALMAP"}]}],
          "bones": {"Root": {"parent": None, "head": [0, 0, 100]},
                    "Tip": {"parent": "Root", "head": [0, -50, 100]}}}
 UNREAL = {"parts": {"SK_A": FOUND}, "combined": [FOUND]}
@@ -54,6 +75,54 @@ def test_verdicts() -> None:
         "bones", "bone_positions", "bone_influences", "combined"}
     assert renamed(EXPECTED) == {"bones": {"rig:Root": "Root", "rig:Tip": "Tip"},
                                  "materials": {"Skin.001": "Skin_001"}, "morph_targets": {}}
+
+
+def test_a_part_without_a_material_or_its_textures_does_not_pass() -> None:
+    """Slot names alone passed characters that came in white."""
+    assert failed(UNREAL, distances()) == set()  # the link FBX did not carry is not looked for
+    assert texture_links_not_in_fbx(EXPECTED) == [
+        "Skin.001: textures/T_Skin_Gloss.png (Roughness)"]
+
+    grey = copy.deepcopy(UNREAL)
+    grey["parts"]["SK_A"]["material_assets"][0].update(
+        material="/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial", default=True)
+    checks = judge(EXPECTED, grey, distances())
+    assert {name for name, problems in checks.items() if problems} == {"material_assigned"}
+    assert "WorldGridMaterial" in checks["material_assigned"][0]
+
+    white = copy.deepcopy(UNREAL)
+    white["parts"]["SK_A"]["material_assets"][0]["textures"].pop(0)
+    checks = judge(EXPECTED, white, distances())
+    assert checks["textures"] == [
+        "SK_A: the material for Skin.001 does not use textures/T_Skin Color.png"]
+
+    wrong = copy.deepcopy(UNREAL)
+    wrong["parts"]["SK_A"]["material_assets"][0]["textures"][1]["srgb"] = True
+    assert judge(EXPECTED, wrong, distances())["texture_colour_space"] == [
+        "SK_A: textures/T_Skin_Normal.png (Normal) is read as colour, not as data"]
+
+    unmeasured = copy.deepcopy(UNREAL)
+    del unmeasured["parts"]["SK_A"]["material_assets"]
+    unmeasured["parts"]["SK_A"]["materials_error"] = "AttributeError: no such property"
+    checks = judge(EXPECTED, unmeasured, distances())
+    assert {name for name, problems in checks.items() if problems} == {
+        "material_assigned", "textures"}  # not measured, not passed
+    assert "AttributeError" in checks["textures"][0]
+
+
+def test_a_result_is_tied_to_the_files_it_checked(tmp_path: Path) -> None:
+    (tmp_path / "textures").mkdir()
+    files = {"export.json": b"{}", "SK_A.fbx": b"fbx", "textures/T.png": b"png"}
+    for name, content in files.items():
+        (tmp_path / name).write_bytes(content)
+    digest = {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+    recorded = {"manifest_sha256": digest["export.json"],
+                "files": {name: digest[name] for name in ("SK_A.fbx", "textures/T.png")}}
+    assert changed_files(tmp_path, recorded) == []
+    (tmp_path / "SK_A.fbx").write_bytes(b"another export")
+    (tmp_path / "textures" / "T.png").unlink()
+    assert changed_files(tmp_path, recorded) == [
+        "SK_A.fbx changed while it was checked", "textures/T.png changed while it was checked"]
 
 
 def test_a_warning_on_import_is_a_problem() -> None:
@@ -95,6 +164,12 @@ def test_blender_measures_and_compares(blender: str, assets: Path, tmp_path: Pat
     step("measure", "--export", str(plan.parent / "export"))
     expected = json.loads((work / "expected.json").read_text(encoding="utf-8"))
     assert len(expected["bones"]) == 19
+    export = plan.parent / "export"
+    assert expected["export"]["manifest_sha256"] == hashlib.sha256(
+        (export / "export.json").read_bytes()).hexdigest()
+    assert expected["export"]["files"] == {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in export.glob("*.fbx")}
+    assert expected["textures"] == {}  # this character has no image textures
     assert expected["meshes"]["SK_Hero_Body01"]["morph_targets"] == ["Wide", "Tall"]
     names = [pose["name"] for pose in expected["poses"]]
     assert names[0] == "rest" and "morph Wide" in names

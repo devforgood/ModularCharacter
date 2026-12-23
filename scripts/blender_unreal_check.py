@@ -11,6 +11,7 @@ FBX shows as well as one in reading it.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -76,8 +77,55 @@ def set_shape_keys(meshes: dict, values: dict[str, float]) -> None:
                 block.value = values.get(block.name, 0.0)
 
 
+COLOUR_INPUTS = {"Base Color", "Emission Color", "Emission"}
+DATA_INPUTS = {"Normal", "Metallic", "Roughness"}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def exported_files(export: Path, manifest: dict) -> dict:
+    """The hashes of the export being checked; refuses files the manifest does not describe.
+
+    A result is tied to these hashes: without them it names a folder, and a folder can
+    hold another export by the time somebody reads the result.
+    """
+    listed = {manifest["combined"]["file"]: manifest["combined"]["sha256"],
+              **{part["file"]: part["sha256"] for part in manifest["parts"]},
+              **{texture["file"]: texture["sha256"] for texture in manifest.get("textures", [])}}
+    for name, wanted in sorted(listed.items()):
+        if not (export / name).is_file():
+            raise RuntimeError(f"{name} is in export.json but not in {export}.")
+        if sha256(export / name) != wanted:
+            raise RuntimeError(f"{name} is not the file export.json describes: it changed "
+                               "after the export.")
+    return {"manifest_sha256": sha256(export / "export.json"), "files": listed}
+
+
+def expected_textures(manifest: dict) -> dict:
+    """For each material, the exported textures it uses and how Unreal should read them.
+
+    `in_fbx` is false for a link the manifest warns that FBX did not carry: Unreal
+    cannot have it, and it is to be connected by hand. `srgb` is None where the inputs
+    do not say whether the image is colour or data.
+    """
+    found: dict[str, list] = {}
+    for texture in manifest.get("textures", []):
+        for use in texture["used_by"]:
+            inputs = set(use["inputs"])
+            lost = any(f"does not connect {texture['file']} to material {use['material']} "
+                       in warning for warning in manifest.get("warnings", []))
+            found.setdefault(use["material"], []).append({
+                "file": texture["file"], "inputs": sorted(inputs), "in_fbx": not lost,
+                "srgb": True if inputs & COLOUR_INPUTS else
+                False if inputs & DATA_INPUTS else None})
+    return found
+
+
 def measure(export: Path, work: Path) -> None:
     manifest = read(export / "export.json")
+    files = exported_files(export, manifest)
     bpy.ops.wm.open_mainfile(filepath=str((export / manifest["source"]["path"]).resolve()))
     armature, = (obj for obj in bpy.data.objects if obj.type == "ARMATURE")
     armature.animation_data_clear()
@@ -147,6 +195,7 @@ def measure(export: Path, work: Path) -> None:
     expected = {
         "name": manifest["name"], "combined": manifest["combined"]["file"],
         "export_directory": str(export.resolve()),
+        "export": files, "textures": expected_textures(manifest),
         "bones": {bone.name: {"parent": bone.parent.name if bone.parent else None,
                               "head": list(world @ bone.head_local)}
                   for bone in armature.data.bones if bone.name in kept},
