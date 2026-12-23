@@ -21,6 +21,7 @@ ModularCharacter automates those steps as far as they can be automated safely, a
 
 | Stage | Command | What it does | Details |
 | --- | --- | --- | --- |
+| Run | `run` | Extraction to export in one command, with one report; stops where a person is needed and takes no shortcut | [Run](docs/RUN.md) |
 | Inspect | `inspect` | Reads an asset in headless Blender and reports objects, topology, materials, rig, shape keys | [Asset Inspector](docs/ASSET_INSPECTOR.md) |
 | Pose | `pose` | Finds arms and legs of a rigged humanoid without bone names, labels the rest pose, converts T-pose to A-pose in a copy | [Classification](docs/POSE_CLASSIFICATION.md), [Conversion](docs/POSE_CONVERSION.md) |
 | Segment | `segment` | For a single mesh holding body and clothes: labels faces, cuts along the boundary, writes one part per label | [Segmentation](docs/SEGMENTATION.md) (Korean) |

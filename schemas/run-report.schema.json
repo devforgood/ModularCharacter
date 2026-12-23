@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/run-report.schema.json",
+  "title": "Run report",
+  "description": "What `modularcharacter run` did: the stages from extraction to export, how far they came, what each wrote and what a person can do next.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "status",
+    "stopped_at",
+    "tool",
+    "finished_at",
+    "inputs",
+    "policy",
+    "workspaces",
+    "plan",
+    "stages",
+    "next_steps"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "run_id": {
+      "description": "Derived from the hashes of the inputs, the name and the extraction mode: the same run again has the same ID and replaces the report.",
+      "type": "string",
+      "pattern": "^run-[0-9a-f]{16}$"
+    },
+    "status": {
+      "description": "completed: every stage passed and the export was written. needs_review: a stage found something a person has to look at. failed: a stage could not do its work or rejected the input.",
+      "type": "string",
+      "enum": [
+        "completed",
+        "needs_review",
+        "failed"
+      ]
+    },
+    "stopped_at": {
+      "description": "The stage that did not pass; null when the run completed.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "extract",
+        "plan",
+        "assemble",
+        "validate",
+        "export",
+        null
+      ]
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "finished_at": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "file_name",
+          "sha256"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "policy": {
+      "description": "What the run required. Both requirements are always on in a run, whatever the configuration says.",
+      "type": "object",
+      "required": [
+        "require_pose_profile",
+        "require_validated",
+        "approvals_used"
+      ],
+      "properties": {
+        "require_pose_profile": {
+          "const": true
+        },
+        "require_validated": {
+          "const": true
+        },
+        "approvals_used": {
+          "description": "IDs of the approvals by a person without which the plan would have been rejected.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "workspaces": {
+      "description": "Job workspaces of the assets, by folder name under the output root.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "plan": {
+      "description": "The assembly plan, by path from the output root; null when no plan was written.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "stage",
+          "status",
+          "findings",
+          "outputs",
+          "started_at",
+          "seconds"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "extract",
+              "plan",
+              "assemble",
+              "validate",
+              "export"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "needs_review",
+              "failed",
+              "not_run"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outputs": {
+            "description": "Files the stage wrote or updated, by path from the output root, with the hash each had when the stage ended. A later stage may update the plan again.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "sha256"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "next_steps": {
+      "description": "What a person can do when the run stopped for review.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

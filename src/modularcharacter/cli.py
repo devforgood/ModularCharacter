@@ -1528,6 +1528,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["segment-score"]:
         from modularcharacter.segment_score_cli import main as score_main
         return score_main(effective_argv[1:])
+    if effective_argv[:1] == ["run"]:
+        from modularcharacter.run_cli import main as run_main
+        return run_main(effective_argv[1:])
     if effective_argv[:1] == ["segment"]:
         from modularcharacter.segment_cli import main as segment_main
         return segment_main(effective_argv[1:])

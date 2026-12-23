@@ -45,6 +45,7 @@ def test_expected_schemas_exist() -> None:
         "parameter-catalog.schema.json",
         "part.schema.json",
         "pose-profile.schema.json",
+        "run-report.schema.json",
         "segmentation-report.schema.json",
         "segmentation-score.schema.json",
         "skeleton-profile.schema.json",

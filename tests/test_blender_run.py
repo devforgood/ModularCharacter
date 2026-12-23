@@ -1,0 +1,134 @@
+"""`modularcharacter run`: the stages in one command, stopping where a person is needed."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from modularcharacter.cli import main
+
+pytestmark = pytest.mark.blender
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+RULES = "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def run(root: Path, blender: str, *sources: Path, config: str = RULES,
+        more: tuple[str, ...] = ()) -> tuple[int, dict]:
+    settings = root / "pipeline.yaml"
+    settings.write_text(config, encoding="utf-8")
+    code = main(["run", *map(str, sources), "--output-root", str(root), "--blender", blender,
+                 "--config", str(settings), *more])
+    [path] = (root / "runs").glob("*/run-report.json")
+    report = read(path)
+    schema = read(SCHEMAS / "run-report.schema.json")
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(report)] == []
+    return code, report
+
+
+def statuses(report: dict) -> dict[str, str]:
+    return {entry["stage"]: entry["status"] for entry in report["stages"]}
+
+
+def test_a_sound_asset_goes_from_file_to_export(
+    blender: str, assets: Path, tmp_path: Path, capsys
+) -> None:
+    source = assets / "humanoid_a.fbx"
+    code, report = run(tmp_path, blender, source, more=("--name", "Hero"))
+    assert code == 0 and report["status"] == "completed" and report["stopped_at"] is None
+    assert statuses(report) == dict.fromkeys(
+        ("extract", "plan", "assemble", "validate", "export"), "passed")
+    assert report["inputs"] == [{"file_name": "humanoid_a.fbx",
+                                 "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}]
+    assert report["policy"] == {"require_pose_profile": True, "require_validated": True,
+                                "approvals_used": []}
+    assert report["next_steps"] == []
+    # Every file a stage names is there and is the file it hashed.
+    for entry in report["stages"]:
+        assert entry["outputs"] and entry["seconds"] >= 0
+        for output in entry["outputs"]:
+            written = tmp_path / output["path"]
+            assert written.is_file() and output["sha256"]
+            if output["path"] != report["plan"]:       # later stages write to the plan again
+                assert hashlib.sha256(written.read_bytes()).hexdigest() == output["sha256"]
+    plan = read(tmp_path / report["plan"])
+    assert plan["status"] == "validated" and plan["export"]["validated"]
+    assert (tmp_path / report["plan"]).parent.joinpath("export", "SK_Hero.fbx").is_file()
+    assert "Run " + report["run_id"] + ": completed." in capsys.readouterr().out
+    # The same inputs are the same run: running again replaces the report.
+    code, again = run(tmp_path, blender, source, more=("--name", "Hero"))
+    assert code == 0 and again["run_id"] == report["run_id"]
+    # What was extracted and is unchanged is not extracted again.
+    assert "not extracted again" in again["stages"][0]["findings"][0]
+    assert again["stages"][0]["outputs"] == report["stages"][0]["outputs"]
+    # A part changed by hand is: the workspace is no longer what extraction left.
+    workspace = tmp_path / report["workspaces"][0]
+    part = next((workspace / "parts").glob("*.json"))
+    part.write_text(part.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    code, third = run(tmp_path, blender, source, more=("--name", "Hero"))
+    assert code == 0 and "not extracted again" not in third["stages"][0]["findings"][0]
+
+
+def test_parts_that_cross_stop_at_validation_and_nothing_is_exported(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    code, report = run(tmp_path, blender, assets / "humanoid_a.fbx",
+                       assets / "humanoid_a_shifted.fbx")
+    assert code == 1 and report["status"] == "needs_review"
+    assert report["stopped_at"] == "validate"
+    assert statuses(report) == {"extract": "passed", "plan": "passed", "assemble": "passed",
+                                "validate": "needs_review", "export": "not_run"}
+    stopped = report["stages"][3]
+    assert any(finding.startswith("intersections:") for finding in stopped["findings"])
+    assert any(output["path"].endswith("review/intersections.blend")
+               for output in stopped["outputs"])
+    assert "cannot be approved" in report["next_steps"][0]
+    assert not (tmp_path / report["plan"]).parent.joinpath("export").exists()
+    assert len(report["workspaces"]) == 2
+
+
+def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    source = assets / "humanoid_t.fbx"       # converted to A-pose, which nobody has accepted
+    code, report = run(tmp_path, blender, source)
+    assert code == 1 and report["status"] == "needs_review" and report["stopped_at"] == "plan"
+    assert statuses(report)["assemble"] == "not_run"
+    assert any("pose_not_validated" in finding for finding in report["stages"][1]["findings"])
+    assert "--subject pose" in report["next_steps"][0]
+    [workspace] = report["workspaces"]
+    assert main(["approve", str(tmp_path / workspace), "--subject", "pose",
+                 "--reviewer", "Kim"]) == 0
+    code, again = run(tmp_path, blender, source)
+    assert again["run_id"] == report["run_id"]
+    assert "not extracted again" in again["stages"][0]["findings"][0]
+    assert statuses(again)["plan"] == "passed" and len(again["policy"]["approvals_used"]) == 1
+    assert any("approval" in finding for finding in again["stages"][1]["findings"])
+
+
+def test_the_run_does_not_take_the_shortcuts_a_configuration_offers(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    relaxed = (RULES + "compatibility:\n  require_pose_profile: false\n"
+               "export:\n  require_validated: false\n")
+    code, report = run(tmp_path, blender, assets / "humanoid_t.fbx", config=relaxed)
+    assert code == 1 and report["stopped_at"] == "plan"
+    assert report["policy"]["require_pose_profile"] and report["policy"]["require_validated"]
+
+
+def test_a_rig_the_gate_rejects_fails_and_a_missing_file_is_bad_input(
+    blender: str, assets: Path, tmp_path: Path, capsys
+) -> None:
+    code, report = run(tmp_path, blender, assets / "humanoid_a.fbx", assets / "fixture.fbx")
+    assert code == 1 and report["status"] == "failed" and report["stopped_at"] == "plan"
+    assert report["next_steps"] == []
+    assert main(["run", str(tmp_path / "nothing.fbx"), "--output-root", str(tmp_path / "other"),
+                 "--blender", blender]) == 2
+    assert "not found" in capsys.readouterr().err
+    assert not (tmp_path / "other" / "runs").exists()

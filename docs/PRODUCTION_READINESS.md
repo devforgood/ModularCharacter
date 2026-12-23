@@ -43,7 +43,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | Material refinement (#11) | verified once | profiles, compositing, baking, validation against `fake_comfyui`; one real character repainted by a real local ComfyUI (SDXL base), files and preservation checked, result looked at (KI-26) | details damaged inside the mask; no measure that judges a repaint, so every repaint needs review |
 | Face texture repair (#14–#18) | diagnosis verified on real characters; painted with real inference and put into the textures of three characters | `face diagnose` ([Face Repair](FACE_REPAIR.md)): faces found on 15 of 20, the others (three in helmets) sent to review; missing detail found on 8 of 8 strongly blurred and 3 of 3 generated faces, two false alarms of ten when left out; `face repair`, `face apply`, and all in one with `face run` (tested with stand-ins, not yet run on a real character) | a judgement of the painting (#18), brows and lashes as geometry (#17), the owner's approval of the model; wrong colours; hair cards hide the face |
 | Customization (#5) | implemented in part | catalog, shape-key profile, presets and preview; shoulder/hip bone parameters held for review | height and build, morph generation/transfer, baking |
-| Orchestration | none | each stage has its own command and job workspace | one entry point, stage dependencies, retries, one report |
+| Orchestration | tested, first unit | `run` ([Run](RUN.md)): extract, plan, assemble, validate, export in one command with one report, hashes per stage, stops for review, never relaxes the gate or exports unvalidated; generated fixtures only | segmentation, materials, face repair and Unreal as stages; retries; a real character completing a run |
 
 ## Definition of Done, item by item
 
@@ -58,7 +58,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | 7 | Face repair with real local inference | works on three characters with real inference, onto a copy of the asset whose rest is checked; only good enough after a person chose the painting, and the model awaits the owner's approval |
 | 8 | Exports import correctly into UE 5.9 | met for import and skinning on generated and real exports |
 | 9 | Runtime part swapping | not met |
-| 10 | Reproducible end-to-end tests | not met: no orchestrator |
+| 10 | Reproducible end-to-end tests | partly: `run` takes generated fixtures from file to export under test; no real character completes it |
 | 11 | Every limitation documented | kept in [Known Issues](KNOWN_ISSUES.md) |
 | 12 | No stage bypasses validation silently | holds for every existing stage (fail-closed gate, `needs_review` statuses, export refuses unvalidated plans); to be kept by the orchestrator |
 
