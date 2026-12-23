@@ -28,7 +28,9 @@ from typing import Any
 
 from modularcharacter import __version__
 from modularcharacter import cli, material_cli, segment_cli
-from modularcharacter.adapters.blender.runner import BlenderNotFoundError, BlenderRunError
+from modularcharacter.adapters.blender.runner import (
+    BlenderNotFoundError, BlenderRunError, run_blender_script, script_path,
+)
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
@@ -183,7 +185,7 @@ def materials_stage(sources: list[Path], config: PipelineConfig, state: dict) ->
 
 def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> dict:
     workspaces, outputs, findings = [], [], []
-    sources = state.get("sources", sources)
+    sources = state["given"] = state.get("sources", sources)
     for source in sources:
         job = cli.Job(source, config)
         before = extracted_before(job)
@@ -362,6 +364,69 @@ def segment_stage(config: PipelineConfig, state: dict) -> dict:
     return {"findings": findings, "outputs": outputs}
 
 
+REVIEW_PICTURES = "review"
+PICTURES_OF = "pictures.json"
+
+
+def review_pictures(folder: Path, files: list[tuple[str, Path]],
+                    config: PipelineConfig) -> list[Path]:
+    """Draw each file from the front, the side and the back, three views side by side
+    in `<name>.png`, for a person to look at. Returns the pictures, or nothing when
+    this Blender cannot draw here: the pictures judge nothing and the run does not
+    depend on them. Pictures of unchanged files are not drawn again."""
+    drawn = {name: sha256_file(file) for name, file in files}
+    sheets = [folder / f"{name}.png" for name, _ in files]
+    try:
+        if cli.read_json(folder / PICTURES_OF) == drawn and all(s.is_file() for s in sheets):
+            return sheets
+    except (OSError, json.JSONDecodeError):
+        pass
+    folder.mkdir(parents=True, exist_ok=True)
+    job, result = folder / ".job.json", folder / ".result.json"
+    try:
+        cli.write_json(job, {"output_dir": str(folder), "width": 512, "height": 768,
+                             "color_attribute": None,
+                             "files": [{"stem": name, "file": str(file)}
+                                       for name, file in files]})
+        run_blender_script(cli.find_blender(config.blender.executable),
+                           script_path("blender_render_views.py"),
+                           ["--job", str(job), "--result", str(result)], timeout_seconds=600)
+        done = cli.read_json(result)["files"]
+    except (BlenderRunError, OSError, KeyError, json.JSONDecodeError):
+        return []
+    finally:
+        job.unlink(missing_ok=True)
+        result.unlink(missing_ok=True)
+    if not all(any(entry["coverage"].values()) for entry in done) or not all(
+            sheet.is_file() for sheet in sheets):
+        return []          # empty pictures: no display driver
+    cli.write_json(folder / PICTURES_OF, drawn)
+    return sheets
+
+
+def files_to_review(subjects: list[str], assets: set[str], state: dict) -> list[tuple[str, Path]]:
+    """What a person compares for each review the gate asks for: an asset as it was
+    given and as its pose was converted, and the parts a segmentation made."""
+    files: list[tuple[str, Path]] = []
+    if "pose" in subjects:
+        several = len(state["workspaces"]) > 1
+        for number, (workspace, given, worked) in enumerate(
+                zip(state["workspaces"], state["given"], state["files"], strict=True), 1):
+            if workspace.name not in assets:
+                continue
+            name = f"pose_{number}" if several else "pose"
+            if worked != given:
+                files += [(f"{name}_source", given), (f"{name}_converted", worked)]
+            else:
+                files.append((name, given))
+    if "segmentation" in subjects:
+        for folder in state.get("plan_from") or []:
+            parts = (cli.read_json(folder / SEGMENTATION_REPORT).get("separation") or {})
+            files += [(f"segmentation_{part['label']}", folder / part["file"])
+                      for part in parts.get("parts") or []]
+    return files
+
+
 def plan_stage(config: PipelineConfig, state: dict) -> dict:
     workspaces = state.get("plan_from") or state["workspaces"]
     result, path = cli.plan(workspaces, state["workspaces"][0], config, None)
@@ -382,11 +447,21 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         # Only reviews stand in the way. A person can look and record an approval.
         subjects = sorted({REVIEWABLE[code] for code in codes})
         assets = sorted({entry.get("source_asset_id") or "?" for entry in rejected})
-        raise Stopped("needs_review", findings, [
+        folder = state["run_dir"] / REVIEW_PICTURES
+        pictures = review_pictures(folder, files_to_review(subjects, set(assets), state), config)
+        steps = [
             f"Review the {subject} of {', '.join(assets)}; if it may pass, record it with "
             f"`approve <workspace> --subject {subject} --reviewer <name>` and run again "
             "with the same inputs."
-            for subject in subjects], [path])
+            for subject in subjects]
+        # Something to start from. They show shape and textures as Blender reads the
+        # files; an approval is of the result, which the files themselves are.
+        steps.append(
+            f"Pictures of what is to be reviewed, from the front, the side and the back: "
+            f"{folder} ({', '.join(picture.name for picture in pictures)})." if pictures else
+            "Pictures of what is to be reviewed could not be drawn by this Blender; "
+            "`python tools/render_views.py` draws a file where Blender can render.")
+        raise Stopped("needs_review", findings, steps, [path, *pictures])
     hints = []
     if "category_unknown" in codes:
         hints.append(

@@ -36,6 +36,22 @@ def run(root: Path, blender: str, *sources: Path, config: str = RULES,
     return code, report
 
 
+def pictures_for_review(root: Path, report: dict, names: set[str]) -> None:
+    """The stop names pictures of what is to be reviewed, or says none could be drawn."""
+    hint = report["next_steps"][-1]
+    folder = root / "runs" / report["run_id"] / "review"
+    if "could not be drawn" in hint:        # a Blender without a display driver
+        assert not list(folder.glob("*.png"))
+        return
+    assert str(folder) in hint
+    listed = {Path(output["path"]).name for output in report["stages"][3]["outputs"]}
+    for name in names:
+        assert f"{name}.png" in hint and f"{name}.png" in listed
+        assert (folder / f"{name}.png").stat().st_size > 0
+        assert {f"{name}_{view}.png" for view in ("front", "side", "back")} <= {
+            path.name for path in folder.iterdir()}
+
+
 def statuses(report: dict) -> dict[str, str]:
     return {entry["stage"]: entry["status"] for entry in report["stages"]}
 
@@ -112,6 +128,8 @@ def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(
     assert statuses(report)["assemble"] == "not_run"
     assert any("pose_not_validated" in finding for finding in report["stages"][3]["findings"])
     assert "--subject pose" in report["next_steps"][0]
+    # The asset as it was given and as it was converted, to compare.
+    pictures_for_review(tmp_path, report, {"pose_source", "pose_converted"})
     [workspace] = report["workspaces"]
     assert main(["approve", str(tmp_path / workspace), "--subject", "pose",
                  "--reviewer", "Kim"]) == 0
@@ -168,6 +186,7 @@ def test_a_mesh_of_body_and_clothing_is_divided_and_stops_for_its_review(
     segmented = report["stages"][2]
     assert len(segmented["outputs"]) == 5 and "low_confidence" in segmented["findings"][-1]
     assert "--subject segmentation" in report["next_steps"][0]
+    pictures_for_review(tmp_path, report, {"segmentation_body", "segmentation_clothing"})
 
     [workspace] = report["workspaces"]
     assert main(["approve", str(tmp_path / workspace), "--subject", "segmentation",
