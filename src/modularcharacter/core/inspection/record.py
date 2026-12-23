@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from modularcharacter.core.jsonfile import write_json
+
 CHARACTER_SCHEMA_VERSION = "1.0"
 _ASSET_ID_HASH_LENGTH = 16
 
@@ -91,12 +93,10 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
-    text = json.dumps(record, indent=2, ensure_ascii=False)
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(text + "\n", encoding="utf-8")
+        write_json(args.output, record)
     else:
-        print(text)
+        print(json.dumps(record, indent=2, ensure_ascii=False))
     return 0
 
 

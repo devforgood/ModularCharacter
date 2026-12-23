@@ -306,8 +306,7 @@ def main(argv: list[str] | None = None) -> int:
                  *(sorted(bake_dir.glob("*.png")) if kept and bake_dir.is_dir() else [])]
         manifest["files"] = {path.relative_to(workspace).as_posix(): _sha256(path)
                              for path in names if path.is_file()}
-        (workspace / "material-manifest.json").write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_json(workspace / "material-manifest.json", manifest)
         print(f"Material {args.action}: {status}")
         for message in messages:
             print(f"  {message}")

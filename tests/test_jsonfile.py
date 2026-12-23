@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -46,6 +48,19 @@ def test_failure_while_writing_leaves_the_earlier_record(
     assert [entry.name for entry in tmp_path.iterdir()] == ["assembly-plan.json"]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace an open file")
+def test_a_record_another_program_holds_open_stays_as_it_was(tmp_path: Path) -> None:
+    path = tmp_path / "manifest.json"
+    jsonfile.write_json(path, {"status": "first"})
+    with path.open(encoding="utf-8") as held:
+        with pytest.raises(PermissionError):
+            jsonfile.write_json(path, {"status": "second"})
+        assert json.load(held) == {"status": "first"}
+    assert [entry.name for entry in tmp_path.iterdir()] == ["manifest.json"]
+    jsonfile.write_json(path, {"status": "second"})  # and is replaced once it is let go
+    assert json.loads(path.read_text(encoding="utf-8")) == {"status": "second"}
+
+
 def test_compact_form_for_large_arrays(tmp_path: Path) -> None:
     path = tmp_path / "labels.json"
     jsonfile.write_json(path, {"labels": [0, 1]}, indent=None)
@@ -54,3 +69,12 @@ def test_compact_form_for_large_arrays(tmp_path: Path) -> None:
 
 def test_the_commands_write_their_records_this_way() -> None:
     assert cli.write_json is jsonfile.write_json
+
+
+def test_only_job_files_are_written_directly() -> None:
+    """A job file is read once by the process it is written for; any other JSON is a record."""
+    source = Path(jsonfile.__file__).parents[1]
+    direct = {(path.name, target) for path in source.rglob("*.py") for target in re.findall(
+        r"(\S+)\.write_text\(\s*json\.dumps", path.read_text(encoding="utf-8"))}
+    assert direct  # the pattern still finds the job files
+    assert [found for found in sorted(direct) if "job" not in found[1]] == []

@@ -54,6 +54,23 @@ def test_record_is_a_valid_character_record() -> None:
     assert record["parts"] == []
 
 
+def test_a_failed_write_leaves_the_earlier_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report, output = tmp_path / "report.json", tmp_path / "character.json"
+    report.write_text(json.dumps(REPORT), encoding="utf-8")
+    assert main([str(report), "--output", str(output)]) == 0
+    before = output.read_bytes()
+
+    def stopped(source: object, target: object) -> None:
+        raise OSError("stopped")
+
+    monkeypatch.setattr("os.replace", stopped)
+    with pytest.raises(OSError, match="stopped"):
+        main([str(report), "--output", str(output), "--asset-id", "hero"])
+    assert output.read_bytes() == before
+
+
 def test_explicit_asset_id_and_license_are_kept() -> None:
     record = character_record_from_report(REPORT, asset_id="hero", license="CC0-1.0")
     assert record["asset_id"] == "hero"
