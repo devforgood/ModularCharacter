@@ -1228,6 +1228,11 @@ def export(
         "validation_result": result["validation"].get("result", "not_run"),
         "compatibility_policy_version": result["compatibility_policy_version"],
         "experimental_override": bool(result.get("policy", {}).get("experimental_override")),
+        # Reviews a person approved, without which a part would not have been planned.
+        "approvals_used": list({approval["approval_id"]: {
+            key: approval.get(key) for key in
+            ("approval_id", "subject", "reviewer", "approved_at")}
+            for entry in result["parts"] for approval in entry.get("approvals") or []}.values()),
         "skeleton": {
             "skeleton_profile_id": result["target_skeleton_profile_id"],
             "fingerprint_version": result.get("target_fingerprint_version"),
@@ -1603,6 +1608,9 @@ def main(argv: list[str] | None = None) -> int:
             if not manifest["validated"]:
                 print("NOT VALIDATED: exported from a plan whose validation did not pass. "
                       "Not a production export.")
+            for approval in manifest["approvals_used"]:
+                print(f"Rests on an approval: {approval['subject']} approved by "
+                      f"{approval['reviewer']} ({approval['approval_id']}).")
             print(f"Exported {manifest['name']}: {len(manifest['parts'])} part files, "
                   f"{manifest['combined']['file']}, {manifest['review']['file']}.")
             custom = manifest["customization"]

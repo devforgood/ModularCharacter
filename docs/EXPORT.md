@@ -50,7 +50,7 @@ Running `export` again replaces the directory. Assembling the plan again deletes
 
 Every bone influence of a vertex is written; FBX has no limit of four.
 
-Textures are written as files, not embedded. Every image a material of an exported mesh uses is written to `textures/` once, with the bytes the assembled file held (no re-encoding), under the name `T_<image name>` with characters other than letters, digits and `_` replaced. An image that exists only in memory is saved as PNG. Each FBX refers to the files by a path relative to itself, so `export/` must be moved as a whole.
+Textures are written as files, not embedded. Every image a material of an exported mesh uses is written to `textures/` once, with the bytes the assembled file held (no re-encoding), under the name `T_<image name>` with characters other than letters, digits and `_` replaced. Images that hold the same bytes are written as one file: parts cut from one mesh by `segment --separate` each bring their own copy of its materials and images, and without this every picture was exported once per part. The manifest lists the other image names under `same_content_images`, and the materials of all of them under `used_by`. The materials themselves stay apart, one per part. An image that exists only in memory is saved as PNG. Each FBX refers to the files by a path relative to itself, so `export/` must be moved as a whole.
 
 Shape keys are written as they are, with their current values, into the FBX files and the review GLB. A test compares their shapes with the source asset; the export itself does not check them.
 
@@ -90,7 +90,7 @@ This is data for the engine side. Nothing applies the parameters, and Unreal imp
 
 ## Manifest
 
-`export.json` (schema 1.2; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
+`export.json` (schema 1.3; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`, 1.0 to 1.2 no `approvals_used`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the approvals of reviewed poses or segmentations the plan rested on (`approvals_used`: approval ID, subject, reviewer and time; empty when the checks alone accepted every part; `export` prints each), the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
 
 ## Unreal Engine
 

@@ -211,3 +211,44 @@ def test_a_reviewed_segmentation_is_planned_once_a_person_approves_it(job: dict,
     # A segmentation that needs no review has nothing to approve.
     assert segment(job, "--confidence-threshold", "0") == 0
     assert main([*approve, "--reviewer", "Kim"]) == 2
+
+
+def test_parts_cut_from_one_mesh_share_its_textures_when_exported(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    """Each part brings a copy of the material and its images; the export writes each once."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction:\n  export_format: blend\n", encoding="utf-8")
+    source = assets / "humanoid_a_tex.blend"
+    common = ["--output-root", str(tmp_path), "--blender", blender]
+    assert main(["extract", str(source), *common, "--config", str(config)]) == 0
+    workspace = tmp_path / ("asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16])
+    labels = tmp_path / "labels.json"
+    labels.write_text(json.dumps({"schema_version": "1.0", "object": "Body",
+                                  "face_count": 6, "labels": LABELS}), encoding="utf-8")
+    assert main(["segment", str(source), "--job-workspace", str(workspace), "--blender", blender,
+                 "--labels", str(labels), "--solver", "none", "--separate"]) == 1
+    assert main(["approve", str(workspace), "--subject", "segmentation",
+                 "--reviewer", "Kim"]) == 0
+    plan_path = tmp_path / "plan" / "assembly-plan.json"
+    assert main(["plan", str(workspace / "segmentation"), "--target", str(workspace),
+                 "--output", str(plan_path), "--output-root", str(tmp_path)]) == 0
+    assert main(["assemble", str(plan_path), *common]) == 0
+    assert main(["export", str(plan_path), "--blender", blender, "--allow-unvalidated",
+                 "--name", "Hero"]) == 0
+
+    export_dir = plan_path.parent / "export"
+    manifest = read(export_dir / "export.json")
+    assert errors("export-manifest.schema.json", manifest) == []
+    # Two parts, two copies of the material, and still one file per picture.
+    assert sorted(path.name for path in (export_dir / "textures").iterdir()) == [
+        "T_SkinGloss.png", "T_Skin_Color.png"]
+    assert len(manifest["textures"]) == 2
+    for texture in manifest["textures"]:
+        assert len(texture["used_by"]) == 2 and len(texture["same_content_images"]) == 1
+        assert len({use["material"] for use in texture["used_by"]}) == 2
+    assert len({material for part in manifest["parts"] for material in part["materials"]}) == 2
+    # The export says that a person's approval, not the checks, let the parts through.
+    [used] = manifest["approvals_used"]
+    assert (used["subject"], used["reviewer"]) == ("segmentation", "Kim")
+    assert used["approval_id"] == read(plan_path)["policy"]["approvals_used"][0]

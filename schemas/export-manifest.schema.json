@@ -25,7 +25,8 @@
       "enum": [
         "1.0",
         "1.1",
-        "1.2"
+        "1.2",
+        "1.3"
       ]
     },
     "assembly_id": {
@@ -68,6 +69,39 @@
     },
     "experimental_override": {
       "type": "boolean"
+    },
+    "approvals_used": {
+      "description": "Since 1.3. Approvals by a person of a pose profile or segmentation that needed review, without which a part of this export would not have been planned. Empty when the checks alone accepted every part.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "approval_id",
+          "subject",
+          "reviewer"
+        ],
+        "properties": {
+          "approval_id": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "pose",
+              "segmentation"
+            ]
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
     },
     "skeleton": {
       "type": "object",
@@ -286,6 +320,13 @@
                   }
                 }
               }
+            }
+          },
+          "same_content_images": {
+            "description": "Since 1.3. Other images of the assembled file that hold the same bytes and were written as this one file.",
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

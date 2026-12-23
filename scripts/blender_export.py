@@ -10,6 +10,7 @@ compared with what was exported. The assembled file is not changed.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -108,9 +109,12 @@ def write_textures(out_dir: Path, meshes) -> list[dict]:
     """Write every image the materials use to `textures/` and point the image at the file.
 
     The bytes are the ones stored in the assembled file, not a re-encoding. FBX
-    files written afterwards refer to these files by relative path.
+    files written afterwards refer to these files by relative path. Images that
+    hold the same bytes are written once: parts cut from one mesh each bring
+    their own copy of its materials and images.
     """
     written: dict[str, dict] = {}
+    by_content: dict[str, dict] = {}
     taken: set[str] = set()
     for material, node in texture_uses(meshes):
         image = node.image
@@ -143,15 +147,26 @@ def write_textures(out_dir: Path, meshes) -> list[dict]:
             if data is None:
                 image.file_format = "PNG"
                 image.save(filepath=str(path))
+                data = path.read_bytes()
             else:
                 path.write_bytes(data)
-            image.filepath_raw = str(path)
-            entry = written[image.name] = {
-                "file": f"textures/{path.name}", "image": image.name,
-                "width": image.size[0], "height": image.size[1], "used_by": [],
-            }
+            content = hashlib.sha256(data).hexdigest()
+            entry = by_content.get(content)
+            if entry is not None:
+                # The same picture under another name: keep the file already written.
+                path.unlink()
+                taken.discard(name.lower())
+                image.filepath_raw = str(out_dir / entry["file"])
+                entry.setdefault("same_content_images", []).append(image.name)
+                written[image.name] = entry
+            else:
+                image.filepath_raw = str(path)
+                entry = written[image.name] = by_content[content] = {
+                    "file": f"textures/{path.name}", "image": image.name,
+                    "width": image.size[0], "height": image.size[1], "used_by": [],
+                }
         entry["used_by"].append({"material": material.name, "inputs": shader_inputs(node)})
-    return list(written.values())
+    return list({id(entry): entry for entry in written.values()}.values())
 
 
 def weighted_count(mesh, armature) -> int:
