@@ -27,6 +27,7 @@ from modularcharacter.adapters.vision import face_landmarks
 from modularcharacter.core.face_repair.plan import (
     MAX_IRIS_CHANGE, PlanError, drift, judge, plan_repair,
 )
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.registry import RegistryError, check_models, load_registry
 from modularcharacter.core.materials.workflow import (
@@ -167,8 +168,7 @@ def repair(args: argparse.Namespace) -> int:
         report["files"] = {path.relative_to(out).as_posix(): sha256_file(path)
                            for path in sorted(out.rglob("*"))
                            if path.is_file() and not path.name.startswith(".")}
-        (out / REPORT_NAME).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                                       encoding="utf-8")
+        write_json(out / REPORT_NAME, report)
         print(f"Face repair: {status}")
         for message in messages:
             print(f"  {message}")

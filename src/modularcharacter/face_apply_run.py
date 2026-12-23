@@ -19,6 +19,7 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
 from modularcharacter.core.face_repair.plan import judge_applied
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.segmentation.fusion import DIRECTIONS
 from modularcharacter.face_repair_run import read_diagnosis
@@ -113,8 +114,7 @@ def apply(args: argparse.Namespace) -> int:
         report["files"] = {path.relative_to(out).as_posix(): sha256_file(path)
                            for path in sorted(out.rglob("*"))
                            if path.is_file() and not path.name.startswith(".")}
-        (out / REPORT_NAME).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                                       encoding="utf-8")
+        write_json(out / REPORT_NAME, report)
         print(f"Face apply: {status}")
         for message in messages:
             print(f"  {message}")

@@ -22,6 +22,7 @@ from modularcharacter.adapters.comfyui.client import DEFAULT_URL
 from modularcharacter.adapters.vision import face_landmarks
 from modularcharacter.core.face_repair.plan import drift
 from modularcharacter.core.face_repair.verdict import verdict
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.inspection.files import sha256_file
 
 REPORT_NAME = "face-run.json"
@@ -279,8 +280,7 @@ def conclude(folder: Path, report: dict, reviewer: str | None) -> int:
                   and found["status"] != "failed" else None,
                   review_sheet=SHEET_NAME if (folder / SHEET_NAME).is_file() else None,
                   review_required=not good, files=files_of(folder))
-    (folder / REPORT_NAME).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                                      encoding="utf-8")
+    write_json(folder / REPORT_NAME, report)
     print(f"Face run: {found['status']}")
     for title, key in (("Failed", "hard_fails"), ("Cannot succeed yet", "blocked_by"),
                        ("Look at", "review_reasons")):

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.segmentation.evaluation import BOUNDARY_RINGS, score_labels
 from modularcharacter.core.segmentation.labels import LabelError, load_label_file
@@ -100,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
     output = args.output or folder / SCORE_NAME
-    output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json(output, result)
     for stage, entry in result["stages"].items():
         if entry and entry.get("scored"):
             print(f"{stage}: labelled {entry['labelled_area_ratio']}, wrong share "

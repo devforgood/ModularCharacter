@@ -30,6 +30,7 @@ from modularcharacter.core.segmentation.shells import (
 from modularcharacter.adapters.vision.mask_files import ADAPTER, MaskError, load_masks
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.segmentation.confidence import (
     ConfidenceParameters, mean_margin, score_segmentation,
@@ -180,7 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _write(path: Path, data: object, *, indent: int | None = 2) -> None:
-    path.write_text(json.dumps(data, indent=indent, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json(path, data, indent=indent)
 
 
 def vertex_group_labels(pairs: list[str]) -> dict[str, str]:

@@ -19,6 +19,7 @@ from modularcharacter.adapters.comfyui.client import (
     DEFAULT_URL, ComfyUIClient, ComfyUIError, ComfyUIUnavailable,
 )
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.materials.workflow import (
     WorkflowError, fill_workflow, load_workflow, models_used,
 )
@@ -208,8 +209,7 @@ def validate_refinement(args) -> int:
         "review_required": status != "passed" or bool(manifest.get("review_required")),
     }
     report_path = workspace / "validation.json"
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                           encoding="utf-8")
+    write_json(report_path, report)
     print(f"Material validate: {status}")
     for name, outcome in checks.items():
         for finding in outcome["findings"]:

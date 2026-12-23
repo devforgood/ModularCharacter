@@ -24,6 +24,7 @@ from modularcharacter.core.face_repair.detectors import diagnose
 from modularcharacter.core.face_repair.regions import (
     FACE_VIEWS, RegionParameters, fill_unseen, fuse_regions, summarize_regions,
 )
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.segmentation.features import face_geometry
 from modularcharacter.core.segmentation.fusion import DIRECTIONS
@@ -124,8 +125,7 @@ def main(argv: list[str] | None = None) -> int:
         report["files"] = {path.relative_to(workspace).as_posix(): sha256_file(path)
                            for path in sorted(workspace.rglob("*"))
                            if path.is_file() and not path.name.startswith(".")}
-        (workspace / REPORT_NAME).write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_json(workspace / REPORT_NAME, report)
         print(f"Face regions: {status}")
         for message in messages:
             print(f"  {message}")
@@ -258,10 +258,10 @@ def main(argv: list[str] | None = None) -> int:
     if any(shown["silhouette_mismatch"] > 0.01 for shown in drawn["views"]):
         report["review_reasons"].append("face_map_mismatch")
     report["stages"]["fusion"] = "completed"
-    (workspace / LABELS_NAME).write_text(json.dumps({
+    write_json(workspace / LABELS_NAME, {
         "schema_version": SCHEMA_VERSION, "object": target, "face_count": len(areas),
         "regions": fused["labels"],
-        "agreement": [round(share, 4) for share in fused["shares"]]}) + "\n", encoding="utf-8")
+        "agreement": [round(share, 4) for share in fused["shares"]]}, indent=None)
     result = report["result"]
     messages = [f"A face was found in {len(result['detected_views'])} of {len(FACE_VIEWS)} "
                 f"views; {result['labelled_face_count']} mesh faces have a region."]
@@ -287,12 +287,12 @@ def main(argv: list[str] | None = None) -> int:
             ("artifacts_found", "artifact" in kinds), ("repair_blocked", "blocker" in kinds),
             ("parts_not_judged", bool(judged["not_judged"]))) if met]
         clean = not reasons
-        (workspace / DIAGNOSIS_NAME).write_text(json.dumps({
+        write_json(workspace / DIAGNOSIS_NAME, {
             "schema_version": SCHEMA_VERSION, "asset_id": asset_id,
             "source": {"file_name": source.name, "sha256": source_hash}, "object": target,
             "view": view, "status": "needs_review" if reasons else "completed",
             "review_required": bool(reasons), "review_reasons": reasons, **judged,
-            "measured": measured}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            "measured": measured})
         messages += [f"{entry['kind']}: {entry['finding']} ({entry['where']}"
                      + (f", {entry['value']}; limit {entry['limit']})"
                         if entry["value"] is not None else ")") for entry in judged["findings"]]
