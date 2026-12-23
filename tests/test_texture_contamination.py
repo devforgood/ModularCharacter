@@ -166,6 +166,27 @@ def test_skin_on_clothing_is_found_whole_however_large(radius: int) -> None:
     assert judge_region(region, "clothing")["type"] == "skin_on_clothing"
 
 
+def test_stains_near_one_another_do_not_vouch_for_each_other() -> None:
+    # Eight at once: counted together, their colour is in too many blocks to be a stain.
+    middles = [(20, 60), (60, 60), (100, 60), (20, 100), (60, 100), (100, 100), (40, 80),
+               (80, 80)]
+
+    def paint(x, y, labels, colours) -> None:
+        for column, row in middles:
+            disc(column, row, 6, SKIN)(x, y, labels, colours)
+    regions, _ = find(paint)
+    assert len(regions) == len(middles)
+    for region in regions:
+        assert region["area"] == pytest.approx(numpy.pi * 6 ** 2, rel=0.12)
+        assert judge_region(region, "clothing")["type"] == "skin_on_clothing"
+
+
+def test_a_colour_found_all_over_a_garment_is_its_own() -> None:
+    def paint(x, y, labels, colours) -> None:       # dots of skin colour, a pattern
+        colours[(labels == CLOTHING) & (x % 6 < 3) & (y % 6 < 3)] = SKIN
+    assert find(paint)[0] == []
+
+
 def test_skin_past_the_border_touches_the_skin() -> None:
     (region,), _ = find(disc(60, 40, 8, SKIN))
     assert judge_region(region, "clothing")["type"] == "boundary_bleed"

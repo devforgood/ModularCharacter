@@ -29,6 +29,8 @@ class SearchParameters:
     (docs/TEXTURE_CONTAMINATION.md)."""
     typical: float = 0.002      # of the other label's patches: a colour it is known by
     rare: float = 0.25          # of the blocks around: a colour at home here is in more
+    loose: float = 0.35         # the same, before what a stain itself adds is taken away
+    rounds: int = 4             # times what was found is taken away and the rest searched
     share: float = 0.03         # of a block's patches: a colour that is found in it
     block: int = 14             # cubes along a block
     reach: int = 3              # blocks to each side that are looked at
@@ -144,35 +146,91 @@ def palette(colours: numpy.ndarray) -> numpy.ndarray:
     return counts / max(counts.sum(), 1.0)
 
 
-def at_home(cubes: numpy.ndarray, colours: numpy.ndarray,
-            parameters: SearchParameters) -> tuple[numpy.ndarray, numpy.ndarray]:
-    """For patches of one label: the share of the blocks around each in which its colour
-    is found, and how many blocks those are. Counted by block and not by area, so that a
-    large stain does not pass for the garment's own colour, and only nearby, because the
-    black of a coat is at home on a head with black hair and not on an arm."""
-    blocks, block = numpy.unique(cubes // parameters.block, axis=0, return_inverse=True)
-    block = block.reshape(-1)
-    bins = _bins(colours)
-    known, colour = numpy.unique((bins[:, 0] * BINS[1] + bins[:, 1]) * BINS[2] + bins[:, 2],
-                                 return_inverse=True)
-    colour = colour.reshape(-1)
-    counts = numpy.zeros((len(blocks), len(known)), dtype=numpy.float32)
-    numpy.add.at(counts, (block, colour), 1.0)
-    held = counts.sum(axis=1)
-    alike = numpy.zeros_like(counts)
-    for shift in numpy.ndindex(3, 3, 3):
-        x, y, z = (value - 1 for value in shift)
-        wanted = known + (x * BINS[1] + y) * BINS[2] + z
-        place = numpy.minimum(numpy.searchsorted(known, wanted), len(known) - 1)
-        there = known[place] == wanted
-        alike[:, there] += counts[:, place[there]]
-    found = alike >= numpy.maximum(parameters.share * held, 2.0)[:, None]
-    apart = numpy.abs(blocks[:, None] - blocks[None]).max(axis=2)
-    near = (apart <= parameters.reach) & (held >= 8)[None]
-    around = near.sum(axis=1)
-    share = (near.astype(numpy.float32) @ found.astype(numpy.float32)
-             / numpy.maximum(around, 1)[:, None])
-    return share[block, colour], around[block]
+class Presence:
+    """For patches of one label: in which share of the blocks around it a colour is found.
+    Counted by block and not by area, so that a large stain does not pass for the garment's
+    own colour, and only nearby, because the black of a coat is at home on a head with black
+    hair and not on an arm. Patches can be left out: a stain is no evidence that its colour
+    belongs there, neither for itself nor for the next stain."""
+
+    def __init__(self, cubes: numpy.ndarray, colours: numpy.ndarray,
+                 parameters: SearchParameters) -> None:
+        blocks, block = numpy.unique(cubes // parameters.block, axis=0, return_inverse=True)
+        self.block = block.reshape(-1)
+        bins = _bins(colours)
+        known, colour = numpy.unique((bins[:, 0] * BINS[1] + bins[:, 1]) * BINS[2] + bins[:, 2],
+                                     return_inverse=True)
+        self.colour = colour.reshape(-1)
+        self._shape = (len(blocks), len(known))
+        apart = numpy.stack([known // BINS[2] // BINS[1], known // BINS[2] % BINS[1],
+                             known % BINS[2]], axis=1)
+        self._close = (numpy.abs(apart[:, None] - apart[None]).max(axis=2) <= 1
+                       ).astype(numpy.float32)
+        counts = self._counts(numpy.arange(len(cubes)))
+        held = counts.sum(axis=1)
+        self._alike = counts @ self._close
+        self._needed = numpy.maximum(parameters.share * held, 2.0)[:, None]
+        reach = numpy.abs(blocks[:, None] - blocks[None]).max(axis=2) <= parameters.reach
+        self._near = (reach & (held >= 8)[None]).astype(numpy.float32)
+        self._blocks = self._near.sum(axis=1)
+        self.around = self._blocks[self.block]      # how many blocks each was compared with
+
+    def _counts(self, chosen: numpy.ndarray) -> numpy.ndarray:
+        counts = numpy.zeros(self._shape, dtype=numpy.float32)
+        numpy.add.at(counts, (self.block[chosen], self.colour[chosen]), 1.0)
+        return counts
+
+    def leave_out(self, chosen: numpy.ndarray) -> None:
+        """From now on the patches `chosen` (their numbers) do not count."""
+        self._alike -= self._counts(chosen) @ self._close
+
+    def _share(self, alike: numpy.ndarray, blocks) -> numpy.ndarray:
+        found = (alike >= self._needed).astype(numpy.float32)
+        return self._near[blocks] @ found / numpy.maximum(self._blocks[blocks], 1)[:, None]
+
+    def shares(self) -> numpy.ndarray:
+        """For every patch, everything not left out counted."""
+        return self._share(self._alike, slice(None))[self.block, self.colour]
+
+    def shares_without(self, chosen: numpy.ndarray) -> numpy.ndarray:
+        """For the patches `chosen`, themselves not counted."""
+        colours, colour = numpy.unique(self.colour[chosen], return_inverse=True)
+        blocks, block = numpy.unique(self.block[chosen], return_inverse=True)
+        own = numpy.zeros((len(blocks), self._shape[1]), dtype=numpy.float32)
+        numpy.add.at(own, (block.reshape(-1), self.colour[chosen]), 1.0)
+        alike = self._alike[:, colours]
+        alike[blocks] -= own @ self._close[:, colours]
+        return self._share(alike, blocks)[block.reshape(-1), colour.reshape(-1)]
+
+
+def out_of_place(presence: Presence, known: numpy.ndarray, pairs: numpy.ndarray,
+                 parameters: SearchParameters) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Which of the patches `known` (a mask: their colour is one of the other label) lie in
+    connected groups that are not at home where they are, and for each patch the share that
+    says so. What is found is left out and the rest searched again, because several stains
+    near one another make their colour look common."""
+    found, home = numpy.zeros(len(known), dtype=bool), numpy.ones(len(known))
+    pairs = pairs[known[pairs].all(axis=1)]
+    for _ in range(parameters.rounds):
+        share, new = presence.shares(), numpy.zeros(len(known), dtype=bool)
+        # Where the looser limit joins a stain to what is at home, the stricter one parts them.
+        for limit in (parameters.loose, parameters.rare):
+            left = known & (share < limit) & ~found & ~new
+            joined = connected(len(known), pairs[left[pairs].all(axis=1)])[left]
+            _, group, counts = numpy.unique(joined, return_inverse=True, return_counts=True)
+            groups = numpy.split(numpy.nonzero(left)[0][numpy.argsort(group, kind="stable")],
+                                 numpy.cumsum(counts)[:-1])
+            for chosen in groups:
+                if len(chosen) < parameters.min_patches:
+                    continue
+                own = presence.shares_without(chosen)
+                if own.mean() < parameters.rare:
+                    new[chosen], home[chosen] = True, own
+        if not new.any():
+            break
+        found |= new
+        presence.leave_out(numpy.nonzero(new)[0])
+    return found, home
 
 
 def search(patches: dict, pairs: numpy.ndarray, own: int, other: int,
@@ -182,7 +240,8 @@ def search(patches: dict, pairs: numpy.ndarray, own: int, other: int,
     of `own` as well, where nothing could be told apart.
 
     A region: `patches` (their numbers), `area`, `colour`, `step` (how far its colour is
-    from that of its own label around it), `at_home`, `touching` (the share of the patches
+    from that of its own label around it), `at_home` (in which share of
+    the blocks around it its colour is found, stains left out), `touching` (the share of the patches
     around it that are of the other label), `fills` (its share of the pieces of mesh it
     lies on), `fine` and `other_fine`.
     """
@@ -192,12 +251,14 @@ def search(patches: dict, pairs: numpy.ndarray, own: int, other: int,
         return [], 0.0
     alike = float((palette(colours[mine])[tuple(_bins(colours[theirs]).T)]
                    > parameters.typical).mean())
-    share, around = at_home(patches["cube"][mine], colours[mine], parameters)
-    known = palette(colours[theirs])[tuple(_bins(colours[mine]).T)] > parameters.typical
-    suspect = numpy.zeros(len(label), dtype=bool)
-    suspect[mine] = known & (share < parameters.rare) & (around >= parameters.min_blocks)
-    home = numpy.zeros(len(label))
-    home[mine] = share
+    presence = Presence(patches["cube"][mine], colours[mine], parameters)
+    known = ((palette(colours[theirs])[tuple(_bins(colours[mine]).T)] > parameters.typical)
+             & (presence.around >= parameters.min_blocks))
+    place = numpy.full(len(label), -1)
+    place[mine] = numpy.arange(len(mine))
+    within = place[pairs[(label[pairs] == own).all(axis=1)]]
+    suspect, home = numpy.zeros(len(label), dtype=bool), numpy.zeros(len(label))
+    suspect[mine], home[mine] = out_of_place(presence, known, within, parameters)
     joined = connected(len(label), pairs[suspect[pairs].all(axis=1)])
     names, counts = numpy.unique(joined[suspect], return_counts=True)
     whole = numpy.bincount(patches["piece"][mine], patches["area"][mine],
