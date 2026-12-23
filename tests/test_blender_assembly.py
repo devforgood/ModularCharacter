@@ -63,11 +63,16 @@ class Setup:
                      "--blender", self.blender, *extra])
 
 
-def test_fbx_assembly_carries_its_textures(blender: str, assets: Path, tmp_path: Path) -> None:
-    """Parts and assembly in FBX, read after everything they were made from is gone."""
+@pytest.mark.parametrize("part_format, assembly_format", [
+    ("fbx", "fbx"), ("fbx", "blend"), ("glb", "blend"), ("glb", "fbx"), ("blend", "glb"),
+])
+def test_assembly_carries_its_textures(
+    blender: str, assets: Path, tmp_path: Path, part_format: str, assembly_format: str
+) -> None:
+    """An assembly is read after everything it was made from is gone."""
     config = tmp_path / "pipeline.yaml"
     config.write_text(
-        "extraction:\n  export_format: fbx\n  category_rules:\n"
+        f"extraction:\n  export_format: {part_format}\n  category_rules:\n"
         "    - {match: '*', category: body, applies_to: object}\n", encoding="utf-8")
     source = tmp_path / "in" / "humanoid_a_tex.blend"
     source.parent.mkdir()
@@ -83,8 +88,8 @@ def test_fbx_assembly_carries_its_textures(blender: str, assets: Path, tmp_path:
           "--part", textured])
     [plan_path] = (root / "assemblies").glob("*/assembly-plan.json")
     assert main(["assemble", str(plan_path), "--output-root", str(root), "--blender", blender,
-                 "--format", "fbx"]) == 0
-    alone = tmp_path / "alone" / "assembly.fbx"
+                 "--format", assembly_format]) == 0
+    alone = tmp_path / "alone" / f"assembly.{assembly_format}"
     alone.parent.mkdir()
     shutil.copyfile(plan_path.parent / read(plan_path)["output"]["path"], alone)
     shutil.rmtree(source.parent)
