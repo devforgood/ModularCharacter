@@ -1263,6 +1263,117 @@
               }
             }
           }
+        },
+        "extra_views": {
+          "type": "object",
+          "description": "Since 1.12, with --extra-views. The directions added to the fixed ones, chosen one at a time for the surface not seen so far, and what share of the surface the views show before and after. The added views are listed in `views` with the others.",
+          "required": [
+            "asked_for",
+            "candidates",
+            "min_gain",
+            "selection_size",
+            "stopped",
+            "added",
+            "ortho_scale_without",
+            "min_view_pixels",
+            "observed_area_before",
+            "observed_area_after",
+            "min_facing"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "asked_for": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "candidates": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Directions spread evenly over the sphere that were tried."
+            },
+            "min_gain": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "A direction that adds less than this share of the surface is not added. Uncalibrated."
+            },
+            "selection_size": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Side of the small face maps the choice was made from."
+            },
+            "stopped": {
+              "enum": [
+                "limit",
+                "gain_below_minimum",
+                "nothing_to_choose_from"
+              ]
+            },
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "direction",
+                  "gain_when_chosen"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "gain_when_chosen": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Share of the surface the small face maps showed for the first time from this direction."
+                  }
+                }
+              }
+            },
+            "ortho_scale_without": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The width of the pictures had no direction been added. `ortho_scale` is larger when an added direction needs a wider picture; every view is then drawn at that width."
+            },
+            "min_view_pixels": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "observed_area_before": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Share of the surface that one of the fixed views shows in min_view_pixels pixels or more."
+            },
+            "observed_area_after": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1,
+              "description": "The same with the added views."
+            },
+            "min_facing": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "While choosing, a face counts as shown by a direction when it fills at least this share of the pixels it would fill seen straight on and unhidden. Uncalibrated."
+            }
+          }
         }
       }
     },

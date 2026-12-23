@@ -1092,3 +1092,59 @@ def test_a_shell_vote_decides_whole_shells_and_leaves_a_file_to_complete(
                "--shell-vote", "--shell-evidence")[0] == 2
     assert "--shell-vote" in capsys.readouterr().err
 
+
+
+MAKE_BLOCK = """
+import sys
+import bmesh, bpy
+bpy.ops.wm.read_factory_settings(use_empty=True)
+mesh = bpy.data.meshes.new("Character")
+grid = bmesh.new()
+bmesh.ops.create_cube(grid, size=1.0)
+bmesh.ops.subdivide_edges(grid, edges=grid.edges[:], cuts=3, use_grid_fill=True)
+grid.to_mesh(mesh)
+obj = bpy.data.objects.new("Character", mesh)
+obj.scale = (1.0, 1.0, 2.0)
+bpy.context.scene.collection.objects.link(obj)
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[sys.argv.index("--") + 1])
+"""
+
+
+def test_more_directions_are_drawn_for_the_surface_the_fixed_ones_do_not_show(
+        blender: str, rendered: Path, tmp_path: Path) -> None:
+    # An upright block: the views that stand around it see its top and bottom edge-on.
+    script, character = tmp_path / "block.py", tmp_path / "block.blend"
+    script.write_text(MAKE_BLOCK, encoding="utf-8")
+    blender_script(blender, script, str(character))
+    code, workspace = run(character, tmp_path / "out", "--render-views", "--view-size", str(SIZE),
+                          "--extra-views", "3")
+    report = read(workspace / "segmentation-report.json")
+    assert code == 0 and schema_errors(report) == []
+    views = report["views"]
+    extra = views["extra_views"]
+    names = [view["name"] for view in views["views"]]
+    added = [entry["name"] for entry in extra["added"]]
+    assert added == ["extra_01", "extra_02"] and extra["stopped"] == "gain_below_minimum"
+    assert names == ["front", "back", "left", "right", "front_left", "front_right",
+                     "back_left", "back_right", *added]
+    # One looks down on the block and one up at it; each adds a tenth of its surface.
+    heights = sorted(entry["direction"][2] for entry in extra["added"])
+    assert heights[0] < -0.5 and heights[1] > 0.5
+    assert [entry["gain_when_chosen"] for entry in extra["added"]] == [0.1, 0.1]
+    assert extra["observed_area_before"] == 0.8 and extra["observed_area_after"] == 1.0
+    # Every view at one scale, and the added ones are drawn and mapped like the others.
+    assert views["ortho_scale"] >= extra["ortho_scale_without"]
+    for view in views["views"]:
+        assert view["silhouette_mismatch"] < 0.005, view["name"]
+        for name in view["files"].values():
+            assert report["files"][f"views/{name}"] == digest(workspace / "views" / name)
+    assert len(report["files"]) == 3 * len(names)
+    # The same asset gives the same directions.
+    code, again = run(character, tmp_path / "again", "--render-views", "--view-size", str(SIZE),
+                      "--extra-views", "3")
+    assert read(again / "segmentation-report.json")["views"]["extra_views"] == extra
+    # Without the option nothing is chosen and nothing is said of it.
+    assert "extra_views" not in read(rendered / "segmentation-report.json")["views"]
+    # Masks are drawn per view; the views are not known before they are chosen.
+    assert run(character, tmp_path / "bad", "--masks", str(tmp_path), "--extra-views", "2")[0] == 2
+    assert run(character, tmp_path / "bad", "--render-views", "--extra-views", "99")[0] == 2

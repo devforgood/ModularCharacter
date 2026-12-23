@@ -41,6 +41,9 @@ from modularcharacter.core.segmentation.labels import (
 from modularcharacter.core.segmentation.fusion import (
     VIEW_SETS, FusionParameters, fuse_views, refinement_evidence, view_directions,
 )
+from modularcharacter.core.segmentation.viewpoints import (
+    CANDIDATE_COUNT, MIN_GAIN, observed_share,
+)
 from modularcharacter.core.segmentation.pipeline import (
     ReviewThresholds, analyze_mesh, evidence_review_reasons, segment_mesh,
 )
@@ -55,13 +58,7 @@ from modularcharacter.core.segmentation.separation import (
 )
 
 REPORT_SCHEMA_VERSION = "1.12"
-
-
-def with_rules_file(grounding: dict | None, record: dict | None) -> dict | None:
-    """The detector's report with the file its rules came from beside the rules."""
-    if not grounding or not grounding.get("rules"):
-        return grounding
-    return {**grounding, "rules": {**(record or {}), **grounding["rules"]}}
+MAX_EXTRA_VIEWS = 16
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
@@ -74,6 +71,13 @@ REPORT_NAME = "segmentation-report.json"
 PLAN_SUMMARY = ("parameters", "pairs", "boundary", "label_counts", "faces_cut",
                 "faces_relabelled", "vertices_added", "max_displacement")
 _DEFAULTS = RefinementParameters()
+
+
+def with_rules_file(grounding: dict | None, record: dict | None) -> dict | None:
+    """The detector's report with the file its rules came from beside the rules."""
+    if not grounding or not grounding.get("rules"):
+        return grounding
+    return {**grounding, "rules": {**(record or {}), **grounding["rules"]}}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -141,6 +145,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sam2-device", choices=sam2.DEVICES, default="auto")
     parser.add_argument("--views", type=int, choices=sorted(VIEW_SETS), default=8,
                         help="Directions to draw from; 10 adds top and bottom.")
+    parser.add_argument("--extra-views", type=int, default=0, metavar="N", help=(
+        "Draw from up to N more directions, chosen one at a time for the surface the "
+        "fixed directions do not show. Not with --masks: masks are drawn per view, and "
+        "which views there will be is not known beforehand. Default: 0."))
     parser.add_argument("--view-size", type=int, default=768,
                         help="Side of the square renders in pixels.")
     parser.add_argument("--render-samples", type=int, default=4)
@@ -451,6 +459,11 @@ def main(argv: list[str] | None = None) -> int:
     shell_dir = workspace / SHELL_DIR
     mask_dir = workspace / sam2.MASK_DIR
     masks: list[dict] = []
+    if args.extra_views < 0 or args.extra_views > MAX_EXTRA_VIEWS or (
+            args.extra_views and args.masks):
+        print(f"error: --extra-views takes 0 to {MAX_EXTRA_VIEWS} and cannot be used with "
+              "--masks.", file=sys.stderr)
+        return 2
     if args.masks:
         try:
             given = args.masks.expanduser().resolve()
@@ -589,7 +602,10 @@ def main(argv: list[str] | None = None) -> int:
             job_path.write_text(json.dumps({
                 "object": target["name"], "directions": directions, "size": args.view_size,
                 "samples": args.render_samples, "output_dir": str(view_dir),
-                "masks": masks}), encoding="utf-8")
+                "masks": masks,
+                **({"extra_views": {"count": args.extra_views, "candidates": CANDIDATE_COUNT,
+                                    "min_gain": MIN_GAIN}} if args.extra_views else {}),
+                }), encoding="utf-8")
             run_blender_script(blender, script, [
                 "--action", "views", "--input", str(source), "--output", str(result_path),
                 "--job", str(job_path)], timeout_seconds=3600)
@@ -605,12 +621,26 @@ def main(argv: list[str] | None = None) -> int:
             report["stages"]["multi_view_rendering"] = "failed"
             return finish("failed", ["The mesh had another number of faces when it was drawn."])
         report["stages"]["multi_view_rendering"] = "completed"
+        fixed = [name for name, _ in directions]
+        chosen = evidence.get("extra_views")
+        if chosen is not None:
+            # Drawn like the others from here on: asked of the model, counted, fused.
+            directions = directions + [(entry["name"], tuple(entry["direction"]))
+                                       for entry in chosen["added"]]
+            pixels = FusionParameters().min_view_pixels
+            chosen = {**chosen, "min_view_pixels": pixels,
+                      # Of the surface, what some view shows in that many pixels or more.
+                      "observed_area_before": observed_share(
+                          evidence["views"], graph.areas, pixels, fixed),
+                      "observed_area_after": observed_share(
+                          evidence["views"], graph.areas, pixels)}
         report["views"] = {
             **{key: evidence[key] for key in ("size", "samples", "engine", "camera", "lighting",
                                               "ortho_scale", "center", "background")},
             "views": [{key: view[key] for key in (
                 "name", "direction", "files", "target_pixel_count", "other_object_pixel_count",
-                "visible_face_count", "silhouette_mismatch")} for view in evidence["views"]]}
+                "visible_face_count", "silhouette_mismatch")} for view in evidence["views"]],
+            **({"extra_views": chosen} if chosen is not None else {})}
         if model:
             # The model looks at the renders; what it draws is then counted face by face.
             try:

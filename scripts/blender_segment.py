@@ -36,6 +36,9 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 from modularcharacter.core.segmentation.separation import (  # noqa: E402
     EXTRACTION_METHOD, plan_separation,
 )
+from modularcharacter.core.segmentation.viewpoints import (  # noqa: E402
+    choose_views, fibonacci_directions,
+)
 
 GROUP_WEIGHT = 0.5   # a vertex belongs to a label's group from this weight up
 # Attributes Blender keeps for itself; everything else on a mesh is somebody's data.
@@ -398,6 +401,76 @@ def save_flat(raw: Path, path: Path, size: int) -> numpy.ndarray:
     return alpha
 
 
+SELECT_SIZE = 256    # side of the face maps the extra directions are chosen from
+# A face counts as shown by a direction when it fills at least this share of the
+# pixels it would fill seen straight on and unhidden: within 60 degrees of straight
+# on, less for what lies in front of it. Uncalibrated.
+MIN_FACING = 0.5
+
+
+def view_axes(direction):
+    """The camera's rotation and its right, up and viewing axes for a direction."""
+    toward = Vector(direction).normalized()
+    rotation = (-toward).to_track_quat("-Z", "Y")
+    return (rotation, toward, numpy.array(rotation @ Vector((1.0, 0.0, 0.0))),
+            numpy.array(rotation @ Vector((0.0, 1.0, 0.0))))
+
+
+def extra_directions(job: dict, target, layers, center, points) -> tuple[list, dict, float]:
+    """More directions to draw from, chosen for the surface the given ones do not show.
+
+    Returns the directions to add, what was chosen and why it stopped, and the
+    width a picture needs so that the asset fits it from every direction used.
+    The choosing looks at small face maps. A face counts as shown when it fills
+    at least MIN_FACING of the pixels it would fill seen straight on: a face seen
+    edge-on or mostly hidden is not shown, though a pixel or two may lie on it.
+    What the views then show is counted from the views themselves.
+    """
+    wanted = job["extra_views"]
+    positions, triangles, polygons = next(
+        layer for layer in layers if not (numpy.asarray(layer[2]) == OTHER_OBJECT).all())
+    corners = positions[triangles]
+    areas = numpy.zeros(len(target.data.polygons), dtype=numpy.float64)
+    numpy.add.at(areas, polygons, numpy.linalg.norm(numpy.cross(
+        corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1) / 2.0)
+    offset = points - center
+    reach = float(numpy.linalg.norm(offset, axis=1).max()) * 2.0 * 1.08   # fits any direction
+    straight_on = areas / (reach / SELECT_SIZE) ** 2      # pixels a face fills at best
+
+    def faces_seen(direction) -> set[int]:
+        _, toward, right, up = view_axes(direction)
+        ids, _ = rasterize(layers, center, right, up, numpy.array(toward), reach, SELECT_SIZE)
+        faces, counts = numpy.unique(ids[ids >= 0], return_counts=True)
+        return set(faces[counts >= MIN_FACING * straight_on[faces]].tolist())
+
+    seen: set[int] = set()
+    for _, direction in job["directions"]:
+        seen |= faces_seen(direction)
+    candidates = {f"candidate_{index:02d}": direction
+                  for index, direction in enumerate(fibonacci_directions(wanted["candidates"]))}
+    chosen = choose_views(seen, {name: faces_seen(direction)
+                                 for name, direction in candidates.items()},
+                          areas.tolist(), wanted["count"], wanted["min_gain"])
+    added = [(f"extra_{number:02d}", candidates[entry["name"]])
+             for number, entry in enumerate(chosen["added"], 1)]
+    # One scale for every view: the widest the asset looks from any direction used.
+    width = 0.0
+    for _, direction in [*job["directions"], *added]:
+        _, _, right, up = view_axes(direction)
+        width = max(width, float(numpy.abs(offset @ right).max()) * 2.0,
+                    float(numpy.abs(offset @ up).max()) * 2.0)
+    record = {
+        "asked_for": wanted["count"], "candidates": wanted["candidates"],
+        "min_gain": wanted["min_gain"], "selection_size": SELECT_SIZE,
+        "min_facing": MIN_FACING,
+        "stopped": chosen["stopped"],
+        "added": [{"name": name, "direction": [round(float(value), 6) for value in direction],
+                   "gain_when_chosen": entry["gain"]}
+                  for (name, direction), entry in zip(added, chosen["added"], strict=True)],
+    }
+    return added, record, 1.08 * width
+
+
 def render_views(job: dict) -> dict:
     if job.get("shell_pictures"):
         return shell_pictures(job)
@@ -428,6 +501,14 @@ def render_views(job: dict) -> dict:
     # One scale for every direction, so a face covers pixels in proportion to how it is seen.
     # The widest the asset can look from any of the directions, with a margin.
     scale = 1.08 * max(float(extent[2]), float(numpy.hypot(extent[0], extent[1])))
+    directions, extra = [tuple(entry) for entry in job["directions"]], None
+    if job.get("extra_views"):
+        added, extra, needed = extra_directions(job, target, layers, center, points)
+        directions += added
+        # A direction from above or below a corner can need a wider picture than the
+        # fixed ones do. Every view then gets that width: all at one scale.
+        extra["ortho_scale_without"] = round(scale, 6)
+        scale = max(scale, needed)
     if job.get("frame"):   # a part of the asset, such as the head, fills the view instead
         center = numpy.array(job["frame"]["center"], dtype=numpy.float64)
         scale = float(job["frame"]["size"])
@@ -467,7 +548,7 @@ def render_views(job: dict) -> dict:
     for mask in job.get("masks") or []:
         masks_by_view.setdefault(mask["view"], []).append(mask)
     views = []
-    for name, direction in job["directions"]:
+    for name, direction in directions:
         toward = Vector(direction).normalized()
         rotation = (-toward).to_track_quat("-Z", "Y")
         camera.location = Vector(center) + toward * distance
@@ -516,7 +597,7 @@ def render_views(job: dict) -> dict:
         show_albedo(meshes)
         scene.world.color = (0.0, 0.0, 0.0)
         lamp_data.energy = 0.0
-        for name, direction in job["directions"]:
+        for name, direction in directions:
             toward = Vector(direction).normalized()
             camera.location = Vector(center) + toward * distance
             camera.rotation_euler = (-toward).to_track_quat("-Z", "Y").to_euler()
@@ -531,6 +612,7 @@ def render_views(job: dict) -> dict:
         "center": [round(float(value), 6) for value in center],
         "background": list(BACKGROUND), "face_count": len(target.data.polygons),
         "views": views,
+        **({"extra_views": extra} if extra is not None else {}),
         # Where the vertices are in the pictures: posed, which the stored mesh is not.
         **({"drawn_opaque": solid} if solid is not None else {}),
         **({"positions": numpy.round(as_drawn, 6).tolist(),
