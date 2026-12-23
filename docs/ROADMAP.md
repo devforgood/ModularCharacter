@@ -8,7 +8,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [x] Repository, package structure, documentation, CI, and initial schemas.
 - [x] Blender headless inspector and generated fixture tests.
 - [x] Standard-library inspection core: topology diagnostics, hashing, report-to-character conversion.
-- [ ] Select repository license before accepting external contributions or redistributing fixtures.
+- [x] Select repository license before accepting external contributions or redistributing fixtures. Apache-2.0, chosen by the project owner on 2026-12-24.
 
 ## Phase 1 — Inspection hardening
 - [x] Import FBX, OBJ, GLB/glTF, and inspect BLEND startup scenes.

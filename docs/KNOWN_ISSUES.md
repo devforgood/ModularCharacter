@@ -29,8 +29,8 @@ The part schema defines source hash, geometry bounds/topology, transforms, coord
 ### KI-11 — Data directories are created on demand
 `config/` holds the example configuration. `data/output/` is created by the first pipeline run; `models/` does not exist until a model is adopted. Local assets and weights stay ignored by git. `.gitignore` also ignores image files everywhere, so documentation images will need an exception.
 
-### KI-12 — No LICENSE file
-The public repository has no selected license. Decide before accepting external contributions or redistributing fixtures.
+### KI-12 — No LICENSE file (resolved)
+The repository is under the Apache License 2.0 since 2026-12-24 (`LICENSE`). It covers what is in the repository, not the assets, models and weights used with it.
 
 ## Skeleton and assembly implementation gaps
 

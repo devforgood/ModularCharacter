@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Local-first 3D character part extraction and assembly pipeline"
 readme = "README.md"
 requires-python = ">=3.10"
+license = { file = "LICENSE" }
+classifiers = ["License :: OSI Approved :: Apache Software License"]
 dependencies = [
   "pydantic>=2.8,<3",
   "PyYAML>=6.0,<7",

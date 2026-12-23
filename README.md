@@ -255,4 +255,4 @@ Tests that need Blender are skipped when it is not found; tests that need a loca
 
 ## License
 
-No license has been chosen yet; one must be selected before the code is redistributed or outside contributions are accepted. Third-party assets, models, weights and datasets keep their own licenses and are not part of this repository.
+Copyright 2026 The ModularCharacter authors. Licensed under the [Apache License 2.0](LICENSE). Third-party assets, models, weights and datasets keep their own licenses and are not part of this repository.
