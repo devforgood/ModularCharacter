@@ -1,0 +1,478 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/texture-contamination-inpaint.schema.json",
+  "title": "Texture contamination inpainting",
+  "description": "What an image model painted for regions of a texture contamination report, with which model and workflow, and which paintings fit. Nothing here is in the asset; the repair lays the accepted ones on a copy.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "asset_id",
+    "source",
+    "object",
+    "inspection",
+    "status",
+    "ai_stage",
+    "messages",
+    "workflow",
+    "server",
+    "models",
+    "parameters",
+    "regions",
+    "applied_to_asset",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "asset_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_name",
+        "sha256",
+        "unchanged"
+      ],
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unchanged": {
+          "type": "boolean"
+        }
+      }
+    },
+    "object": {
+      "type": "string"
+    },
+    "inspection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "labels_sha256"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "labels_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "painted",
+        "nothing_to_paint",
+        "unavailable",
+        "failed"
+      ]
+    },
+    "ai_stage": {
+      "enum": [
+        "not_run",
+        "unavailable",
+        "blocked",
+        "failed",
+        "partial",
+        "completed"
+      ]
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "file",
+        "sha256",
+        "graph",
+        "graph_sha256",
+        "version",
+        "size",
+        "steps",
+        "cfg",
+        "denoise",
+        "grain"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "graph": {
+          "type": "string"
+        },
+        "graph_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cfg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "denoise": {
+          "type": "number",
+          "minimum": 0
+        },
+        "grain": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "server": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file_name",
+          "sha256",
+          "revision",
+          "license",
+          "license_url",
+          "status",
+          "file_verified"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "pending"
+            ]
+          },
+          "file_verified": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "judge"
+      ],
+      "properties": {
+        "judge": {
+          "type": "object"
+        }
+      }
+    },
+    "regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "lies_on",
+          "area_ratio",
+          "refused",
+          "closeup",
+          "prompt",
+          "negative_prompt",
+          "attempts",
+          "accepted",
+          "file"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lies_on": {
+            "enum": [
+              "body",
+              "clothing"
+            ]
+          },
+          "area_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1.000001
+          },
+          "refused": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closeup": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "center",
+                  "direction",
+                  "width",
+                  "painted_share"
+                ],
+                "properties": {
+                  "center": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "direction": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "painted_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1.000001
+                  }
+                },
+                "description": "The picture it was painted in. In cubes of the inspection's grid."
+              }
+            ]
+          },
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "negative_prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "seed",
+                "prompt_id",
+                "file",
+                "seconds",
+                "fit",
+                "rejected"
+              ],
+              "properties": {
+                "seed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "prompt_id": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "seconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "fit": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "misfit",
+                        "shift",
+                        "out_of_place"
+                      ],
+                      "properties": {
+                        "misfit": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "shift": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "out_of_place": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1.000001
+                        }
+                      },
+                      "description": "How the painting fits what lies around the region, in L*a*b*, and the share of it in colours that are not found there."
+                    }
+                  ]
+                },
+                "rejected": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(another_shade|surroundings_changed|out_of_place|unusable: .+)$"
+                  }
+                }
+              }
+            }
+          },
+          "accepted": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seed of the painting that fits."
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "applied_to_asset": {
+      "const": false
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "painted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ai_stage": {
+            "enum": [
+              "partial",
+              "completed"
+            ]
+          },
+          "models": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "regions": {
+            "items": {
+              "properties": {
+                "accepted": {
+                  "type": "null"
+                },
+                "file": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -88,6 +88,21 @@ def turn(start: numpy.ndarray, end: numpy.ndarray) -> numpy.ndarray:
     return numpy.eye(3) + skew + skew @ skew / (1.0 + cosine)
 
 
+def facing_of(normals: numpy.ndarray) -> numpy.ndarray:
+    """The direction most of a place faces, front and back of a cloth being one."""
+    facing = numpy.linalg.eigh(normals.T @ normals)[1][:, -1]
+    return facing if (normals @ facing).sum() >= 0.0 else -facing
+
+
+def out_of_place(filled: numpy.ndarray, rim: numpy.ndarray, parameters: CloneParameters
+                 ) -> float:
+    """The share of `filled` (L*a*b*) whose colour is much more common there than around it:
+    a strap or a stud that the rim has less of, or nothing."""
+    within, around = ((numpy.linalg.norm(filled[:, None] - some[None], axis=2)
+                       <= parameters.alike).mean(axis=1) for some in (filled, rim))
+    return float((within > parameters.more * around + parameters.max_foreign).mean())
+
+
 @dataclass(frozen=True)
 class Donor:
     """A clean place: points of the region go to `place + turn (point - center)`."""
@@ -127,9 +142,7 @@ def find_donor(inside: tuple[numpy.ndarray, numpy.ndarray],
     """
     points, normals = inside
     center = points.mean(axis=0)
-    # The direction most of it faces, front and back of a cloth being one.
-    facing = numpy.linalg.eigh(normals.T @ normals)[1][:, -1]
-    facing = facing if (normals @ facing).sum() >= 0.0 else -facing
+    facing = facing_of(normals)
     far = max(parameters.far, parameters.bend * float(
         numpy.linalg.norm(points - center, axis=1).max()))
     everything = numpy.concatenate([points, rim[0]])
@@ -154,11 +167,8 @@ def find_donor(inside: tuple[numpy.ndarray, numpy.ndarray],
         if shift > parameters.max_shift or misfit > parameters.max_misfit:
             continue
         filled = colour_at(hits[:len(points)][good[:len(points)]]) + shade
-        within, around = ((numpy.linalg.norm(filled[:, None] - some[None], axis=2)
-                           <= parameters.alike).mean(axis=1) for some in (filled, rim[2]))
-        foreign = within > parameters.more * around + parameters.max_foreign
-        if foreign.mean() > parameters.max_foreign:
-            continue            # a strap or a stud that the rim has less of, or nothing
+        if out_of_place(filled, rim[2], parameters) > parameters.max_foreign:
+            continue
         # A shade can be taken away, a pattern that does not go on cannot.
         if best is None or misfit + 0.3 * shift < best.misfit + 0.3 * best.shift:
             best = Donor(center, place + lift * normal, rotation, far, misfit, shift)

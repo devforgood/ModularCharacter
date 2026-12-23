@@ -51,6 +51,7 @@ def test_expected_schemas_exist() -> None:
         "segmentation-score.schema.json",
         "skeleton-profile.schema.json",
         "texture-contamination-report.schema.json",
+        "texture-contamination-inpaint.schema.json",
         "texture-contamination-repair.schema.json",
     }
 

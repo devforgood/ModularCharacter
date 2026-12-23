@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from modularcharacter.core.texture_contamination import judge_repair, left_alone
+from modularcharacter.core.texture_contamination import (
+    NO_DONOR, judge_painting, judge_repair, left_alone, to_paint,
+)
 
 numpy = pytest.importorskip("numpy")
 
 from modularcharacter.adapters.blender import surface_clone as clone  # noqa: E402
+from modularcharacter.adapters.blender import surface_paint as paint  # noqa: E402
 from modularcharacter.adapters.blender.face_project import PADDING, pad  # noqa: E402
 
 RED, SKIN, GOLD = (30.0, 40.0, 25.0), (60.0, 14.0, 16.0), (65.0, 15.0, 55.0)
@@ -31,6 +34,25 @@ def test_only_small_certain_regions_are_repaired_unless_a_person_chooses() -> No
     # What would change another place, or most of a garment, nobody can choose.
     assert left_alone(region(unsafe_to_repair=["texels_shared"]), True) == ["texels_shared"]
     assert left_alone(region(area_ratio=0.05), True) == ["too_large"]
+
+
+def test_an_image_model_is_asked_only_for_what_nothing_else_can_fill() -> None:
+    def asked(reason: str | None, chosen: bool | None = None, **change) -> bool:
+        return to_paint(region(**change), {"reasons": [reason] if reason else []}, chosen)
+    assert asked("refused: " + NO_DONOR) and asked("too_large", area_ratio=0.03)
+    assert not asked(None) and not asked("refused: No texel shows it.")
+    assert asked(None, True) and not asked("refused: " + NO_DONOR, False)
+    # Chosen or not, never what shows in two places, nor most of a garment.
+    assert not asked(None, True, unsafe_to_repair=["texels_shared"])
+    assert not asked("too_large", True, area_ratio=0.2)
+    assert left_alone(region(area_ratio=0.03), None, painted=True) == []
+
+
+def test_what_makes_a_painting_unusable() -> None:
+    good = {"misfit": 5.0, "shift": 3.0, "out_of_place": 0.0}
+    assert judge_painting(good) == []
+    assert judge_painting({"misfit": 30.0, "shift": 40.0, "out_of_place": 0.5}) == [
+        "another_shade", "surroundings_changed", "out_of_place"]
 
 
 def test_what_a_filling_is_questioned_for() -> None:
@@ -142,3 +164,56 @@ def test_what_is_added_inside_meets_the_rim() -> None:
     found = clone.spread_from_rim(numpy.array([[-10.0, 0, 0], [0, 0, 0], [10.0, 0, 0]]), rim,
                                   numpy.array([[1.0], [3.0]]), 1.0).ravel()
     assert numpy.allclose(found, [1.0, 2.0, 3.0], atol=0.01)
+
+
+def wall(depth: float, low: float = -20.0, high: float = 20.0) -> list:
+    """Two triangles facing up, at a height."""
+    corners = [(low, -20.0, depth), (high, -20.0, depth), (high, 20.0, depth), (low, 20.0, depth)]
+    return [[corners[0], corners[1], corners[2]], [corners[0], corners[2], corners[3]]]
+
+
+def closeup(triangles: list, own: list[bool]) -> paint.Closeup:
+    across, along = (axis.ravel() for axis in numpy.meshgrid(numpy.arange(-5.0, 6.0),
+                                                             numpy.arange(-5.0, 6.0)))
+    points = numpy.stack([across, along, numpy.zeros(len(across))], axis=1)
+    camera, radius = paint.look_at(points, numpy.tile(UP, (len(points), 1)), 96,
+                                   paint.PaintParameters())
+    return paint.draw_near(camera, radius, numpy.array(triangles), numpy.array(own),
+                           paint.PaintParameters())
+
+
+def test_a_place_is_found_again_in_its_close_up() -> None:
+    seen = closeup(wall(0.0), [True, True])
+    assert numpy.allclose(seen.camera.toward, UP) and (seen.triangle >= 0).mean() > 0.99
+    # A picture that holds, as its colours, where each pixel lies.
+    picture = numpy.zeros((96, 96, 3))
+    picture[seen.triangle >= 0] = seen.points()
+    asked = numpy.array([[3.0, -4.0, 0.0], [-7.0, 2.5, 0.0]])
+    x, y, good = seen.find(asked, numpy.tile(UP, (2, 1)))
+    assert good.all() and numpy.allclose(picture[y.astype(int), x.astype(int)], asked, atol=0.3)
+    # The back of the cloth right behind it gets the same colour; what is further off, or
+    # leans away, is not in the picture.
+    down, aslant = -UP, numpy.array([1.0, 0.0, 0.1])
+    _, _, good = seen.find(numpy.array([[0, 0, -1.0], [0, 0, -9.0], [0, 0, 0], [99.0, 0, 0]]),
+                           numpy.array([down, UP, aslant, UP]))
+    assert good.tolist() == [True, False, False, False]
+
+
+def test_a_strap_in_front_does_not_hide_the_place() -> None:
+    strap = wall(1.5, -2.0, 2.0)
+    assert (closeup(wall(0.0) + strap, [True, True, False, False]).triangle < 2).all()
+    # What is not of the place still shows beside it.
+    beside = closeup(wall(0.0, -20.0, 0.0) + wall(1.5, 0.0, 20.0), [True, True, False, False])
+    assert set(numpy.unique(beside.triangle)) >= {0, 1, 2, 3}
+
+
+def test_the_stain_is_covered_before_the_model_sees_it() -> None:
+    seen = closeup(wall(0.0, -20.0, 6.0), [True, True])
+    shown = seen.points()
+    dirty = numpy.hypot(shown[:, 0], shown[:, 1]) < 4.0
+    colours = numpy.where(dirty[:, None], (0.9, 0.6, 0.5), (0.4, 0.0, 0.0))
+    colours[0] = numpy.nan                   # a triangle without a texture
+    picture = paint.prefilled(seen, colours, dirty, lambda at: numpy.full((len(at), 3), 0.3),
+                              numpy.array([0.4, 0.0, 0.0]))
+    assert set(map(tuple, numpy.unique(picture.reshape(-1, 3), axis=0))) == {
+        (0.3, 0.3, 0.3), (0.4, 0.0, 0.0)}

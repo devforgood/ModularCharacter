@@ -31,13 +31,18 @@ class JudgeParameters:
     min_agree: float = 0.75       # of the pixels of the views that have a say
     unknown_area: float = 0.05
     unmeasured_area: float = 0.02
-    small: float = 0.01           # of the surface: more is not filled from beside it
+    small: float = 0.01           # of the surface: more is not filled from beside it,
+    large: float = 0.05           # nor is more than this painted by an image model
+    max_shift: float = 20.0       # L*a*b*: a painting further off in shade is another material
+    max_painted_misfit: float = 15.0    # and one that changed so much around it is redrawn
+    max_out_of_place: float = 0.1       # of a painting: colours that are not found around it
     max_misfit: float = 10.0      # L*a*b*: a donor in surroundings less alike is looked at
     max_seam: float = 2.0         # times the change from patch to patch around the region
     detail: tuple[float, float] = (0.4, 2.5)    # times the detail around it
 
 
 DEFAULTS = JudgeParameters()
+NO_DONOR = "No clean place near it is large enough and like enough to copy from."
 
 
 def weigh_views(views: Sequence[Mapping], seen: float,
@@ -109,19 +114,37 @@ def review_reasons(regions: Sequence[Mapping], alike: Mapping[str, float], *,
         ("surface_not_measured", unmeasured_area > parameters.unmeasured_area)) if met]
 
 
-def left_alone(region: Mapping, chosen: bool | None,
-               parameters: JudgeParameters = DEFAULTS) -> list[str]:
+def left_alone(region: Mapping, chosen: bool | None, parameters: JudgeParameters = DEFAULTS,
+               *, painted: bool = False) -> list[str]:
     """Why a region of an inspection is not repaired; empty when it may be. `chosen` is
     whether a person asked for it by its number, None when nobody chose. A person can
-    settle a doubt; no one can make texels that show in two places show in one."""
+    settle a doubt; no one can make texels that show in two places show in one. An image
+    model that has `painted` it can fill more than a donor can."""
     found = list(region["unsafe_to_repair"])
     if chosen is False:
         found.append("not_chosen")
     if chosen is None and region["type"] == "ambiguous":
         found.append("ambiguous")
-    if region["area_ratio"] > parameters.small:
+    if region["area_ratio"] > (parameters.large if painted else parameters.small):
         found.append("too_large")
     return found
+
+
+def to_paint(region: Mapping, repair: Mapping, chosen: bool | None,
+             parameters: JudgeParameters = DEFAULTS) -> bool:
+    """Whether an image model is asked for a region: what `repair` had no donor for or found
+    too large, or what a person chose. `repair` is what the repair said of the region."""
+    if left_alone(region, chosen, parameters, painted=True):
+        return False
+    return bool(chosen) or repair["reasons"] in (["refused: " + NO_DONOR], ["too_large"])
+
+
+def judge_painting(measured: Mapping, parameters: JudgeParameters = DEFAULTS) -> list[str]:
+    """Why a painting is not used; empty when it may be laid on the surface."""
+    return [name for name, met in (
+        ("another_shade", measured["shift"] > parameters.max_shift),
+        ("surroundings_changed", measured["misfit"] > parameters.max_painted_misfit),
+        ("out_of_place", measured["out_of_place"] > parameters.max_out_of_place)) if met]
 
 
 def judge_repair(measured: Mapping, parameters: JudgeParameters = DEFAULTS) -> list[str]:

@@ -28,7 +28,9 @@ from modularcharacter.core.texture_contamination import (
 INSPECTION_NAME = "texture-contamination.json"
 REPORT_NAME = "texture-repair.json"
 FOLDER = "repair"
-SCHEMA_VERSION = "1.0"
+PAINT_FOLDER = "inpaint"
+PAINT_REPORT_NAME = "texture-inpaint.json"
+SCHEMA_VERSION = "1.1"
 BLEND_NAME = "repaired.blend"
 
 
@@ -45,6 +47,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--regions", type=region_numbers, metavar="ID,ID",
                         help="only these, ambiguous ones among them; without it every "
                              "suspected region")
+    parser.add_argument("--inpainted", action="store_true",
+                        help="fill the regions `inpaint` painted with those paintings")
     parser.add_argument("--reviewer", metavar="NAME",
                         help="who looked at the pictures and accepts the repair")
     parser.add_argument("--blender", type=Path)
@@ -69,17 +73,54 @@ def read_inspection(folder: Path, source: Path, labels: Path) -> dict:
     return report
 
 
-def repair(args: argparse.Namespace) -> int:
+def inputs_of(args: argparse.Namespace) -> tuple[Path, Path, Path, dict]:
+    """The inspection's folder, the asset, the label file and the inspection. Raises
+    ValueError when they do not belong together or a chosen region is not among its."""
     folder, source = (path.expanduser().resolve() for path in (args.folder, args.source))
     labels = args.labels.expanduser().resolve()
     if labels.is_dir():
         labels = labels / "labels-refined.json"
+    found = read_inspection(folder, source, labels)
+    known = {region["id"] for region in found["regions"]}
+    if unknown := sorted(set(args.regions or ()) - known):
+        raise ValueError(f"There is no region {', '.join(map(str, unknown))}.")
+    return folder, source, labels, found
+
+
+def search_job(found: dict, source: Path, labels: Path, out: Path) -> dict:
+    """What a Blender script needs to find the regions of an inspection again."""
+    return {"source": str(source), "object": found["object"], "labels": str(labels),
+            "output_dir": str(out), "parameters": found["parameters"]["search"],
+            "directions": [[label, other] for label, (other, _) in DIRECTIONS.items()],
+            "expected_faces": [region["faces"] for region in found["regions"]]}
+
+
+def read_paintings(folder: Path) -> tuple[dict, dict[int, dict]]:
+    """The report of `inpaint` and, by region, the paintings that fitted. Raises ValueError
+    unless they are of this inspection and as they were left."""
+    out = folder / PAINT_FOLDER
     try:
-        found = read_inspection(folder, source, labels)
-        known = {region["id"] for region in found["regions"]}
-        unknown = sorted(set(args.regions or ()) - known)
-        if unknown:
-            raise ValueError(f"There is no region {', '.join(map(str, unknown))}.")
+        report = json.loads((out / PAINT_REPORT_NAME).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError("There are no paintings; run `inpaint` first.") from error
+    if report["inspection"]["sha256"] != sha256_file(folder / INSPECTION_NAME):
+        raise ValueError("The paintings are of another inspection; run `inpaint` again.")
+    for name, digest in report["files"].items():
+        if not (out / name).is_file() or sha256_file(out / name) != digest:
+            raise ValueError(f"{PAINT_FOLDER}/{name} is not as `inpaint` left it.")
+    made = {region["id"]: {
+        "file": region["file"], "sha256": report["files"][region["file"]],
+        "seed": region["accepted"], "center": region["closeup"]["center"]}
+        for region in report["regions"] if region["accepted"] is not None}
+    if not made:
+        raise ValueError("No painting fitted; there is nothing to lay on the surface.")
+    return report, made
+
+
+def repair(args: argparse.Namespace) -> int:
+    try:
+        folder, source, labels, found = inputs_of(args)
+        inpainting, paintings = read_paintings(folder) if args.inpainted else (None, {})
         blender = find_blender(args.blender)
     except (ValueError, OSError, BlenderNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -91,17 +132,22 @@ def repair(args: argparse.Namespace) -> int:
     entries = [{
         "id": region["id"], "type": region["type"], "lies_on": region["lies_on"],
         "action": "left_alone", "reasons": left_alone(
-            region, None if args.regions is None else region["id"] in args.regions, judging),
-        "area_ratio": region["area_ratio"], "donor": None, "maps": [], "quality": None,
+            region, None if args.regions is None else region["id"] in args.regions, judging,
+            painted=region["id"] in paintings),
+        "area_ratio": region["area_ratio"], "method": None, "donor": None, "painting": None,
+        "maps": [], "quality": None,
         "review_reasons": [], "picture": None} for region in found["regions"]]
     chosen = [entry["id"] for entry in entries if not entry["reasons"]]
     report: dict = {
         "schema_version": SCHEMA_VERSION, "created_at": datetime.now(timezone.utc).isoformat(),
         "tool": {"name": "modularcharacter", "version": __version__},
-        "asset_id": found["asset_id"], "method": "surface_clone",
+        "asset_id": found["asset_id"],
         "source": {**found["source"], "unchanged": None}, "object": found["object"],
         "inspection": {"sha256": sha256_file(folder / INSPECTION_NAME),
                        "labels_sha256": found["labels"]["sha256"]},
+        "inpainting": inpainting and {
+            "sha256": sha256_file(folder / PAINT_FOLDER / PAINT_REPORT_NAME),
+            "workflow": inpainting["workflow"], "models": inpainting["models"]},
         "chosen_by_person": args.regions is not None, "reviewer": args.reviewer,
         "status": "failed", "review_required": True, "review_reasons": [], "messages": [],
         "parameters": {"judge": asdict(judging), "clone": None}, "regions": entries,
@@ -135,9 +181,7 @@ def repair(args: argparse.Namespace) -> int:
         job_path, result_path = out / ".job.json", out / ".result.json"
         try:
             job_path.write_text(json.dumps({
-                "object": found["object"], "labels": str(labels), "output_dir": str(out),
-                "blend": str(out / BLEND_NAME), "parameters": found["parameters"]["search"],
-                "directions": [[label, other] for label, (other, _) in DIRECTIONS.items()],
+                **search_job(found, source, labels, out), "blend": str(out / BLEND_NAME),
                 **job}), encoding="utf-8")
             run_blender_script(blender, script_path("blender_contamination_repair.py"), [
                 "--output", str(result_path), "--job", str(job_path)], timeout_seconds=3600)
@@ -152,20 +196,26 @@ def repair(args: argparse.Namespace) -> int:
                                        "reasons of each."])
     by_id = {entry["id"]: entry for entry in entries}
     try:
-        made = run({"action": "repair", "source": str(source), "regions": chosen,
-                    "expected_faces": [region["faces"] for region in found["regions"]]})
+        made = run({"action": "repair", "regions": chosen, "paintings": {
+            number: {"file": str(folder / PAINT_FOLDER / painting["file"]),
+                     "center": painting["center"]}
+            for number, painting in paintings.items()}})
         if made["status"] == "refused":
             return finish("failed", [made["reason"]])
         report["parameters"]["clone"] = made["parameters"]
         report["normal_maps_unchanged"] = made["normal_maps"]
-        done = []
+        done, fits = [], {}
         for one in made["regions"]:
             entry = by_id[one["id"]]
             entry["donor"], entry["maps"] = one["donor"], one["maps"]
+            fits[one["id"]] = one["fit"]
+            if one["method"] == "inpainting":
+                painting = paintings[one["id"]]
+                entry["painting"] = {key: painting[key] for key in ("file", "sha256", "seed")}
             if one["refused"]:
                 entry["reasons"] = ["refused: " + one["refused"]]
             else:
-                entry["action"] = "repaired"
+                entry.update(action="repaired", method=one["method"])
                 done.append(one["id"])
         report["textures"] = [{key: value for key, value in texture.items()
                                if key != "rest_sha256"} for texture in made["textures"]]
@@ -193,7 +243,7 @@ def repair(args: argparse.Namespace) -> int:
         entry = by_id[one["id"]]
         entry["quality"] = {
             "still_found": one["still_found"],
-            "misfit": round(entry["donor"]["misfit"], 3),
+            **{key: round(fits[one["id"]][key], 3) for key in ("misfit", "shift")},
             **{key: None if one[key] is None else round(one[key], 3)
                for key in ("seam", "detail")}}
         entry["review_reasons"] = judge_repair(entry["quality"], judging)
@@ -207,7 +257,10 @@ def repair(args: argparse.Namespace) -> int:
         ("quality", any(entry["review_reasons"] for entry in entries)),
         ("regions_left", any(entry["action"] == "left_alone" and entry["reasons"]
                              != ["not_chosen"] for entry in entries)),
-        ("new_regions", seen["new_regions"] > 0)) if met]
+        ("new_regions", seen["new_regions"] > 0),
+        ("model_not_approved", any(entry["method"] == "inpainting" for entry in entries) and any(
+            model["status"] != "approved" or not model["file_verified"]
+            for model in inpainting["models"]))) if met]
     messages = [f"repaired: {len(done)}, left alone: {len(entries) - len(done)}", *made["notes"]]
     if report["review_reasons"]:
         messages.append("A person has to look: " + ", ".join(report["review_reasons"]))

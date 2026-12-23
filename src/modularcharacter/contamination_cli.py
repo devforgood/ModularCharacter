@@ -1,5 +1,5 @@
-"""`python -m modularcharacter texture-contamination inspect | repair`: skin painted on clothes, and
-clothes on skin.
+"""`python -m modularcharacter texture-contamination inspect | repair | inpaint`: skin painted
+on clothes, and clothes on skin.
 
 `inspect` takes an asset and a label per face (body, clothing), as `segment` writes them, and
 measures the base colour on the surface. A place is reported when its colour is one the
@@ -19,7 +19,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from modularcharacter import __version__, contamination_repair_run
+from modularcharacter import __version__, contamination_inpaint_run, contamination_repair_run
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -53,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--blender", type=Path)
     contamination_repair_run.add_arguments(commands.add_parser(
         "repair", help="fill what was found from beside it, in a copy"))
+    contamination_inpaint_run.add_arguments(commands.add_parser(
+        "inpaint", help="have an image model paint what has no clean place beside it"))
     return parser
 
 
@@ -125,7 +127,8 @@ def inspect(args: argparse.Namespace) -> int:
     for path in written(workspace):
         path.unlink()       # an earlier result does not describe this run
     (workspace / REPORT_NAME).unlink(missing_ok=True)
-    shutil.rmtree(workspace / contamination_repair_run.FOLDER, ignore_errors=True)
+    for made_from_it in (contamination_repair_run.FOLDER, contamination_repair_run.PAINT_FOLDER):
+        shutil.rmtree(workspace / made_from_it, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
     judging = JudgeParameters()
     report: dict = {
@@ -201,4 +204,5 @@ def inspect(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return {"inspect": inspect, "repair": contamination_repair_run.repair}[args.action](args)
+    return {"inspect": inspect, "repair": contamination_repair_run.repair,
+            "inpaint": contamination_inpaint_run.inpaint}[args.action](args)

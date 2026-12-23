@@ -2,7 +2,7 @@
 
 생성형 AI로 만든 캐릭터에서는 의상에 피부색이 칠해지거나 피부에 의상 색이 번지는 일이 있다. `texture-contamination inspect`는 그런 자리를 찾아 보고한다([이슈 #35](https://github.com/devforgood/ModularCharacter/issues/35)).
 
-**상태 (2026-12-23): 3단계(작은 오염의 복원)까지 구현했다.** 검출 결과는 의심일 뿐이고, 복원 결과도 사람이 그림을 보고 받아들여야 끝난다. AI 모델은 쓰지 않는다.
+**상태 (2026-12-23): 4단계(선택 사항인 이미지 모델)까지 구현했다.** 검출 결과는 의심일 뿐이고, 복원 결과도 사람이 그림을 보고 받아들여야 끝난다. `inspect`와 `repair`는 AI 모델 없이 돌아가며, `inpaint`만 쓴다.
 
 ## 사용법
 
@@ -156,6 +156,7 @@ python -m modularcharacter texture-contamination repair <검출 폴더> --source
 | 옵션 | 뜻 |
 |---|---|
 | `--regions 3,7` | 그 구역만 고친다. `ambiguous`는 이렇게 번호로 고를 때만 고친다 |
+| `--inpainted` | `inpaint`가 그려 둔 구역은 그 그림으로 채운다([아래](#이미지-모델로-그리기-선택)) |
 | `--reviewer 이름` | 그림을 본 사람. 이 이름이 없으면 결과는 항상 `needs_review`다 |
 
 결과는 `<검출 폴더>/repair/`에 쓴다. `inspect`를 다시 돌리면 지워진다.
@@ -208,10 +209,46 @@ python -m modularcharacter texture-contamination repair <검출 폴더> --source
 - 기준값은 Spartan과 Roman의 그림을 보며 정했다. 따로 떼어 둔 캐릭터의 결과가 아니다. Alethea에는 고칠 수 있는 의심이 없어 확인하지 못했다.
 - 얼룩은 직접 칠한 것이다. **실제로 오염된 생성 캐릭터의 복원은 아직 해 보지 않았다.**
 
+## 이미지 모델로 그리기 (선택)
+
+```powershell
+python -m modularcharacter texture-contamination inpaint <검출 폴더> --source <원본> --labels <라벨> --comfyui-models D:\ComfyUI\models
+python -m modularcharacter texture-contamination repair <검출 폴더> --source <원본> --labels <라벨> --inpainted
+```
+
+`repair`가 가져올 곳을 찾지 못한 구역과 너무 넓다고 거절한 구역(표면의 5 %까지)을, 이 컴퓨터에서 이미 켜져 있는 ComfyUI로 그린다. 에셋에는 아무것도 쓰지 않고 그림만 `<검출 폴더>/inpaint/`에 남긴다. 사본에 입히는 일은 `repair --inpainted`가 한다. 저장된 그림을 해시로 확인하고 그대로 쓰므로, **사람이 받아들이는 그림은 자신이 본 그림이다.**
+
+1. 구역을 정면에서 본 그림을 텍스처에서 직접 계산한다. 앞에 겹친 끈이나 팔은 빼고 구역 자신의 표면을 먼저 그린다. 얼룩은 둘레 색으로 미리 덮어 모델에 보이지 않게 한다. 한 장에 구역의 85 % 이상이 보이지 않으면 거절한다.
+2. 승인된 모델(SDXL base 1.0, [AI Models](AI_MODELS.md))로 얼룩 자리만 그린다. 작업 정의는 `config/comfyui/contamination_workflows.json`이다.
+3. 그림마다 둘레와 맞는지 잰다. 맞지 않으면 다음 시드로 다시 그리고(`--attempts`, 기본 2), 끝까지 맞지 않으면 쓰지 않는다.
+
+| 그림을 버리는 까닭(`rejected`) | 뜻 |
+|---|---|
+| `another_shade` | 둘레와 색조가 L\*a\*b\* 20 넘게 다르다 |
+| `surroundings_changed` | 얼룩 밖까지 많이 바뀌었다(15 초과) |
+| `out_of_place` | 둘레에서 보기 드문 색이 10 % 넘게 들어왔다. 없던 장식을 지어낸 경우다 |
+| `unusable: ...` | 크기가 다르거나 비교할 수 없다 |
+
+| 옵션 | 뜻 |
+|---|---|
+| `--regions 3,7` | 이 구역만 그린다. `repair`가 고칠 수 있던 곳이나 `ambiguous`도 고를 수 있다. 여러 곳에 보이는 텍셀은 안 된다 |
+| `--describe "red velvet cape"` | 재질을 프롬프트에 더한다 |
+| `--denoise 0.5` | 그리는 자유도(기본 0.7). 낮으면 덜 지어내지만 무늬를 잇지 못한다 |
+
+ComfyUI가 없으면 `unavailable`, 승인되지 않은 모델이면 `blocked`로 끝나고 아무것도 그리지 않는다. 모델 파일의 해시를 확인하지 못했으면 `repair`의 결과에 `model_not_approved`가 붙어 `--reviewer`를 주어도 끝나지 않는다. 그림은 색만 말해 주므로 Roughness와 Metallic은 그림에서 가져오지 않고 둘레 값으로 고르게 채운다.
+
+**실제로 그려 본 결과** (2026-12-23, ComfyUI 0.49.0, SDXL base 1.0, GTX 1060 6 GB, 얼룩을 칠한 캐릭터, 한 장에 67초에서 약 8분. 오래 걸린 것 중 일부는 다른 프로그램이 같은 GPU를 쓰고 있었다):
+
+- 가져올 곳이 없던 열 곳 중 여섯은 한 장에 다 보이지 않아 거절했다. 셋을 그렸고, 하나(BlackMaria)는 그려 보지 않았다.
+- **Roman의 꽃무늬 띠: 성공.** 빠진 꽃을 제자리에 이어 그렸다. 띠 사이에 밝은 줄이 남아 `detail_differs`로 표시된다.
+- **Spartan의 어깨끈과 투구 술: 실패.** 시드 두 개 모두 없던 버클이나 꽃 장식을 지어냈고, 모두 `out_of_place`로 버렸다. 복사 결과가 좋지 않던 망토 끝도 골라 그려 보았으나 마찬가지였다.
+- 자유도를 0.45로 낮추고 문구를 바꾸면 어깨끈은 훨씬 나아지지만 여전히 버려졌고, Roman의 꽃은 사라지고 가로 줄이 생겼다. **그런데 이 나쁜 그림은 검사를 통과했다.** 색은 둘레와 같기 때문이다. 이 검사는 끊어진 무늬를 알아보지 못한다.
+- 즉 무늬가 뚜렷한 곳에는 쓸모가 있고, 민무늬에는 `repair`의 복사가 낫다. 한 번 성공했을 뿐이므로 성공률은 말할 수 없다.
+
 ## 남은 단계
 
 - [x] 1단계: 보고서와 마스크의 형식, 기본 검출, 정상 재질과의 구분
 - [x] 2단계: 여러 시점의 근거, 가려진 면은 근거로 세지 않기, 구역과 UV의 대응, 사람이 볼 비교 그림
 - [x] 3단계: 작은 오염의 결정적 복원과 마스크 밖 불변 검사
-- [ ] 4단계: ComfyUI 인페인팅(선택)
+- [x] 4단계: ComfyUI 인페인팅(선택)
 - [ ] 5단계: 실제 생성 캐릭터에서 정밀도와 재현율, 기준값 보정

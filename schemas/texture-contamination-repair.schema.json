@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://modularcharacter.local/schemas/texture-contamination-repair.schema.json",
   "title": "Texture contamination repair",
-  "description": "What was done about the regions of a texture contamination report: which were filled from a clean place on the same surface, in a copy of the asset, how that was checked, and what a person still has to look at.",
+  "description": "What was done about the regions of a texture contamination report: which were filled from a clean place on the same surface or from a painting, in a copy of the asset, how that was checked, and what a person still has to look at.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "created_at",
     "tool",
     "asset_id",
-    "method",
+    "inpainting",
     "source",
     "object",
     "inspection",
@@ -30,7 +30,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "1.0"
+      "const": "1.1"
     },
     "created_at": {
       "type": "string"
@@ -54,8 +54,37 @@
     "asset_id": {
       "type": "string"
     },
-    "method": {
-      "const": "surface_clone"
+    "inpainting": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sha256",
+            "workflow",
+            "models"
+          ],
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "workflow": {
+              "type": "object"
+            },
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "description": "The report of `inpaint` whose paintings were offered."
+        }
+      ]
     },
     "source": {
       "type": "object",
@@ -125,7 +154,8 @@
           "not_reviewed",
           "quality",
           "regions_left",
-          "new_regions"
+          "new_regions",
+          "model_not_approved"
         ]
       },
       "uniqueItems": true
@@ -167,7 +197,9 @@
           "action",
           "reasons",
           "area_ratio",
+          "method",
           "donor",
+          "painting",
           "maps",
           "quality",
           "review_reasons",
@@ -211,6 +243,13 @@
             "minimum": 0,
             "maximum": 1.000001
           },
+          "method": {
+            "enum": [
+              "surface_clone",
+              "inpainting",
+              null
+            ]
+          },
           "donor": {
             "oneOf": [
               {
@@ -220,9 +259,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "center",
-                  "misfit",
-                  "shift"
+                  "center"
                 ],
                 "properties": {
                   "center": {
@@ -232,17 +269,39 @@
                     },
                     "minItems": 3,
                     "maxItems": 3
+                  }
+                },
+                "description": "The middle, in the world, of the clean place it was filled from."
+              }
+            ]
+          },
+          "painting": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file",
+                  "sha256",
+                  "seed"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string"
                   },
-                  "misfit": {
-                    "type": "number",
-                    "minimum": 0
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
                   },
-                  "shift": {
-                    "type": "number",
+                  "seed": {
+                    "type": "integer",
                     "minimum": 0
                   }
                 },
-                "description": "The clean place it was filled from: its middle in the world, and in L*a*b* how unlike its surroundings are and the difference in shade that was taken away."
+                "description": "The picture of `inpaint` it was filled from."
               }
             ]
           },
@@ -317,6 +376,7 @@
                 "required": [
                   "still_found",
                   "misfit",
+                  "shift",
                   "seam",
                   "detail"
                 ],
@@ -326,7 +386,13 @@
                   },
                   "misfit": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "L*a*b*: how unlike the surroundings of the donor, or of the painting, are."
+                  },
+                  "shift": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "L*a*b*: the difference in shade that was taken away."
                   },
                   "seam": {
                     "type": [

@@ -104,7 +104,8 @@ def read_diagnosis(folder: Path) -> dict:
             **{key: folder / name for key, name in names.items()}}
 
 
-def load_contract(path: Path) -> tuple[dict, str]:
+def load_contract(path: Path, prompts: tuple[str, ...] = ("eyes", "lips", "skin")
+                  ) -> tuple[dict, str]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         for name, entry in data["workflows"].items():
@@ -113,8 +114,8 @@ def load_contract(path: Path) -> tuple[dict, str]:
             if not 0.0 < entry["denoise"] <= 1.0 or entry["size"] % 8:
                 raise WorkflowError(f"{name}: denoise is above 0 and at most 1, size a "
                                     "multiple of 8.")
-        if {"eyes", "lips", "skin"} - set(data["prompts"]):
-            raise WorkflowError(f"{path.name} needs prompts for eyes, lips and skin.")
+        if lacking := set(prompts) - set(data["prompts"]):
+            raise WorkflowError(f"{path.name} needs prompts for {', '.join(sorted(lacking))}.")
     except (OSError, json.JSONDecodeError, KeyError, TypeError) as error:
         raise WorkflowError(f"Cannot use {path}: {error}") from error
     return data, sha256_file(path)

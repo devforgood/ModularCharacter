@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "workflows": {
+    "contamination_inpaint": {
+      "version": "1.0",
+      "purpose": "A stain already covered with the colours around it: the material around it goes on over it.",
+      "file": "face_inpaint.sdxl_base.json",
+      "size": 768,
+      "steps": 26,
+      "cfg": 5.0,
+      "denoise": 0.7,
+      "grain": 0.04
+    }
+  },
+  "prompts": {
+    "clothing": {
+      "positive": "close-up of a game character's garment texture, the same fabric and pattern continuing without a break, flat even lighting, albedo",
+      "negative": "skin, stain, hole, patch, blurry, smeared, shadow, glare, text, face, hand, frame"
+    },
+    "body": {
+      "positive": "close-up of human skin texture, plain bare skin continuing evenly, flat even lighting, game character albedo",
+      "negative": "cloth, stain, tattoo, wound, patch, blurry, smeared, shadow, glare, text, frame, navel, nipple"
+    }
+  }
+}
