@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.13"
+      "const": "1.14"
     },
     "created_at": {
       "type": "string",
@@ -1554,6 +1554,7 @@
                       "seeds",
                       "prompts",
                       "skin_colour",
+                      "hair",
                       null
                     ],
                     "description": "Which kind of file this mask was asked for by."
@@ -1799,6 +1800,88 @@
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
                   }
+                }
+              }
+            },
+            "hair": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "Since 1.14. With --hair: the model that told hair from the other words pixel by pixel in the head of every view, and what came of it. Null or absent when not asked for.",
+              "required": [
+                "adapter",
+                "model",
+                "files",
+                "transformers",
+                "words",
+                "confidence",
+                "masks",
+                "pixel_count",
+                "pixels_taken_from_masks"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "const": "clipseg"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Name of the model folder."
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "file_name",
+                      "sha256",
+                      "size_bytes"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "file_name": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "size_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                },
+                "transformers": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The words that competed for every pixel."
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "masks": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Views in which hair was found."
+                },
+                "pixel_count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pixels_taken_from_masks": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Pixels taken out of the masks of other labels, over all views."
                 }
               }
             },

@@ -57,7 +57,7 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.13"
+REPORT_SCHEMA_VERSION = "1.14"
 MAX_EXTRA_VIEWS = 16
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
@@ -136,6 +136,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skin-threshold", type=float, default=SKIN_THRESHOLD, help=(
         "Squared Mahalanobis distance in L*a*b* within which a pixel is the skin colour "
         f"(default {SKIN_THRESHOLD}, the 90%% point for three dimensions)."))
+    parser.add_argument("--hair", action="store_true", help=(
+        "With --sam2-text: have a local CLIPSeg tell hair from face, hats and clothes, pixel "
+        "by pixel, in a picture of the head of every view, and add a body mask of the hair. "
+        "Such pixels are taken out of the masks of other labels."))
+    parser.add_argument("--hair-model", type=Path, help=(
+        f"The CLIPSeg model folder. Default: ${sam2.HAIR_VARIABLE}."))
     parser.add_argument("--sam2-python", type=Path, help=(
         f"Python of an environment with PyTorch and sam2. Default: ${sam2.PYTHON_VARIABLE}."))
     parser.add_argument("--sam2-checkpoint", type=Path, help=(
@@ -399,6 +405,12 @@ def main(argv: list[str] | None = None) -> int:
                                  f"file ({', '.join(asked)}).")
             skin = {"phrases": chosen, "threshold": args.skin_threshold,
                     "adjacent": bool(rules and rules["skin_adjacent"])}
+        hair_model = None
+        if args.hair:
+            if model is None or "text" not in model["sources"]:
+                raise ValueError("--hair adds to the masks of words; give --sam2-text.")
+            hair_model = sam2.find_model_directory(
+                args.hair_model, sam2.HAIR_VARIABLE, "--hair needs a CLIPSeg", "--hair-model")
         rendering = (args.render_views or args.list_shells or bool(args.masks)
                      or model is not None)
         fusion = FusionParameters(unmasked_label=args.unmasked_label)
@@ -602,7 +614,7 @@ def main(argv: list[str] | None = None) -> int:
             job_path.write_text(json.dumps({
                 "object": target["name"], "directions": directions, "size": args.view_size,
                 "samples": args.render_samples, "output_dir": str(view_dir),
-                "masks": masks, "albedo": skin is not None,
+                "masks": masks, "albedo": skin is not None or hair_model is not None,
                 **({"extra_views": {"count": args.extra_views, "candidates": CANDIDATE_COUNT,
                                     "min_gain": MIN_GAIN}} if args.extra_views else {}),
                 }), encoding="utf-8")
@@ -659,6 +671,7 @@ def main(argv: list[str] | None = None) -> int:
                         "threshold": args.grounding_threshold,
                         "max_figure_fraction": sam2.MAX_FIGURE_FRACTION, "rules": rules},
                     "skin_colour": skin,
+                    "hair_model": str(hair_model) if hair_model else None,
                 }, workspace / ".sam2-job.json", workspace / ".sam2-result.json")
                 masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
                 job_path.write_text(json.dumps({
@@ -737,6 +750,7 @@ def main(argv: list[str] | None = None) -> int:
                     "views_without_prompts": ran["views_without_prompts"],
                     "grounding": with_rules_file(ran.get("grounding"), model.get("rules")),
                     "skin_colour": ran.get("skin_colour"),
+                    "hair": ran.get("hair"),
                     "prompts": [{**{key: made[key] for key in (
                         "file", "points", "box", "seed_pixel_count")},
                         "source": made.get("source"),

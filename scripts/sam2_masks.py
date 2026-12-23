@@ -418,6 +418,135 @@ def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
     return masks, summary
 
 
+HAIR_CONFIDENCE = 0.9
+HAIR_LIKELY = 0.3           # a pixel this much hair may be hair
+HAIR_SURE = 0.5             # and is, where half of the patch it lies in is this much
+HAIR_MIN_SURE_SHARE = 0.5
+HEAD_SHARE = 0.26           # side of the picture of the head, as a share of the height
+HAIR_PICTURE = 352          # side of the pictures CLIPSeg was trained on
+# What a pixel of the head can be. Hair is found by being likelier than all the others,
+# so the words for what is worn on a head matter as much as the word itself.
+HEAD_WORDS = ("face", "hair", "beard", "neck", "bare skin", "hand", "bare leg", "helmet",
+              "hat", "bandana", "shirt", "vest", "armor", "sleeve", "trousers", "skirt",
+              "dress", "boots", "gloves", "belt", "sword", "shield")
+PLAIN_WORDS = ("hair", "bare skin", "trousers", "boots", "gloves", "armor")   # no article
+
+
+def head_square(shown: numpy.ndarray) -> tuple[int, int, int]:
+    """Left, top and side of a square around the top of the figure a view shows."""
+    rows, columns = numpy.nonzero(shown)
+    top, height = int(rows.min()), int(rows.max() - rows.min() + 1)
+    middle = int(numpy.median(columns[rows < top + 0.1 * height]))
+    side = max(8, int(HEAD_SHARE * height))
+    return middle - side // 2, top - side // 20, side
+
+
+def brightened(picture: numpy.ndarray, shown: numpy.ndarray) -> numpy.ndarray:
+    """The picture with the figure at a middling brightness and all around it grey."""
+    luma = picture[shown] @ numpy.array([0.299, 0.587, 0.114])
+    typical = numpy.clip(numpy.quantile(luma, 0.6), 2.0, 250.0)
+    power = numpy.log(110.0 / 255.0) / numpy.log(typical / 255.0)
+    result = numpy.full(picture.shape, 128, dtype=numpy.uint8)
+    result[shown] = (255.0 * (picture[shown] / 255.0) ** power).clip(0, 255)
+    return result
+
+
+def sure_patches(chance: numpy.ndarray) -> numpy.ndarray:
+    """The patches of likely pixels of which enough is sure."""
+    known = numpy.zeros(chance.shape, dtype=bool)
+    for group in regions(chance > HAIR_LIKELY):
+        rows, columns = group[:, 0], group[:, 1]
+        if (chance[rows, columns] > HAIR_SURE).mean() >= HAIR_MIN_SURE_SHARE:
+            known[rows, columns] = True
+    return known
+
+
+class HairFinder:
+    """CLIPSeg, read from a folder on this machine; nothing is downloaded.
+
+    It says of every pixel how well each word fits it, so words compete for pixels. A
+    box around "bandana" holds the hair as well, and the mask drawn in it covers both.
+    """
+
+    def __init__(self, directory: Path, device: str) -> None:
+        import os
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+        import torch
+        import transformers
+        from transformers import AutoTokenizer, CLIPSegForImageSegmentation
+        self.directory, self.device, self.version = directory, device, transformers.__version__
+        self.kind = torch.float16 if device == "cuda" else torch.float32
+        self.model = CLIPSegForImageSegmentation.from_pretrained(
+            directory, local_files_only=True).to(device, self.kind).eval()
+        asked = AutoTokenizer.from_pretrained(directory, local_files_only=True)(
+            [f"a photo of {'' if word in PLAIN_WORDS else 'a '}{word}" for word in HEAD_WORDS],
+            padding=True, return_tensors="pt").to(device)
+        with torch.inference_mode():
+            self.words = self.model.get_conditional_embeddings(
+                batch_size=len(HEAD_WORDS), input_ids=asked.input_ids,
+                attention_mask=asked.attention_mask)
+
+    def chance(self, picture: numpy.ndarray, shown: numpy.ndarray) -> numpy.ndarray:
+        """How likely each pixel of the view is hair, 0 away from the head."""
+        import torch
+        from PIL import Image
+        size, (left, top, side) = shown.shape[0], head_square(shown)
+        box = (left, top, left + side, top + side)
+        small = numpy.array(Image.fromarray(brightened(picture, shown)).crop(box).resize(
+            (HAIR_PICTURE, HAIR_PICTURE), Image.LANCZOS))
+        inside = numpy.array(Image.fromarray(shown).crop(box).resize(
+            (HAIR_PICTURE, HAIR_PICTURE)))
+        small[~inside] = 128      # also what the crop shows beyond the picture
+        mean, spread = numpy.array([0.485, 0.456, 0.406]), numpy.array([0.229, 0.224, 0.225])
+        values = torch.tensor(((small / 255.0 - mean) / spread).transpose(2, 0, 1)[None])
+        with torch.inference_mode():
+            fits = self.model(
+                pixel_values=values.to(self.device, self.kind).repeat(len(HEAD_WORDS), 1, 1, 1),
+                conditional_embeddings=self.words).logits.float().cpu().numpy()
+        fits = numpy.stack([numpy.array(Image.fromarray(fit).resize((side, side),
+                                                                   Image.BILINEAR))
+                            for fit in fits])
+        weight = numpy.exp(fits - fits.max(axis=0))
+        hair = weight[HEAD_WORDS.index("hair")] / weight.sum(axis=0)
+        whole = numpy.zeros(shown.shape)
+        rows, columns = slice(max(0, top), min(size, top + side)), \
+            slice(max(0, left), min(size, left + side))
+        whole[rows, columns] = hair[rows.start - top:rows.stop - top,
+                                    columns.start - left:columns.stop - left]
+        return whole * shown
+
+    def report(self) -> dict:
+        return {"adapter": "clipseg", "model": self.directory.name,
+                "files": [{"file_name": path.name, "sha256": sha256_file(path),
+                           "size_bytes": path.stat().st_size}
+                          for path in sorted(self.directory.iterdir())
+                          if path.suffix in (".safetensors", ".bin")
+                          or path.name == "config.json"],
+                "transformers": self.version, "words": list(HEAD_WORDS),
+                "confidence": HAIR_CONFIDENCE, "masks": 0, "pixel_count": 0,
+                "pixels_taken_from_masks": 0}
+
+
+def take_from_others(mask: numpy.ndarray, drawn: list[dict], masks: list[dict],
+                     out_dir: Path) -> int:
+    """Take the pixels of a body mask out of the masks other labels have in its view, and
+    write those again. Returns how many there were."""
+    from PIL import Image
+    count = 0
+    for entry in drawn:
+        taken = entry["mask"] & mask
+        if entry["label"] == "body" or not taken.any():
+            continue
+        entry["mask"] = entry["mask"] & ~mask
+        Image.fromarray((entry["mask"] * 255).astype(numpy.uint8), mode="L").save(
+            out_dir / entry["file"])
+        next(made for made in masks if made["file"] == entry["file"])[
+            "pixel_count"] = int(entry["mask"].sum())
+        count += int(taken.sum())
+    return count
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", type=Path, required=True)
@@ -448,7 +577,7 @@ def main() -> None:
     drawn, pictures, maps = {}, {}, {}   # kept for the skin colour step
     for view in job["views"]:
         picture = numpy.array(Image.open(view_dir / f"{view}_color.png").convert("RGB"))
-        if job.get("skin_colour"):
+        if job.get("skin_colour") or job.get("hair_model"):
             pictures[view] = numpy.array(
                 Image.open(view_dir / f"{view}_albedo.png").convert("RGB"))
         maps[view] = face_map(view_dir / f"{view}_faces.npy.gz")
@@ -511,22 +640,42 @@ def main() -> None:
         for view, mask in found.items():
             if not mask.any():
                 continue
-            for entry in drawn[view]:
-                taken = entry["mask"] & mask
-                if entry["label"] == "body" or not taken.any():
-                    continue
-                left = entry["mask"] & ~mask
-                Image.fromarray((left * 255).astype(numpy.uint8), mode="L").save(
-                    out_dir / entry["file"])
-                next(made for made in masks if made["file"] == entry["file"])[
-                    "pixel_count"] = int(left.sum())
-                skin["pixels_taken_from_masks"] += int(taken.sum())
+            skin["pixels_taken_from_masks"] += take_from_others(
+                mask, drawn[view], masks, out_dir)
             name = f"{view}_body_skin.png"
             Image.fromarray((mask * 255).astype(numpy.uint8), mode="L").save(out_dir / name)
             confidences[name] = SKIN_CONFIDENCE
             masks.append({"file": name, "view": view, "label": "body", "source": "skin_colour",
                           "points": [], "box": None, "seed_pixel_count": None, "phrase": None,
                           "detection_score": None, "score": SKIN_CONFIDENCE,
+                          "pixel_count": int(mask.sum())})
+    hair, grounding = None, None if not detector else {
+        "adapter": "grounding_dino", "model": detector.directory.name,
+        "files": detector.files(), "transformers": detector.version,
+        "text": detector.text, "threshold": job["grounding"]["threshold"],
+        "max_figure_fraction": job["grounding"]["max_figure_fraction"],
+        "texts": detector.texts, "rules": job["grounding"].get("rules"),
+        "detections": detections}
+    if job.get("hair_model"):
+        del predictor, detector         # one model at a time in a small card
+        if device == "cuda":
+            torch.cuda.empty_cache()
+        finder = HairFinder(Path(job["hair_model"]), device)
+        hair = finder.report()
+        for view, picture in pictures.items():
+            shown = maps[view] >= 0
+            mask = sure_patches(finder.chance(picture, shown)) if shown.any() else shown
+            if not mask.any():
+                continue
+            hair["pixels_taken_from_masks"] += take_from_others(mask, drawn[view], masks, out_dir)
+            hair["masks"] += 1
+            hair["pixel_count"] += int(mask.sum())
+            name = f"{view}_body_hair.png"
+            Image.fromarray((mask * 255).astype(numpy.uint8), mode="L").save(out_dir / name)
+            confidences[name] = HAIR_CONFIDENCE
+            masks.append({"file": name, "view": view, "label": "body", "source": "hair",
+                          "points": [], "box": None, "seed_pixel_count": None, "phrase": None,
+                          "detection_score": None, "score": HAIR_CONFIDENCE,
                           "pixel_count": int(mask.sum())})
     (out_dir / "masks.json").write_text(json.dumps(confidences, indent=2), encoding="utf-8")
     args.result.write_text(json.dumps({
@@ -539,13 +688,8 @@ def main() -> None:
         "device_name": torch.cuda.get_device_name(0) if device == "cuda" else None,
         "seconds": round(time.perf_counter() - started, 2),
         "views_without_prompts": skipped, "masks": masks, "skin_colour": skin,
-        "grounding": None if not detector else {
-            "adapter": "grounding_dino", "model": detector.directory.name,
-            "files": detector.files(), "transformers": detector.version,
-            "text": detector.text, "threshold": job["grounding"]["threshold"],
-            "max_figure_fraction": job["grounding"]["max_figure_fraction"],
-            "texts": detector.texts, "rules": job["grounding"].get("rules"),
-            "detections": detections},
+        "hair": hair,
+        "grounding": grounding,
     }), encoding="utf-8")
     print(f"SAM 2 masks: {len(masks)} in {out_dir}")
 

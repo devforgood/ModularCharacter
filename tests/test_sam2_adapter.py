@@ -480,6 +480,69 @@ def test_a_sample_of_many_colours_does_not_let_everything_pass_for_skin(script) 
     assert (numpy.sqrt(numpy.diag(covariance)) <= numpy.array([8.0, 3.0, 3.0]) + 1e-6).all()
 
 
+def test_only_patches_with_enough_sure_hair_are_kept(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    chance = numpy.zeros((20, 40))
+    chance[2:12, 2:12] = 0.4        # half of this patch is sure
+    chance[2:12, 2:7] = 0.8
+    chance[2:12, 20:30] = 0.4       # a fifth of this one, like a crest on a helmet
+    chance[2:12, 20:22] = 0.8
+    chance[15:18, 2:12] = 0.29      # and this is not even likely
+    kept = script.sure_patches(chance)
+    assert kept[2:12, 2:12].all() and kept.sum() == 100
+
+
+def test_the_head_is_looked_for_at_the_top_of_the_figure(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    shown = numpy.zeros((400, 400), dtype=bool)
+    shown[20:60, 180:220] = True        # a head, off the middle of the outstretched arms
+    shown[60:320, 60:300] = True
+    left, top, side = script.head_square(shown)
+    assert side == int(0.26 * 300) and left == 199 - side // 2 and top == 20 - side // 20
+    picture = numpy.full((400, 400, 3), 12, dtype=numpy.uint8)
+    lit = script.brightened(picture, shown)
+    assert (lit[~shown] == 128).all() and abs(int(lit[30, 200, 0]) - 110) <= 1
+
+
+def test_body_pixels_are_taken_out_of_the_masks_of_clothes_only(script, tmp_path: Path) -> None:
+    numpy = pytest.importorskip("numpy")
+    image = pytest.importorskip("PIL.Image")
+    hair, cap = numpy.zeros((10, 10), dtype=bool), numpy.zeros((10, 10), dtype=bool)
+    hair[:, :5], cap[:, 3:] = True, True
+    drawn = [{"label": "clothing", "mask": cap, "file": "front_clothing_00.png"},
+             {"label": "body", "mask": hair.copy(), "file": "front_body_01.png"}]
+    masks = [{"file": entry["file"], "pixel_count": int(entry["mask"].sum())} for entry in drawn]
+    assert script.take_from_others(hair, drawn, masks, tmp_path) == 20
+    assert [made["pixel_count"] for made in masks] == [50, 50]
+    written = numpy.array(image.open(tmp_path / "front_clothing_00.png")) > 127
+    assert written[:, 5:].all() and not written[:, :5].any()
+    assert not (tmp_path / "front_body_01.png").exists()
+
+
+def test_hair_needs_words_and_a_model_folder(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    from modularcharacter.segment_cli import main as segment
+    source = tmp_path / "character.blend"
+    source.write_bytes(b"not read: the arguments are refused first")
+    base = [str(source), "--output-root", str(tmp_path / "out"), "--hair"]
+    assert segment([*base, "--render-views"]) == 2
+    assert "give --sam2-text" in capsys.readouterr().err
+    for name in ("python.exe", "sam2.1_hiera_small.pt"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "dino").mkdir()
+    (tmp_path / "dino" / "config.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("SAM2_PYTHON", str(tmp_path / "python.exe"))
+    monkeypatch.setenv("SAM2_CHECKPOINT", str(tmp_path / "sam2.1_hiera_small.pt"))
+    monkeypatch.setenv("GROUNDING_DINO_MODEL", str(tmp_path / "dino"))
+    monkeypatch.delenv("CLIPSEG_MODEL", raising=False)
+    words = tmp_path / "words.json"
+    words.write_text(json.dumps({"clothing": ["dress"], "body": ["hair"]}), encoding="utf-8")
+    assert segment([*base, "--sam2-text", str(words)]) == 2
+    assert "--hair-model" in capsys.readouterr().err
+    assert segment([*base, "--sam2-text", str(words), "--hair-model", str(tmp_path)]) == 2
+    assert "No model (config.json)" in capsys.readouterr().err
+
+
 def test_the_skin_colour_needs_words_and_a_body_word_to_learn_from(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     from modularcharacter.segment_cli import main as segment

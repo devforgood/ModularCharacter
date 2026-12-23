@@ -26,6 +26,7 @@ DEVICES = ("auto", "cuda", "cpu")
 MASK_DIR = "masks"
 GROUNDING_ADAPTER = "grounding_dino"
 GROUNDING_VARIABLE = "GROUNDING_DINO_MODEL"
+HAIR_VARIABLE = "CLIPSEG_MODEL"
 GROUNDING_THRESHOLD = 0.35      # score a box needs; uncalibrated
 MAX_FIGURE_FRACTION = 0.8       # a box over this much of the figure's box names no part
 PHRASE = re.compile(r"[a-z0-9]+(?: [a-z0-9]+)*")
@@ -114,13 +115,13 @@ def parse_prompts(data: Any, views: Sequence[str], size: int) -> dict[str, list[
     return checked
 
 
-def find_model_directory(given: Path | None) -> Path:
-    """The folder of a Grounding DINO model as Hugging Face stores one."""
-    chosen = given or (Path(os.environ[GROUNDING_VARIABLE])
-                       if os.environ.get(GROUNDING_VARIABLE) else None)
+def find_model_directory(given: Path | None, variable: str = GROUNDING_VARIABLE,
+                         purpose: str = "Finding things by words needs a Grounding DINO",
+                         option: str = "--grounding-model") -> Path:
+    """The folder of a model as Hugging Face stores one."""
+    chosen = given or (Path(os.environ[variable]) if os.environ.get(variable) else None)
     if chosen is None:
-        raise Sam2Error("Finding things by words needs a Grounding DINO model folder: "
-                        f"give --grounding-model or set {GROUNDING_VARIABLE}.")
+        raise Sam2Error(f"{purpose} model folder: give {option} or set {variable}.")
     chosen = chosen.expanduser().resolve()
     if not (chosen / "config.json").is_file():
         raise Sam2Error(f"No model (config.json) in {chosen}")
