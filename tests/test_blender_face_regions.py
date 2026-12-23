@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from conftest import run_blender
+from conftest import pending_registry, run_blender
 from fake_comfyui import FakeComfyUI
 from jsonschema import Draft202012Validator
 
@@ -221,7 +221,8 @@ def diagnosed(faulty: Path, blender: str, tmp_path_factory: pytest.TempPathFacto
 
 
 def repair(folder: Path, blender: str, *extra: str) -> tuple[int, dict]:
-    code = main(["face", "repair", str(folder), "--blender", blender, *extra])
+    code = main(["face", "repair", str(folder), "--blender", blender,
+                 "--registry", str(pending_registry(folder.parent)), *extra])
     report = json.loads((folder / "repair" / "face-repair.json").read_text(encoding="utf-8"))
     schema = json.loads((ROOT / "schemas" / "face-repair.schema.json").read_text("utf-8"))
     Draft202012Validator(schema).validate(report)

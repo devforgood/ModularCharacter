@@ -5,6 +5,7 @@ tests that need it are skipped; set REQUIRE_BLENDER=1 to fail instead (used in C
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -50,3 +51,13 @@ def assets(blender: str, tmp_path_factory: pytest.TempPathFactory) -> Path:
     for extension in ALL_FORMATS:
         assert (out_dir / f"fixture.{extension}").is_file(), result.stdout + result.stderr
     return out_dir
+
+
+def pending_registry(folder: Path) -> Path:
+    """The model registry with nothing approved, whatever the owner decided in the real one."""
+    data = json.loads((REPO_ROOT / "config" / "comfyui" / "models.json").read_text("utf-8"))
+    for model in data["models"]:
+        model.update(status="pending", approved_by=None, approved_on=None)
+    path = folder / "models-pending.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path

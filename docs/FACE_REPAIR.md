@@ -132,7 +132,7 @@ Written to `<face folder>/repair/`: `repaired.png`, every input, mask, painting 
 
 ### Models have to be approved
 
-`config/comfyui/models.json` ([schema](../schemas/model-registry.schema.json)) lists each model file with its hash, source, revision and license. A file that is not listed, is `disallowed`, or whose hash is another one is refused. A `pending` one runs only with `--allow-unapproved-model`, and the result says so. **Stable Diffusion XL base 1.0 is `pending`**: its license allows commercial use with restrictions on what is made, and accepting that is the project owner's decision. To approve it, read the license and set `status`, `approved_by` and `approved_on`.
+`config/comfyui/models.json` ([schema](../schemas/model-registry.schema.json)) lists each model file with its hash, source, revision and license. A file that is not listed, is `disallowed`, or whose hash is another one is refused. A `pending` one runs only with `--allow-unapproved-model`, and the result says so. **Stable Diffusion XL base 1.0 is `approved`**, by the project owner on 2026-12-23; its license allows commercial use with restrictions on what is made. Approving a model is the owner's decision: read the license and set `status`, `approved_by` and `approved_on`. A run keeps the status its model had when it painted; paint again after an approval.
 
 ### What made it work
 
@@ -227,7 +227,7 @@ It decides three things by itself, a bounded number of times, and records each s
 
 ### Runs on real characters
 
-Run on 2026-12-23 with ComfyUI 0.49.0 and SDXL base (`--allow-unapproved-model`), seed 7, on a GTX 1060 6 GB; pictures judged by eye by whoever wrote this.
+Run on 2026-12-23 with ComfyUI 0.49.0 and SDXL base (not approved yet at the time, `--allow-unapproved-model`), seed 7, on a GTX 1060 6 GB; pictures judged by eye by whoever wrote this.
 
 | Asset | Status | Time | What happened |
 |---|---|---|---|

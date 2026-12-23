@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import run_blender
+from conftest import pending_registry, run_blender
 from fake_comfyui import FakeComfyUI
 from jsonschema import Draft202012Validator
 from test_blender_face_regions import ROOT, model_files, painter
@@ -89,7 +89,7 @@ def test_irises_of_another_colour_are_painted_again_less_freely_and_not_forever(
     with FakeComfyUI(colour=(60, 160, 90), size=(256, 256), grains=(10,)) as fake:
         code, report, folder = run_all(
             smooth, tmp_path, blender, "--comfyui-url", fake.url, "--allow-unapproved-model",
-            "--max-retries", "1", "--attempts", "1", "--texture-scale", "1")
+            "--registry", str(pending_registry(tmp_path)), "--max-retries", "1", "--attempts", "1", "--texture-scale", "1")
         seeds = [(sent["prompt"]["8"]["inputs"]["seed"], sent["prompt"]["8"]["inputs"]["denoise"])
                  for sent in fake.prompts]
     assert [one["command"] for one in report["steps"]].count("repair") == 2

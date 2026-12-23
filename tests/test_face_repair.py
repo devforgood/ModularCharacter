@@ -56,7 +56,8 @@ def test_landmarks_that_move_are_told_from_ones_not_found() -> None:
 
 
 def entry(**changes) -> dict:
-    return {**json.loads((CONFIG / "models.json").read_text("utf-8"))["models"][0], **changes}
+    return {**json.loads((CONFIG / "models.json").read_text("utf-8"))["models"][0],
+            "status": "pending", "approved_by": None, "approved_on": None, **changes}
 
 
 def registry(tmp_path: Path, **changes) -> dict:

@@ -10,11 +10,11 @@
       "license": "CreativeML Open RAIL++-M",
       "license_url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md",
       "license_checked_on": "2026-12-23",
-      "permitted_use": "Commercial use allowed within the license's use restrictions (its Attachment A). To be read by the owner before approval.",
+      "permitted_use": "Commercial use allowed within the license's use restrictions (its Attachment A).",
       "redistribution": "Not redistributed here: the weights are read from the user's own ComfyUI.",
-      "status": "pending",
-      "approved_by": null,
-      "approved_on": null
+      "status": "approved",
+      "approved_by": "project owner",
+      "approved_on": "2026-12-23"
     }
   ]
 }
