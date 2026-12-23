@@ -25,6 +25,7 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    export_fbx_with_textures,
     export_glb,
     load_part_file,
     triangulated,
@@ -140,9 +141,8 @@ def export_part(obj, path: Path, export_format: str) -> None:
     if export_format == "glb":
         export_glb(path, use_selection=True)
     elif export_format == "fbx":
-        bpy.ops.export_scene.fbx(
-            filepath=str(path), use_selection=True, bake_anim=False, add_leaf_bones=False
-        )
+        export_fbx_with_textures(path, use_selection=True, bake_anim=False,
+                                 add_leaf_bones=False)
     else:
         # A .blend takes along whatever the objects refer to, so their animation is
         # let go first. Values stay as they are; this session never saves the source.

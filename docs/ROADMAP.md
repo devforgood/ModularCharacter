@@ -28,7 +28,7 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 - [x] Add topology and attribute-preservation fixtures (`tests/blender/make_fixture.py`, `tests/test_blender_extraction.py`).
 - [x] Add validated pipeline configuration and a job workspace with manifest (`config/pipeline.example.yaml`).
 - [x] Run extraction on real character assets: eight third-party samples, measurements in [Results on Real Characters](REAL_CHARACTER_RESULTS.md). Partial pass, nothing approved (KI-23).
-- [ ] Copy external texture files into the workspace for part formats that do not embed them (KI-19).
+- [x] Part files carry their textures in every format: FBX parts and FBX assemblies embed them (KI-19, 2026-12-23), `.blend` and GLB already did. Checked on generated assets.
 
 ## Phase 3 — Classification and segmentation
 - [~] Deterministic object/material/vertex-group classifier. Only user-written name rules exist (`extraction.category_rules`); nothing is inferred.

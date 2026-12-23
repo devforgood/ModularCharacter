@@ -67,7 +67,7 @@ The hybrid policy preserves source rigs by default. Canonical conversion still n
 - A material split drops loose vertices and edges, and does not verify that custom normals match the source. Shape-key shapes are compared in tests on a generated asset only; the pipeline itself records key names and does not measure shapes.
 - Every extraction compares the polygon count with the source and reads each part file again to compare its triangles and its open and non-manifold edges. Positions, weights, UVs and normals of part files are compared in the test suite, not in the pipeline.
 - Categories come only from user-written name rules; unmatched parts are `unknown` and flagged for review.
-- FBX part files refer to the source's texture files by path; the files are not copied into the job workspace. `.blend` and GLB parts carry their textures.
+- FBX part files and FBX assemblies embed their textures (fixed 2026-12-23; before, they referred to the source's texture files by path). Checked on generated assets only. An assembly written as `.blend` from parts that are not `.blend` is not checked for this.
 - `rig.weight_status: valid` means every vertex has a non-zero weight on a bone of its armature. It does not mean the weights are normalized or deform well.
 
 ### KI-20 — Skeleton identity is proven for rigs Blender wrote, not across tools

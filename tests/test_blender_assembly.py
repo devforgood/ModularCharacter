@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -60,6 +61,40 @@ class Setup:
     def assemble(self, plan: Path, *extra: str) -> int:
         return main(["assemble", str(plan), "--output-root", str(self.root),
                      "--blender", self.blender, *extra])
+
+
+def test_fbx_assembly_carries_its_textures(blender: str, assets: Path, tmp_path: Path) -> None:
+    """Parts and assembly in FBX, read after everything they were made from is gone."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(
+        "extraction:\n  export_format: fbx\n  category_rules:\n"
+        "    - {match: '*', category: body, applies_to: object}\n", encoding="utf-8")
+    source = tmp_path / "in" / "humanoid_a_tex.blend"
+    source.parent.mkdir()
+    shutil.copyfile(assets / source.name, source)
+    root = tmp_path / "out"
+    assert main(["extract", str(source), "--output-root", str(root), "--blender", blender,
+                 "--config", str(config)]) == 0
+    [workspace] = [path for path in root.iterdir() if path.name.startswith("asset-")]
+    [textured] = [entry["part_id"] for entry in read(workspace / "character.json")["parts"]
+                  if read(workspace / entry["record"])["attributes"]["texture_refs"]]
+    main(["plan", str(workspace), "--target", str(workspace), "--output-root", str(root),
+          "--allow-unknown-pose",
+          "--part", textured])
+    [plan_path] = (root / "assemblies").glob("*/assembly-plan.json")
+    assert main(["assemble", str(plan_path), "--output-root", str(root), "--blender", blender,
+                 "--format", "fbx"]) == 0
+    alone = tmp_path / "alone" / "assembly.fbx"
+    alone.parent.mkdir()
+    shutil.copyfile(plan_path.parent / read(plan_path)["output"]["path"], alone)
+    shutil.rmtree(source.parent)
+    shutil.rmtree(workspace)
+
+    assert main(["inspect", str(alone), "--output-root", str(tmp_path / "seen"),
+                 "--blender", blender]) == 0
+    [seen] = (tmp_path / "seen").glob("*/inspection.json")
+    sizes = {image["name"]: image["size"] for image in read(seen)["images"]}
+    assert sizes and all(size == [4, 4] for size in sizes.values()), sizes
 
 
 @pytest.fixture(scope="module")

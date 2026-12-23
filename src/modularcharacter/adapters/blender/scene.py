@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 from pathlib import Path
 
 import bpy
@@ -87,6 +89,35 @@ def export_glb(path: Path, *, use_selection: bool = False) -> None:
         filepath=str(path), export_format="GLB", use_selection=use_selection,
         export_animations=False, **options,
     )
+
+
+def export_fbx_with_textures(path: Path, **options) -> None:
+    """Write an FBX that holds its textures, so that it does not depend on where the
+    files it was made from lie.
+
+    FBX embeds files. An image the session holds without a file on disk (stored in a
+    .blend, embedded in the file it was read from, or generated) is written out for
+    that first; only this session's images change.
+    """
+    folder = Path(tempfile.mkdtemp(prefix="textures-"))
+    try:
+        for number, image in enumerate(bpy.data.images):
+            if image.source not in {"FILE", "GENERATED"} or image.type != "IMAGE":
+                continue
+            if image.filepath and Path(bpy.path.abspath(image.filepath)).is_file():
+                continue
+            if image.source == "FILE" and image.packed_file is None and not image.has_data:
+                continue  # the file is missing and nothing of it was stored
+            target = folder / f"{number:03d}_{bpy.path.clean_name(Path(image.name).stem)}.png"
+            try:
+                image.file_format = "PNG"
+                image.save(filepath=str(target))
+            except RuntimeError as error:
+                print(f"Image {image.name!r} could not be written into {path.name}: {error}")
+        bpy.ops.export_scene.fbx(filepath=str(path), path_mode="COPY", embed_textures=True,
+                                 **options)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def load_part_file(path: Path) -> list:

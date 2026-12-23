@@ -34,7 +34,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | Pose (rigged) | verified | T/A classification and T→A conversion on real characters; deformation limits calibrated on 5 characters and checked on 7 more (#8) | angle thresholds uncalibrated; self-intersection and representative-animation validation; poses other than T/A |
 | Pose (unrigged) | none | — | landmark estimation, auto-rig evaluation (MIA runs locally for the game, not wired here) |
 | Segment | verified in part | scored against reference labels on four real characters; shell-vote thresholds calibrated on them (at most 2.2 % of the labelled area wrong, 29–57 % labelled; leave-one-out 3 of 4) | bare skin (optional colour step helps 3 of 4); no self-assessed signal predicts the error, so every real run needs review; a reference for one-surface meshes |
-| Extract | verified | eight real samples; attribute preservation checked by reading parts again | external textures not copied (KI-19) |
+| Extract | verified | eight real samples; attribute preservation checked by reading parts again | categories from name rules only; one part per object or material (KI-19) |
 | Plan (gate) | verified | fingerprint v2 recognises the same rig across formats and scales; fail-closed reasons | canonical skeleton, cross-skeleton conversion (by design later) |
 | Assemble | tested; one real run | generated fixtures; one real character assembled with development approvals | fitting, gap detection, anchors for unskinned parts |
 | Validate | tested; real runs reach review | structure, weights, materials, follow and bend tests, intersections, open edges | calibrated intersection and seam limits; multi-bone poses; self-intersection |

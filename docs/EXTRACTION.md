@@ -55,12 +55,11 @@ Running `extract` again replaces the parts of the previous run in that workspace
 - Geometry in its source position and pose: parts are not moved, rescaled or re-posed. A rigged T-pose asset is the exception: it is converted first and its parts are cut from the converted copy (see [Pose](#pose)). Bounds and `matrix_world` in the record are in Blender's frame (Z up, -Y forward).
 - UV layers, material assignment, vertex groups and shape keys. The record lists what each shape key does (`attributes.shape_key_details`: vertices moved, longest offset, value in the source).
 - The armature that deforms it, written into the same part file, so skin weights stay usable.
-- The names of its materials and the textures wired into them.
+- The names of its materials and the textures wired into them. The textures are inside the part file in every format: packed into a `.blend`, stored in a GLB, embedded in an FBX (also a texture the source held in itself, which is written out for that), so a part can be read after the source and its texture files are gone. Checked on generated assets; in FBX only textures the exporter connects to the material are carried, as before.
 
 What a part does not keep:
 
 - Animation. Actions belong to the source asset and are not written into part files.
-- External texture files, in FBX parts. `.blend` and GLB parts carry their textures inside the file. FBX parts refer to the texture files of the source by path; the files are not copied into the workspace.
 
 ## Part file format
 

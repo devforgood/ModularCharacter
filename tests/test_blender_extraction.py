@@ -353,6 +353,35 @@ def test_configuration_file_drives_the_run(blender: str, assets: Path, tmp_path:
         assert schema_errors("part.schema.json", part) == []
 
 
+@pytest.mark.parametrize("source_name, object_name", [
+    ("fixture.fbx", "Prop"),  # a texture file next to the source
+    ("humanoid_a_tex.blend", "Body"),  # a texture stored in the source, its file gone
+])
+def test_fbx_parts_carry_their_textures(
+    blender: str, assets: Path, tmp_path: Path, source_name: str, object_name: str
+) -> None:
+    """An FBX part is read with the source and its textures gone from the disk."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction: {export_format: fbx}\n", encoding="utf-8")
+    origin = tmp_path / "in"
+    origin.mkdir()
+    for name in (source_name, "cloth_color.png"):
+        shutil.copyfile(assets / name, origin / name)
+    workspace = extract(blender, origin / source_name, tmp_path / "out", "--config", str(config))
+    shutil.rmtree(origin)
+    part = next(part for part in workspace.parts
+                if part["extraction"]["object_name"] == object_name)
+    alone = tmp_path / "alone" / "part.fbx"
+    alone.parent.mkdir()
+    shutil.copyfile(workspace.path / part["file"]["path"], alone)
+
+    report = reinspect(blender, alone, tmp_path)
+    assert part["attributes"]["texture_refs"]
+    sizes = {image["name"]: image["size"] for image in report["images"]}
+    assert sizes and all(size == [4, 4] for size in sizes.values()), sizes
+    assert not [w for w in report["warnings"] if "could not be loaded" in w]
+
+
 def test_blend_export_format(blender: str, assets: Path, tmp_path: Path) -> None:
     config = tmp_path / "pipeline.yaml"
     config.write_text("extraction: {export_format: blend}\n", encoding="utf-8")
