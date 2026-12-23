@@ -112,5 +112,5 @@ Tried in Unreal 5.9: size and orientation need no correction, no extra root bone
 - No animation, no LODs, no collision or physics assets, no material conversion.
 - Parameters reach only the parts whose own shape keys were mapped. Clothing does not follow a body parameter unless it has a mapped key of its own.
 - Materials are not converted. Only the texture links FBX carries are in the files; the rest are listed in the manifest to be connected by hand. Texture files keep their format and size.
-- A character whose parts have vertices weighted to more than four bones may have influences reduced by the engine on import, depending on its settings.
+- A character whose parts have vertices weighted to more than four bones may have influences reduced by the engine on import, depending on its settings. For more than 8 bones, Unreal Engine's default, and for weights below 1/255, the manifest's `warnings` name the part and the number of vertices or weights ([What an engine will change](VALIDATION.md#what-an-engine-will-change)); a plan that was not validated has no such warning, because nothing was measured.
 - Tested on generated fixtures with Blender 4.5.18 and 5.3.0.

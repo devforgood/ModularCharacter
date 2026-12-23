@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import copy
 
-from modularcharacter.core.validation.assembly import CHECKS, evaluate_assembly
+from modularcharacter.core.validation.assembly import CHECKS, engine_notes, evaluate_assembly
 
 PRINTS = ("sha256:" + "a" * 64, "sha256:" + "b" * 64)
 
@@ -71,6 +71,24 @@ def test_weights() -> None:
     lenient = judge(measured(meshes=[mesh("part-a", max_weight_sum_error=0.2), mesh("part-b")]),
                     limits={"weight_sum_tolerance": 0.5})
     assert lenient["results"]["weight_integrity"] == "passed"
+
+
+def test_engine_notes_say_what_an_engine_will_change_and_decide_nothing() -> None:
+    """More bones for a vertex than Unreal keeps, and weights below one 8-bit step."""
+    many = mesh("part-a", max_bone_influences=19, small_weight_count=0,
+                bone_influence_counts={"2": 3, "8": 1, "9": 2, "19": 2})
+    tiny = mesh("part-b", max_bone_influences=4, small_weight_count=7,
+                bone_influence_counts={"4": 8})
+    clean = mesh("part-c", max_bone_influences=8, small_weight_count=0,
+                 bone_influence_counts={"8": 8})
+    notes = engine_notes([many, tiny, clean])
+    assert len(notes) == 2
+    assert notes[0].startswith("part-a: 4 of 8 vertices are weighted to more than 8 bones "
+                               "(up to 19).")
+    assert notes[1].startswith("part-b: 7 weights are smaller than 1/255")
+    assert engine_notes([mesh("measured-before")]) == []  # a record without the numbers
+    verdict = judge(measured(meshes=[{**many, "name": "part-a"}, mesh("part-b")]))
+    assert verdict["results"]["weight_integrity"] == "passed" and verdict["overall"] == "passed"
 
 
 def test_materials() -> None:

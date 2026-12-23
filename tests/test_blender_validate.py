@@ -77,6 +77,11 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
         assert checks[check] == "passed", check
     assert checks["findings"] == {}
     assert checks["bones_tested"] == 19
+    body = checks["measurements"]["meshes"][0]  # the fixture weights every vertex to every bone
+    assert body["max_bone_influences"] == 19 and body["small_weight_count"] == 0
+    assert body["bone_influence_counts"] == {"19": body["vertex_count"]}
+    assert len(checks["engine_notes"]) == 1
+    assert "more than 8 bones (up to 19)" in checks["engine_notes"][0]
     pose = checks["measurements"]["pose"]
     assert pose["finite"] and max(pose["follow_error"].values()) <= 1e-4
     assert pose["torn_poses"] == [] and pose["tears"]["torn"] is False

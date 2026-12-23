@@ -33,6 +33,39 @@ CHECKS = ("structure", "weight_integrity", "materials", "pose_deformation",
 _ORDER = {"passed": 0, "not_run": 1, "needs_review": 2, "failed": 3}
 
 
+ENGINE_BONE_INFLUENCES = 8  # bones Unreal Engine keeps for a vertex by default (KI-21)
+
+
+def engine_notes(meshes: Sequence[Mapping[str, Any]]) -> list[str]:
+    """What a game engine's defaults will change in the weights of these meshes.
+
+    Nothing here is wrong with the file, so no check result depends on it: the meshes
+    are as their sources were. It is what a person importing them has to know before
+    the character deforms differently in the engine. A mesh measured before these
+    numbers were taken says nothing.
+    """
+    notes = []
+    for mesh in meshes:
+        counts = mesh.get("bone_influence_counts")
+        if counts is None:
+            continue
+        over = sum(vertices for count, vertices in counts.items()
+                   if int(count) > ENGINE_BONE_INFLUENCES)
+        if over:
+            notes.append(
+                f"{mesh['name']}: {over} of {mesh['vertex_count']} vertices are weighted to "
+                f"more than {ENGINE_BONE_INFLUENCES} bones (up to "
+                f"{mesh['max_bone_influences']}). Unreal Engine keeps "
+                f"{ENGINE_BONE_INFLUENCES} for a vertex by default, so these vertices will "
+                "deform differently there.")
+        if mesh.get("small_weight_count"):
+            notes.append(
+                f"{mesh['name']}: {mesh['small_weight_count']} weights are smaller than 1/255, "
+                "one step of an 8-bit weight. Unreal Engine stores weights in 8 bits by "
+                "default; they are kept as they are with high precision skin weights.")
+    return notes
+
+
 def _worst(results: Sequence[str]) -> str:
     return max(results, key=_ORDER.__getitem__, default="passed")
 

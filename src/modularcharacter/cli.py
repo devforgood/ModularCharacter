@@ -77,7 +77,7 @@ from modularcharacter.core.rigging.fingerprint import (
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.adapters.blender.baseline import measure_parts
-from modularcharacter.core.validation.assembly import evaluate_assembly
+from modularcharacter.core.validation.assembly import engine_notes, evaluate_assembly
 from modularcharacter.core.validation.baseline import (
     BASELINE_NAME, baseline_pair, make_baseline,
 )
@@ -1132,6 +1132,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         **kept,
         **verdict["results"],
         "findings": verdict["findings"],
+        "engine_notes": engine_notes(measured["meshes"]),
         "seam_origins": verdict["seam_origins"],
         "intersection_origins": verdict["intersection_origins"],
         "review_files": [
@@ -1333,6 +1334,7 @@ def export(
         f"({lost['inputs']}); FBX did not carry that link. The texture file is exported."
         for file_name, found in done["files"].items()
         for lost in found.get("unreferenced_textures", [])})
+    manifest["warnings"] += result["validation"].get("engine_notes", [])
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
             "A deformation profile needs review: a parameter has more than one shape key "

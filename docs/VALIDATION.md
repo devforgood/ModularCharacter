@@ -151,6 +151,15 @@ An edge that lies under another surface does not show in a picture; open the `.b
 
 The `validation` section of the configuration file sets `weight_sum_tolerance`, `follow_tolerance`, `bend_degrees`, `max_pose_edge_stretch` and `intersection_growth_tolerance`; the `deformation` section sets what counts as a tear.
 
+## What an engine will change
+
+Two numbers are measured for every mesh and decide no check, because nothing is wrong with the file: the weights are the ones the source had.
+
+- `max_bone_influences` and `bone_influence_counts`: how many bones a vertex is weighted to, and how many vertices are weighted to each number of bones.
+- `small_weight_count`: weights above 0 and below 1/255, one step of a weight stored in 8 bits.
+
+They are in `validation.measurements.meshes`. Where a mesh has vertices on more than 8 bones, or weights below 1/255, `validation.engine_notes` says so in a sentence, and `export` copies those sentences into the warnings of the export manifest: Unreal Engine keeps 8 bones for a vertex and stores weights in 8 bits by default, and the character then deforms differently from Blender ([KI-21](KNOWN_ISSUES.md)). Nothing is cut or normalized. Whether more than 8 bones should send a character to review is undecided; the generated test character has 19 on every vertex.
+
 ## Limits
 
 - **The tear limits rest on few characters**: four sound or accepted ones, one damaged one and damage made on purpose. One accepted character comes within 5% of the length limit.

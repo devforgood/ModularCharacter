@@ -189,7 +189,7 @@ def test_export_carries_the_parameters_by_exported_mesh(
         "SK_Hero_Body01", "SK_Hero_Body01.fbx", "Wide")
     assert [(p["name"], p["bindings"][0]["mesh_name"]) for p in custom["asset_parameters"]] == [
         ("Bulge", "SK_Hero_Clothing01"), ("Long", "SK_Hero_Clothing01")]
-    assert manifest["warnings"] == []
+    assert all("more than 8 bones" in warning for warning in manifest["warnings"])
 
     # The same profile is found through --workspace when it is not under output_root.
     elsewhere = ["--output-root", str(tmp_path / "nowhere"), "--workspace", str(workspace)]

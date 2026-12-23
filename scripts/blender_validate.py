@@ -97,17 +97,24 @@ def edge_lengths(points: numpy.ndarray, edges: numpy.ndarray) -> numpy.ndarray:
     return numpy.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1)
 
 
+SMALL_WEIGHT = 1 / 255  # one step of a weight stored in 8 bits
+
+
 def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
     mesh = obj.data
     bone_names = {bone.name for bone in armature.data.bones} if armature else set()
     bone_groups = {group.index for group in obj.vertex_groups if group.name in bone_names}
     unweighted, worst_sum = 0, 0.0
+    bones_per_vertex: dict[int, int] = {}  # number of bones -> vertices weighted to that many
+    small_weights = 0
     for vertex in mesh.vertices:
         weights = [g.weight for g in vertex.groups if g.group in bone_groups and g.weight > 0]
         if not weights:
             unweighted += 1
         else:
             worst_sum = max(worst_sum, abs(sum(weights) - 1.0))
+            bones_per_vertex[len(weights)] = bones_per_vertex.get(len(weights), 0) + 1
+            small_weights += sum(1 for weight in weights if weight < SMALL_WEIGHT)
     polygons = [tuple(polygon.vertices) for polygon in mesh.polygons]
     positions = [tuple(point) for point in world_positions(obj, evaluated=False)]
     welded = welded_topology_stats(polygons, positions, weld_tolerance)
@@ -121,6 +128,10 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers),
         "unweighted_vertex_count": unweighted,
         "max_weight_sum_error": round(worst_sum, 6),
+        "max_bone_influences": max(bones_per_vertex, default=0),
+        "bone_influence_counts": {str(count): bones_per_vertex[count]
+                                  for count in sorted(bones_per_vertex)},
+        "small_weight_count": small_weights,
         "boundary_edge_count": welded["boundary_edge_count"],
         "non_manifold_edge_count": welded["non_manifold_edge_count"],
         "materials": [slots[index].material.name

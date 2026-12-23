@@ -80,7 +80,9 @@ def test_export_writes_fbx_per_part_a_combined_fbx_and_a_review_glb(
     assert sorted(path.name for path in directory.iterdir()) == [
         "Hero_review.glb", "SK_Hero.fbx", "SK_Hero_Body01.fbx", "export.json"]
     assert manifest["validated"] is True and manifest["validation_result"] == "passed"
-    assert manifest["warnings"] == [] and manifest["experimental_override"] is False
+    assert manifest["experimental_override"] is False
+    assert len(manifest["warnings"]) == 1  # the fixture weights every vertex to every bone
+    assert "more than 8 bones (up to 19)" in manifest["warnings"][0]
     assert manifest["combined"] == {"file": "SK_Hero.fbx",
                                     "sha256": sha256(directory / "SK_Hero.fbx")}
     assert manifest["review"]["sha256"] == sha256(directory / "Hero_review.glb")
