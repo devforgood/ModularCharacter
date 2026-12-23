@@ -57,12 +57,12 @@ from modularcharacter.core.segmentation.separation import (
     EXTRACTION_METHOD, finish_part_record, part_segmentation,
 )
 
-REPORT_SCHEMA_VERSION = "1.12"
+REPORT_SCHEMA_VERSION = "1.13"
 MAX_EXTRA_VIEWS = 16
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
-SKIN_THRESHOLD = 9.21   # chi-squared, two degrees of freedom, 99 %
+SKIN_THRESHOLD = 6.25   # chi-squared, three degrees of freedom, 90 %
 MANIFEST_NAME = "manifest.json"
 POSE_PROFILE_NAME = "pose-profile.json"   # as modularcharacter.cli names it
 MANIFEST_SCHEMA_VERSION = "1.3"   # the one modularcharacter.cli writes
@@ -130,12 +130,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skin-colour", action="store_true", help=(
         "With --sam2-text: learn this character's skin colour from the masks of the "
         "body words in --skin-phrases, and add, in every view, a body mask of the pixels "
-        "of that colour that no other label's mask covers."))
+        "of that colour. Such pixels are taken out of the masks of other labels."))
     parser.add_argument("--skin-phrases", default="face,hand,bare skin", help=(
         "Comma-separated body words of the --sam2-text file whose masks show skin."))
     parser.add_argument("--skin-threshold", type=float, default=SKIN_THRESHOLD, help=(
-        "Squared Mahalanobis distance in chroma within which a pixel is the skin colour "
-        f"(default {SKIN_THRESHOLD}, the 99%% point for two dimensions; uncalibrated)."))
+        "Squared Mahalanobis distance in L*a*b* within which a pixel is the skin colour "
+        f"(default {SKIN_THRESHOLD}, the 90%% point for three dimensions)."))
     parser.add_argument("--sam2-python", type=Path, help=(
         f"Python of an environment with PyTorch and sam2. Default: ${sam2.PYTHON_VARIABLE}."))
     parser.add_argument("--sam2-checkpoint", type=Path, help=(
@@ -602,7 +602,7 @@ def main(argv: list[str] | None = None) -> int:
             job_path.write_text(json.dumps({
                 "object": target["name"], "directions": directions, "size": args.view_size,
                 "samples": args.render_samples, "output_dir": str(view_dir),
-                "masks": masks,
+                "masks": masks, "albedo": skin is not None,
                 **({"extra_views": {"count": args.extra_views, "candidates": CANDIDATE_COUNT,
                                     "min_gain": MIN_GAIN}} if args.extra_views else {}),
                 }), encoding="utf-8")

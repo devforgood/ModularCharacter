@@ -283,7 +283,7 @@ def test_skin_coloured_cloth_that_touches_no_skin_can_be_left_out(script) -> Non
     face[0:30, 0:18] = True
     drawn = {"front": [{"label": "body", "phrase": "face", "mask": face}], "back": []}
     pictures, maps = {"front": picture, "back": picture}, {"front": ids, "back": ids}
-    settings = {"phrases": ["face"], "threshold": 9.21}
+    settings = {"phrases": ["face"], "threshold": 6.25}
     plain, summary = script.skin_colour(settings, drawn, pictures, maps)
     assert plain["front"][:, 22:].all() and summary["adjacent"] is False
     joined, summary = script.skin_colour({**settings, "adjacent": True}, drawn, pictures, maps)
@@ -371,27 +371,29 @@ def test_the_skin_colour_is_learnt_from_face_masks_and_found_elsewhere(script) -
     numpy = pytest.importorskip("numpy")
     size = 40
     # Left half skin, right half cloth; the face mask covers part of the skin and a little
-    # cloth that a clothing mask also covers, so that cloth is not taken as skin.
+    # cloth that a clothing mask also covers, so that cloth is not taken as skin. The
+    # clothing mask reaches over two columns of skin, which are skin all the same.
     picture = picture_of(size, 20)
     ids = numpy.zeros((size, size), dtype=numpy.int32)
     face = numpy.zeros((size, size), dtype=bool)
     face[:, 0:22] = True
     cloth = numpy.zeros((size, size), dtype=bool)
-    cloth[:, 20:40] = True
+    cloth[:, 18:40] = True
     drawn = {"front": [{"label": "body", "phrase": "face", "mask": face},
                        {"label": "clothing", "phrase": "dress", "mask": cloth}],
              "back": []}
     pictures = {"front": picture, "back": picture}
     maps = {"front": ids, "back": ids}
-    masks, summary = script.skin_colour({"phrases": ["face"], "threshold": 9.21}, drawn,
+    masks, summary = script.skin_colour({"phrases": ["face"], "threshold": 6.25}, drawn,
                                         pictures, maps)
-    assert summary["status"] == "completed" and summary["sample_pixel_count"] == 800
+    assert summary["status"] == "completed" and summary["sample_pixel_count"] == 720
+    assert summary["sample_share"] == 1.0
     assert masks["front"][:, :20].all() and not masks["front"][:, 20:].any()
     # The back view has no masks of its own: its skin is found by colour, its cloth not.
     assert masks["back"][:, :20].all() and not masks["back"][:, 20:].any()
     # Off the mesh nothing is skin.
     maps["back"] = numpy.full((size, size), -1, dtype=numpy.int32)
-    masks, _ = script.skin_colour({"phrases": ["face"], "threshold": 9.21}, drawn,
+    masks, _ = script.skin_colour({"phrases": ["face"], "threshold": 6.25}, drawn,
                                   pictures, maps)
     assert not masks["back"].any()
 
@@ -401,21 +403,81 @@ def test_too_little_skin_to_learn_from_gives_no_masks(script) -> None:
     picture = picture_of(10, 10)
     face = numpy.ones((10, 10), dtype=bool)
     masks, summary = script.skin_colour(
-        {"phrases": ["face"], "threshold": 9.21},
+        {"phrases": ["face"], "threshold": 6.25},
         {"front": [{"label": "body", "phrase": "face", "mask": face}]},
         {"front": picture}, {"front": numpy.zeros((10, 10), dtype=numpy.int32)})
     assert masks == {} and summary["status"] == "too_few_samples"
     assert summary["sample_pixel_count"] == 100
 
 
-def test_outliers_in_the_sample_do_not_widen_the_colour(script) -> None:
+def test_the_commonest_colour_is_learnt_whatever_else_the_masks_show(script) -> None:
     numpy = pytest.importorskip("numpy")
     rng = numpy.random.default_rng(3)
-    skin = rng.normal([110.0, 150.0], 2.0, size=(900, 2))
-    eyes = rng.normal([128.0, 128.0], 1.0, size=(100, 2))
-    mean, covariance = script.fit_colour(numpy.concatenate([skin, eyes]), 9.21)
-    assert numpy.allclose(mean, [110.0, 150.0], atol=0.5)
-    assert covariance[0, 0] < 10.0 and covariance[1, 1] < 10.0
+    skin, hair = (60.0, 14.0, 15.0), (30.0, 30.0, 20.0)
+    face = numpy.concatenate([rng.normal(skin, 1.0, size=(600, 3)),
+                              rng.normal(hair, 1.0, size=(400, 3))])
+    hand = rng.normal(skin, 1.0, size=(300, 3))
+    # A "hand" that is a brown sleeve, with more pixels than all the skin there is.
+    sleeve = rng.normal((35.0, 5.0, 25.0), 1.0, size=(5000, 3))
+    mean, covariance, share = script.fit_colour([face, hand, sleeve, hand[:0]],
+                                                [face, hand, sleeve])
+    assert numpy.allclose(mean, skin, atol=0.5)
+    assert (numpy.sqrt(numpy.diag(covariance)) < 2.0).all()
+    assert share == pytest.approx((0.6 + 1.0) / 3, abs=0.02)
+    # Neither the hair nor the sleeve is that colour; skin in a little shade is.
+    far = script.distance(numpy.array([hair, (35.0, 5.0, 25.0), (58.0, 14.0, 15.0)]),
+                          mean, covariance)
+    assert far[0] > 6.25 and far[1] > 6.25 and far[2] < 6.25
+
+
+def test_the_colour_of_a_bearded_face_is_sought_on_nose_and_cheeks(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    size = 60
+    hair = (40, 25, 15)
+    picture = numpy.full((size, size, 3), hair, dtype=numpy.uint8)
+    picture[20:40, 15:45] = SKIN                # a sixth of the picture, amid the hair
+    ids = numpy.zeros((size, size), dtype=numpy.int32)
+    everything = numpy.ones((size, size), dtype=bool)
+    settings = {"phrases": ["face"], "threshold": 6.25}
+    found = {view: script.skin_colour(
+        settings, {view: [{"label": "body", "phrase": "face", "mask": everything}]},
+        {view: picture}, {view: ids}) for view in ("front", "left", "back")}
+    assert found["front"][0]["front"].sum() == 20 * 30 and found["front"][0]["front"][30, 30]
+    # From the side the nose is not in the middle: the commonest colour is all there is.
+    assert not found["left"][0]["left"][30, 30] and found["left"][0]["left"][5, 5]
+    # From behind no face is seen; a helmet taken for one teaches nothing.
+    assert found["back"][0] == {} and found["back"][1]["status"] == "too_few_samples"
+
+
+def test_an_uncertain_skin_colour_does_not_overrule_the_clothes(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    size = 40
+    ids = numpy.zeros((size, size), dtype=numpy.int32)
+    left = numpy.zeros((size, size), dtype=bool)
+    left[:, :20] = True
+    plain = numpy.zeros((size, size, 3), dtype=numpy.uint8)
+    plain[:] = SKIN
+    mixed = plain.copy()
+    mixed[10:40, :20] = CLOTH                   # of the hand mask a quarter is skin
+    mixed[10:25, :20] = (30, 120, 40)           # and three eighths each two other colours
+    mixed[0:12, :20] = SKIN
+    dress = {"label": "clothing", "phrase": "dress", "mask": ~left}
+    for picture, certain in ((plain, True), (mixed, False)):
+        masks, summary = script.skin_colour(
+            {"phrases": ["hand"], "threshold": 6.25},
+            {"front": [{"label": "body", "phrase": "hand", "mask": left}, dress]},
+            {"front": picture}, {"front": ids})
+        assert summary["certain"] is certain
+        assert masks["front"][:, 20:].all() == certain
+        assert masks["front"][:, 20:].any() == certain
+
+
+def test_a_sample_of_many_colours_does_not_let_everything_pass_for_skin(script) -> None:
+    numpy = pytest.importorskip("numpy")
+    rng = numpy.random.default_rng(4)
+    wide = rng.normal((55.0, 12.0, 14.0), 12.0, size=(4000, 3))
+    _, covariance, _ = script.fit_colour([wide], [wide])
+    assert (numpy.sqrt(numpy.diag(covariance)) <= numpy.array([8.0, 3.0, 3.0]) + 1e-6).all()
 
 
 def test_the_skin_colour_needs_words_and_a_body_word_to_learn_from(

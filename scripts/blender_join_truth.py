@@ -6,6 +6,9 @@ mesh object, such a character is a single-mesh segmentation problem whose
 answer its author already gave: the object, and if needed the material, each
 face came from. A rule file says which label each object (or object and
 material) is; every face must be matched by a rule, or nothing is written.
+The first rule that fits a face decides. Where one object holds pieces of
+different kinds, a rule can name separate pieces of it: `connected_to` lists
+faces of the object, and the rule is for those faces and all joined to them.
 
 Writes a derived .blend with the joined object (textures packed, the source
 untouched) and a reference label file for its faces. The rule index used for
@@ -29,11 +32,33 @@ from modularcharacter.core.segmentation.labels import LABEL_FILE_VERSION, LABELS
 ATTRIBUTE = "_truth_rule"
 
 
-def rule_of(rules: list[dict], obj, material: str | None) -> int | None:
+def pieces(mesh, faces: list[int]) -> set[int]:
+    """The faces joined to the given ones through shared vertices, themselves included."""
+    outside = [face for face in faces if not 0 <= face < len(mesh.polygons)]
+    if outside:
+        raise SystemExit(f"connected_to names faces the object does not have: {outside}")
+    users: dict[int, list[int]] = {}
+    for polygon in mesh.polygons:
+        for vertex in polygon.vertices:
+            users.setdefault(vertex, []).append(polygon.index)
+    found, todo = set(faces), list(faces)
+    while todo:
+        for vertex in mesh.polygons[todo.pop()].vertices:
+            for face in users.pop(vertex, ()):
+                if face not in found:
+                    found.add(face)
+                    todo.append(face)
+    return found
+
+
+def rule_of(rules: list[dict], obj, material: str | None, face: int,
+            named: dict[int, set[int]]) -> int | None:
     for index, rule in enumerate(rules):
         if rule["object"] != obj.name:
             continue
         if rule.get("material") is not None and rule["material"] != material:
+            continue
+        if index in named and face not in named[index]:
             continue
         return index
     return None
@@ -100,10 +125,13 @@ def main() -> None:
             continue
         if obj.data.users > 1:
             obj.data = mesh = mesh.copy()
+        named = {index: pieces(mesh, rule["connected_to"]) for index, rule in enumerate(rules)
+                 if rule["object"] == obj.name and "connected_to" in rule}
         values = []
         for polygon in mesh.polygons:
             slot = mesh.materials[polygon.material_index] if mesh.materials else None
-            index = rule_of(rules, obj, slot.name if slot else None)
+            index = rule_of(rules, obj, slot.name if slot else None,
+                            polygon.index, named)
             if index is None:
                 key = f"{obj.name} / {slot.name if slot else '-'}"
                 unmatched[key] = unmatched.get(key, 0) + 1

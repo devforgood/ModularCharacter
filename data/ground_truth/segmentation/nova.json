@@ -52,8 +52,14 @@
     },
     {
       "object": "mesh5",
+      "connected_to": [0, 4, 27],
+      "label": "body",
+      "note": "bare belly and back (404 faces) and the bare front of both thighs (277 faces each): three separate pieces of the object that carry on the surface of mesh7"
+    },
+    {
+      "object": "mesh5",
       "label": "clothing",
-      "note": "chest piece, mask, thigh straps (material customizing)"
+      "note": "the rest of the object: collar and lace (material customizing)"
     },
     {
       "object": "mesh6",
@@ -92,6 +98,8 @@
     "description": "The author modelled the character as separate objects; each face's reference label is the label of the object (and where given, the material) it came from.",
     "labelled_by": "assistant (development), from per-object renders",
     "labelled_on": "2026-12-22",
+    "corrected_on": "2026-12-24",
+    "correction": "Until 2026-12-24 all of mesh5 was labelled clothing, its three bare pieces too.",
     "confirmed_by_owner": false
   }
 }

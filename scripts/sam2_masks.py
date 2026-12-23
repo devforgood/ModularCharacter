@@ -31,6 +31,9 @@ try:
     import numpy
 except ImportError:   # the tests of the functions that only judge boxes run without it
     numpy = None
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from modularcharacter.adapters.blender.surface_patches import lab
 
 MAX_POINTS = 4            # positive points per seeded region
 MAX_NEGATIVE_POINTS = 4   # points on seeds of other labels, per region
@@ -245,34 +248,76 @@ class Detector:
                                 self.rules.get("phrases"))
 
 
-SKIN_CONFIDENCE = 0.5       # weight of a colour mask's vote; uncalibrated
+SKIN_CONFIDENCE = 0.9       # weight of a colour mask's vote, about what SAM 2 gives its own
 SKIN_MIN_SAMPLE = 500       # pixels of the sample masks needed to learn a colour from
-SKIN_MIN_LUMA = 20.0        # darker pixels have no reliable chroma
+SKIN_CELL = 4.0             # side of the L*a*b* cells in which the commonest colour is sought
+SKIN_CORE = 6.0             # samples this near the commonest colour settle where it lies
+SKIN_SPREAD = (8.0, 3.0, 3.0)   # L*, a*, b*: skin varies no more than this (deviation)
+SKIN_SAMPLE_DISTANCE = 9.0  # squared Mahalanobis: samples that count towards the spread
+SKIN_DRIFT = 3.0            # how far the spread may pull the colour from where it was found
+SKIN_CERTAIN = 0.6          # share of the samples around the colour for it to overrule masks
+FACE_WORD = "face"          # nose and cheeks are in its middle, hair and beard around them
+FACE_VIEWS = ("front", "front_left", "front_right")
+BEHIND = ("back", "back_left", "back_right")   # what is called a face there is none
+FACE_MIDDLE = (0.4, 0.6)    # rows and columns of a face mask, as shares of its pixels
+FACE_MIN_PIXELS = 50        # a smaller middle says nothing
 
 
-def chroma(picture: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
-    """Luma and (Cb, Cr) of an RGB picture, BT.601, 0 to 255."""
-    rgb = picture.astype(numpy.float64)
-    luma = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
-    cb = 128.0 - 0.168736 * rgb[..., 0] - 0.331264 * rgb[..., 1] + 0.5 * rgb[..., 2]
-    cr = 128.0 + 0.5 * rgb[..., 0] - 0.418688 * rgb[..., 1] - 0.081312 * rgb[..., 2]
-    return luma, numpy.stack([cb, cr], axis=-1)
+def middle(mask: numpy.ndarray) -> numpy.ndarray:
+    """The part of a mask between the middle quantiles of its rows and columns."""
+    rows, columns = numpy.nonzero(mask)
+    chosen = numpy.zeros_like(mask)
+    if not len(rows):
+        return chosen
+    inside = numpy.ones(len(rows), dtype=bool)
+    for places, share in zip((rows, columns), FACE_MIDDLE, strict=True):
+        low, high = numpy.quantile(places, [0.5 - share / 2, 0.5 + share / 2])
+        inside &= (places >= low) & (places <= high)
+    chosen[rows[inside], columns[inside]] = True
+    return chosen
 
 
-def fit_colour(samples: numpy.ndarray, threshold: float) -> tuple[numpy.ndarray, numpy.ndarray]:
-    """Mean and covariance of the bulk of `samples` (N x 2): start at the median and
-    refit on the samples within `threshold` (squared Mahalanobis distance), so eyes,
-    lips and stray hair in a face mask do not widen the colour."""
-    mean = numpy.median(samples, axis=0)
-    spread = numpy.median(numpy.abs(samples - mean), axis=0) * 1.4826 + 1.0
-    covariance = numpy.diag(spread ** 2)
-    for _ in range(4):
-        inside = distance(samples, mean, covariance) < threshold
+def fit_colour(core: list[numpy.ndarray], every: list[numpy.ndarray]):
+    """Mean and covariance of the commonest colour (L*a*b*) in the samples `core`, one
+    N x 3 array for each mask, and the share of them around it. How far the colour
+    spreads (light and shaded skin) is taken from the samples `every`.
+
+    Every mask of `core` counts alike, however large: a "hand" that is a sleeve must
+    not outvote the others. The spread is limited, and so is how far it moves the
+    colour, so that hair and beard in a face mask do not pass for skin.
+    """
+    samples = [sample for sample in core if len(sample)]
+    colours = numpy.concatenate(samples)
+    weights = numpy.concatenate([numpy.full(len(sample), 1.0 / len(sample))
+                                 for sample in samples])
+    cells = numpy.floor(colours / SKIN_CELL).astype(int)
+    lowest = cells.min(axis=0)
+    cells -= lowest
+    crowd = numpy.zeros(cells.max(axis=0) + 3)    # one empty cell on every side
+    numpy.add.at(crowd, tuple((cells + 1).T), weights)
+    empty = crowd == 0.0
+    for axis in range(3):
+        crowd = numpy.roll(crowd, 1, axis) + crowd + numpy.roll(crowd, -1, axis)
+    crowd[empty] = 0.0      # start where there is a sample, not beside it
+    fullest = numpy.array(numpy.unravel_index(crowd.argmax(), crowd.shape))
+    mean = (fullest - 1 + lowest + 0.5) * SKIN_CELL
+    for _ in range(8):      # lightness counts half: shade changes it more than the hue
+        near = numpy.linalg.norm((colours - mean) * (0.5, 1.0, 1.0), axis=1) < SKIN_CORE
+        mean = numpy.average(colours[near], axis=0, weights=weights[near])
+    share = float(weights[near].sum() / weights.sum())
+    colours = numpy.concatenate(every)
+    start, covariance = mean, numpy.diag([36.0, 9.0, 9.0])
+    for _ in range(6):
+        inside = distance(colours, mean, covariance) < SKIN_SAMPLE_DISTANCE
         if inside.sum() < 10:
             break
-        mean = samples[inside].mean(axis=0)
-        covariance = numpy.cov(samples[inside].T) + numpy.eye(2)
-    return mean, covariance
+        moved = colours[inside].mean(axis=0) - start
+        far = numpy.linalg.norm(moved * (0.5, 1.0, 1.0))
+        mean = start + moved * min(1.0, SKIN_DRIFT / max(far, 1e-9))
+        covariance = numpy.cov(colours[inside].T) + numpy.eye(3)
+        scale = numpy.minimum(1.0, SKIN_SPREAD / numpy.sqrt(numpy.diag(covariance)))
+        covariance = covariance * numpy.outer(scale, scale)
+    return mean, covariance, share
 
 
 def distance(values: numpy.ndarray, mean: numpy.ndarray, covariance: numpy.ndarray):
@@ -302,10 +347,15 @@ def joined_to(known: numpy.ndarray, candidates: numpy.ndarray) -> numpy.ndarray:
 def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
     """Masks of the pixels whose colour is that of this character's own skin.
 
-    The sample is what the masks drawn for `settings["phrases"]` (body words such as
-    face and hand) cover on the mesh, less anything another label's mask covers in
-    that view. A pixel of a view joins the view's mask when its chroma is within
-    `settings["threshold"]` of the sample's and no mask of another label covers it.
+    `pictures` show the colours of the surface alone, without light: lit, the same skin
+    has many colours. The sample is what the masks drawn for `settings["phrases"]` (body
+    words such as face and hand) cover on the mesh, less anything another label's mask
+    covers in that view, and less faces "found" from behind. A pixel of the mesh joins
+    its view's mask when its colour is within `settings["threshold"]` of the sample's
+    commonest. That colour is sought in the middle of the faces seen from the front, and in the masks of the other phrases;
+    with no such face, in the whole sample. When most of the sample is of that colour it
+    is certain enough to hold also where another label's mask covers the pixel (the
+    boxes of clothes reach over the skin beside them); otherwise those pixels are left.
     With `settings["adjacent"]`, a pixel also has to be joined, through pixels of
     that colour, to a mask of one of the phrases in its view: skin-coloured cloth
     that touches no skin found by a word is left out, and so is all skin in a view
@@ -314,38 +364,48 @@ def skin_colour(settings: dict, drawn: dict, pictures: dict, maps: dict):
     """
     phrases = set(settings["phrases"])
     threshold = float(settings["threshold"])
-    samples = []
+    colours = {view: lab(pictures[view] / 255.0) for view in drawn}
+    samples, core, front = [], [], False
     for view, found in drawn.items():
         others = numpy.zeros(maps[view].shape, dtype=bool)
         for entry in found:
             if entry["label"] != "body":
                 others |= entry["mask"]
-        luma, colour = chroma(pictures[view])
         for entry in found:
+            if entry["phrase"] == FACE_WORD and view in BEHIND:
+                continue
             if entry["label"] == "body" and entry["phrase"] in phrases:
-                chosen = entry["mask"] & ~others & (maps[view] >= 0) & (luma > SKIN_MIN_LUMA)
-                samples.append(colour[chosen])
-    sample = numpy.concatenate(samples) if samples else numpy.empty((0, 2))
+                shown = entry["mask"] & (maps[view] >= 0)
+                samples.append(colours[view][shown & ~others])
+                if entry["phrase"] != FACE_WORD:
+                    core.append(samples[-1])
+                elif view in FACE_VIEWS:
+                    cheeks = middle(shown) & ~others
+                    if cheeks.sum() >= FACE_MIN_PIXELS:
+                        core.append(colours[view][cheeks])
+                        front = True
+    count = sum(map(len, samples))
     summary = {"phrases": sorted(phrases), "threshold": threshold,
-               "sample_pixel_count": int(len(sample)), "confidence": SKIN_CONFIDENCE,
-               "colour_space": "YCbCr (BT.601) chroma", "mean": None, "covariance": None,
-               "status": "too_few_samples", "masks": 0,
+               "sample_pixel_count": count, "confidence": SKIN_CONFIDENCE,
+               "colour_space": "CIE L*a*b* (D65) of the surface without light",
+               "mean": None, "covariance": None, "sample_share": None,
+               "status": "too_few_samples", "masks": 0, "pixels_taken_from_masks": 0,
+               "certain": None,
                "adjacent": bool(settings.get("adjacent")), "pixels_not_adjacent": 0}
-    if len(sample) < SKIN_MIN_SAMPLE:
+    if count < SKIN_MIN_SAMPLE:
         return {}, summary
-    mean, covariance = fit_colour(sample, threshold)
+    mean, covariance, share = fit_colour(core if front else samples, samples)
+    certain = share >= SKIN_CERTAIN
     summary.update(mean=[round(float(value), 3) for value in mean],
                    covariance=[[round(float(value), 3) for value in row] for row in covariance],
-                   status="completed")
+                   sample_share=round(share, 4), certain=certain, status="completed")
     masks = {}
     for view, found in drawn.items():
-        luma, colour = chroma(pictures[view])
-        others = numpy.zeros(maps[view].shape, dtype=bool)
-        for entry in found:
-            if entry["label"] != "body":
-                others |= entry["mask"]
-        near = distance(colour, mean, covariance) < threshold
-        masks[view] = near & (maps[view] >= 0) & ~others & (luma > SKIN_MIN_LUMA)
+        masks[view] = (distance(colours[view], mean, covariance) < threshold) & (maps[view] >= 0)
+        if not certain:
+            for entry in found:
+                if entry["label"] != "body":
+                    masks[view] &= ~entry["mask"]
         if settings.get("adjacent"):
             known = numpy.zeros(maps[view].shape, dtype=bool)
             for entry in found:
@@ -388,7 +448,9 @@ def main() -> None:
     drawn, pictures, maps = {}, {}, {}   # kept for the skin colour step
     for view in job["views"]:
         picture = numpy.array(Image.open(view_dir / f"{view}_color.png").convert("RGB"))
-        pictures[view] = picture
+        if job.get("skin_colour"):
+            pictures[view] = numpy.array(
+                Image.open(view_dir / f"{view}_albedo.png").convert("RGB"))
         maps[view] = face_map(view_dir / f"{view}_faces.npy.gz")
         drawn[view] = []
         if picture.shape[:2] != (size, size):
@@ -434,7 +496,7 @@ def main() -> None:
                 # right boxes score about 0.4 to 0.7.
                 score = round(float(min(1.0, max(0.0, scores[best]))), 4)
                 drawn[view].append({"label": prompt["label"], "phrase": prompt.get("phrase"),
-                                    "mask": mask})
+                                    "mask": mask, "file": name})
                 confidences[name] = score
                 masks.append({"file": name, "view": view, "label": prompt["label"],
                               "source": prompt["source"], "points": prompt["points"],
@@ -449,6 +511,16 @@ def main() -> None:
         for view, mask in found.items():
             if not mask.any():
                 continue
+            for entry in drawn[view]:
+                taken = entry["mask"] & mask
+                if entry["label"] == "body" or not taken.any():
+                    continue
+                left = entry["mask"] & ~mask
+                Image.fromarray((left * 255).astype(numpy.uint8), mode="L").save(
+                    out_dir / entry["file"])
+                next(made for made in masks if made["file"] == entry["file"])[
+                    "pixel_count"] = int(left.sum())
+                skin["pixels_taken_from_masks"] += int(taken.sum())
             name = f"{view}_body_skin.png"
             Image.fromarray((mask * 255).astype(numpy.uint8), mode="L").save(out_dir / name)
             confidences[name] = SKIN_CONFIDENCE

@@ -39,7 +39,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.12"
+      "const": "1.13"
     },
     "created_at": {
       "type": "string",
@@ -1863,6 +1863,27 @@
                 "masks": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "sample_share": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "Since 1.13. Share of what the colour was sought in (the middle of the faces seen from the front and the masks of the other skin words, every one counted alike) that lies around it. A small one means those masks show many things."
+                },
+                "certain": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Since 1.13. Whether that share was large enough for the colour to overrule the masks of other labels."
+                },
+                "pixels_taken_from_masks": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Since 1.13. Pixels of the skin colour, over all views, taken out of the masks of other labels."
                 },
                 "adjacent": {
                   "type": "boolean",

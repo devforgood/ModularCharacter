@@ -93,6 +93,39 @@ def test_objects_are_joined_and_every_face_keeps_its_objects_label(
     assert score["stages"]["refined"]["accuracy"] == 1.0
 
 
+def test_a_rule_can_name_separate_pieces_of_an_object(
+        assets: Path, blender: str, tmp_path: Path) -> None:
+    pair = tmp_path / "pair.fbx"
+    build = tmp_path / "build.py"
+    build.write_text(
+        "import bpy\n"
+        "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+        "bpy.ops.mesh.primitive_cube_add()\n"
+        "bpy.ops.mesh.primitive_cone_add(vertices=5, location=(5, 0, 0))\n"
+        "for obj in bpy.data.objects: obj.select_set(True)\n"
+        "bpy.context.view_layer.objects.active = bpy.data.objects['Cube']\n"
+        "bpy.ops.object.join()\n"
+        f"bpy.ops.export_scene.fbx(filepath={str(pair)!r})\n", encoding="utf-8")
+    subprocess.run([blender, "--background", "--python", str(build)], capture_output=True,
+                   timeout=300, check=True)
+
+    def labelled(face: int, name: str) -> subprocess.CompletedProcess[str]:
+        return make(tmp_path, blender, pair, rules(pair, exclude=[], rules=[
+            {"object": "Cube", "connected_to": [face], "label": "body"},
+            {"object": "Cube", "label": "clothing"}]), name)
+
+    # The cube (six faces) comes first; any of its faces stands for all of it, and
+    # the cone (five sides and a base) falls to the next rule.
+    result = labelled(3, "piece")
+    assert result.returncode == 0, result.stdout + result.stderr
+    truth = json.loads((tmp_path / "out" / "piece" / "truth.json").read_text(encoding="utf-8"))
+    assert truth["labels"] == ["body"] * 6 + ["clothing"] * 6
+
+    result = labelled(12, "outside")
+    assert result.returncode == 1 and "does not have: [12]" in result.stderr + result.stdout
+    assert not (tmp_path / "out" / "outside" / "truth.json").exists()
+
+
 def test_a_face_without_a_rule_or_another_source_writes_nothing(
         assets: Path, blender: str, tmp_path: Path) -> None:
     source = assets / "fixture.fbx"
