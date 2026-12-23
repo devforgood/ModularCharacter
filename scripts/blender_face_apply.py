@@ -258,4 +258,5 @@ def main() -> None:
     args.output.write_text(json.dumps(result), encoding="utf-8")
 
 
-main()
+if __name__ == "__main__":
+    main()

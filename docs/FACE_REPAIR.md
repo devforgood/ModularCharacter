@@ -241,6 +241,7 @@ Run on 2026-12-23 with ComfyUI 0.49.0 and SDXL base (not approved yet at the tim
 - **How far faces moved** in the lit views: 0.007 and 0.009 of the face's width for Pirate, 0.018 to 0.036 for Pirate_t1, whose new eyes are why. The third view gave him `face_moved_front_right`: a review reason that eyes painted where there were none will always tend to give.
 - **The retries:** enlarging the texture was used and helped in both. Painting again because the irises changed colour did not come up, so it is tested with stand-ins only.
 - `face validate` on Pirate's folder: unchanged files are accepted as the run's; with a reviewer it stays `review_required` for the model that is `pending`; one byte added to `review.png` and the folder is refused.
+- **After the model was approved**, the blurred Pirate was run again without `--allow-unapproved-model`: `review_required` with nothing in `blocked_by`, and `succeeded` once a reviewer was given (a development test on a copy of the folder, not a real acceptance).
 
 ### Into Unreal Engine
 

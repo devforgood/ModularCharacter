@@ -1,0 +1,474 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://modularcharacter.local/schemas/texture-contamination-report.schema.json",
+  "title": "Texture contamination report",
+  "description": "Where the base colour of a mesh looks like the other material of the character: skin on clothes, clothes on skin. Suspicions for a person to look at; nothing is confirmed or repaired.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "asset_id",
+    "source",
+    "labels",
+    "object",
+    "status",
+    "review_required",
+    "review_reasons",
+    "messages",
+    "parameters",
+    "surface",
+    "regions",
+    "textures",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "asset_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_name",
+        "sha256",
+        "unchanged"
+      ],
+      "properties": {
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unchanged": {
+          "type": "boolean"
+        }
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "segmentation",
+        "file",
+        "sha256",
+        "object",
+        "provenance"
+      ],
+      "properties": {
+        "segmentation": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "object": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance": {}
+      }
+    },
+    "object": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "needs_review",
+        "failed"
+      ]
+    },
+    "review_required": {
+      "type": "boolean"
+    },
+    "review_reasons": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "contamination_suspected",
+          "ambiguous_regions",
+          "nothing_to_compare",
+          "colours_alike",
+          "labels_unknown",
+          "surface_not_measured"
+        ]
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "judge"
+      ],
+      "properties": {
+        "judge": {
+          "type": "object"
+        },
+        "search": {
+          "type": "object"
+        }
+      }
+    },
+    "surface": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "face_count",
+            "cube",
+            "area_by_label",
+            "measured",
+            "not_measured_because",
+            "colours_alike"
+          ],
+          "properties": {
+            "face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cube": {
+              "type": "number"
+            },
+            "area_by_label": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1.000001
+              }
+            },
+            "measured": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1.000001
+            },
+            "not_measured_because": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "colours_alike": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1.000001
+              }
+            }
+          }
+        }
+      ]
+    },
+    "regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "lies_on",
+          "resembles",
+          "doubts",
+          "score",
+          "area_ratio",
+          "center",
+          "bounds",
+          "evidence",
+          "colour_lab",
+          "patch_count",
+          "faces",
+          "textures",
+          "unsafe_to_repair"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": {
+            "enum": [
+              "skin_on_clothing",
+              "clothing_on_skin",
+              "boundary_bleed",
+              "ambiguous"
+            ]
+          },
+          "lies_on": {
+            "enum": [
+              "body",
+              "clothing"
+            ]
+          },
+          "resembles": {
+            "enum": [
+              "body",
+              "clothing"
+            ]
+          },
+          "doubts": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "little_contrast",
+                "a_piece_of_its_own",
+                "not_its_detail"
+              ]
+            }
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1.000001
+          },
+          "area_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1.000001
+          },
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "bounds": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step",
+              "at_home",
+              "touching",
+              "fills",
+              "fine",
+              "other_fine"
+            ],
+            "properties": {
+              "step": {
+                "type": "number"
+              },
+              "at_home": {
+                "type": "number"
+              },
+              "touching": {
+                "type": "number"
+              },
+              "fills": {
+                "type": "number"
+              },
+              "fine": {
+                "type": "number"
+              },
+              "other_fine": {
+                "type": "number"
+              }
+            }
+          },
+          "colour_lab": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "patch_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "textures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "image",
+                "mask",
+                "texels",
+                "shared_texels"
+              ],
+              "properties": {
+                "image": {
+                  "type": "string"
+                },
+                "mask": {
+                  "type": "string"
+                },
+                "texels": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shared_texels": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "unsafe_to_repair": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "texels_shared",
+                "no_texels"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "image",
+          "size",
+          "mask"
+        ],
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "size": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "mask": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "review_required": {
+            "const": false
+          },
+          "review_reasons": {
+            "maxItems": 0
+          },
+          "regions": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "review_required": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "needs_review"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "review_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}
