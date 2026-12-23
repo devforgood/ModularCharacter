@@ -31,8 +31,10 @@ from modularcharacter.adapters.blender.crossing import (  # noqa: E402
 )
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
+    bounds_of,
     edge_bone_labels,
     load_source,
+    only_bone,
     triangles_of,
     world_matrix,
 )
@@ -75,6 +77,8 @@ def arguments():
     parser.add_argument("--intersection-review-file", type=Path,
                         help="where to write the parts that cross, with the crossing marked")
     parser.add_argument("--weld-tolerance", type=float, default=1e-5)
+    parser.add_argument("--anchored", type=json.loads, default={},
+                        help="JSON object: the bone of each mesh an anchor placed")
     args, unknown = parser.parse_known_args(raw)
     if unknown:
         raise SystemExit("Unknown arguments: " + " ".join(unknown))
@@ -370,6 +374,36 @@ def weight_symmetries(armature, meshes) -> dict:
     return {"mirrored_bone_pairs": len(pairs), "meshes": found}
 
 
+def attachment_tests(armature, meshes, anchored: dict, bend_degrees: float) -> dict:
+    """For each mesh an anchor placed: the one bone it is wholly bound to, where it is,
+    and how far a vertex gets from where the bone takes it when the bone and all bones
+    above it are turned at once."""
+    found = {}
+    world = armature.matrix_world
+    turn = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
+    for obj in meshes:
+        bone = armature.pose.bones.get(anchored.get(obj.name, ""))
+        if bone is None:
+            continue
+        rest = world_positions(obj, evaluated=True)
+        for turned in (bone, *bone.parent_recursive):
+            turned.matrix_basis = turn
+        bpy.context.view_layer.update()
+        carried = world @ bone.matrix @ bone.bone.matrix_local.inverted() @ world.inverted()
+        homogeneous = numpy.concatenate([rest, numpy.ones((len(rest), 1))], axis=1)
+        wanted = (homogeneous @ numpy.array(carried).T)[:, :3]
+        error = numpy.linalg.norm(world_positions(obj, evaluated=True) - wanted, axis=1).max()
+        for turned in (bone, *bone.parent_recursive):
+            turned.matrix_basis.identity()
+        bpy.context.view_layer.update()
+        found[obj.name] = {
+            "bone": only_bone(obj, armature),
+            "bounds_world": bounds_of(world_positions(obj, evaluated=False).tolist()),
+            # A number JSON can hold, and one no tolerance lets pass.
+            "rigid_error": round(float(error), 6) if numpy.isfinite(error) else 1e9}
+    return found
+
+
 def main():
     args = arguments()
     load_source(args.input.expanduser().resolve() if args.input else None)
@@ -395,6 +429,7 @@ def main():
         "pose": None,
         "compound_poses": None,
         "weight_symmetry": None,
+        "attachments": {},
         "intersections": [],
     }
     if armature is not None:
@@ -412,6 +447,8 @@ def main():
             result["pose"] = pose_tests(armature, bound, args.bend_degrees,
                                         args.edge_stretch_limit, args.tear_limits,
                                         args.review_file)
+            result["attachments"] = attachment_tests(armature, bound, args.anchored,
+                                                     args.bend_degrees)
 
     result["intersections"] = crossings(
         [Solid(obj) for obj in meshes if obj.data.polygons], args.intersection_review_file)

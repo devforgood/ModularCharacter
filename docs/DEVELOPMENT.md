@@ -39,6 +39,7 @@ The Blender tests generate a small rigged asset inside Blender (`tests/blender/m
 - `tests/test_blender_inspector.py` runs the inspector on each format and checks the reports.
 - `tests/test_blender_extraction.py` also covers failures (Blender crash, missing part file, lost geometry, duplicate ID, source changed during the run) by intercepting the Blender call, and unusual source file names.
 - `tests/test_compatibility.py` covers every class and reason code of the compatibility gate without Blender; `tests/test_blender_plan.py` runs `modularcharacter plan` on parts extracted from the rig variants.
+- `tests/test_anchors.py` covers anchor files, where an anchor puts a part and what the gate and the verdict say of it; `tests/test_blender_anchors.py` takes generated rigid props (`tests/blender/make_anchor_fixture.py`) through assembly, validation and FBX export and measures the files with a script that uses none of the tool's code.
 - `tests/test_blender_assembly.py` assembles parts of two assets, inspects the result as if it were a source asset, and covers refused, tampered and failed runs.
 - `tests/test_pose.py` covers pose classification and pose profiles on synthetic skeletons; `tests/test_blender_pose.py` classifies generated humanoid rigs and runs the default-policy path from extraction to assembly.
 - `tests/test_blender_pose_convert.py` converts a T-pose rig and checks the derived asset, its workspace, the baked mesh, the review gate and the fallback when Blender fails.

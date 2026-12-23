@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import bpy
+from mathutils.kdtree import KDTree
 
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import old_fbx_reason
@@ -303,6 +304,52 @@ TRIANGULATED_LABELS = {"triangle_count": "triangles",
 def triangulated_differences(expected: dict[str, int], found: dict[str, int]) -> list[str]:
     return [f"{found[key]} {label} instead of {expected[key]}"
             for key, label in TRIANGULATED_LABELS.items() if found[key] != expected[key]]
+
+
+FULL_WEIGHT_TOLERANCE = 1e-3  # as the default weight_sum_tolerance of the validation
+
+
+def only_bone(obj, armature) -> str | None:
+    """The bone every vertex of a mesh follows with its whole weight; None if there is
+    no such bone."""
+    bone_names = {bone.name for bone in armature.data.bones}
+    names = {group.index: group.name for group in obj.vertex_groups if group.name in bone_names}
+    found = set()
+    for vertex in obj.data.vertices:
+        weights = [(names[g.group], g.weight) for g in vertex.groups
+                   if g.group in names and g.weight > 0]
+        if len(weights) != 1 or abs(weights[0][1] - 1.0) > FULL_WEIGHT_TOLERANCE:
+            return None
+        found.add(weights[0][0])
+    return found.pop() if len(found) == 1 else None
+
+
+def world_points(obj) -> list[tuple[float, float, float]]:
+    world = obj.matrix_world
+    return [tuple(world @ vertex.co) for vertex in obj.data.vertices]
+
+
+def bounds_of(points) -> dict[str, list[float]]:
+    return {"min": [round(min(point[axis] for point in points), 6) for axis in range(3)],
+            "max": [round(max(point[axis] for point in points), 6) for axis in range(3)]}
+
+
+def farthest_apart(points, others) -> float:
+    """How far the point of either set that is farthest from the other set is from it.
+
+    Formats split and reorder vertices; that leaves this at 0. A mesh that was moved,
+    turned or scaled does not, unless it is symmetrical in just that way.
+    """
+    def one_way(these, those) -> float:
+        tree = KDTree(len(those))
+        for index, point in enumerate(those):
+            tree.insert(point, index)
+        tree.balance()
+        return max(tree.find(point)[2] for point in these)
+
+    if not points or not others:
+        return float("inf")
+    return max(one_way(points, others), one_way(others, points))
 
 
 def world_matrix(obj) -> list[list[float]]:

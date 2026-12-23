@@ -66,6 +66,7 @@ Files are written to a staging directory. Each FBX is imported again into an emp
 
 - holds exactly one armature named `Armature` and exactly the expected meshes;
 - has weight on every vertex and no fewer vertices than were exported;
+- has every [anchored](ASSEMBLY.md#anchors-for-rigid-parts) part bound to its one bone and within 0.0001 scene units of its place;
 - can read every texture it names, from `textures/`;
 - has the plan's target skeleton: the same structure exactly and a bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file).
 
@@ -96,7 +97,7 @@ This is data for the engine side. Nothing applies the parameters, and Unreal imp
 
 ## Manifest
 
-`export.json` (schema 1.4; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`, 1.0 to 1.2 no `approvals_used`, 1.0 to 1.3 no `kind` in it) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the approvals of reviewed poses or segmentations the plan rested on (`approvals_used`: approval ID, subject, reviewer, time and kind; an export resting on a `development` approval carries a warning that it is not a production export; empty when the checks alone accepted every part; `export` prints each), the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
+`export.json` (schema 1.5; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`, 1.0 to 1.2 no `approvals_used`, 1.0 to 1.3 no `kind` in it, 1.0 to 1.4 no `anchor`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the approvals of reviewed poses or segmentations the plan rested on (`approvals_used`: approval ID, subject, reviewer, time and kind; an export resting on a `development` approval carries a warning that it is not a production export; empty when the checks alone accepted every part; `export` prints each), the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, the bone and place of an anchored part (`anchor`, null for a skinned one), mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
 
 ## Unreal Engine
 

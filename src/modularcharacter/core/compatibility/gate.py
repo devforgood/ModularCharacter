@@ -9,29 +9,34 @@ reason to assume.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from modularcharacter.core.approval.records import kind_of
+from modularcharacter.core.assembly.anchors import BONE_ANCHOR, scene_transform
 from modularcharacter.core.rigging.fingerprint import (
     FINGERPRINT_VERSION,
     profile_rest_matrices,
     same_bind_pose,
 )
 
-PLAN_SCHEMA_VERSION = "1.4"
+PLAN_SCHEMA_VERSION = "1.5"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
+# The class of a rigid part a person gave an anchor for. It has no skeleton to compare.
+ANCHORED = "anchored"
+RIGID_STATUSES = ("unrigged", "rigid_attached")
 TARGET_POSE = "a_pose"
 UNIT_SCALE_TOLERANCE = 1e-9
 
 REASONS = {
     # the skeleton comparison could not be made
-    "not_rigged": "Part is not bound to a skeleton.",
+    "not_rigged": "Part is not bound to a skeleton, and no anchor says where it belongs.",
     "rig_status_unknown": "Part's rig status is unknown.",
     "rigid_attachment_unsupported": (
-        "Part is parented to a bone without skin weights; rigid attachments are not handled yet."
+        "Part is parented to a bone without skin weights, and no anchor says where it belongs."
     ),
     "fingerprints_missing": "Part has no skeleton fingerprints.",
     "target_fingerprints_missing": "Target skeleton has no usable fingerprints.",
@@ -41,6 +46,17 @@ REASONS = {
     "fingerprint_version_unsupported": (
         "Part and target were fingerprinted with a version this tool no longer computes; "
         "extract the assets again."
+    ),
+    # an anchor was given and cannot be used
+    "anchor_not_applicable": (
+        "An anchor was given for a part that is not rigid: its own binding places it."
+    ),
+    "anchor_bone_unknown": "The target skeleton has no bone with the anchor's name.",
+    "anchor_bone_not_deform": (
+        "The anchor's bone deforms nothing, so an export may leave it out."
+    ),
+    "anchor_without_skeleton": (
+        "No skinned part is planned with the anchored one; the shared skeleton comes from one."
     ),
     # the comparison was made and failed
     "weights_missing": "Part has an armature but no vertex is weighted to it.",
@@ -121,6 +137,23 @@ def classify_skeleton(
     return ("incompatible", reasons) if reasons else ("exact", [])
 
 
+def classify_anchor(anchor: Mapping[str, Any], target: Mapping[str, Any],
+                    skeleton_planned: bool) -> tuple[str, list[str]]:
+    """Return (compatibility class, reason codes) for a rigid part with an anchor."""
+    bones = {bone["name"]: bone for bone in target.get("bones", [])}
+    if not all(target.get(key) for key in
+               ("fingerprint_version", "skeleton_fingerprint", "bind_pose_fingerprint")
+               ) or not any(bone.get("use_deform") for bone in bones.values()):
+        return "unknown", ["target_fingerprints_missing"]
+    if anchor["bone"] not in bones:
+        return "unknown", ["anchor_bone_unknown"]
+    if not bones[anchor["bone"]].get("use_deform"):
+        return "unknown", ["anchor_bone_not_deform"]
+    if not skeleton_planned:
+        return ANCHORED, ["anchor_without_skeleton"]
+    return ANCHORED, []
+
+
 def missing_requirements(
     part: Mapping[str, Any],
     target: Mapping[str, Any],
@@ -191,21 +224,35 @@ def evaluate_part(
     file_state: str | None = None,
     approvals: Mapping[str, Mapping[str, Any]] | None = None,
     rest: Mapping[str, Any] | None = None,
+    anchor: Mapping[str, Any] | None = None,
+    skeleton_planned: bool = True,
 ) -> dict[str, Any]:
     """Build one entry of an assembly plan's `parts` list.
 
     `file_state` is "ok", "missing" or "changed" when the caller checked the
     part file against its recorded hash, None when it did not. `approvals` are
-    the standing approvals of reviews of this part's asset, by subject.
+    the standing approvals of reviews of this part's asset, by subject. `anchor` is
+    what a person said about where this part is attached (core.assembly.anchors);
+    `skeleton_planned` whether a skinned part is planned with it.
     """
     match: dict[str, Any] = {}
-    compatibility_class, codes = classify_skeleton(part, target, rest, match)
+    rigid = (part.get("rig") or {}).get("status") in RIGID_STATUSES
+    if anchor is not None and rigid:
+        compatibility_class, codes = classify_anchor(anchor, target, skeleton_planned)
+        # What a pose profile answers, whether the bones of two assets rest in one pose,
+        # is not asked of a part without bones: its place is given on the target's.
+        require_pose_profile = False
+    else:
+        compatibility_class, codes = classify_skeleton(part, target, rest, match)
+        if anchor is not None:
+            codes = codes + ["anchor_not_applicable"]
     used: list[Mapping[str, Any]] = []
     codes = codes + missing_requirements(
         part, target, require_pose_profile=require_pose_profile, file_state=file_state,
         approvals=approvals, used=used,
     )
-    accepted = compatibility_class in ACCEPTED_CLASSES and not codes
+    accepted = compatibility_class in (*ACCEPTED_CLASSES, ANCHORED) and not codes
+    anchored = accepted and compatibility_class == ANCHORED
     transform = part.get("transform") or {}
     return {
         "part_id": part["part_id"],
@@ -216,9 +263,12 @@ def evaluate_part(
         "subcategory": part.get("subcategory"),
         "accepted": accepted,
         "compatibility_class": compatibility_class,
-        # A skinned part is placed by its binding to the shared skeleton.
-        "attachment_anchor": SKELETON_ANCHOR if accepted else None,
-        "local_transform": transform.get("matrix_world") if accepted else None,
+        # A skinned part is placed by its binding to the shared skeleton, a rigid one
+        # by the anchor a person gave; `anchor` is that anchor as it was given.
+        "attachment_anchor": (BONE_ANCHOR if anchored else SKELETON_ANCHOR) if accepted else None,
+        "anchor": dict(anchor) if anchor is not None else None,
+        "local_transform": (scene_transform(anchor, profile_rest_matrices(target)) if anchored
+                            else transform.get("matrix_world")) if accepted else None,
         "reason_codes": codes,
         "reasons": [REASONS[code] for code in codes],
         # How the bind pose was found to agree, or how far apart it is.
@@ -247,10 +297,14 @@ def approval_kind_warnings(kinds: Iterable[str]) -> list[str]:
 
 
 def assembly_id(target_profile_id: str, part_ids: Sequence[str], require_pose_profile: bool,
-                approval_ids: Sequence[str] = ()) -> str:
-    # A plan that rests on approvals is another plan than the one without them.
+                approval_ids: Sequence[str] = (),
+                anchors: Mapping[str, Mapping[str, Any]] | None = None) -> str:
+    # A plan that rests on approvals is another plan than the one without them, and so
+    # is one that puts a part elsewhere. What a note says changes nothing.
+    placed = [json.dumps([part_id, anchor["bone"], anchor["space"], anchor["transform"]])
+              for part_id, anchor in sorted((anchors or {}).items())]
     key = "|".join([POLICY_VERSION, str(require_pose_profile), target_profile_id,
-                    *sorted(part_ids), *sorted(set(approval_ids))])
+                    *sorted(part_ids), *sorted(set(approval_ids)), *placed])
     return "assembly-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -262,10 +316,12 @@ def build_plan(
     file_states: Mapping[str, str] | None = None,
     approvals: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
     rests: Mapping[str, Mapping[str, Any]] | None = None,
+    anchors: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every part against the target and return an assembly plan.
 
-    `rests` has, by part ID, the rest transforms of the part's skeleton profile.
+    `rests` has, by part ID, the rest transforms of the part's skeleton profile, and
+    `anchors` the anchors a person gave for rigid parts.
 
     The plan is "planned" only when there is at least one part and every part
     was accepted. One rejected part rejects the plan: the caller asked for that
@@ -277,11 +333,14 @@ def build_plan(
         raise ValueError("Part listed more than once: " + ", ".join(duplicates))
     states = file_states or {}
     approvals = approvals or {}     # part ID -> subject -> standing approval
+    anchors = {part_id: anchors[part_id] for part_id in part_ids if part_id in (anchors or {})}
+    skeleton_planned = any((part.get("rig") or {}).get("status") == "skinned" for part in parts)
     entries = [
         evaluate_part(part, target, require_pose_profile=require_pose_profile,
                       file_state=states.get(part["part_id"]),
                       approvals=approvals.get(part["part_id"]),
-                      rest=(rests or {}).get(part["part_id"]))
+                      rest=(rests or {}).get(part["part_id"]),
+                      anchor=anchors.get(part["part_id"]), skeleton_planned=skeleton_planned)
         for part in sorted(parts, key=lambda part: part["part_id"])
     ]
     accepted = sum(1 for entry in entries if entry["accepted"])
@@ -298,6 +357,11 @@ def build_plan(
         kinds = {approval["approval_id"]: approval["kind"] for entry in entries
                  for approval in entry["approvals"]}
         warnings += approval_kind_warnings(kinds.values())
+    anchored = sum(1 for entry in entries if entry["attachment_anchor"] == BONE_ANCHOR)
+    if anchored:
+        warnings.append(
+            f"{anchored} parts are placed by anchors a person gave. That they follow their "
+            "bone is checked; that this is where they belong is not.")
     if not require_pose_profile:
         warnings.append(
             "Experimental override: parts were not required to have a passed pose profile. "
@@ -307,10 +371,10 @@ def build_plan(
     return {
         "schema_version": PLAN_SCHEMA_VERSION,
         "assembly_id": assembly_id(target["skeleton_profile_id"], part_ids,
-                                   require_pose_profile, approved),
+                                   require_pose_profile, approved, anchors),
         "compatibility_policy_version": POLICY_VERSION,
         "policy": {
-            "accepted_classes": list(ACCEPTED_CLASSES),
+            "accepted_classes": [*ACCEPTED_CLASSES, *([ANCHORED] if anchors else [])],
             "require_pose_profile": require_pose_profile,
             "experimental_override": not require_pose_profile,
             "approvals_used": approved,

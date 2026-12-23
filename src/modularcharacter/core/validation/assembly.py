@@ -35,6 +35,7 @@ DEFAULT_LIMITS = {
 }
 CHECKS = ("structure", "weight_integrity", "materials", "pose_deformation",
           "intersections", "seams")
+ATTACHMENTS = "attachments"  # judged besides these when a part is attached by an anchor
 _ORDER = {"passed": 0, "not_run": 1, "needs_review": 2, "failed": 3}
 
 
@@ -103,6 +104,31 @@ def _worst(results: Sequence[str]) -> str:
     return max(results, key=_ORDER.__getitem__, default="passed")
 
 
+def attachment_findings(planned: Mapping[str, Mapping[str, Any]],
+                        measured: Mapping[str, Mapping[str, Any]], tolerance: float) -> list[str]:
+    """What is wrong with the parts anchors placed; empty when nothing is."""
+    found = []
+    for name, wanted in sorted(planned.items()):
+        part = measured.get(name)
+        if part is None:
+            found.append(f"{name} was not measured on its bone {wanted['bone']}.")
+            continue
+        if part["bone"] != wanted["bone"]:
+            found.append(f"{name} is not wholly bound to its bone {wanted['bone']} ("
+                         + (f"it is to {part['bone']}" if part["bone"] else
+                            "its vertices follow several bones, or one in part") + ").")
+        off = max(abs(a - b) for side in ("min", "max")
+                  for a, b in zip(part["bounds_world"][side], wanted["bounds_world"][side],
+                                  strict=True))
+        if not off <= tolerance:
+            found.append(f"{name} is not where its anchor puts it: its bounds are {off:.5f} "
+                         "units off.")
+        if not part["rigid_error"] <= tolerance:
+            found.append(f"{name} does not follow {wanted['bone']} rigidly: a vertex is "
+                         f"{part['rigid_error']:.5f} units off when the bone turns.")
+    return found
+
+
 def evaluate_assembly(
     measured: Mapping[str, Any],
     *,
@@ -112,6 +138,7 @@ def evaluate_assembly(
     part_geometry: Mapping[str, Mapping[str, Any]] | None = None,
     intersection_baselines: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
     limits: Mapping[str, float] | None = None,
+    attachments: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Return {check: result}, the findings behind them, and an overall result.
 
@@ -123,9 +150,12 @@ def evaluate_assembly(
     of their asset says of them: `{"pair": ..., "measured_on": ...}`. A pair that
     is not in it has no baseline. None means nobody looked for one, and every
     crossing needs review as it did before there were baselines.
+
+    `attachments` has, by part ID, the bone and the bounds in the scene of every part
+    an anchor placed. With any, the result has the check `attachments`.
     """
     settings = {**DEFAULT_LIMITS, **(limits or {})}
-    findings: dict[str, list[str]] = {check: [] for check in CHECKS}
+    findings: dict[str, list[str]] = {check: [] for check in (*CHECKS, ATTACHMENTS)}
     results: dict[str, str] = {}
     meshes = measured["meshes"]
     names = sorted(mesh["name"] for mesh in meshes)
@@ -208,6 +238,12 @@ def evaluate_assembly(
             )
             verdicts.append("needs_review")
         results["pose_deformation"] = _worst(verdicts)
+
+    # -- anchored parts: rigid on their bone, where the plan put them
+    if attachments:
+        findings[ATTACHMENTS] = attachment_findings(
+            attachments, measured.get("attachments") or {}, settings["follow_tolerance"])
+        results[ATTACHMENTS] = "failed" if findings[ATTACHMENTS] else "passed"
 
     # -- parts cutting into each other
     # A crossing needs review unless the asset its parts are from had it already:

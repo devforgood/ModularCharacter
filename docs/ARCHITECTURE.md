@@ -62,7 +62,7 @@ Canonicalize serialization order and quantize floating-point values with a docum
 - `incompatible`: hierarchy, pose, or required weights contradict the target.
 - `unknown`: insufficient evidence.
 
-The MVP accepts **exact only**. The gate that applies this is specified in [Compatibility Gate](COMPATIBILITY.md). Later versions may admit `compatible` after repeatable deformation fixtures pass.
+The MVP accepts **exact only**. A rigid part has no skeleton to compare and is `anchored` when a person says which bone it hangs on; without that it is `unknown`. The gate that applies this is specified in [Compatibility Gate](COMPATIBILITY.md). Later versions may admit `compatible` after repeatable deformation fixtures pass.
 
 ### 5.4 Canonical skeleton conversion
 A versioned canonical profile is an optional target. Conversion must record source/target profiles, mapping version, unmapped-bone policy, transform conversion, weight-transfer method, and deformation validation. No implicit name-based mapping or silent weight loss.
@@ -103,11 +103,12 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `manifest` | 1.3 (1.0 to 1.2 still accepted) | `modularcharacter inspect` / `extract` / `parameters` / `segment` |
 | `skeleton-profile` | 1.0 | `modularcharacter inspect` / `extract` (source profiles) |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
-| `assembly-plan` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
+| `attachment-anchors` | 1.0 | a person; read by `modularcharacter plan --anchors` |
+| `assembly-plan` | 1.5 (1.0 to 1.4 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
 | `approvals` | 1.1 (1.0 still accepted) | `modularcharacter approve` |
 | `intersection-baseline` | 1.1 (1.0 still accepted) | `modularcharacter extract` / `segment --separate` |
 | `run-report` | 1.3 (1.0 to 1.2 still accepted) | `modularcharacter run` |
-| `export-manifest` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter export` |
+| `export-manifest` | 1.5 (1.0 to 1.4 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |
 | `deformation-profile` | 1.1 (1.0 still accepted) | `modularcharacter parameters` |
 | `customization-preset` | 1.0 | `modularcharacter customize` |

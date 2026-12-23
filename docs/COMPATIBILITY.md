@@ -20,7 +20,7 @@ Blender is not needed for this command.
 
 ## Decision
 
-A part is **accepted** when its compatibility class is `exact` and no requirement is missing. Everything else is rejected, each with one or more reason codes. Missing information is always a reason to reject.
+A part is **accepted** when its compatibility class is `exact`, or `anchored` for a rigid part, and no requirement is missing. Everything else is rejected, each with one or more reason codes. Missing information is always a reason to reject.
 
 A plan is **`planned`** when it has at least one part and every part was accepted. One rejected part makes the plan `rejected`: the plan describes the combination that was asked for, and leaving a part out quietly would describe a different one.
 
@@ -34,8 +34,12 @@ Decided from the part's `rig` section and the target profile.
 | `incompatible` | Structural fingerprint differs | `skeleton_structure_mismatch` |
 | `incompatible` | Bind pose differs: the fingerprints differ and the rest transforms are not within tolerance, or the part's skeleton profile is not in its workspace to compare | `bind_pose_mismatch` |
 | `incompatible` | Has an armature but no weighted vertex | `weights_missing` |
-| `unknown` | Not bound to a skeleton | `not_rigged` |
-| `unknown` | Parented to a bone without skin weights | `rigid_attachment_unsupported` |
+| `anchored` | Not bound to a skeleton, or parented to a bone without skin weights, and a person gave an [anchor](#attachment) for it | none |
+| `unknown` | Not bound to a skeleton, no anchor | `not_rigged` |
+| `unknown` | Parented to a bone without skin weights, no anchor | `rigid_attachment_unsupported` |
+| `unknown` | The anchor's bone is not in the target, or deforms nothing | `anchor_bone_unknown`, `anchor_bone_not_deform` |
+| `anchored` | No skinned part is planned with it, so there is no skeleton to hang it on (rejected) | `anchor_without_skeleton` |
+| as without it | An anchor was given for a part that is not rigid (rejected) | `anchor_not_applicable` |
 | `unknown` | Rig status missing or unrecognized | `rig_status_unknown` |
 | `unknown` | Part has no fingerprints | `fingerprints_missing` |
 | `unknown` | Target has no fingerprints or no deform bones | `target_fingerprints_missing` |
@@ -62,7 +66,11 @@ The plan lists codes in `reason_codes` and the matching sentences in `reasons`.
 
 ### Attachment
 
-An accepted part gets `attachment_anchor: "skeleton"` and its world matrix as `local_transform`: a skinned part is placed by its binding to the shared skeleton, and the same bind pose means both were authored in the same space. Anchors for unskinned parts are not defined.
+An accepted part gets `attachment_anchor: "skeleton"` and its world matrix as `local_transform`: a skinned part is placed by its binding to the shared skeleton, and the same bind pose means both were authored in the same space.
+
+A rigid part has no binding. It is accepted only with an anchor a person gave in the file named by `--anchors` ([Assembly](ASSEMBLY.md#anchors-for-rigid-parts)): then `attachment_anchor` is `"bone"`, `anchor` is what was given, and `local_transform` is where that puts the part in the scene. The plan carries a warning, lists `anchored` among its accepted classes and gets another `assembly_id` for another anchor (a note does not count). Plans without anchors are judged as before and keep their IDs, so the policy version is unchanged.
+
+The [pose requirement](#pose-requirement) is not asked of an anchored part. It answers whether the bones of two assets rest in one pose; a rigid part has no bones, and its place is given on the target's. The skinned parts planned with it still have to meet it. Every other requirement below applies.
 
 ### Bind pose
 
@@ -115,13 +123,13 @@ python -m modularcharacter approve <workspace> --subject pose --reviewer "test s
 
 ## Determinism
 
-The same parts, target, policy and approvals give the same plan, byte for byte apart from the tool version. Parts are listed in part ID order. `assembly_id` is derived from the policy version, the pose requirement setting, the target profile ID, the part IDs and the IDs of the approvals used.
+The same parts, target, policy and approvals give the same plan, byte for byte apart from the tool version. Parts are listed in part ID order. `assembly_id` is derived from the policy version, the pose requirement setting, the target profile ID, the part IDs, the IDs of the approvals used and the anchors.
 
 ## Limits
 
 - The gate trusts the part records and the target profile. It checks that part files match their recorded hash, not that a file's content matches its record; the assembler fingerprints each part file's armature again.
 - Part records keep `compatibility.class: unknown`. Compatibility is relative to a target, so the verdict lives in the plan.
 - Missing or duplicate categories (two bodies, no head) are not checked. That belongs to assembly.
-- Unrigged and rigidly attached parts are always rejected.
-- The gate assembles nothing; [`assemble`](ASSEMBLY.md) builds a planned plan. Anchors for unskinned parts, and seam and intersection checks, are not implemented.
+- Unrigged and rigidly attached parts are rejected unless an anchor was given. Whether an anchor names the right place is not judged.
+- The gate assembles nothing; [`assemble`](ASSEMBLY.md) builds a planned plan. Seams and intersections are checked by [`validate`](VALIDATION.md).
 - Three real rigs saved again as `.blend`, GLB and FBX, and with their armature's scale applied, were the same skeleton; six other characters, two of them on the same bones, were not ([results](REAL_CHARACTER_RESULTS.md#skeleton-identity-with-fingerprint-v2)). Rigs exported by other tools than Blender were not tried (KI-20).

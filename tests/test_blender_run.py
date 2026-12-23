@@ -156,8 +156,9 @@ def test_a_rig_the_gate_rejects_fails_and_a_missing_file_is_bad_input(
     code, report = run(tmp_path, blender, assets / "humanoid_a.fbx", assets / "fixture.fbx")
     assert code == 1 and report["status"] == "failed" and report["stopped_at"] == "plan"
     # Nothing here is a matter of review: no approval is offered, only what the parts lack.
-    [hint] = report["next_steps"]
-    assert "category" in hint and "approve" not in hint
+    category, anchor = report["next_steps"]
+    assert "category" in category and "plan --anchors" in anchor
+    assert not any("approve" in hint for hint in report["next_steps"])
     assert main(["run", str(tmp_path / "nothing.fbx"), "--output-root", str(tmp_path / "other"),
                  "--blender", blender]) == 2
     assert "not found" in capsys.readouterr().err

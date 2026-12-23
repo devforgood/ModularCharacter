@@ -8,7 +8,7 @@ from typing import Any
 
 from modularcharacter.core.assembly.order import assembly_order
 
-EXPORT_SCHEMA_VERSION = "1.4"
+EXPORT_SCHEMA_VERSION = "1.5"
 SKELETAL_MESH_PREFIX = "SK_"
 # Unreal's FBX importer drops a root node with this name instead of making it a bone.
 ARMATURE_NAME = "Armature"

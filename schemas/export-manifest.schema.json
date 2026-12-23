@@ -27,7 +27,8 @@
         "1.1",
         "1.2",
         "1.3",
-        "1.4"
+        "1.4",
+        "1.5"
       ]
     },
     "assembly_id": {
@@ -241,6 +242,37 @@
               "string",
               "null"
             ]
+          },
+          "anchor": {
+            "description": "Since 1.5. For a rigid part: the bone a person attached it to, which every vertex follows with its whole weight, and the transform of its own coordinates to the scene at rest (row-major 4x4). Null for a skinned part.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "bone",
+              "local_transform"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "bone": {
+                "type": "string",
+                "minLength": 1
+              },
+              "local_transform": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
           },
           "mesh_name": {
             "type": "string",

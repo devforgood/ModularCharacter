@@ -24,9 +24,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     export_glb,
+    farthest_apart,
     import_asset,
     indexed_mesh,
     load_source,
+    only_bone,
     reset_to_empty_scene,
     triangulated,
     triangulated_differences,
@@ -35,6 +37,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 from modularcharacter.core.export.fbx import fbx_options, missing_options  # noqa: E402
 from modularcharacter.core.inspection.topology import same_indexed_mesh  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
+    VERIFY_POSITION_TOLERANCE,
     bind_pose_fingerprint,
     deform_rest_matrices,
     structural_fingerprint,
@@ -176,11 +179,14 @@ def weighted_count(mesh, armature) -> int:
                if any(g.group in groups and g.weight > 0 for g in vertex.groups))
 
 
-def read_back(path: Path, weld_tolerance: float, exported: dict[str, tuple]) -> dict:
+def read_back(path: Path, weld_tolerance: float, exported: dict[str, tuple],
+              anchored: dict[str, str]) -> dict:
     """Import an exported FBX into an empty scene and describe what it holds.
 
     `exported` has the `indexed_mesh` of each mesh that was written. A mesh that
-    is still the same vertex by vertex is marked `identical`.
+    is still the same vertex by vertex is marked `identical`. `anchored` names the
+    bone of each mesh an anchor placed; how far those are from where they were is
+    measured as well.
     """
     reset_to_empty_scene()
     import_asset(path)
@@ -210,6 +216,9 @@ def read_back(path: Path, weld_tolerance: float, exported: dict[str, tuple]) -> 
                 "identical": mesh.name in exported and same_indexed_mesh(
                     *exported[mesh.name], *indexed_mesh(mesh), weld_tolerance),
                 "weighted_vertex_count": weighted_count(mesh, armatures[0]),
+                "only_bone": only_bone(mesh, armatures[0]),
+                "apart": farthest_apart(exported[mesh.name][0], indexed_mesh(mesh)[0])
+                if mesh.name in anchored else None,
                 "materials": [slot.material.name for slot in mesh.material_slots if slot.material],
                 "shape_keys": ([key.name for key in mesh.data.shape_keys.key_blocks[1:]]
                                if mesh.data.shape_keys else []),
@@ -262,9 +271,11 @@ def main():
 
     files = {job["combined"]: [part["mesh_name"] for part in job["parts"]],
              **{part["file"]: [part["mesh_name"]] for part in job["parts"]}}
+    anchored = {part["mesh_name"]: part["anchor_bone"] for part in job["parts"]
+                if part.get("anchor_bone")}
     checked = {}
     for file_name, mesh_names in files.items():
-        found = read_back(out_dir / file_name, weld_tolerance, exported)
+        found = read_back(out_dir / file_name, weld_tolerance, exported, anchored)
         problems = []
         if found["armatures"] != [job["armature"]]:
             problems.append(f"armatures are {found['armatures']}")
@@ -276,6 +287,12 @@ def main():
                 problems.append(f"{name} has vertices without weight")
             if mesh and mesh["vertex_count"] < expected[name]["vertex_count"]:
                 problems.append(f"{name} lost vertices")
+            if mesh and name in anchored:
+                if mesh["only_bone"] != anchored[name]:
+                    problems.append(f"{name} is not wholly bound to its bone {anchored[name]}")
+                if not mesh["apart"] <= VERIFY_POSITION_TOLERANCE:
+                    problems.append(f"{name} is {mesh['apart']:g} units from where its "
+                                    "anchor puts it")
             # Welding snaps to a grid, so on a dense mesh the rounding of a file can
             # change these counts. They decide only where the mesh is not the same
             # vertex by vertex.

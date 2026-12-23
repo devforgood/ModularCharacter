@@ -25,6 +25,7 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    bounds_of,
     export_fbx_with_textures,
     export_glb,
     load_part_file,
@@ -196,13 +197,6 @@ def describe_geometry(obj, weld_tolerance: float, tiny_threshold: int, cut_edges
         "bounds_world": bounds_of(positions),
     }
     return geometry
-
-
-def bounds_of(points) -> dict[str, list[float]]:
-    return {
-        "min": [round(min(p[axis] for p in points), 6) for axis in range(3)],
-        "max": [round(max(p[axis] for p in points), 6) for axis in range(3)],
-    }
 
 
 def describe_transform(obj) -> dict[str, Any]:

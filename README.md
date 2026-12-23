@@ -165,7 +165,7 @@ Measured by about 800 automated tests, most of them running real Blender on gene
 - **Extraction** by object or by material, with UVs, weights, shape keys, custom normals and materials compared against the source after writing.
 - **Skeleton profiles** with versioned structural and bind-pose fingerprints, and a **compatibility gate** that accepts exact matches only and names the reason for every rejection.
 - **Pose**: classification of a humanoid's rest pose and conversion from T-pose (or between T and A) to A-pose in a derived copy, with deformation limits calibrated on five real characters.
-- **Assembly** of skinned parts from several assets on one skeleton, **validation** of the result, and **export** to FBX that Unreal Engine 5.9 imports with skinning that matches Blender for posed bones.
+- **Assembly** of skinned parts from several assets on one skeleton, with rigid props attached to the bone an anchor file names, **validation** of the result, and **export** to FBX that Unreal Engine 5.9 imports with skinning that matches Blender for posed bones.
 - **Segmentation of a single mesh**: multi-view renders with a pixel-to-face map, fusion of masks from several views, graph-cut refinement of the labels, cutting faces along the boundary, separation into parts with every attribute checked, a confidence score, and the hand-over of those parts to `plan` and `assemble`. Masks can come from files, from SAM 2, or from Grounding DINO plus SAM 2.
 - **Customization parameters** mapped from existing shape keys, carried into the export manifest, and previewed with presets in Blender.
 - **Material refinement**: inventory, five PBR profiles, baking and a validation command.

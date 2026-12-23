@@ -6,6 +6,10 @@ Reads a job file listing part files in assembly order. The armature of the first
 part becomes the shared skeleton; every later part is re-bound to it and its own
 copy of the armature is removed. Meshes stay separate objects. A part whose
 armature does not have the expected fingerprints stops the run.
+
+A part the job gives an anchor for has no weights. It is put where the anchor says
+and bound to the anchor's bone, every vertex with its whole weight, so that every
+later stage finds a skinned mesh like the others. Its mesh data is not changed.
 """
 from __future__ import annotations
 
@@ -15,26 +19,39 @@ import sys
 from pathlib import Path
 
 import bpy
+from mathutils import Matrix, Vector
 
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
+    bounds_of,
     export_fbx_with_textures,
     export_glb,
+    farthest_apart,
+    indexed_mesh,
     load_part_file,
+    only_bone,
     reset_to_empty_scene,
     triangulated,
     triangulated_differences,
     world_matrix,
+    world_points,
 )
+from modularcharacter.core.inspection.topology import same_indexed_mesh  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
+    VERIFY_POSITION_TOLERANCE,
     bind_pose_fingerprint,
     deform_rest_matrices,
     skeleton_problems,
     structural_fingerprint,
 )
+
+
+# How far a vertex of an anchored part may be from where the anchor puts it, in scene
+# units: what verifying a skeleton read back from a file allows a bone.
+PLACEMENT_TOLERANCE = VERIFY_POSITION_TOLERANCE
 
 
 def arguments():
@@ -72,6 +89,106 @@ def rebind(mesh, own_armature, shared) -> None:
         bpy.data.armatures.remove(data)
 
 
+def own_coordinates(mesh, part: dict) -> Matrix:
+    """The matrix that takes the mesh's stored coordinates to the part's own, the ones
+    its record describes (`bounds_local`) and an anchor is about.
+
+    A .blend stores them as they are. Other formats may scale or turn them and make up
+    for it in the object's transform; where the vertices are in the scene stays. Which
+    of the two it is follows from the format: fitting bounds could take a symmetrical
+    mesh for one that was turned.
+    """
+    recorded = part["anchor"]["recorded_bounds"]
+    stored = [tuple(vertex.co) for vertex in mesh.data.vertices]
+    size = (Vector(recorded["max"]) - Vector(recorded["min"])).length
+    # Bounds are recorded with six decimals, matrices too: allow a thousandth.
+    allowed = max(1e-3 * size, 2e-6)
+    if Path(part["file"]).suffix.lower() == ".blend":
+        change = Matrix.Identity(4)
+    else:
+        change = Matrix(part["anchor"]["recorded_matrix"]).inverted_safe() @ mesh.matrix_world
+    found = bounds_of([tuple(change @ Vector(point)) for point in stored])
+    if all(abs(a - b) <= allowed for side in ("min", "max")
+           for a, b in zip(found[side], recorded[side], strict=True)):
+        return change
+    raise RuntimeError(f"{part['part_id']}: the mesh in the part file does not have the "
+                       "coordinates its record describes, so its anchor cannot be applied.")
+
+
+def attach(part: dict, added: list, shared) -> tuple:
+    """Put a rigid part where its anchor says and bind it to the anchor's bone.
+
+    Returns the mesh and what was done to it."""
+    part_id, anchor = part["part_id"], part["anchor"]
+    meshes = [obj for obj in added if obj.type == "MESH"]
+    # A .blend part brings along what its mesh was parented to.
+    carriers = [obj for obj in added if obj.type in ("ARMATURE", "EMPTY")]
+    others = [obj.name for obj in added if obj.type not in ("MESH", "ARMATURE", "EMPTY")]
+    if len(meshes) != 1 or others:
+        raise RuntimeError(f"{part_id}: expected one mesh in the part file, found "
+                           f"{len(meshes)} meshes, other objects {others}.")
+    mesh = meshes[0]
+    if any(m.type == "ARMATURE" and m.object for m in mesh.modifiers):
+        raise RuntimeError(f"{part_id}: an anchor was given, but an armature deforms the mesh.")
+    if anchor["bone"] not in shared.data.bones:
+        raise RuntimeError(f"{part_id}: the skeleton has no bone {anchor['bone']!r}.")
+    if part.get("triangulated") and (differences := triangulated_differences(
+            part["triangulated"], triangulated(mesh, part["weld_tolerance"]))):
+        raise RuntimeError(f"{part_id}: the part file does not hold the part as it was "
+                           "extracted: " + ", ".join(differences) + ".")
+    own = own_coordinates(mesh, part)
+    wanted = Matrix(anchor["matrix"]) @ own
+
+    mesh.animation_data_clear()
+    for constraint in list(mesh.constraints):
+        mesh.constraints.remove(constraint)
+    for modifier in [m for m in mesh.modifiers if m.type == "ARMATURE"]:
+        mesh.modifiers.remove(modifier)  # without an armature: checked above
+    mesh.parent_type, mesh.parent_bone = "OBJECT", ""
+    mesh.parent = shared
+    mesh.matrix_parent_inverse = Matrix.Identity(4)
+    mesh.delta_location, mesh.delta_scale = (0, 0, 0), (1, 1, 1)
+    mesh.delta_rotation_euler, mesh.delta_rotation_quaternion = (0, 0, 0), (1, 0, 0, 0)
+    bpy.context.view_layer.update()
+    mesh.matrix_world = wanted
+    bpy.context.view_layer.update()
+    off = max((mesh.matrix_world @ vertex.co - wanted @ vertex.co).length
+              for vertex in mesh.data.vertices)
+    if not off <= PLACEMENT_TOLERANCE:
+        raise RuntimeError(f"{part_id}: the mesh could not be put where its anchor says; a "
+                           f"vertex is {off:g} units off.")
+
+    # Groups named like bones are left from another rig, or say nothing. With an armature
+    # they would become weights beside the one bone the anchor names.
+    bone_names = {bone.name for bone in shared.data.bones}
+    leftover = [group for group in mesh.vertex_groups if group.name in bone_names]
+    dropped = sorted(group.name for group in leftover)
+    for group in leftover:
+        mesh.vertex_groups.remove(group)
+    mesh.vertex_groups.new(name=anchor["bone"]).add(
+        [vertex.index for vertex in mesh.data.vertices], 1.0, "REPLACE")
+    mesh.modifiers.new("Armature", "ARMATURE").object = shared
+    for carrier in carriers:
+        bpy.data.objects.remove(carrier, do_unlink=True)
+    return mesh, {"bone": anchor["bone"], "bounds_world": bounds_of(world_points(mesh)),
+                  "dropped_vertex_groups": dropped}
+
+
+def anchored_differences(before: dict, mesh, armature, bone: str, weld_tolerance: float
+                         ) -> list[str]:
+    """How an anchored part in the written file differs from the one that was placed."""
+    differences = []
+    if not same_indexed_mesh(*before["mesh"], *indexed_mesh(mesh), weld_tolerance):
+        differences += triangulated_differences(before["triangulated"],
+                                                triangulated(mesh, weld_tolerance))
+    off = farthest_apart(before["mesh"][0], world_points(mesh))
+    if not off <= PLACEMENT_TOLERANCE:
+        differences.append(f"it is up to {off:g} units from where its anchor puts it")
+    if only_bone(mesh, armature) != bone:
+        differences.append(f"it is not wholly bound to {bone}")
+    return differences
+
+
 def export(path: Path, export_format: str) -> None:
     if export_format == "glb":
         export_glb(path)
@@ -79,6 +196,21 @@ def export(path: Path, export_format: str) -> None:
         export_fbx_with_textures(path, bake_anim=False, add_leaf_bones=False)
     else:
         bpy.ops.wm.save_as_mainfile(filepath=str(path))
+
+
+def name_and_describe(mesh, part_id: str, weighted: int) -> dict:
+    source_name = mesh.name
+    mesh.name = part_id
+    mesh.data.name = part_id
+    return {
+        "part_id": part_id,
+        "object_name": mesh.name,
+        "source_object_name": source_name,
+        "vertex_count": len(mesh.data.vertices),
+        "polygon_count": len(mesh.data.polygons),
+        "weighted_vertex_count": weighted,
+        "materials": [slot.material.name for slot in mesh.material_slots if slot.material],
+    }
 
 
 def main():
@@ -91,8 +223,21 @@ def main():
 
     shared = None
     assembled = []
-    for part in job["parts"]:
+    placed = {}
+    # The skeleton comes with the skinned parts, so the anchored ones follow them.
+    for part in sorted(job["parts"], key=lambda part: part.get("anchor") is not None):
         part_id = part["part_id"]
+        if part.get("anchor"):
+            if shared is None:
+                raise RuntimeError(f"{part_id}: there is no skinned part to take the "
+                                   "skeleton from.")
+            mesh, attachment = attach({**part, "weld_tolerance": job["weld_tolerance"]},
+                                      load_part_file(Path(part["file"])), shared)
+            assembled.append({**name_and_describe(mesh, part_id, len(mesh.data.vertices)),
+                              "attachment": attachment})
+            placed[part_id] = {"bone": attachment["bone"], "mesh": indexed_mesh(mesh),
+                               "triangulated": triangulated(mesh, job["weld_tolerance"])}
+            continue
         added = load_part_file(Path(part["file"]))
         meshes = [obj for obj in added if obj.type == "MESH"]
         armatures = [obj for obj in added if obj.type == "ARMATURE"]
@@ -129,19 +274,10 @@ def main():
             shared.data.name = job["skeleton_name"]
         else:
             rebind(mesh, armature, shared)
-        source_name = mesh.name
-        mesh.name = part_id
-        mesh.data.name = part_id
-        assembled.append({
-            "part_id": part_id,
-            "object_name": mesh.name,
-            "source_object_name": source_name,
-            "vertex_count": len(mesh.data.vertices),
-            "polygon_count": len(mesh.data.polygons),
-            "weighted_vertex_count": weighted,
-            "materials": [slot.material.name for slot in mesh.material_slots if slot.material],
-        })
+        assembled.append(name_and_describe(mesh, part_id, weighted))
 
+    order = [part["part_id"] for part in job["parts"]]
+    assembled.sort(key=lambda part: order.index(part["part_id"]))
     if shared is None:
         raise RuntimeError("The job lists no parts.")
     if (remaining := [obj.name for obj in bpy.data.objects if obj.type == "ARMATURE"]) != [
@@ -164,12 +300,22 @@ def main():
     # extracted, whatever the format did to it on the way.
     expected = {part["part_id"]: part.get("triangulated") for part in job["parts"]}
     reset_to_empty_scene()
-    found = {obj.name: obj for obj in load_part_file(output)
-             if obj.type == "MESH" and obj.data.polygons}
+    read = load_part_file(output)
+    found = {obj.name: obj for obj in read if obj.type == "MESH" and obj.data.polygons}
+    rig = next((obj for obj in read if obj.type == "ARMATURE"), None)
     changed = []
     for part_id, recorded in expected.items():
         if part_id not in found:
             changed.append(f"{part_id} is not in it")
+        elif part_id in placed:
+            # Compared with the part as it was placed: welding by position depends on
+            # where a mesh is and how large.
+            before = placed[part_id]
+            if rig is None:
+                changed.append(f"{part_id} has no armature")
+            elif differences := anchored_differences(before, found[part_id], rig,
+                                                     before["bone"], job["weld_tolerance"]):
+                changed.append(f"{part_id}: " + ", ".join(differences))
         elif recorded:
             differences = triangulated_differences(
                 recorded, triangulated(found[part_id], job["weld_tolerance"]))

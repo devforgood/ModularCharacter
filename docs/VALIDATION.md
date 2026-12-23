@@ -22,8 +22,9 @@ A check **fails** when the file is not what the plan says, or would not work as 
 | `pose_deformation` | See below | `failed` or `needs_review` |
 | `intersections` | No face of one part crosses a face of another | `needs_review` |
 | `seams` | No part has open boundary edges (after welding by position), and none has more or fewer than when it was extracted | `needs_review`; the finding says where the edges come from |
+| `attachments` | Only when a part has an [anchor](ASSEMBLY.md#anchors-for-rigid-parts): every such part is bound to its bone alone, with its whole weight; its bounds are where assembly put them; and with the bone and all bones above it turned at once, every vertex is where the bone takes it. All within `follow_tolerance` | `failed` |
 
-Three results from assembly are carried along and count too: `shared_skeleton`, `categories` and `pose_profiles` ([Assembly](ASSEMBLY.md)). A plan is `validated` only when all nine are `passed`. A plan assembled through the experimental pose override has `pose_profiles: not_run` and can never be validated.
+Three results from assembly are carried along and count too: `shared_skeleton`, `categories` and `pose_profiles` ([Assembly](ASSEMBLY.md)). A plan is `validated` only when all nine are `passed`, and `attachments` where there is one. A plan assembled through the experimental pose override has `pose_profiles: not_run` and can never be validated.
 
 ### Pose deformation
 
@@ -115,7 +116,7 @@ The finding quotes these, and `validate` writes `review/intersections.blend` bes
 | `before_conversion` | They cross as when extracted from a copy in a converted pose, and the conversion added nothing to the crossing (below) | no review |
 | `derived_copy` | They cross as when extracted, but were cut from a copy the pipeline changed first, and that change added to the crossing (`added_by_conversion` lists how) or what it added is not known | needs review |
 | `increased` | On either part the crossing area or its reach exceeds the baseline by more than `intersection_growth_tolerance`, or the parts did not cross before; `growth` lists the figures | needs review |
-| `no_baseline` | Parts of different assets, a part file that is not the one measured, or no baseline | needs review |
+| `no_baseline` | Parts of different assets, a part an anchor placed, a part file that is not the one measured, or no baseline | needs review |
 
 This loosens no limit: a crossing that is new, larger or between assets is reviewed as before, and a crossing that shrank is not a finding. The number of face pairs is recorded on both sides and not judged, because a file format that writes the same mesh changes it by one: on a generated asset, across nine combinations of part format and assembly format, the faces, area and reach of each part were identical and the face pairs were 10 or 11. The tolerance (0.01, one percent) is therefore a margin for file round trips and is not calibrated on real characters. A plan assembled before baselines were recorded has none, and every crossing in it is reviewed.
 

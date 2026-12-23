@@ -31,6 +31,9 @@ from modularcharacter.adapters.blender.runner import (
     script_path,
 )
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
+from modularcharacter.core.assembly.anchors import (
+    BONE_ANCHOR, AnchorError, parse_anchors, scene_transform,
+)
 from modularcharacter.core.assembly.order import assembly_order, category_findings
 from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
@@ -818,12 +821,26 @@ def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dic
     return found
 
 
+def load_anchors(path: Path, profile: dict[str, Any]) -> tuple[dict[str, dict], dict[str, Any]]:
+    """The anchors of an anchor file by part ID, and what the plan says of the file."""
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise UsageError(f"Anchor file not found: {path}")
+    try:
+        anchors = parse_anchors(read_json(path), profile["skeleton_profile_id"])
+    except (AnchorError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise UsageError(f"Anchor file {path.name} cannot be used: {error}.") from error
+    return anchors, {"file_name": path.name, "sha256": sha256_file(path)}
+
+
 def plan(
     workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
-    only: list[str] | None = None,
+    only: list[str] | None = None, anchor_file: Path | None = None,
 ) -> tuple[dict[str, Any], Path]:
     """Run the compatibility gate over the parts of some workspaces; write the plan."""
     profile = load_target_profile(target)
+    anchors, anchor_source = (load_anchors(anchor_file, profile) if anchor_file is not None
+                              else ({}, None))
     parts: list[dict[str, Any]] = []
     states: dict[str, str] = {}
     approvals: dict[str, dict] = {}
@@ -834,6 +851,9 @@ def plan(
         states.update(found_states)
         approvals.update(approvals_for(workspace, found))
         rests.update(part_rests(workspace, found))
+    if stray := sorted(set(anchors) - {part["part_id"] for part in parts}):
+        raise UsageError("Anchors for parts that are not in the given workspaces: "
+                         + ", ".join(stray))
     if only:
         unknown = sorted(set(only) - {part["part_id"] for part in parts})
         if unknown:
@@ -843,10 +863,12 @@ def plan(
         result = build_plan(
             parts, profile,
             require_pose_profile=config.compatibility.require_pose_profile,
-            file_states=states, approvals=approvals, rests=rests,
+            file_states=states, approvals=approvals, rests=rests, anchors=anchors,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
+    if anchor_source is not None:
+        result["anchor_source"] = anchor_source
     result["tool"] = {"name": "modularcharacter", "version": __version__}
     if output is None:
         output = config.output_root / ASSEMBLIES_DIR / result["assembly_id"] / PLAN_NAME
@@ -985,7 +1007,8 @@ def recorded_triangulation(part_file: Path) -> dict | None:
 def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list[dict[str, Any]]:
     """For every pair of planned parts that one baseline describes as they are: what
     it says of the pair, and what it was measured on. Pairs of different assets, and
-    parts whose files are not the ones measured, have none."""
+    parts whose files are not the ones measured, have none. Neither has a part an anchor
+    placed: the baseline is of where it was in its asset, not of where it is now."""
     cache: dict[Path, dict | None] = {}
 
     def baseline_of(part_id: str) -> tuple[Path, dict | None]:
@@ -998,6 +1021,7 @@ def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list
                 cache[path] = None
         return path, cache[path]
 
+    parts = [entry for entry in parts if entry.get("attachment_anchor") != BONE_ANCHOR]
     hashes = {entry["part_id"]: entry["file"]["sha256"] for entry in parts}
     found = []
     for index, first in enumerate(parts):
@@ -1009,6 +1033,29 @@ def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list
                 found.append({"a": a, "b": b, "measured_on": baseline["measured_on"],
                               "pair": pair})
     return found
+
+
+def anchor_job(entry: dict[str, Any], part_file: Path, result: dict[str, Any]
+               ) -> dict[str, Any] | None:
+    """What the assembler needs to attach a rigid part; None for a skinned one."""
+    if entry.get("attachment_anchor") != BONE_ANCHOR:
+        return None
+    anchor, rests = entry.get("anchor") or {}, result.get("target_rest_matrices") or {}
+    if anchor.get("bone") not in rests:
+        raise UsageError(f"The plan does not say which bone {entry['part_id']} is attached to.")
+    matrix = scene_transform(anchor, rests)
+    if entry.get("local_transform") != matrix:
+        raise UsageError(f"The plan's local_transform of {entry['part_id']} is not where its "
+                         "anchor puts it; make the plan again.")
+    record_path = part_file.with_suffix(".json")
+    record = read_json(record_path) if record_path.is_file() else {}
+    try:
+        return {"bone": anchor["bone"], "matrix": matrix,
+                "recorded_matrix": record["transform"]["matrix_world"],
+                "recorded_bounds": record["geometry"]["bounds_local"]}
+    except KeyError as error:
+        raise UsageError(f"The record of {entry['part_id']} is missing or does not say what "
+                         f"coordinates the part has: {record_path}") from error
 
 
 def assemble(
@@ -1038,6 +1085,8 @@ def assemble(
               for entry in entries]
     ordered = assembly_order(entries)
     files = {entry["part_id"]: find_part_file(entry, roots) for entry in ordered}
+    anchors = {entry["part_id"]: anchor_job(entry, files[entry["part_id"]], result)
+               for entry in ordered}
     blender = find_blender(config.blender.executable)
 
     export_format = config.assembly.export_format
@@ -1061,7 +1110,8 @@ def assemble(
         "output": str(output),
         "weld_tolerance": config.inspection.weld_tolerance,
         "parts": [{"part_id": entry["part_id"], "file": str(files[entry["part_id"]]),
-                   "triangulated": recorded_triangulation(files[entry["part_id"]])}
+                   "triangulated": recorded_triangulation(files[entry["part_id"]]),
+                   "anchor": anchors[entry["part_id"]]}
                   for entry in ordered],
     })
     try:
@@ -1161,6 +1211,12 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
                    "--tear-limits", json.dumps(tear_limits),
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
+    attachments = {part["part_id"]: part["attachment"]
+                   for part in result.get("assembly", {}).get("parts", [])
+                   if part.get("attachment")}
+    if attachments:
+        script_args += ["--anchored", json.dumps({name: attachment["bone"] for name, attachment
+                                                  in attachments.items()})]
     is_blend = output.suffix.lower() == ".blend"
     try:
         try:
@@ -1194,7 +1250,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
             {(entry["a"], entry["b"]): entry
              for entry in result["assembly"]["intersection_baselines"]}
             if "intersection_baselines" in result.get("assembly", {}) else None),
-        limits=limits,
+        limits=limits, attachments=attachments,
     )
     kept = {key: result["validation"][key] for key in
             ("shared_skeleton", "categories", "category_findings", "pose_profiles")
@@ -1234,6 +1290,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
             "compound_poses": measured.get("compound_poses"),
             "weight_symmetry": measured.get("weight_symmetry"),
             "intersections": measured.get("intersections", []),
+            **({"attachments": measured.get("attachments")} if attachments else {}),
             # Without the bone names: the skeleton profile has them.
             "skeleton": {key: value for key, value in (measured.get("skeleton") or {}).items()
                          if key != "bones"} or None,
@@ -1306,6 +1363,9 @@ def export(
     if output_root.is_dir():
         roots += sorted(path for path in output_root.iterdir() if path.is_dir())
     customization = load_customization(result, names, roots)
+    anchored = {entry["part_id"]: {"bone": entry["anchor"]["bone"],
+                                   "local_transform": entry["local_transform"]}
+                for entry in result["parts"] if entry.get("attachment_anchor") == BONE_ANCHOR}
     blender = find_blender(config.blender.executable)
 
     directory = plan_path.parent
@@ -1318,7 +1378,9 @@ def export(
     settings = {"deform_bones_only": config.export.deform_bones_only,
                 "mesh_smooth_type": config.export.mesh_smooth_type}
     job_path, result_path = directory / ".export-job.json", directory / ".export-result.json"
-    write_json(job_path, {**names, "output_dir": str(staging), "fbx": settings,
+    parts_job = [{**part, "anchor_bone": anchored.get(part["part_id"], {}).get("bone")}
+                 for part in names["parts"]]
+    write_json(job_path, {**names, "parts": parts_job, "output_dir": str(staging), "fbx": settings,
                           "weld_tolerance": config.inspection.weld_tolerance})
     script_args = ["--job", str(job_path), "--result", str(result_path)]
     is_blend = assembled.suffix.lower() == ".blend"
@@ -1400,6 +1462,8 @@ def export(
                 "category": by_id[part["part_id"]]["category"],
                 "subcategory": by_id[part["part_id"]].get("subcategory"),
                 "pose_profile_id": by_id[part["part_id"]].get("pose_profile_id"),
+                # The bone a person attached a rigid part to, and where in the scene.
+                "anchor": anchored.get(part["part_id"]),
                 "mesh_name": part["mesh_name"],
                 "file": part["file"],
                 "sha256": sha256_file(target / part["file"]),
@@ -1600,6 +1664,9 @@ def build_parser() -> argparse.ArgumentParser:
     planner.add_argument("--output", type=Path, help="where to write the plan")
     planner.add_argument("--part", action="append", metavar="PART_ID",
                          help="check only this part; may be given several times")
+    planner.add_argument("--anchors", type=Path, metavar="FILE",
+                         help="JSON file that says which bone each part without skin weights is "
+                              "attached to, and where (docs/ASSEMBLY.md)")
     planner.add_argument("--allow-unknown-pose", action="store_true",
                          help="do not reject parts for lacking a pose profile")
 
@@ -1713,7 +1780,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan":
             if args.allow_unknown_pose:
                 config.compatibility.require_pose_profile = False
-            result, path = plan(args.workspaces, args.target, config, args.output, args.part)
+            result, path = plan(args.workspaces, args.target, config, args.output, args.part,
+                                args.anchors)
             summary = result["summary"]
             if not config.compatibility.require_pose_profile:
                 print("EXPERIMENTAL: pose profiles were not required. This plan is for "
@@ -1724,6 +1792,9 @@ def main(argv: list[str] | None = None) -> int:
                 if not entry["accepted"]:
                     print(f"  rejected {entry['part_id']} ({entry['compatibility_class']}): "
                           + ", ".join(entry["reason_codes"]))
+                if entry["attachment_anchor"] == BONE_ANCHOR:
+                    print(f"  {entry['part_id']}: attached to {entry['anchor']['bone']} by the "
+                          "anchor file")
                 for approval in entry["approvals"]:
                     print(f"  {entry['part_id']}: {approval['subject']} approved by "
                           f"{approval['reviewer']} ({approval['approval_id']}, "

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/attachment-anchors.schema.json",
+  "title": "ModularCharacter Attachment Anchors",
+  "description": "Written by a person, read by `modularcharacter plan --anchors`: which bone each part without skin weights is attached to, and where. See docs/ASSEMBLY.md. The command also refuses a transform that mirrors, shears or flattens, and two anchors for one part.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "target_skeleton_profile_id",
+    "anchors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "target_skeleton_profile_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The skeleton the bones are of. A plan for another target refuses the file."
+    },
+    "anchors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "part_id",
+          "bone",
+          "space",
+          "transform"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "part_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A deform bone of the target skeleton."
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "bone",
+              "scene"
+            ],
+            "description": "What the transform leads to. bone: the bone's frame at rest, its origin at the bone's head, Y along the bone, axes of unit length, in scene units. scene: the scene, with the skeleton at rest."
+          },
+          "transform": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number"
+              }
+            },
+            "description": "Row-major 4x4 from the part's own coordinates (geometry.bounds_local of its record) to that space; translation is the last element of the first three rows. Moves, turns and scales only."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

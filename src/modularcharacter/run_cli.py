@@ -474,6 +474,11 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
             "A part has no category. Give the object or material a category rule "
             "(extraction.category_rules); a mesh that holds body and clothing in one object "
             "is first divided with `segment --separate`, which this command does not run.")
+    if codes & {"not_rigged", "rigid_attachment_unsupported"}:
+        hints.append(
+            "A part has no skin weights, and nothing says where it belongs. Give it an anchor "
+            "and go on with `plan --anchors`, `assemble`, `validate` and `export` "
+            "(docs/ASSEMBLY.md); this command takes no anchors.")
     raise Stopped("failed", findings, hints, [path])
 
 

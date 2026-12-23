@@ -20,7 +20,8 @@
         "1.1",
         "1.2",
         "1.3",
-        "1.4"
+        "1.4",
+        "1.5"
       ]
     },
     "assembly_id": {
@@ -84,17 +85,65 @@
               "compatible",
               "convertible",
               "incompatible",
-              "unknown"
-            ]
+              "unknown",
+              "anchored"
+            ],
+            "description": "How the part's skeleton compares with the target. anchored, since 1.5: a rigid part, which has none, that a person gave an anchor for."
           },
           "attachment_anchor": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "What places an accepted part: `skeleton`, its own binding to the shared skeleton, or, since 1.5, `bone`, the anchor under `anchor`. Null for a rejected part."
+          },
+          "anchor": {
+            "description": "Since 1.5. The anchor given for this part, as it was given (schemas/attachment-anchors.schema.json); null when none was.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "bone",
+              "space",
+              "transform"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "bone": {
+                "type": "string",
+                "minLength": 1
+              },
+              "space": {
+                "type": "string",
+                "enum": [
+                  "bone",
+                  "scene"
+                ]
+              },
+              "transform": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "local_transform": {
-            "description": "Row-major 4x4; translation is the last element of the first three rows.",
+            "description": "Row-major 4x4; translation is the last element of the first three rows. The part's own coordinates to the scene, at rest: as it was extracted, or for an anchored part where its anchor puts it.",
             "type": [
               "array",
               "null"
@@ -224,7 +273,57 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "attachment_anchor": {
+                  "const": "bone"
+                }
+              },
+              "required": [
+                "attachment_anchor"
+              ]
+            },
+            "then": {
+              "required": [
+                "anchor",
+                "local_transform"
+              ],
+              "properties": {
+                "anchor": {
+                  "type": "object"
+                },
+                "local_transform": {
+                  "type": "array"
+                },
+                "compatibility_class": {
+                  "const": "anchored"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "anchor_source": {
+      "description": "Since 1.5. The anchor file the plan was made with. Absent without one.",
+      "type": "object",
+      "required": [
+        "file_name",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
       }
     },
     "status": {
@@ -326,6 +425,17 @@
           ]
         },
         "materials": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "attachments": {
+          "description": "Since 1.5. Whether every anchored part is where its anchor puts it and follows that bone rigidly. Absent when no part has an anchor.",
           "type": "string",
           "enum": [
             "not_run",
@@ -552,6 +662,62 @@
               }
             },
             "additionalProperties": false
+          }
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "attachment": {
+                "description": "Since 1.5, for an anchored part: the bone it was bound to, its bounds in the scene, and the vertex groups named like bones that were removed because they would have become weights.",
+                "type": "object",
+                "required": [
+                  "bone",
+                  "bounds_world",
+                  "dropped_vertex_groups"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "bone": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "bounds_world": {
+                    "type": "object",
+                    "required": [
+                      "min",
+                      "max"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "min": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "max": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  },
+                  "dropped_vertex_groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
