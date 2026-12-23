@@ -169,6 +169,37 @@ SEGMENT_OPTIONS = {
                                     "--shell-vote", "--shell-unit", "raw"]),
 }
 VOTED_LABELS = "shell-labels-voted.json"
+OPEN_SHELLS_LISTED = 40
+
+
+def shells_to_complete(voted: Path, source: Path, run_dir: Path,
+                       config: PipelineConfig) -> tuple[Path, Path | None, list[str]]:
+    """What a person needs to name the shells a vote left open: a copy of the voted
+    labels to fill in, outside the workspace, and a picture of every shell.
+
+    Returns the file, the folder of pictures (None when they could not be drawn)
+    and the numbers of the open shells. A copy a person already changed is kept.
+    """
+    labels = cli.read_json(voted)
+    open_shells = [number for number, label in labels["shells"].items() if label == "unknown"]
+    todo = run_dir / "shell-labels-to-complete.json"
+    theirs = cli.read_json(todo) if todo.is_file() else None
+    same_mesh = theirs is not None and all(
+        theirs.get(key) == labels.get(key) for key in ("object", "unit", "face_count",
+                                                      "shell_count"))
+    if not same_mesh:
+        cli.write_json(todo, labels)
+    listing = run_dir / "shells"
+    found = sorted(listing.glob("*/segmentation/shells"))
+    if not found:
+        with contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            # Its own folder: a listing in the job workspace would replace the segmentation.
+            segment_cli.main([str(source), "--list-shells", "--shell-unit", labels["unit"],
+                              "--output-root", str(listing), "--blender",
+                              str(cli.find_blender(config.blender.executable))])
+        found = sorted(listing.glob("*/segmentation/shells"))
+    return todo, (found[0] if found and any(found[0].glob("*.png")) else None), open_shells
 
 
 def labels_of(report: dict) -> tuple[str | None, str | None]:
@@ -242,12 +273,19 @@ def segment_stage(config: PipelineConfig, state: dict) -> dict:
                         f"({vote['decided_area_ratio']:.0%} of the surface).")
         if decided < vote["shell_count"]:
             # Parts with a share nobody named are not planned: a person names the rest.
-            voted = folder / VOTED_LABELS
+            todo, pictures, open_shells = shells_to_complete(
+                folder / VOTED_LABELS, source, state["run_dir"], config)
+            listed = ", ".join(open_shells[:OPEN_SHELLS_LISTED]) + (
+                f" and {len(open_shells) - OPEN_SHELLS_LISTED} more"
+                if len(open_shells) > OPEN_SHELLS_LISTED else "")
             raise Stopped("needs_review", findings, [
-                f"{vote['shell_count'] - decided} shells have no label. Copy {voted} out of "
-                "the workspace, give each shell marked unknown its label (`segment <file> "
-                "--list-shells --shell-unit raw` draws them), and run again with "
-                "--segment-shell-labels <that file>."], [*outputs, voted])
+                f"{len(open_shells)} shells have no label: {listed}. Give each its label in "
+                f"{todo}, where they are marked unknown"
+                + (f" (pictures: {pictures}, shell_<number>.png)" if pictures else
+                   " (their pictures could not be drawn; `segment <file> --list-shells "
+                   "--shell-unit raw` draws them)")
+                + f", and run again with --segment-shell-labels {todo}."],
+                [*outputs, folder / VOTED_LABELS, todo])
     state["plan_from"] = [folder]
     if report["status"] != "completed":
         # Not stopped here: the gate decides, and takes a person's approval if there is one.
@@ -353,7 +391,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
                       (given["kind"], given["sha256"]) if given else None)
     path = root / "runs" / identity / REPORT_NAME
-    state: dict[str, Any] = {"name": name, "labels": labels}
+    state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
         ("extract", lambda: extract_stage(sources, config, state)),
         ("segment", (lambda: segment_stage(config, state)) if labels else None),

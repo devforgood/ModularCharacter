@@ -274,17 +274,31 @@ def test_words_for_local_models_label_shells_and_leave_the_rest_to_a_person(
     assert code == 1 and report["status"] == "needs_review"
     assert report["stopped_at"] == "segment" and statuses(report)["plan"] == "not_run"
     assert "The masks decided 1 of 2 shells" in report["stages"][1]["findings"][-1]
-    assert "--segment-shell-labels" in report["next_steps"][0]
     voted = root / report["workspaces"][0] / "segmentation" / "shell-labels-voted.json"
-    assert report["stages"][1]["outputs"][-1]["path"].endswith("shell-labels-voted.json")
-    # What the person completes is a shell label file the run takes.
-    labels = read(voted)
-    assert "unknown" in json.dumps(labels["shells"])
-    completed = tmp_path / "completed.json"
-    completed.write_text(json.dumps(labels).replace('"unknown"', '"accessory"'),
-                         encoding="utf-8")
+    # The run leaves what a person needs to name the rest: the labels so far, to fill
+    # in, outside the workspace, and a picture of every shell.
+    run_dir = root / "runs" / report["run_id"]
+    todo = run_dir / "shell-labels-to-complete.json"
+    assert read(todo) == read(voted)
+    assert report["stages"][1]["outputs"][-1]["path"].endswith("shell-labels-to-complete.json")
+    [open_shell] = [number for number, label in read(todo)["shells"].items()
+                    if label == "unknown"]
+    hint = report["next_steps"][0]
+    assert f"1 shells have no label: {open_shell}." in hint
+    assert f"--segment-shell-labels {todo}" in hint
+    [pictures] = run_dir.glob("shells/*/segmentation/shells")
+    assert str(pictures) in hint and (pictures / f"shell_{int(open_shell):03d}.png").is_file()
+    # The listing did not touch the segmentation in the workspace.
+    assert voted.is_file() and (voted.parent / "segmentation-report.json").is_file()
+
+    # A person fills it in. Stopping again at the same place keeps what they wrote.
+    todo.write_text(json.dumps(read(todo)).replace('"unknown"', '"accessory"'),
+                    encoding="utf-8")
+    code, again = run(root, blender, character, config=blend,
+                      more=("--segment-words", str(tmp_path / "some.json")))
+    assert again["stopped_at"] == "segment" and "unknown" not in todo.read_text("utf-8")
     code, done = run(root, blender, character, config=blend,
-                     more=("--segment-shell-labels", str(completed)))
+                     more=("--segment-shell-labels", str(todo)))
     assert statuses(done)["segment"] in ("passed", "needs_review")
     assert done["stopped_at"] == "plan"
 
