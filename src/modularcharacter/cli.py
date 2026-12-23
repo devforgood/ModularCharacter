@@ -22,6 +22,7 @@ from typing import Any
 
 from modularcharacter import __version__
 from modularcharacter.adapters.blender.runner import (
+    SCRIPTS_DIR,
     BlenderNotFoundError,
     BlenderRunError,
     find_blender,
@@ -101,6 +102,7 @@ EXPORT_MANIFEST_NAME = "export.json"
 DEFORMATION_PROFILE_NAME = "deformation-profile.json"
 CUSTOMIZED_DIR = "customized"
 REVIEW_DIR = "review"
+LOGS_DIR = "logs"
 
 
 APPROVALS_NAME = "approvals.json"
@@ -117,6 +119,32 @@ def now() -> str:
 
 def read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def blender_log(folder: Path, stage: str, config: PipelineConfig, blender: Path,
+                *more: tuple[Path, str]) -> dict[str, Any]:
+    """Where everything Blender prints in a stage is kept, as arguments for the runner.
+
+    The file is `logs/<stage>.log` in `folder`. Unless absolute paths were asked for,
+    the folders of this machine that Blender names are replaced by a label.
+    """
+    redact: list[tuple[Path, str]] = []
+    if not config.inspection.include_absolute_paths:
+        redact = [*more, (folder.resolve(), "<workspace>"),
+                  (config.output_root.resolve(), "<output>"),
+                  (SCRIPTS_DIR.parent, "<repository>"), (blender.resolve().parent, "<blender>"),
+                  (Path.home(), "<home>")]
+    return {"log_path": folder / LOGS_DIR / f"{stage}.log", "redact": redact}
+
+
+def note_log(record: dict[str, Any], folder: Path, stage: str) -> None:
+    """Write into a plan which log a stage left, with its hash; nothing if it left none."""
+    path = folder / LOGS_DIR / f"{stage}.log"
+    logs = record.setdefault("logs", {})
+    if path.is_file():
+        logs[stage] = {"path": f"{LOGS_DIR}/{stage}.log", "sha256": sha256_file(path)}
+    else:
+        logs.pop(stage, None)
 
 
 class Job:
@@ -156,6 +184,8 @@ class Job:
             self.blender, script_path(name), script_args,
             startup_file=self.source if self.is_blend else None,
             timeout_seconds=self.config.blender.timeout_seconds,
+            **blender_log(self.workspace, Path(name).stem.removeprefix("blender_"),
+                          self.config, self.blender, (self.source.parent, "<source>")),
         )
         if sha256_file(self.source) != self.sha256:
             raise BlenderRunError(
@@ -830,6 +860,7 @@ def generate_bone_parameters(
             blender, script_path("blender_bone_parameters.py"),
             ["--job", str(job_path), "--result", str(result_path)],
             timeout_seconds=config.blender.timeout_seconds,
+            **blender_log(workspace, "bone_parameters", config, blender),
         )
         measured = read_json(result_path)["parts"]
     finally:
@@ -985,7 +1016,9 @@ def assemble(
     shutil.rmtree(directory / EXPORT_DIR, ignore_errors=True)
     shutil.rmtree(directory / CUSTOMIZED_DIR, ignore_errors=True)
     shutil.rmtree(directory / REVIEW_DIR, ignore_errors=True)
+    shutil.rmtree(directory / LOGS_DIR, ignore_errors=True)
     result.pop("export", None)
+    result.pop("logs", None)
     write_json(job_path, {
         "skeleton_name": "Skeleton",
         "target_skeleton_fingerprint": result["target_skeleton_fingerprint"],
@@ -999,11 +1032,15 @@ def assemble(
                   for entry in ordered],
     })
     try:
-        run_blender_script(
-            blender, script_path("blender_assemble.py"),
-            ["--job", str(job_path), "--result", str(result_path)],
-            timeout_seconds=config.blender.timeout_seconds,
-        )
+        try:
+            run_blender_script(
+                blender, script_path("blender_assemble.py"),
+                ["--job", str(job_path), "--result", str(result_path)],
+                timeout_seconds=config.blender.timeout_seconds,
+                **blender_log(directory, "assemble", config, blender),
+            )
+        finally:
+            note_log(result, directory, "assemble")
         done = read_json(result_path)
         if not output.is_file() or output.stat().st_size == 0:
             raise ValueError("the assembled file was not written")
@@ -1093,12 +1130,16 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
     is_blend = output.suffix.lower() == ".blend"
     try:
-        run_blender_script(
-            blender, script_path("blender_validate.py"),
-            script_args if is_blend else ["--input", str(output), *script_args],
-            startup_file=output if is_blend else None,
-            timeout_seconds=config.blender.timeout_seconds,
-        )
+        try:
+            run_blender_script(
+                blender, script_path("blender_validate.py"),
+                script_args if is_blend else ["--input", str(output), *script_args],
+                startup_file=output if is_blend else None,
+                timeout_seconds=config.blender.timeout_seconds,
+                **blender_log(plan_path.parent, "validate", config, blender),
+            )
+        finally:
+            note_log(result, plan_path.parent, "validate")
         measured = read_json(result_path)
     finally:
         result_path.unlink(missing_ok=True)
@@ -1243,12 +1284,16 @@ def export(
     script_args = ["--job", str(job_path), "--result", str(result_path)]
     is_blend = assembled.suffix.lower() == ".blend"
     try:
-        run_blender_script(
-            blender, script_path("blender_export.py"),
-            script_args if is_blend else ["--input", str(assembled), *script_args],
-            startup_file=assembled if is_blend else None,
-            timeout_seconds=config.blender.timeout_seconds,
-        )
+        try:
+            run_blender_script(
+                blender, script_path("blender_export.py"),
+                script_args if is_blend else ["--input", str(assembled), *script_args],
+                startup_file=assembled if is_blend else None,
+                timeout_seconds=config.blender.timeout_seconds,
+                **blender_log(directory, "export", config, blender),
+            )
+        finally:
+            note_log(result, directory, "export")
         done = read_json(result_path)
         for file_name, found in done["files"].items():
             problems = list(found["problems"]) + skeleton_problems(

@@ -136,7 +136,11 @@ def test_parts_of_two_assets_are_assembled_on_one_skeleton(
     assert plan["validation"]["seams"] == "not_run"
     assert plan["validation"]["pose_profiles"] == "not_run"  # experimental override plan
     assert sorted(path.name for path in plan_path.parent.iterdir()) == sorted(
-        ["assembly-plan.json", output.name])
+        ["assembly-plan.json", "logs", output.name])
+    log = plan_path.parent / plan["logs"]["assemble"]["path"]  # what Blender printed is kept
+    assert plan["logs"]["assemble"]["sha256"] == hashlib.sha256(log.read_bytes()).hexdigest()
+    assert log.read_text(encoding="utf-8").startswith("# blender_assemble.py, exit code 0\n")
+    assert str(plan_path.parent) not in log.read_text(encoding="utf-8")  # no path of this machine
 
 
 def test_assembled_file_holds_separate_meshes_on_the_target_skeleton(
@@ -189,7 +193,12 @@ def test_edited_plan_cannot_smuggle_in_another_skeleton(
     failed = read(plan_path)
     assert failed["status"] == "failed" and "bind pose differs" in failed["error"]
     assert failed["output"] is None and schema_errors(failed) == []
-    assert [path.name for path in plan_path.parent.iterdir()] == ["assembly-plan.json"]
+    # Nothing of the assembly is kept, except what Blender said while it failed.
+    assert sorted(path.name for path in plan_path.parent.iterdir()) == [
+        "assembly-plan.json", "logs"]
+    log = plan_path.parent / failed["logs"]["assemble"]["path"]
+    assert "bind pose differs" in log.read_text(encoding="utf-8")
+    assert "logs/assemble.log" in failed["error"]
 
 
 def test_changed_part_file_stops_before_blender(
@@ -227,7 +236,7 @@ def test_failure_then_success_and_other_formats(
         assert plan["status"] == "assembled" and "error" not in plan
         assert plan["output"]["format"] == export_format
         assert sorted(path.suffix for path in plan_path.parent.iterdir()) == sorted(
-            [".json", "." + export_format])
+            ["", ".json", "." + export_format])  # "" is the logs folder
         assert schema_errors(plan) == []
 
 

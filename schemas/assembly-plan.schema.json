@@ -18,7 +18,8 @@
       "enum": [
         "1.0",
         "1.1",
-        "1.2"
+        "1.2",
+        "1.3"
       ]
     },
     "assembly_id": {
@@ -446,6 +447,28 @@
       "description": "What the assembler did: order, shared skeleton, and the mesh object each part became.",
       "type": "object",
       "additionalProperties": true
+    },
+    "logs": {
+      "description": "Since 1.3. For each of the stages assemble, validate and export that ran Blender: the file with everything Blender printed, relative to the plan, and its SHA-256. A stage that has not run, or whose log was removed by a new assembly, has no entry.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^logs/[^/\\\\]+\\.log$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "additionalProperties": false
+      }
     },
     "export": {
       "description": "Set by `modularcharacter export`: where the export manifest is and whether the plan was validated at that time.",

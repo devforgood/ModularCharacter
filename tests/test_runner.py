@@ -52,6 +52,76 @@ def test_command_shuts_the_users_blender_out_before_it_opens_a_file() -> None:
     assert opened < command.index("--python")
 
 
+STAND_IN = """
+import sys
+print("읽음 " + sys.argv[-1])
+print(r"warned about {folder}\\head.png and {slashed}/arm.png", file=sys.stderr)
+sys.exit({code})
+"""
+
+
+def stand_in(tmp_path: Path, code: int) -> Path:
+    """A script that prints as Blender does, in UTF-8; Python runs it with Blender's flags."""
+    script = tmp_path / "blender_stand_in.py"
+    script.write_text(STAND_IN.format(folder=tmp_path, slashed=tmp_path.as_posix(), code=code),
+                      encoding="utf-8")
+    return script
+
+
+def run_stand_in(tmp_path: Path, code: int, **options: object) -> Path:
+    log = tmp_path / "work" / "logs" / "inspect.log"
+    environment = {"PYTHONIOENCODING": "utf-8"}
+    command = [sys.executable, str(stand_in(tmp_path, code)), "갑옷.fbx"]
+    real = runner.subprocess.run
+
+    def as_blender(_command: list[str], **keywords: object) -> object:
+        return real(command, env={**runner.os.environ, **environment}, **keywords)
+
+    runner.subprocess.run, kept = as_blender, real
+    try:
+        runner.run_blender_script(Path("blender"), Path("blender_inspect.py"), [],
+                                  log_path=log, **options)
+    finally:
+        runner.subprocess.run = kept
+    return log
+
+
+def test_the_whole_output_of_a_run_that_succeeded_is_kept(tmp_path: Path) -> None:
+    log = run_stand_in(tmp_path, 0)
+    text = log.read_text(encoding="utf-8")
+    assert text.startswith("# blender_inspect.py, exit code 0\n# standard output\n")
+    assert "읽음 갑옷.fbx" in text  # read as UTF-8, not in the console's code page
+    assert "# standard error\nwarned about" in text and str(tmp_path) in text
+
+
+def test_folders_of_this_machine_are_named_by_a_label(tmp_path: Path) -> None:
+    log = run_stand_in(tmp_path, 0, redact=[(tmp_path, "<workspace>")])
+    text = log.read_text(encoding="utf-8")
+    assert "warned about <workspace>\\head.png and <workspace>/arm.png" in text
+    assert str(tmp_path) not in text and tmp_path.as_posix() not in text
+
+
+def test_a_failed_run_keeps_its_output_and_says_where(tmp_path: Path) -> None:
+    (tmp_path / "work" / "logs").mkdir(parents=True)
+    (tmp_path / "work" / "logs" / "inspect.log").write_text("an earlier run", encoding="utf-8")
+    with pytest.raises(runner.BlenderRunError) as raised:
+        run_stand_in(tmp_path, 3)
+    assert "exit code 3" in str(raised.value) and "warned about" in str(raised.value)
+    assert str(raised.value).endswith("The whole output is in logs/inspect.log.")
+    text = (tmp_path / "work" / "logs" / "inspect.log").read_text(encoding="utf-8")
+    assert text.startswith("# blender_inspect.py, exit code 3\n") and "an earlier run" not in text
+
+
+def test_paths_are_replaced_in_every_spelling_a_program_prints() -> None:
+    folder = Path("C:/Assets/hero") if sys.platform == "win32" else Path("/assets/hero")
+    plain = str(folder)
+    text = f"{plain} | {plain.replace(chr(92), '/')} | {plain.replace(chr(92), chr(92) * 2)}"
+    assert runner.without_paths(text, [(folder, "<source>")]) == "<source> | <source> | <source>"
+    inner = folder / "parts"
+    assert runner.without_paths(str(inner / "a.glb"), [
+        (folder, "<source>"), (inner, "<parts>")]).startswith("<parts>")  # longest first
+
+
 def test_repository_scripts_are_found() -> None:
     assert runner.script_path("blender_inspect.py").is_file()
     assert runner.script_path("blender_extract.py").is_file()

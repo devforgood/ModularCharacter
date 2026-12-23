@@ -69,6 +69,8 @@ Always run them after changing anything under `scripts/` or `src/modularcharacte
 
 Every command of the pipeline starts Blender with `--factory-startup --offline-mode --disable-autoexec` (`adapters/blender/runner.py`), before the file it opens: the preferences and add-ons of the person running it are not loaded, Blender does not use the network, and a script stored in a `.blend` does not run. A driver that needs Python to evaluate therefore does not evaluate. Start Blender the same way when you run a script by hand and want the result the pipeline would get.
 
+Everything Blender prints in a stage is kept, whether the stage succeeded or not, in `logs/<stage>.log` of the folder the stage works in: an asset's workspace for `inspect`, `extract`, `pose_convert` and `bone_parameters`, the assembly's folder for `assemble`, `validate` and `export`. A workspace's manifest lists these files with their hashes like every other file; an assembly plan names them under `logs`. A new run of a stage replaces its log, and a new assembly removes the logs of the one before. The folders of this machine that Blender names (the workspace, the source's folder, the output root, the repository, Blender's own folder, the home folder) are replaced by labels such as `<workspace>`, unless `inspection.include_absolute_paths` is on; a path printed in another spelling stays as it is. Not kept yet: the output of the `segment`, `face`, `material`, `run` (view sheets) and `customize` commands' Blender runs, and of the model processes.
+
 ## Two Python runtimes
 
 The repository has code for two different interpreters:

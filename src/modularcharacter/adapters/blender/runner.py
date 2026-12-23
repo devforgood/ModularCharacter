@@ -64,6 +64,20 @@ def build_command(
     return command
 
 
+def without_paths(text: str, redact: Sequence[tuple[Path, str]]) -> str:
+    """`text` with each given folder replaced by its label, longest folder first.
+
+    A folder is found as Blender and Python print it: with backslashes, with forward
+    slashes, and with doubled backslashes inside a quoted string. Any other spelling
+    of it (another case, a short 8.3 name) stays in the text.
+    """
+    for folder, label in sorted(redact, key=lambda pair: len(str(pair[0])), reverse=True):
+        plain = str(folder)
+        for spelled in (plain.replace("\\", "\\\\"), plain, plain.replace("\\", "/")):
+            text = text.replace(spelled, label)
+    return text
+
+
 def run_blender_script(
     blender: Path,
     script: Path,
@@ -71,22 +85,41 @@ def run_blender_script(
     *,
     startup_file: Path | None = None,
     timeout_seconds: int = 1800,
+    log_path: Path | None = None,
+    redact: Sequence[tuple[Path, str]] = (),
 ) -> subprocess.CompletedProcess[str]:
-    """Run a script in background-mode Blender; raise BlenderRunError on failure."""
+    """Run a script in background-mode Blender; raise BlenderRunError on failure.
+
+    With `log_path`, everything Blender printed is written there, whether the run
+    succeeded or not: what an importer or exporter warned of is otherwise lost with a
+    run that succeeds. `redact` names folders to replace in that file by a label.
+    """
     command = build_command(blender, script, script_args, startup_file)
+    if log_path is not None:
+        log_path.unlink(missing_ok=True)  # an earlier log does not describe this run
     try:
+        # Blender and its Python print UTF-8, whatever the code page of the console.
         completed = subprocess.run(
-            command, capture_output=True, text=True, errors="replace",
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=timeout_seconds, check=False,
         )
     except subprocess.TimeoutExpired as error:
         raise BlenderRunError(
             f"{script.name} did not finish within {timeout_seconds} seconds."
         ) from error
+    kept = ""
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(without_paths(
+            f"# {script.name}, exit code {completed.returncode}\n"
+            f"# standard output\n{completed.stdout}\n# standard error\n{completed.stderr}",
+            redact), encoding="utf-8")
+        # Named without its folder: this message is copied into records.
+        kept = f"\nThe whole output is in {log_path.parent.name}/{log_path.name}."
     if completed.returncode != 0:
         lines = (completed.stdout + completed.stderr).strip().splitlines()
         tail = "\n".join(lines[-_OUTPUT_TAIL_LINES:])
         raise BlenderRunError(
-            f"{script.name} failed with exit code {completed.returncode}:\n{tail}"
+            f"{script.name} failed with exit code {completed.returncode}:\n{tail}{kept}"
         )
     return completed

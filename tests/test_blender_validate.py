@@ -97,7 +97,9 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     output = plan_path.parent / plan["output"]["path"]
     assert hashlib.sha256(output.read_bytes()).hexdigest() == before.hexdigest()
     assert sorted(path.name for path in plan_path.parent.iterdir()) == sorted(
-        ["assembly-plan.json", output.name])
+        ["assembly-plan.json", output.name, "logs"])
+    assert set(plan["logs"]) == {"assemble", "validate"}
+    assert all((plan_path.parent / log["path"]).is_file() for log in plan["logs"].values())
 
 
 def test_duplicate_category_keeps_the_plan_from_being_validated(

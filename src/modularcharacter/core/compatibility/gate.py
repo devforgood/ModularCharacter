@@ -18,7 +18,7 @@ from modularcharacter.core.rigging.fingerprint import (
     same_bind_pose,
 )
 
-PLAN_SCHEMA_VERSION = "1.2"
+PLAN_SCHEMA_VERSION = "1.3"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
