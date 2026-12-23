@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import REPO_ROOT, run_blender
 from jsonschema import Draft202012Validator
 
 from modularcharacter.cli import main
@@ -233,6 +234,17 @@ def rendered(character: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     code, workspace = run(character, root, "--render-views", "--view-size", str(SIZE))
     assert code == 0
     return workspace
+
+
+def test_triangles_drawn_together_come_out_as_one_by_one(blender: str, tmp_path: Path) -> None:
+    result = tmp_path / "result.json"
+    made = run_blender(blender, "--factory-startup", "--python-exit-code", "1", "--python",
+                       str(REPO_ROOT / "tests" / "blender" / "check_rasterize.py"), "--",
+                       str(result))
+    assert result.is_file(), made.stdout + made.stderr
+    found = json.loads(result.read_text(encoding="utf-8"))
+    assert len(found) == 6
+    assert all(one["ids"] and one["depth"] and one["drawn"] > 100 for one in found), found
 
 
 def test_the_face_map_is_drawn_where_the_render_draws_the_mesh(

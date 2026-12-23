@@ -26,6 +26,7 @@ from modularcharacter.core.texture_contamination import (
 )
 
 INSPECTION_NAME = "texture-contamination.json"
+INSPECTION_VERSION = "1.2"       # 1.2: what the views show is searched by itself
 REPORT_NAME = "texture-repair.json"
 FOLDER = "repair"
 PAINT_FOLDER = "inpaint"
@@ -60,6 +61,8 @@ def read_inspection(folder: Path, source: Path, labels: Path) -> dict:
         report = json.loads((folder / INSPECTION_NAME).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError(f"No inspection in {folder}; run `inspect` first.") from error
+    if report["schema_version"] != INSPECTION_VERSION:
+        raise ValueError("The inspection was made by another version; run `inspect` again.")
     if report["status"] == "failed" or not report["regions"]:
         raise ValueError(f"There is nothing to repair: the inspection ended "
                          f"{report['status']} with {len(report['regions'])} regions.")
@@ -92,6 +95,7 @@ def search_job(found: dict, source: Path, labels: Path, out: Path) -> dict:
     return {"source": str(source), "object": found["object"], "labels": str(labels),
             "output_dir": str(out), "parameters": found["parameters"]["search"],
             "directions": [[label, other] for label, (other, _) in DIRECTIONS.items()],
+            "views": found["views"], "inspection": str(out.parent),
             "expected_faces": [region["faces"] for region in found["regions"]]}
 
 
@@ -226,7 +230,6 @@ def repair(args: argparse.Namespace) -> int:
                     for region in found["regions"]}
         seen = run({"action": "check", "before": made["before"], "regions": done,
                     "images_before": made["images_before"], "textures": made["textures"],
-                    "views": found["views"], "inspection": str(folder),
                     "best_view": {number: pictures[number] for number in done}})
     except (BlenderRunError, OSError, json.JSONDecodeError, KeyError) as error:
         return finish("failed", [f"The repair could not be made: {error}"])

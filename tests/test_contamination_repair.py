@@ -2,8 +2,12 @@
 surfaces, and which regions are touched at all. No Blender."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
+from modularcharacter.contamination_repair_run import INSPECTION_NAME, read_inspection
 from modularcharacter.core.texture_contamination import (
     NO_DONOR, judge_painting, judge_repair, left_alone, to_paint,
 )
@@ -217,3 +221,11 @@ def test_the_stain_is_covered_before_the_model_sees_it() -> None:
                               numpy.array([0.4, 0.0, 0.0]))
     assert set(map(tuple, numpy.unique(picture.reshape(-1, 3), axis=0))) == {
         (0.3, 0.3, 0.3), (0.4, 0.0, 0.0)}
+
+
+def test_an_inspection_of_another_version_is_refused(tmp_path: Path) -> None:
+    # Its regions were found in another way, and would not be found again.
+    (tmp_path / INSPECTION_NAME).write_text(json.dumps({"schema_version": "1.1"}),
+                                            encoding="utf-8")
+    with pytest.raises(ValueError, match="run `inspect` again"):
+        read_inspection(tmp_path, tmp_path / "a.blend", tmp_path / "labels.json")

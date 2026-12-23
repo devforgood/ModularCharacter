@@ -33,7 +33,7 @@ from blender_face_patch import read as read_picture_file  # noqa: E402
 from blender_material import save_png  # noqa: E402
 from blender_segment import read_picture, render_views, view_axes  # noqa: E402
 from blender_texture_contamination import (  # noqa: E402
-    everyone_on, find_regions, measure, open_source,
+    everyone_on, find_regions, measure, open_source, seen_in,
 )
 
 from modularcharacter.adapters.blender.face_material import (  # noqa: E402
@@ -388,6 +388,13 @@ class Place:
     in_rim: numpy.ndarray
 
 
+def found_again(job: dict, surface: SimpleNamespace) -> tuple[list[dict], numpy.ndarray, dict]:
+    """The regions of a surface, with what the pictures of the inspection show of it taken
+    as seen: the faces are the same in the asset and in its copy."""
+    return find_regions(surface, job["directions"], SearchParameters(**job["parameters"]),
+                        seen_in(Path(job["inspection"]), job["views"], surface))
+
+
 def prepared(job: dict) -> SimpleNamespace:
     """The asset opened and measured, and the regions of its inspection found again. In
     cubes of the grid: `points` and `normals` of the points, `middles` of the patches."""
@@ -395,8 +402,7 @@ def prepared(job: dict) -> SimpleNamespace:
     before, images_before = snapshot(), image_digests()
     parameters = CloneParameters()
     surface = measure(job)
-    regions, region_of_patch, _ = find_regions(surface, job["directions"],
-                                               SearchParameters(**job["parameters"]))
+    regions, region_of_patch, _ = found_again(job, surface)
     if [region["faces"] for region in regions] != job["expected_faces"]:
         raise Refused("The search finds other regions than the inspection did; inspect again.")
     patches = surface.patches
@@ -620,8 +626,7 @@ def check(job: dict) -> dict:
     if found or problems:
         return {"changed_beside_textures": found, "texture_problems": problems}
     surface = measure(job)
-    regions, region_of_patch, _ = find_regions(surface, job["directions"],
-                                               SearchParameters(**job["parameters"]))
+    regions, region_of_patch, _ = found_again(job, surface)
     patches, pairs = surface.patches, surface.pairs
     keep = numpy.load(out / "patches.npz")
     known = region_of_patch >= 0

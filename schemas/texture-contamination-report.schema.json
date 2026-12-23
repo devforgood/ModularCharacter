@@ -26,7 +26,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "1.1"
+      "const": "1.2"
     },
     "created_at": {
       "type": "string"
@@ -165,6 +165,7 @@
             "cube",
             "area_by_label",
             "measured",
+            "seen",
             "not_measured_because",
             "colours_alike"
           ],
@@ -186,6 +187,14 @@
             },
             "measured": {
               "type": "number",
+              "minimum": 0,
+              "maximum": 1.000001
+            },
+            "seen": {
+              "type": [
+                "number",
+                "null"
+              ],
               "minimum": 0,
               "maximum": 1.000001
             },

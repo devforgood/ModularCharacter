@@ -214,6 +214,32 @@ def test_a_stain_is_not_another_colour_nor_a_garment_of_skin_colour() -> None:
     assert regions == [] and alike > 0.9        # cannot be told apart, and says so
 
 
+def test_what_no_view_shows_neither_hides_a_stain_nor_joins_it() -> None:
+    # A second wall right behind the first, all in skin colour, as generated meshes have.
+    made, _ = surface(disc(60, 85, 6, SKIN))
+    behind, _ = surface(lambda *_: None)
+    behind["cube"] = behind["cube"] + (0, 1, 0)
+    behind["colour"] = numpy.full_like(behind["colour"], 0.0) + SKIN
+    both = {name: numpy.concatenate([made[name], behind[name]])
+            for name in ("label", "cube", "area", "colour", "fine", "piece")}
+    pairs, seen = patches.neighbours(both["cube"]), numpy.arange(2 * 120 ** 2) < 120 ** 2
+    look = (both, pairs, CLOTHING, BODY, patches.SearchParameters())
+    assert patches.search(*look)[0] == []           # counted together it is at home
+    (region,), alike = patches.search(*look, compared=seen)
+    assert region["area"] == pytest.approx(numpy.pi * 6 ** 2, rel=0.12) and alike < 0.01
+    assert seen[region["patches"]].all() and region["step"] > 30.0
+    assert judge_region(region, "clothing")["type"] == "skin_on_clothing"
+
+
+def test_only_what_is_wanted_is_in_a_region() -> None:
+    made, pairs = surface(disc(60, 85, 8, SKIN))
+    left = made["cube"][:, 0] <= 60
+    (region,), _ = patches.search(made, pairs, CLOTHING, BODY, patches.SearchParameters(),
+                                  wanted=left)
+    assert left[region["patches"]].all()
+    assert region["area"] == pytest.approx(numpy.pi * 8 ** 2 / 2, rel=0.2)
+
+
 def test_black_cloth_is_found_on_an_arm_though_the_hair_is_black() -> None:
     def paint(x, y, labels, colours) -> None:
         colours[labels == CLOTHING] = BLACK

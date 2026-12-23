@@ -212,6 +212,9 @@ def world_triangles(obj) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
     return positions, corners.reshape(-1, 3), polygons
 
 
+AT_ONCE = 500_000    # pixels of triangles worked on together: memory, not the result
+
+
 def rasterize(layers, center, right, up, toward, scale: float, size: int):
     """Which face each pixel shows, looking along -`toward` with an orthographic camera.
 
@@ -232,31 +235,47 @@ def rasterize(layers, center, right, up, toward, scale: float, size: int):
         first_y = numpy.maximum(numpy.ceil(upright.min(axis=1) - 0.5), 0)
         drawn = ((first_x <= numpy.minimum(numpy.floor(across.max(axis=1) - 0.5), size - 1))
                  & (first_y <= numpy.minimum(numpy.floor(upright.max(axis=1) - 0.5), size - 1)))
-        for (a, b, c), found in zip(triangles[drawn], numpy.asarray(triangle_ids)[drawn],
-                                    strict=True):
-            ax, ay, bx, by, cx, cy = x[a], y[a], x[b], y[b], x[c], y[c]
-            area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-            if area == 0.0:
-                continue
-            left = max(int(numpy.floor(min(ax, bx, cx) - 0.5)), 0)
-            low = max(int(numpy.floor(min(ay, by, cy) - 0.5)), 0)
-            high_x = min(int(numpy.ceil(max(ax, bx, cx) + 0.5)), size)
-            high_y = min(int(numpy.ceil(max(ay, by, cy) + 0.5)), size)
-            if left >= high_x or low >= high_y:
-                continue
-            px = numpy.arange(left, high_x) + 0.5
-            py = (numpy.arange(low, high_y) + 0.5)[:, None]
-            first = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area
-            second = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area
+        corners = triangles[drawn]
+        named = numpy.asarray(triangle_ids)[drawn]
+        ax, bx, cx = x[corners].T
+        ay, by, cy = y[corners].T
+        area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        left = numpy.maximum(numpy.floor(x[corners].min(axis=1) - 0.5), 0).astype(numpy.int64)
+        low = numpy.maximum(numpy.floor(y[corners].min(axis=1) - 0.5), 0).astype(numpy.int64)
+        wide = numpy.minimum(numpy.ceil(x[corners].max(axis=1) + 0.5), size).astype(
+            numpy.int64) - left
+        tall = numpy.minimum(numpy.ceil(y[corners].max(axis=1) + 0.5), size).astype(
+            numpy.int64) - low
+        held = numpy.where(area == 0.0, 0, wide * tall)      # pixels around each triangle
+        upto = numpy.cumsum(held)
+        start = 0
+        while start < len(corners):
+            before = upto[start - 1] if start else 0
+            stop = max(int(numpy.searchsorted(upto, before + AT_ONCE, "right")), start + 1)
+            which = numpy.repeat(numpy.arange(start, stop), held[start:stop])
+            step = numpy.arange(len(which)) + before - (upto - held)[which]
+            column = left[which] + step % wide[which]
+            row = low[which] + step // wide[which]
+            px, py = column + 0.5, row + 0.5
+            first = ((bx[which] - px) * (cy[which] - py)
+                     - (by[which] - py) * (cx[which] - px)) / area[which]
+            second = ((cx[which] - px) * (ay[which] - py)
+                      - (cy[which] - py) * (ax[which] - px)) / area[which]
             third = 1.0 - first - second
             inside = (first >= 0.0) & (second >= 0.0) & (third >= 0.0)
-            if not inside.any():
-                continue
+            which, first, second, third = (
+                values[inside] for values in (which, first, second, third))
+            pixel = (row * size + column)[inside]
+            a, b, c = corners[which].T
             here = first * z[a] + second * z[b] + third * z[c]
-            window = depth[low:high_y, left:high_x]
-            nearer = inside & (here > window)
-            window[nearer] = here[nearer]
-            ids[low:high_y, left:high_x][nearer] = found
+            nearer = here > depth.reshape(-1)[pixel]
+            which, pixel, here = which[nearer], pixel[nearer], here[nearer]
+            numpy.maximum.at(depth.reshape(-1), pixel, here)
+            top = here == depth.reshape(-1)[pixel]
+            # Of two as near the first stays, as if they were drawn one after the other:
+            # written last to first, the first is what is left.
+            ids.reshape(-1)[pixel[top][::-1]] = named[which[top][::-1]]
+            start = stop
     return ids, depth
 
 

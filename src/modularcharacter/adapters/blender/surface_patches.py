@@ -259,10 +259,13 @@ def out_of_place(presence: Presence, known: numpy.ndarray, pairs: numpy.ndarray,
 
 
 def search(patches: dict, pairs: numpy.ndarray, own: int, other: int,
-           parameters: SearchParameters) -> tuple[list[dict], float]:
+           parameters: SearchParameters, compared: numpy.ndarray | None = None,
+           wanted: numpy.ndarray | None = None) -> tuple[list[dict], float]:
     """Regions of label `own` whose colour is one `other` is known by and is not at home
     where they lie, the largest first; and how much of `other` has colours that are typical
-    of `own` as well, where nothing could be told apart.
+    of `own` as well, where nothing could be told apart. Of the patches only those in the
+    mask `compared` count for anything, and only those in `wanted` can be in a region; all
+    of them without one.
 
     A region: `patches` (their numbers), `area`, `colour`, `step` (how far its colour is
     from that of its own label around it), `at_home` (in which share of
@@ -271,17 +274,19 @@ def search(patches: dict, pairs: numpy.ndarray, own: int, other: int,
     lies on), `fine` and `other_fine`.
     """
     label, colours = patches["label"], patches["colour"]
-    mine, theirs = numpy.nonzero(label == own)[0], numpy.nonzero(label == other)[0]
+    every = numpy.ones(len(label), dtype=bool)
+    compared, wanted = (every if mask is None else mask for mask in (compared, wanted))
+    mine, theirs = (numpy.nonzero((label == one) & compared)[0] for one in (own, other))
     if not len(mine) or not len(theirs):
         return [], 0.0
     alike = float((palette(colours[mine])[tuple(_bins(colours[theirs]).T)]
                    > parameters.typical).mean())
     presence = Presence(patches["cube"][mine], colours[mine], parameters)
     known = ((palette(colours[theirs])[tuple(_bins(colours[mine]).T)] > parameters.typical)
-             & (presence.around >= parameters.min_blocks))
+             & (presence.around >= parameters.min_blocks) & wanted[mine])
     place = numpy.full(len(label), -1)
     place[mine] = numpy.arange(len(mine))
-    within = place[pairs[(label[pairs] == own).all(axis=1)]]
+    within = place[pairs[((label == own) & compared)[pairs].all(axis=1)]]
     suspect, home = numpy.zeros(len(label), dtype=bool), numpy.zeros(len(label))
     suspect[mine], home[mine] = out_of_place(presence, known, within, parameters)
     joined = connected(len(label), pairs[suspect[pairs].all(axis=1)])
@@ -294,6 +299,7 @@ def search(patches: dict, pairs: numpy.ndarray, own: int, other: int,
         first, second = inside[pairs[:, 0]], inside[pairs[:, 1]]
         rim = numpy.unique(numpy.concatenate([pairs[first & ~second, 1],
                                               pairs[second & ~first, 0]]))
+        rim = rim[compared[rim]]
         beside = rim[label[rim] == own]
         colour, area = colours[inside].mean(axis=0), float(patches["area"][inside].sum())
         found.append({

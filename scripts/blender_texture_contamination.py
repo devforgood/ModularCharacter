@@ -3,8 +3,8 @@
 Run inside Blender (src/modularcharacter/contamination_cli.py does that). Reads the asset,
 a label per face and the search's parameters from the job; writes the measurements as JSON
 and, for every texture with a finding, a mask of its texels and which region each belongs to.
-Then draws the asset from the directions of the job and measures each region in every view
-that shows it. The asset is only read.
+Draws the asset from the directions of the job first: the surface a view shows is searched by
+itself, and each region is measured in every view that shows it. The asset is only read.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import argparse
 import gzip
 import json
 import sys
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -131,31 +132,56 @@ def write_map(path: Path, values: numpy.ndarray) -> None:
         numpy.save(stream, values)
 
 
-def look_at(job: dict, result: dict, labels: numpy.ndarray, wanted: numpy.ndarray,
-            names: numpy.ndarray, areas: numpy.ndarray, measured: numpy.ndarray,
-            low: numpy.ndarray, cube: float) -> None:
-    """Draw the asset and add to every region what each view shows of it, the share of it
-    that any view shows, and a picture. `wanted` are the regions' patches, `names` their
-    regions, `areas` their areas and `measured` the faces whose colour could be read: the
-    others are drawn, but in a colour that means nothing. Changes the materials of the scene in memory."""
-    out, size = Path(job["output_dir"]), job["views"]["size"]
+def draw(job: dict) -> dict:
+    """The asset drawn from the directions of the job, as the report has it. Changes the
+    materials of the scene in memory."""
     drawn = render_views({**job["views"], "object": job["object"], "opaque": "everything",
-                          "albedo": True, "output_dir": str(out / "views")})
-    regions = result["regions"]
-    seen = numpy.zeros(len(wanted), dtype=bool)
+                          "albedo": True, "output_dir": str(Path(job["output_dir"]) / "views")})
+    return {
+        **{key: drawn[key] for key in ("size", "samples", "engine", "camera", "ortho_scale",
+                                       "center", "drawn_opaque")},
+        "views": [{"name": view["name"], "direction": view["direction"],
+                   "files": {**view["files"], "albedo": f"{view['name']}_albedo.png"},
+                   "silhouette_mismatch": view["silhouette_mismatch"]}
+                  for view in drawn["views"]]}
+
+
+def each_view(folder: Path, views: dict, surface: SimpleNamespace) -> Iterator[tuple]:
+    """For each view that `draw` left in `folder` its entry and, for each pixel, the face,
+    the place in the world and the patch it shows (its number, or -1)."""
+    for view in views["views"]:
+        ids, depth = (numpy.load(gzip.open(folder / "views" / view["files"][kind]))
+                      for kind in ("faces", "depth"))
+        _, toward, right, up = view_axes(view["direction"])
+        points = places(depth, right, up, toward, views["center"], views["ortho_scale"])
+        yield view, ids, points, patches_shown(ids, points, surface.by_face,
+                                               surface.patches["key"], surface.low, surface.size)
+
+
+def seen_in(folder: Path, views: dict, surface: SimpleNamespace) -> numpy.ndarray:
+    """Which patches any of the views shows."""
+    seen = numpy.zeros(len(surface.patches["key"]), dtype=bool)
+    for _, _, _, shown in each_view(folder, views, surface):
+        seen[numpy.unique(shown[shown >= 0])] = True
+    return seen
+
+
+def look_at(out: Path, result: dict, surface: SimpleNamespace, region_of_patch: numpy.ndarray,
+            seen: numpy.ndarray) -> None:
+    """Add to every region what each view shows of it, the share of it that any view shows,
+    and a picture. Faces whose colour could not be read are drawn too, but in a colour that
+    means nothing."""
+    regions, cube, areas = result["regions"], surface.size, surface.patches["area"]
+    measured = numpy.zeros(len(surface.by_face), dtype=bool)
+    for _, chosen, _ in surface.parts:
+        measured[surface.polygons[chosen]] = True
     best: list = [None] * len(regions)
     for region in regions:
         region["views"] = []
-    for view in drawn["views"]:
-        ids, depth = (numpy.load(gzip.open(out / "views" / view["files"][kind]))
-                      for kind in ("faces", "depth"))
-        picture = read_picture(out / "views" / f"{view['name']}_albedo.png", size)
-        _, toward, right, up = view_axes(view["direction"])
-        points = places(depth, right, up, toward, drawn["center"], drawn["ortho_scale"])
-        shown = patches_shown(ids, points, labels, wanted, low, cube)
-        seen[numpy.unique(shown[shown >= 0])] = True
-        of_region = numpy.where(shown >= 0, names[shown], -1)
-        label = numpy.where((ids >= 0) & measured[ids], labels[ids], -1)
+    for view, ids, points, shown in each_view(out, result["views"], surface):
+        picture = read_picture(out / "views" / view["files"]["albedo"], result["views"]["size"])
+        of_region = numpy.where(shown >= 0, region_of_patch[shown], -1)
+        label = numpy.where((ids >= 0) & measured[ids], surface.by_face[ids], -1)
         for number in numpy.unique(of_region[of_region >= 0]):
             region, inside = regions[number], of_region == number
             entry = region_in_view(inside, (of_region < 0)
@@ -165,7 +191,7 @@ def look_at(job: dict, result: dict, labels: numpy.ndarray, wanted: numpy.ndarra
             if best[number] is None or entry["pixels"] > best[number][0]:
                 best[number] = (entry["pixels"], view["name"], crop_with_outline(inside, picture))
     for number, region in enumerate(regions):
-        mine = names == number
+        mine = region_of_patch == number
         region["seen"] = float(areas[mine & seen].sum() / areas[mine].sum())
         region["picture"] = None
         if best[number] is not None:
@@ -174,13 +200,6 @@ def look_at(job: dict, result: dict, labels: numpy.ndarray, wanted: numpy.ndarra
             rows[..., :3] = best[number][2]
             save_png(name, rows, out / name)
             region["picture"] = {"file": name, "view": best[number][1]}
-    result["views"] = {
-        **{key: drawn[key] for key in ("size", "samples", "engine", "camera", "ortho_scale",
-                                       "center", "drawn_opaque")},
-        "views": [{"name": view["name"], "direction": view["direction"],
-                   "files": {**view["files"], "albedo": f"{view['name']}_albedo.png"},
-                   "silhouette_mismatch": view["silhouette_mismatch"]}
-                  for view in drawn["views"]]}
 
 
 def open_source(path: Path) -> None:
@@ -250,16 +269,23 @@ def measure(job: dict) -> SimpleNamespace:
         patches=patches, pairs=pairs)
 
 
-def find_regions(surface: SimpleNamespace, directions: list, parameters: SearchParameters
-                 ) -> tuple[list[dict], numpy.ndarray, dict]:
-    """The regions, largest first in each direction, the region of every patch (-1 for
-    none), and how much of each label has colours of the other."""
+def find_regions(surface: SimpleNamespace, directions: list, parameters: SearchParameters,
+                 seen: numpy.ndarray) -> tuple[list[dict], numpy.ndarray, dict]:
+    """The regions, the region of every patch (-1 for none), and how much of each label has
+    colours of the other. In each direction first those on the patches that are `seen`,
+    compared with nothing else, then those on the rest; the largest first.
+
+    Generated meshes have an inner wall right behind the outer one, in colours nobody chose:
+    counted together it joined stains into one region with what is hidden, and made their
+    colours look at home."""
     patches, regions, alike = surface.patches, [], {}
     region_of_patch = numpy.full(len(patches["key"]), -1)
     for lies_on, resembles in directions:
-        found, alike[resembles] = search(patches, surface.pairs, LABELS.index(lies_on),
-                                         LABELS.index(resembles), parameters)
-        for region in found:
+        own, other = LABELS.index(lies_on), LABELS.index(resembles)
+        found, alike[resembles] = search(patches, surface.pairs, own, other, parameters,
+                                         compared=seen)
+        hidden, _ = search(patches, surface.pairs, own, other, parameters, wanted=~seen)
+        for region in found + hidden:
             inside = region.pop("patches")
             region_of_patch[inside] = len(regions)
             held = numpy.isin(patches["number"], inside)
@@ -306,28 +332,30 @@ def main() -> None:
               "measured_area": float(sum(areas[chosen].sum()
                                          for _, chosen, _ in surface.parts)),
               "refused": surface.refused, "regions": [], "alike": {}, "textures": [],
-              "views": None}
-    if surface.patches is not None:
-        patches, owner = surface.patches, surface.owner
+              "views": None, "seen_area": None}
+    # With one of the two missing there is nothing to compare, and nothing to look for.
+    if surface.patches is not None and all(
+            (surface.patches["label"] == LABELS.index(name)).any()
+            for name, _ in job["directions"]):
+        patches, owner, out = surface.patches, surface.owner, Path(job["output_dir"])
+        everyone = everyone_on(surface.meshes, surface.images)
+        result["views"] = draw(job)
+        seen = seen_in(out, result["views"], surface)
+        result["seen_area"] = float(patches["area"][seen].sum())
         result["regions"], region_of_patch, result["alike"] = find_regions(
-            surface, job["directions"], parameters)
+            surface, job["directions"], parameters, seen)
         flagged = region_of_patch >= 0
         if flagged.any():
             region_of = (patches["key"][flagged], region_of_patch[flagged])
             touched = numpy.zeros(len(areas), dtype=bool)
             touched[owner[flagged[patches["number"]]]] = True
-            everyone = everyone_on(surface.meshes, surface.images)
             for number, (image, chosen, uv) in enumerate(surface.parts):
                 if touched[chosen].any():
                     result["textures"].append(write_mask(
                         image, number, uv, surface.corners[chosen], labels[chosen],
                         touched[chosen], region_of, patches["key"], surface.low, surface.size,
-                        everyone[image], Path(job["output_dir"])))
-            measured = numpy.zeros(len(surface.by_face), dtype=bool)
-            for _, chosen, _ in surface.parts:
-                measured[surface.polygons[chosen]] = True
-            look_at(job, result, surface.by_face, *region_of, patches["area"][flagged],
-                    measured, surface.low, surface.size)
+                        everyone[image], out))
+            look_at(out, result, surface, region_of_patch, seen)
     args.output.write_text(json.dumps(result), encoding="utf-8")
 
 

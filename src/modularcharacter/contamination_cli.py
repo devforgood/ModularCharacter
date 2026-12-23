@@ -4,8 +4,9 @@ on clothes, and clothes on skin.
 `inspect` takes an asset and a label per face (body, clothing), as `segment` writes them, and
 measures the base colour on the surface. A place is reported when its colour is one the
 other label is known by and is not at home where it lies; what else speaks for or against
-it is weighed in core/texture_contamination.py. Every place is then looked at in pictures of
-the asset from ten directions: a view that does not show it says nothing, and views that
+it is weighed in core/texture_contamination.py. The asset is drawn from ten directions, and
+what they show is compared by itself, without the inner walls. Every place is then looked at
+in the pictures: a view that does not show it says nothing, and views that
 show something else make it doubtful. It repairs nothing, confirms nothing
 and the asset is not changed. See docs/TEXTURE_CONTAMINATION.md.
 """
@@ -33,7 +34,7 @@ from modularcharacter.core.texture_contamination import (
 
 REPORT_NAME = "texture-contamination.json"
 FOLDER = "texture-contamination"
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = contamination_repair_run.INSPECTION_VERSION
 SEGMENT_LABELS, SEGMENT_REPORT = "labels-refined.json", "segmentation-report.json"
 VIEW_COUNT, VIEW_SIZE, VIEW_SAMPLES = 10, 1024, 8
 WRITTEN = ("mask_*.png", "regions_*.npy.gz", "region_*.png", "views/*_*.png", "views/*_*.npy.gz")
@@ -181,6 +182,8 @@ def inspect(args: argparse.Namespace) -> int:
         "face_count": found["face_count"], "cube": found["cube"],
         "area_by_label": {label: round(share, 6) for label, share in shares.items()},
         "measured": round(measured, 6), "not_measured_because": found["refused"],
+        "seen": None if found["seen_area"] is None else round(
+            found["seen_area"] / found["measured_area"], 6),
         "colours_alike": {label: round(share, 4) for label, share in found["alike"].items()}}
     report["views"] = found["views"]
     report["textures"] = [{key: texture[key] for key in ("image", "size", "mask", "region_map")}

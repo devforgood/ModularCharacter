@@ -4,7 +4,7 @@ Usage: blender --background --python make_contamination_fixture.py -- <out.blend
 Kinds: `stain`, a disc of skin colour on the cloth, across the UV seam; `sleeve`, one of
 cloth colour on the skin; `twin`, a second object that shows the stained texels;
 `cover`, a block around the place of the stain; `moved`, a mapping node before the texture;
-`woven`, a grain in every colour; `rough`, a roughness map in which the stain is smooth.
+`lining`, a wall right behind the outer one, all of it skin colour; `woven`, a grain in every colour; `rough`, a roughness map in which the stain is smooth.
 Beside the file: labels.json.
 """
 from __future__ import annotations
@@ -31,11 +31,18 @@ def main() -> None:
     faces = [(row * AROUND + column, row * AROUND + (column + 1) % AROUND,
               (row + 1) * AROUND + (column + 1) % AROUND, (row + 1) * AROUND + column)
              for row in range(UP) for column in range(AROUND)]
+    inner = "lining" in kinds
+    if inner:
+        thin = (RADIUS - 0.006) / RADIUS
+        points += [(x * thin, y * thin, z) for x, y, z in points]
+        faces += [tuple(corner + (UP + 1) * AROUND for corner in face) for face in faces]
     mesh = bpy.data.meshes.new("Figure")
     mesh.from_pydata(points, [], faces)
     layer = mesh.uv_layers.new(name="UVMap")
     corners = [((column + right) / AROUND, (row + top) / UP) for row in range(UP)
                for column in range(AROUND) for right, top in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    if inner:        # the lower quarter of the texture is skin
+        corners += [(u, v / 4) for u, v in corners]
     layer.uv.foreach_set("vector", numpy.array(corners).ravel())
 
     across = (numpy.arange(WIDTH) + 0.5) / WIDTH * 2 * math.pi * RADIUS
@@ -92,7 +99,7 @@ def main() -> None:
     bpy.ops.wm.save_as_mainfile(filepath=output)
     Path(output).with_name("labels.json").write_text(json.dumps({
         "object": "Figure", "face_count": len(faces),
-        "labels": ["body" if index < len(faces) // 2 else "clothing"
+        "labels": ["body" if index % (UP * AROUND) < UP * AROUND // 2 else "clothing"
                    for index in range(len(faces))]}), encoding="utf-8")
 
 

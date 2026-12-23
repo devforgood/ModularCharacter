@@ -41,9 +41,10 @@ def inspect(source: Path, blender: str, labels: Path | None = None) -> tuple[int
 def test_a_clean_figure_passes(blender: str, tmp_path: Path) -> None:
     code, report, folder = inspect(figure(blender, tmp_path), blender)
     assert code == 0 and report["status"] == "completed" and report["regions"] == []
-    assert report["surface"]["measured"] == 1.0 and report["views"] is None
-    assert report["files"] == {} and [path.name for path in folder.iterdir()] == [
-        "texture-contamination.json"]
+    assert report["surface"]["measured"] == 1.0
+    # What was seen of it is on record for a clean one too; an edge at a slant may be missed.
+    assert len(report["views"]["views"]) == 10 and report["surface"]["seen"] > 0.99
+    assert report["textures"] == [] and all(name.startswith("views/") for name in report["files"])
     assert report["surface"]["area_by_label"]["body"] == pytest.approx(0.5, abs=1e-6)
 
 
@@ -118,6 +119,17 @@ def test_a_stain_no_view_shows_is_left_to_a_person(blender: str, tmp_path: Path)
     assert region["views"] == {"seen": 0.0, "agree": None, "by_view": []}
     assert region["picture"] is None and region["score"] == 0.0
     assert report["review_reasons"] == ["ambiguous_regions"]
+
+
+def test_a_wall_behind_the_outer_one_does_not_hide_a_stain(blender: str, tmp_path: Path) -> None:
+    _, report, _ = inspect(figure(blender, tmp_path, "stain", "lining"), blender)
+    region, = (one for one in report["regions"] if one["type"] != "ambiguous")
+    assert region["type"] == "skin_on_clothing" and region["views"]["seen"] == 1.0
+    assert region["center"] == pytest.approx([0.2, 0.0, 1.4], abs=0.01)
+    assert region["area_ratio"] == pytest.approx(
+        math.pi * 0.05 ** 2 / (2 * 2 * math.pi * 0.2 * 1.8), rel=0.2)
+    # Half of it, and where the flat faces bring both walls into one cube a little more.
+    assert 0.5 <= report["surface"]["seen"] < 0.6
 
 
 def test_texels_another_surface_shows_are_not_safe_to_repair(
