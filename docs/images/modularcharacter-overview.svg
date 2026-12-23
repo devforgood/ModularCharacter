@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520">
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#101827"/><stop offset="1" stop-color="#1c3150"/></linearGradient><linearGradient id="accent" x2="1"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#818cf8"/></linearGradient><style>.h{font:700 30px Arial,sans-serif;fill:#f8fafc}.sub{font:16px Arial,sans-serif;fill:#cbd5e1}.t{font:700 18px Arial,sans-serif;fill:#f8fafc}.d{font:14px Arial,sans-serif;fill:#cbd5e1}.small{font:13px Arial,sans-serif;fill:#94a3b8}.node{fill:#1e293b;stroke:#475569;stroke-width:1.5}.line{stroke:#7dd3fc;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+<rect width="1200" height="520" rx="24" fill="url(#bg)"/>
+<text x="56" y="66" class="h">ModularCharacter</text><text x="56" y="98" class="sub">Local-first 3D character processing for reusable modular assets</text>
+<rect x="56" y="145" width="250" height="250" rx="18" class="node"/><text x="82" y="184" class="t">SOURCE ASSETS</text>
+<g fill="#334155" stroke="#64748b"><rect x="82" y="210" width="88" height="112" rx="8"/><rect x="188" y="210" width="88" height="112" rx="8"/></g>
+<g fill="#94a3b8"><circle cx="126" cy="238" r="15"/><path d="M108 258 Q126 248 144 258 L151 298 L101 298Z"/><circle cx="232" cy="238" r="15"/><path d="M214 258 Q232 248 250 258 L257 298 L207 298Z"/></g>
+<text x="126" y="344" text-anchor="middle" class="d">Body + clothes</text><text x="232" y="344" text-anchor="middle" class="d">Rigged / joined</text><text x="82" y="373" class="small">FBX · OBJ · GLB · BLEND</text>
+<path d="M306 270 H354" class="line"/><path d="M344 260 L356 270 L344 280" class="line"/>
+<rect x="360" y="145" width="480" height="250" rx="18" class="node"/><text x="390" y="184" class="t">BLENDER + PYTHON PIPELINE</text>
+<g><rect x="390" y="210" width="125" height="62" rx="10" fill="#164e63" stroke="#38bdf8"/><text x="452" y="237" text-anchor="middle" class="t">Inspect</text><text x="452" y="257" text-anchor="middle" class="small">Topology · rig · UV</text>
+<rect x="535" y="210" width="125" height="62" rx="10" fill="#312e81" stroke="#818cf8"/><text x="597" y="237" text-anchor="middle" class="t">Normalize</text><text x="597" y="257" text-anchor="middle" class="small">Pose · skeleton</text>
+<rect x="680" y="210" width="125" height="62" rx="10" fill="#164e63" stroke="#38bdf8"/><text x="742" y="237" text-anchor="middle" class="t">Segment</text><text x="742" y="257" text-anchor="middle" class="small">Masks · boundaries</text>
+<path d="M515 241 H532 M660 241 H677" class="line"/>
+<rect x="390" y="294" width="125" height="62" rx="10" fill="#164e63" stroke="#38bdf8"/><text x="452" y="321" text-anchor="middle" class="t">Extract</text><text x="452" y="341" text-anchor="middle" class="small">Parts + records</text>
+<rect x="535" y="294" width="125" height="62" rx="10" fill="#312e81" stroke="#818cf8"/><text x="597" y="321" text-anchor="middle" class="t">Plan / Assemble</text><text x="597" y="341" text-anchor="middle" class="small">Same rig gate</text>
+<rect x="680" y="294" width="125" height="62" rx="10" fill="#164e63" stroke="#38bdf8"/><text x="742" y="321" text-anchor="middle" class="t">Validate</text><text x="742" y="341" text-anchor="middle" class="small">Geometry · weights</text>
+<path d="M742 272 V284 H452 V291 M515 325 H532 M660 325 H677" class="line"/></g>
+<path d="M840 270 H888" class="line"/><path d="M878 260 L890 270 L878 280" class="line"/>
+<rect x="895" y="145" width="249" height="250" rx="18" class="node"/><text x="920" y="184" class="t">ENGINE OUTPUT</text>
+<rect x="920" y="211" width="198" height="62" rx="10" fill="#14532d" stroke="#4ade80"/><text x="1019" y="238" text-anchor="middle" class="t">FBX / GLB</text><text x="1019" y="258" text-anchor="middle" class="small">Parts · assembly · manifest</text>
+<rect x="920" y="292" width="198" height="62" rx="10" fill="#14532d" stroke="#4ade80"/><text x="1019" y="319" text-anchor="middle" class="t">Unreal Engine 5.9</text><text x="1019" y="339" text-anchor="middle" class="small">Import verification</text>
+<rect x="56" y="430" width="1088" height="52" rx="12" fill="#0f172a" stroke="#475569"/><text x="600" y="462" text-anchor="middle" class="sub">Preserve source assets · Record provenance · Fail closed when uncertain · Human review remains explicit</text>
+</svg>
