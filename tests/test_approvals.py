@@ -1,6 +1,7 @@
 """A person's approval of a result that was sent to review."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -9,10 +10,10 @@ from jsonschema import Draft202012Validator
 
 from modularcharacter.cli import main
 from modularcharacter.core.approval.records import (
-    ApprovalError, check_pose, check_segmentation, make_approval, standing_approvals,
+    ApprovalError, check_pose, check_segmentation, kind_of, make_approval, standing_approvals,
     with_approval, without_approval,
 )
-from modularcharacter.core.compatibility.gate import build_plan
+from modularcharacter.core.compatibility.gate import approval_kind_warnings, build_plan
 from test_compatibility import part, segmented, skeleton
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
@@ -90,6 +91,70 @@ def test_an_approval_names_who_what_and_which_files() -> None:
         approval("validation")
 
 
+def test_an_approval_says_what_kind_it_is_and_which_pictures_were_looked_at() -> None:
+    plain = approval()
+    assert plain["kind"] == "human" and plain["reviewed"] == []
+    # A person's approval of no pictures has the ID it had before kinds were recorded.
+    assert plain["approval_id"] == "approval-" + hashlib.sha256(
+        f"pose|Kim|{WHEN}|pose-profile.json={'1' * 64}".encode()).hexdigest()[:16]
+    picture = {"name": "pose_converted.png", "sha256": "5" * 64, "of": "6" * 64}
+    seen = approval(kind="delegated", reviewed=[picture, {"name": "a.png", "sha256": "7" * 64}])
+    assert seen["kind"] == "delegated"
+    assert seen["reviewed"] == [{"name": "a.png", "sha256": "7" * 64, "of": None}, picture]
+    assert len({plain["approval_id"], seen["approval_id"],
+                approval(kind="development")["approval_id"],
+                approval(reviewed=[picture])["approval_id"],
+                approval(reviewed=[{**picture, "sha256": "8" * 64}])["approval_id"]}) == 5
+    assert errors("approvals.schema.json", with_approval(None, ASSET, seen)) == []
+    with pytest.raises(ApprovalError, match="kind"):
+        approval(kind="agent")
+    with pytest.raises(ApprovalError, match="more than once"):
+        approval(reviewed=[picture, picture])
+
+
+def test_a_picture_of_an_earlier_segmentation_is_not_what_was_reviewed() -> None:
+    files = {"segmentation/segmentation-report.json": "3" * 64, "segmentation/body.fbx": "4" * 64}
+    fresh = {"name": "segmentation_body.png", "sha256": "5" * 64, "of": "4" * 64}
+    assert approval("segmentation", files=files, reviewed=[fresh])["reviewed"] == [fresh]
+    with pytest.raises(ApprovalError, match="segmentation_body.png"):
+        approval("segmentation", files=files, reviewed=[{**fresh, "of": "9" * 64}])
+    # Where the picture came from is not known: recorded as that, not refused.
+    assert approval("segmentation", files=files,
+                    reviewed=[{**fresh, "of": None}])["reviewed"][0]["of"] is None
+
+
+def test_an_approval_from_before_kinds_is_read_and_not_taken_for_a_persons() -> None:
+    old = {key: value for key, value in approval().items() if key not in ("kind", "reviewed")}
+    document = {"schema_version": "1.0", "asset_id": ASSET, "approvals": [old], "superseded": []}
+    assert errors("approvals.schema.json", document) == []
+    assert kind_of(old) == "unrecorded" and kind_of(approval()) == "human"
+    assert list(standing_approvals(document, {"pose-profile.json": "1" * 64})) == ["pose"]
+    found = plan_of(part("converted", pose_status="needs_review"), pose=old)
+    assert found["parts"][0]["approvals"][0]["kind"] == "unrecorded"
+    assert any("before kinds were recorded" in warning for warning in found["warnings"])
+    # Adding to an old document keeps what it held and says nothing new of it.
+    cut = approval("segmentation", files={"segmentation/segmentation-report.json": "3" * 64})
+    document = with_approval(document, ASSET, cut)
+    assert document["schema_version"] == "1.1" and "kind" not in document["approvals"][0]
+    assert errors("approvals.schema.json", document) == []
+
+
+def test_a_plan_says_what_kind_of_approval_it_rests_on() -> None:
+    record = part("converted", pose_status="needs_review")
+    person = plan_of(record, pose=approval())
+    assert person["parts"][0]["approvals"][0]["kind"] == "human"
+    assert len(person["warnings"]) == 1
+    stand_in = plan_of(record, pose=approval(kind="development"))
+    assert stand_in["parts"][0]["approvals"][0]["kind"] == "development"
+    assert any("development" in warning and "not a production result" in warning
+               for warning in stand_in["warnings"])
+    assert stand_in["assembly_id"] != person["assembly_id"]
+    agent = plan_of(record, pose=approval(kind="delegated"))
+    assert any("delegated" in warning for warning in agent["warnings"])
+    assert approval_kind_warnings(["human", "human"]) == []
+    assert len(approval_kind_warnings(["development", "delegated", "unrecorded"])) == 3
+
+
 def test_approvals_are_kept_one_per_subject_and_nothing_is_forgotten() -> None:
     first = approval()
     document = with_approval(None, ASSET, first)
@@ -137,7 +202,7 @@ def test_an_approved_review_lets_a_part_through_and_the_plan_says_so() -> None:
     assert found["status"] == "planned" and entry["accepted"] and entry["reason_codes"] == []
     assert entry["approvals"] == [{
         "approval_id": approval()["approval_id"], "subject": "pose", "reviewer": "Kim",
-        "approved_at": WHEN, "accepted": ["a warning"]}]
+        "approved_at": WHEN, "accepted": ["a warning"], "kind": "human"}]
     assert found["policy"]["approvals_used"] == [approval()["approval_id"]]
     assert any("the reviewer did" in warning for warning in found["warnings"])
     # Not the plan that the checks alone would have made.
@@ -216,6 +281,39 @@ def test_approving_writes_a_record_and_withdrawing_keeps_it_on_file(tmp_path: Pa
     document = json.loads((folder / "approvals.json").read_text(encoding="utf-8"))
     assert document["approvals"] == [] and document["superseded"] == [found]
     assert main(["approve", str(folder), "--subject", "pose", "--withdraw"]) == 2
+
+
+def test_the_kind_and_the_pictures_named_are_written_down(tmp_path: Path, capsys) -> None:
+    folder = workspace(tmp_path)
+    pictures = tmp_path / "runs" / "review"
+    pictures.mkdir(parents=True)
+    (pictures / "pose_converted.png").write_bytes(b"a picture")
+    (pictures / "pose_source.png").write_bytes(b"another")
+    (pictures / "pictures.json").write_text(json.dumps({"pose_converted": "6" * 64}),
+                                            encoding="utf-8")
+    assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim",
+                 "--reviewed", str(pictures / "missing.png")]) == 2
+    with pytest.raises(SystemExit):
+        main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim",
+              "--kind", "agent"])
+    assert not (folder / "approvals.json").exists()
+    capsys.readouterr()
+    assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "suite",
+                 "--kind", "development", "--reviewed", str(pictures / "pose_source.png"),
+                 str(pictures / "pose_converted.png")]) == 0
+    out = capsys.readouterr().out
+    assert "development" in out and "no sign-off" in out and "pose_source.png" in out
+    document = json.loads((folder / "approvals.json").read_text(encoding="utf-8"))
+    assert errors("approvals.schema.json", document) == [] and document["schema_version"] == "1.1"
+    [found] = document["approvals"]
+    assert found["kind"] == "development"
+    assert found["reviewed"] == [
+        {"name": "pose_converted.png", "sha256": hashlib.sha256(b"a picture").hexdigest(),
+         "of": "6" * 64},
+        {"name": "pose_source.png", "sha256": hashlib.sha256(b"another").hexdigest(),
+         "of": None}]
+    # Where the pictures lie is not in the record.
+    assert str(tmp_path) not in (folder / "approvals.json").read_text(encoding="utf-8")
 
 
 def test_what_passed_failed_or_is_not_there_is_not_approved(tmp_path: Path, capsys) -> None:

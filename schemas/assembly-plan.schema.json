@@ -181,6 +181,15 @@
                     "type": "string"
                   },
                   "description": "What review had flagged and the reviewer let pass."
+                },
+                "kind": {
+                  "enum": [
+                    "human",
+                    "delegated",
+                    "development",
+                    "unrecorded"
+                  ],
+                  "description": "Since 1.3. The kind the approval was recorded as; `unrecorded` for an approval written before kinds existed. Not verified."
                 }
               }
             }

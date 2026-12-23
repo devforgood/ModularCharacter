@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/approvals.schema.json",
   "title": "Approvals",
-  "description": "A person's approvals of results of one asset that were sent to review (approvals.json in the asset's folder). Nothing in the pipeline writes an approval by itself.",
+  "description": "Approvals of results of one asset that were sent to review (approvals.json in the asset's folder). Nothing in the pipeline writes an approval by itself. A record of what somebody said they reviewed: neither the name nor the kind is verified. 1.1 adds `kind` and `reviewed`; approvals written by 1.0 have neither.",
   "type": "object",
   "required": [
     "schema_version",
@@ -13,7 +13,10 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "asset_id": {
       "type": "string",
@@ -98,6 +101,46 @@
               "pattern": "^[0-9a-f]{64}$"
             },
             "description": "Every file the decision was about, by its path from the asset's folder, with its SHA-256. The approval applies only while each of them is unchanged."
+          },
+          "kind": {
+            "enum": [
+              "human",
+              "delegated",
+              "development"
+            ],
+            "description": "Since 1.1. Who stands behind the approval, as stated when it was recorded and not verified: a person who looked (`human`), a tool or agent a person let decide (`delegated`), or a stand-in entered while developing or testing (`development`), which is no sign-off. Absent in approvals written by 1.0; those are reported as `unrecorded`."
+          },
+          "reviewed": {
+            "type": "array",
+            "description": "Since 1.1. The pictures that were looked at, as named when approving. Empty when none were named. They show what was seen; the approval holds or lapses by `files` alone.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "sha256",
+                "of"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "File name of the picture, without its folder."
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "of": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{64}$",
+                  "description": "SHA-256 of the file the picture was drawn of, from the pictures.json beside it; null when that is not known."
+                }
+              }
+            }
           }
         }
       }
@@ -181,6 +224,46 @@
               "pattern": "^[0-9a-f]{64}$"
             },
             "description": "Every file the decision was about, by its path from the asset's folder, with its SHA-256. The approval applies only while each of them is unchanged."
+          },
+          "kind": {
+            "enum": [
+              "human",
+              "delegated",
+              "development"
+            ],
+            "description": "Since 1.1. Who stands behind the approval, as stated when it was recorded and not verified: a person who looked (`human`), a tool or agent a person let decide (`delegated`), or a stand-in entered while developing or testing (`development`), which is no sign-off. Absent in approvals written by 1.0; those are reported as `unrecorded`."
+          },
+          "reviewed": {
+            "type": "array",
+            "description": "Since 1.1. The pictures that were looked at, as named when approving. Empty when none were named. They show what was seen; the approval holds or lapses by `files` alone.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "sha256",
+                "of"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "File name of the picture, without its folder."
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "of": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{64}$",
+                  "description": "SHA-256 of the file the picture was drawn of, from the pictures.json beside it; null when that is not known."
+                }
+              }
+            }
           }
         }
       }

@@ -6,17 +6,27 @@ who, when, with what note, and the hash of every file the decision was about.
 It holds for those files only. When one of them changes, the approval no
 longer applies and the result needs review again.
 
+An approval also says what kind it is and which pictures were looked at. It is
+a record of what somebody said they did. Nothing verifies the name or the kind:
+this is consent written down, not authentication.
+
 Nothing here approves anything by itself, and a failed result cannot be
 approved: there is nothing in it to let pass.
 """
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-APPROVALS_SCHEMA_VERSION = "1.0"
+APPROVALS_SCHEMA_VERSION = "1.1"
 SUBJECTS = ("pose", "segmentation")
+# Who stands behind an approval: a person who looked; a tool or agent a person
+# let decide for them; or a stand-in entered while developing or testing, which
+# is no sign-off of anything.
+KINDS = ("human", "delegated", "development")
+# Records written before 1.1 do not say. They are not taken for a person's.
+UNRECORDED_KIND = "unrecorded"
 # Reasons that say a segmentation did not do what was asked. A person can accept a
 # doubt; these are not doubts.
 HARD_SEGMENTATION_REASONS = (
@@ -72,27 +82,66 @@ def check_segmentation(report: Mapping[str, Any]) -> list[str]:
     return reasons
 
 
+def kind_of(approval: Mapping[str, Any]) -> str:
+    """The kind an approval was recorded as; `unrecorded` for one from before 1.1."""
+    kind = approval.get("kind")
+    return kind if kind in KINDS else UNRECORDED_KIND
+
+
+def check_reviewed(subject: str, files: Mapping[str, str],
+                   reviewed: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse pictures that cannot be what was looked at for this decision: one
+    named twice, or a picture of a segmentation drawn of a file that is not one of
+    the files being approved (it shows an earlier result)."""
+    names = [picture.get("name") for picture in reviewed]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        raise ApprovalError("Pictures named more than once: " + ", ".join(twice) + ".")
+    if subject != "segmentation":
+        return      # a pose is drawn of the model files, which the profile does not hold
+    stale = [picture["name"] for picture in reviewed
+             if picture.get("of") and picture["of"] not in set(files.values())]
+    if stale:
+        raise ApprovalError(
+            "These pictures were drawn of files other than the ones being approved: "
+            + ", ".join(stale) + ". Draw them again and look at the result as it is now.")
+
+
 def make_approval(subject: str, reviewer: str, note: str | None, accepted: list[str],
                   files: Mapping[str, str], approved_at: str, tool_version: str,
-                  details: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                  details: Mapping[str, Any] | None = None, *, kind: str = "human",
+                  reviewed: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """One approval. `files` maps each file the decision was about, by its path from
-    the asset's folder, to its SHA-256; `accepted` is what review had flagged."""
+    the asset's folder, to its SHA-256; `accepted` is what review had flagged.
+    `reviewed` lists the pictures that were looked at: `name`, `sha256`, and `of`,
+    the SHA-256 of the file the picture was drawn of, None when that is not known."""
     if subject not in SUBJECTS:
         raise ApprovalError(f"Unknown subject {subject!r}; one of {', '.join(SUBJECTS)}.")
+    if kind not in KINDS:
+        raise ApprovalError(f"Unknown kind {kind!r}; one of {', '.join(KINDS)}.")
+    reviewed = sorted(({"name": str(picture["name"]), "sha256": picture["sha256"],
+                        "of": picture.get("of")} for picture in reviewed),
+                      key=lambda picture: picture["name"])
+    check_reviewed(subject, files, reviewed)
     reviewer = reviewer.strip() if isinstance(reviewer, str) else ""
     if not reviewer:
         raise ApprovalError("An approval names the person who reviewed.")
     if not files:
         raise ApprovalError("An approval names the files it is about.")
+    # A person's approval of no pictures keeps the ID it had before kinds existed.
     key = "|".join([subject, reviewer, approved_at,
-                    *(f"{path}={digest}" for path, digest in sorted(files.items()))])
+                    *(f"{path}={digest}" for path, digest in sorted(files.items())),
+                    *([f"kind={kind}"] if kind != "human" else []),
+                    *(f"reviewed:{picture['name']}={picture['sha256']}"
+                      for picture in reviewed)])
     return {
         "approval_id": "approval-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16],
-        "subject": subject, "reviewer": reviewer, "note": note or None,
+        "subject": subject, "kind": kind, "reviewer": reviewer, "note": note or None,
         "approved_at": approved_at,
         "tool": {"name": "modularcharacter", "version": tool_version},
         "accepted": list(accepted), "details": dict(details or {}),
         "files": dict(sorted(files.items())),
+        "reviewed": reviewed,
     }
 
 
@@ -117,7 +166,7 @@ def without_approval(document: Mapping[str, Any], subject: str) -> dict[str, Any
     gone = [entry for entry in document.get("approvals", []) if entry.get("subject") == subject]
     if not gone:
         raise ApprovalError(f"There is no approval of the {subject} to withdraw.")
-    return {**document,
+    return {**document, "schema_version": APPROVALS_SCHEMA_VERSION,
             "approvals": [entry for entry in document.get("approvals", [])
                           if entry.get("subject") != subject],
             "superseded": [*document.get("superseded", []), *gone]}

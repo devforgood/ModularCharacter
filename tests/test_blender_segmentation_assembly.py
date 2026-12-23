@@ -239,7 +239,7 @@ def test_parts_cut_from_one_mesh_share_its_textures_when_exported(
     assert main(["segment", str(source), "--job-workspace", str(workspace), "--blender", blender,
                  "--labels", str(labels), "--solver", "none", "--separate"]) == 1
     assert main(["approve", str(workspace), "--subject", "segmentation",
-                 "--reviewer", "Kim"]) == 0
+                 "--reviewer", "Kim", "--kind", "development"]) == 0
     plan_path = tmp_path / "plan" / "assembly-plan.json"
     assert main(["plan", str(workspace / "segmentation"), "--target", str(workspace),
                  "--output", str(plan_path), "--output-root", str(tmp_path)]) == 0
@@ -262,3 +262,10 @@ def test_parts_cut_from_one_mesh_share_its_textures_when_exported(
     [used] = manifest["approvals_used"]
     assert (used["subject"], used["reviewer"]) == ("segmentation", "Kim")
     assert used["approval_id"] == read(plan_path)["policy"]["approvals_used"][0]
+    # It was a stand-in entered for this test, and the plan and the export both say so.
+    assert used["kind"] == "development"
+    assert all(approval["kind"] == "development" for entry in read(plan_path)["parts"]
+               for approval in entry["approvals"])
+    for record in (read(plan_path), manifest):
+        assert any("development approvals" in warning for warning in record["warnings"])
+    assert any("Not a production export" in warning for warning in manifest["warnings"])

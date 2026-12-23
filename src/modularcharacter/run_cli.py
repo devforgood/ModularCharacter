@@ -458,7 +458,9 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         # files; an approval is of the result, which the files themselves are.
         steps.append(
             f"Pictures of what is to be reviewed, from the front, the side and the back: "
-            f"{folder} ({', '.join(picture.name for picture in pictures)})." if pictures else
+            f"{folder} ({', '.join(picture.name for picture in pictures)}). Name the ones "
+            "you looked at with `approve --reviewed` and their hashes go into the record."
+            if pictures else
             "Pictures of what is to be reviewed could not be drawn by this Blender; "
             "`python tools/render_views.py` draws a file where Blender can render.")
         raise Stopped("needs_review", findings, steps, [path, *pictures])

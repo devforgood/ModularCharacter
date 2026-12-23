@@ -189,8 +189,20 @@ def test_a_mesh_of_body_and_clothing_is_divided_and_stops_for_its_review(
     pictures_for_review(tmp_path, report, {"segmentation_body", "segmentation_clothing"})
 
     [workspace] = report["workspaces"]
+    # The pictures the run drew are named as what was looked at, where it could draw them.
+    review = tmp_path / "runs" / report["run_id"] / "review"
+    pictures = sorted(review.glob("segmentation_body.png")) + sorted(
+        review.glob("segmentation_clothing.png"))
     assert main(["approve", str(tmp_path / workspace), "--subject", "segmentation",
-                 "--reviewer", "Kim"]) == 0
+                 "--reviewer", "Kim", *(["--reviewed", *map(str, pictures)] if pictures else [])
+                 ]) == 0
+    [approval] = json.loads((tmp_path / workspace / "approvals.json").read_text(
+        encoding="utf-8"))["approvals"]
+    assert approval["kind"] == "human"
+    assert [picture["name"] for picture in approval["reviewed"]] == [p.name for p in pictures]
+    for picture, path in zip(approval["reviewed"], pictures, strict=True):
+        assert picture["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        assert picture["of"] in approval["files"].values()    # drawn of an approved part file
     code, again = run(tmp_path, blender, source, config=blend, more=more)
     assert again["run_id"] == report["run_id"]
     # Neither extracted nor segmented again, so the approval is of the files that are there.

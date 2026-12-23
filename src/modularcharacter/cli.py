@@ -16,6 +16,7 @@ import argparse
 import json
 import shutil
 import sys
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,10 +33,10 @@ from modularcharacter.adapters.blender.runner import (
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.assembly.order import assembly_order, category_findings
 from modularcharacter.core.approval.records import (
-    SUBJECTS, ApprovalError, check_pose, check_segmentation, make_approval, standing_approvals,
-    with_approval, without_approval,
+    KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
+    standing_approvals, with_approval, without_approval,
 )
-from modularcharacter.core.compatibility.gate import build_plan
+from modularcharacter.core.compatibility.gate import approval_kind_warnings, build_plan
 from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
 from modularcharacter.core.customization.character import (
@@ -106,6 +107,9 @@ LOGS_DIR = "logs"
 
 
 APPROVALS_NAME = "approvals.json"
+# Written beside the pictures `run` draws for a review: the SHA-256 of the file each
+# picture was drawn of, by the picture's name without `.png`.
+PICTURES_OF_NAME = "pictures.json"
 POSE_PROFILE_NAME = "pose-profile.json"
 
 
@@ -732,9 +736,30 @@ def approval_subject(folder: Path, subject: str) -> tuple[list[str], dict[str, s
         "label_source": (report.get("label_source") or {}).get("kind")}
 
 
+def reviewed_pictures(paths: Sequence[Path]) -> list[dict[str, Any]]:
+    """The pictures a reviewer names as looked at: file name, SHA-256, and the hash
+    of the file each was drawn of when a `pictures.json` beside it says so. Only
+    the name is kept: where the pictures lie is not part of the record."""
+    found = []
+    for path in paths:
+        path = path.expanduser().resolve()
+        if not path.is_file():
+            raise UsageError(f"No such picture: {path}")
+        drawn: Any = {}
+        try:
+            drawn = read_json(path.parent / PICTURES_OF_NAME)
+        except (OSError, json.JSONDecodeError):
+            pass
+        of = drawn.get(path.stem) if isinstance(drawn, dict) else None
+        found.append({"name": path.name, "sha256": sha256_file(path),
+                      "of": of if isinstance(of, str) else None})
+    return found
+
+
 def approve(workspace: Path, subject: str, reviewer: str | None, note: str | None,
-            withdraw: bool) -> tuple[dict[str, Any] | None, Path]:
-    """Record a person's approval of a reviewed result of an asset, or withdraw it."""
+            withdraw: bool, kind: str = "human",
+            reviewed: Sequence[Path] = ()) -> tuple[dict[str, Any] | None, Path]:
+    """Record the approval of a reviewed result of an asset, or withdraw it."""
     folder = asset_folder(workspace)
     manifest = folder / MANIFEST_NAME
     if not manifest.is_file():
@@ -748,7 +773,8 @@ def approve(workspace: Path, subject: str, reviewer: str | None, note: str | Non
             return None, path
         accepted, files, details = approval_subject(folder, subject)
         approval = make_approval(subject, reviewer or "", note, accepted, files, now(),
-                                 __version__, details)
+                                 __version__, details, kind=kind,
+                                 reviewed=reviewed_pictures(reviewed))
         write_json(path, with_approval(document, asset_id, approval))
     except ApprovalError as error:
         raise UsageError(str(error)) from error
@@ -1340,8 +1366,10 @@ def export(
         "experimental_override": bool(result.get("policy", {}).get("experimental_override")),
         # Reviews a person approved, without which a part would not have been planned.
         "approvals_used": list({approval["approval_id"]: {
-            key: approval.get(key) for key in
-            ("approval_id", "subject", "reviewer", "approved_at")}
+            **{key: approval.get(key) for key in
+               ("approval_id", "subject", "reviewer", "approved_at")},
+            # A plan from before kinds were recorded does not say.
+            "kind": approval.get("kind") or UNRECORDED_KIND}
             for entry in result["parts"] for approval in entry.get("approvals") or []}.values()),
         "skeleton": {
             "skeleton_profile_id": result["target_skeleton_profile_id"],
@@ -1387,6 +1415,10 @@ def export(
         for file_name, found in done["files"].items()
         for lost in found.get("unreferenced_textures", [])})
     manifest["warnings"] += result["validation"].get("engine_notes", [])
+    manifest["warnings"] += [
+        warning + (" Not a production export." if "development" in warning else "")
+        for warning in approval_kind_warnings(
+            approval["kind"] for approval in manifest["approvals_used"])]
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
             "A deformation profile needs review: a parameter has more than one shape key "
@@ -1567,6 +1599,14 @@ def build_parser() -> argparse.ArgumentParser:
     approver.add_argument("--subject", required=True, choices=SUBJECTS,
                           help="what was reviewed: the pose profile or the segmentation")
     approver.add_argument("--reviewer", help="who reviewed it")
+    approver.add_argument(
+        "--kind", choices=KINDS, default="human",
+        help="who stands behind it: a person who looked (human, the default), a tool or "
+             "agent a person let decide (delegated), or a stand-in entered while developing "
+             "or testing (development). Recorded as given, not verified")
+    approver.add_argument(
+        "--reviewed", type=Path, nargs="+", default=[], metavar="PICTURE",
+        help="the pictures that were looked at; their hashes are recorded")
     approver.add_argument("--note", help="what was looked at and why it may pass")
     approver.add_argument("--withdraw", action="store_true",
                           help="withdraw the approval of that subject")
@@ -1673,19 +1713,26 @@ def main(argv: list[str] | None = None) -> int:
                           + ", ".join(entry["reason_codes"]))
                 for approval in entry["approvals"]:
                     print(f"  {entry['part_id']}: {approval['subject']} approved by "
-                          f"{approval['reviewer']} ({approval['approval_id']})")
+                          f"{approval['reviewer']} ({approval['approval_id']}, "
+                          f"{approval['kind']})")
             print(f"Plan: {path}")
             return 0 if result["status"] == "planned" else 1
         if args.command == "approve":
             if not args.withdraw and not (args.reviewer or "").strip():
                 raise UsageError("Say who reviewed it with --reviewer.")
             approval, path = approve(args.workspace, args.subject, args.reviewer, args.note,
-                                     args.withdraw)
+                                     args.withdraw, args.kind, args.reviewed)
             if approval is None:
                 print(f"Approval of the {args.subject} withdrawn.")
             else:
-                print(f"Approval {approval['approval_id']}: {args.subject} approved by "
-                      f"{approval['reviewer']}.")
+                print(f"Approval {approval['approval_id']} ({approval['kind']}): "
+                      f"{args.subject} approved by {approval['reviewer']}.")
+                if approval["kind"] == "development":
+                    print("  A development approval is no sign-off; what rests on it is "
+                          "not a production result.")
+                if approval["reviewed"]:
+                    print("  Pictures looked at: "
+                          + ", ".join(picture["name"] for picture in approval["reviewed"]))
                 for item in approval["accepted"]:
                     print(f"  accepted: {item}")
                 print("  It holds while these files are unchanged: "
@@ -1727,7 +1774,9 @@ def main(argv: list[str] | None = None) -> int:
                       "Not a production export.")
             for approval in manifest["approvals_used"]:
                 print(f"Rests on an approval: {approval['subject']} approved by "
-                      f"{approval['reviewer']} ({approval['approval_id']}).")
+                      f"{approval['reviewer']} ({approval['approval_id']}, {approval['kind']}).")
+            if any(approval["kind"] == "development" for approval in manifest["approvals_used"]):
+                print("DEVELOPMENT APPROVAL: nobody signed off. Not a production export.")
             print(f"Exported {manifest['name']}: {len(manifest['parts'])} part files, "
                   f"{manifest['combined']['file']}, {manifest['review']['file']}.")
             custom = manifest["customization"]

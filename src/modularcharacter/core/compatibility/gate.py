@@ -9,9 +9,10 @@ reason to assume.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from modularcharacter.core.approval.records import kind_of
 from modularcharacter.core.rigging.fingerprint import (
     FINGERPRINT_VERSION,
     profile_rest_matrices,
@@ -223,10 +224,26 @@ def evaluate_part(
         # How the bind pose was found to agree, or how far apart it is.
         "bind_pose_match": match or None,
         # Reviews a person approved, without which this part would have been rejected.
-        "approvals": [{key: approval.get(key) for key in (
-            "approval_id", "subject", "reviewer", "approved_at", "accepted")}
+        "approvals": [{**{key: approval.get(key) for key in (
+            "approval_id", "subject", "reviewer", "approved_at", "accepted")},
+            "kind": kind_of(approval)}
             for approval in used] if accepted else [],
     }
+
+
+def approval_kind_warnings(kinds: Iterable[str]) -> list[str]:
+    """What has to be said of approvals that are not a person's own review."""
+    kinds = list(kinds)
+    warnings = []
+    for kind, text in (
+            ("development", "development approvals, entered while developing or testing. "
+                            "Nobody signed off; this is not a production result."),
+            ("delegated", "delegated approvals: a tool or agent decided for a person."),
+            ("unrecorded", "approvals from before kinds were recorded; it is not known "
+                           "whether a person reviewed.")):
+        if kind in kinds:
+            warnings.append(f"Rests on {kinds.count(kind)} {text}")
+    return warnings
 
 
 def assembly_id(target_profile_id: str, part_ids: Sequence[str], require_pose_profile: bool,
@@ -278,6 +295,9 @@ def build_plan(
             f"{sum(1 for entry in entries if entry['approvals'])} parts were accepted on a "
             "person's approval of a result that needed review. The checks did not pass "
             "them; the reviewer did.")
+        kinds = {approval["approval_id"]: approval["kind"] for entry in entries
+                 for approval in entry["approvals"]}
+        warnings += approval_kind_warnings(kinds.values())
     if not require_pose_profile:
         warnings.append(
             "Experimental override: parts were not required to have a passed pose profile. "
