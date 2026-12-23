@@ -1,8 +1,9 @@
 """`python -m modularcharacter run`: take assets from extraction to export in one command.
 
 Runs the stages one after another, each as its own command would: `extract`
-(which inspects and normalizes the pose), `plan`, `assemble`, `validate`,
-`export`. It stops at the first stage that does not pass and writes one
+(which inspects and normalizes the pose), `segment --separate` when labels are
+given for a mesh that holds body and clothing in one object, `plan`,
+`assemble`, `validate`, `export`. It stops at the first stage that does not pass and writes one
 report, `run-report.json`, that says how far it came, what every stage wrote
 (with hashes) and what a person can do next.
 
@@ -15,7 +16,9 @@ See docs/RUN.md.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import sys
 import time
@@ -24,14 +27,16 @@ from pathlib import Path
 from typing import Any
 
 from modularcharacter import __version__
-from modularcharacter import cli
+from modularcharacter import cli, segment_cli
 from modularcharacter.adapters.blender.runner import BlenderNotFoundError, BlenderRunError
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.inspection.files import sha256_file
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.0"
-STAGES = ("extract", "plan", "assemble", "validate", "export")
+SCHEMA_VERSION = "1.1"
+STAGES = ("extract", "segment", "plan", "assemble", "validate", "export")
+SEGMENTATION_DIR = "segmentation"
+SEGMENTATION_REPORT = "segmentation-report.json"
 # Reasons of the gate that a person's recorded approval can answer.
 REVIEWABLE = {"pose_not_validated": "pose", "segmentation_needs_review": "segmentation"}
 
@@ -46,8 +51,9 @@ class Stopped(Exception):
         self.next_steps, self.outputs = next_steps or [], outputs or []
 
 
-def run_id(hashes: list[str], name: str | None, mode: str | None) -> str:
-    key = "|".join(["run-v1", *hashes, name or "", mode or ""])
+def run_id(hashes: list[str], name: str | None, mode: str | None,
+           labels: tuple[str, str] | None = None) -> str:
+    key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ())])
     return "run-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -120,6 +126,10 @@ def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> d
             count = manifest["stages"]["extraction"]["part_count"]
             pose = manifest["stages"].get("pose_normalization", {})
             workspaces.append(workspace)
+            derived = workspace != job.workspace
+            state.setdefault("files", []).append(
+                job.workspace / "derived" / f"{manifest['asset_id']}.blend" if derived
+                else source)
             outputs.append(workspace / cli.MANIFEST_NAME)
             findings.append(
                 f"{source.name}: asset {manifest['asset_id']}, {count} parts, pose "
@@ -128,6 +138,7 @@ def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> d
             continue
         job, records = job.extract()
         workspaces.append(job.workspace)
+        state.setdefault("files", []).append(job.source)   # the copy, when the pose was converted
         outputs.append(job.workspace / cli.MANIFEST_NAME)
         findings.append(f"{source.name}: asset {job.asset_id}, {len(records)} parts, pose "
                         f"{job.pose['label']} ({job.pose['status']}).")
@@ -138,9 +149,72 @@ def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> d
     return {"findings": findings, "outputs": outputs}
 
 
+def segmented_before(folder: Path, file_hash: str, kind: str, labels_hash: str) -> dict | None:
+    """The report of an earlier segmentation of the same file by the same labels
+    whose parts are still the files it wrote. None otherwise."""
+    path = folder / SEGMENTATION_REPORT
+    if not path.is_file():
+        return None
+    report = cli.read_json(path)
+    source, labels = report.get("source") or {}, report.get("label_source") or {}
+    separation = report.get("separation") or {}
+    if (source.get("sha256") != file_hash or labels.get("sha256") != labels_hash
+            or labels.get("kind") != kind or separation.get("status") != "separated"
+            or report.get("tool", {}).get("version") != __version__
+            or (report.get("reconstruction") or {}).get("status") not in (None, "not_requested")):
+        return None
+    for part in separation.get("parts") or []:
+        record_path, part_path = folder / part["record"], folder / part["file"]
+        if not record_path.is_file() or not part_path.is_file():
+            return None
+        if cli.read_json(record_path)["file"].get("sha256") != sha256_file(part_path):
+            return None
+    return report if separation.get("parts") else None
+
+
+def segment_stage(config: PipelineConfig, state: dict) -> dict:
+    """Divide the one asset into a part per label, in its job workspace."""
+    kind, labels = state["labels"]
+    workspace, source = state["workspaces"][0], state["files"][0]
+    folder = workspace / SEGMENTATION_DIR
+    report = segmented_before(folder, sha256_file(source),
+                              "shells" if kind == "shell-labels" else "file",
+                              sha256_file(labels))
+    findings = []
+    if report is not None:
+        # Segmenting again would write the same parts anew, and end an approval of them.
+        findings.append("Segmented before from the same file and labels and unchanged since, "
+                        "not segmented again.")
+    else:
+        said, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(errors):
+            code = segment_cli.main([
+                str(source), "--job-workspace", str(workspace), f"--{kind}", str(labels),
+                "--separate", "--blender", str(cli.find_blender(config.blender.executable))])
+        if code == 2 or not (folder / SEGMENTATION_REPORT).is_file():
+            raise Stopped("failed", [line for line in errors.getvalue().splitlines() if line]
+                          or ["`segment` wrote no report."])
+        report = cli.read_json(folder / SEGMENTATION_REPORT)
+    separation = report.get("separation") or {}
+    parts = separation.get("parts") or []
+    outputs = [folder / SEGMENTATION_REPORT,
+               *(folder / part[key] for part in parts for key in ("file", "record"))]
+    findings.append(f"Segmentation {report['status']}: " + ", ".join(
+        f"{part['label']} {part['polygon_count']} faces" for part in parts) + ".")
+    if report["status"] == "failed" or separation.get("status") != "separated" or not parts:
+        raise Stopped("failed", [*findings, *map(str, report.get("review_reasons") or []),
+                                 *map(str, separation.get("reasons") or [])], outputs=outputs)
+    state["plan_from"] = [folder]
+    if report["status"] != "completed":
+        # Not stopped here: the gate decides, and takes a person's approval if there is one.
+        findings.append("Needs review: " + ", ".join(report.get("review_reasons") or []) + ".")
+        return {"status": "needs_review", "findings": findings, "outputs": outputs}
+    return {"findings": findings, "outputs": outputs}
+
+
 def plan_stage(config: PipelineConfig, state: dict) -> dict:
-    workspaces = state["workspaces"]
-    result, path = cli.plan(workspaces, workspaces[0], config, None)
+    workspaces = state.get("plan_from") or state["workspaces"]
+    result, path = cli.plan(workspaces, state["workspaces"][0], config, None)
     state["plan"] = path
     state["approvals_used"] = result["policy"].get("approvals_used", [])
     summary = result["summary"]
@@ -160,7 +234,8 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         assets = sorted({entry.get("source_asset_id") or "?" for entry in rejected})
         raise Stopped("needs_review", findings, [
             f"Review the {subject} of {', '.join(assets)}; if it may pass, record it with "
-            f"`approve <workspace> --subject {subject} --reviewer <name>` and run again."
+            f"`approve <workspace> --subject {subject} --reviewer <name>` and run again "
+            "with the same inputs."
             for subject in subjects], [path])
     hints = []
     if "category_unknown" in codes:
@@ -207,59 +282,77 @@ def export_stage(config: PipelineConfig, state: dict) -> dict:
             "outputs": files}
 
 
-def run(sources: list[Path], config: PipelineConfig, name: str | None) -> tuple[dict, Path]:
-    """Run the stages over `sources`; write and return the report and its path."""
+def run(sources: list[Path], config: PipelineConfig, name: str | None,
+        labels: tuple[str, Path] | None = None) -> tuple[dict, Path]:
+    """Run the stages over `sources`; write and return the report and its path.
+
+    `labels` asks for segmentation: ("labels" or "shell-labels", the file).
+    """
     sources = [source.expanduser().resolve() for source in sources]
     for source in sources:
         if not source.is_file():
             raise cli.UsageError(f"Input not found: {source}")
+    if labels is not None:
+        labels = (labels[0], labels[1].expanduser().resolve())
+        if len(sources) != 1:
+            raise cli.UsageError("Segmentation in a run takes one input: its parts are the "
+                                 "body and the clothing of that asset.")
+        if not labels[1].is_file():
+            raise cli.UsageError(f"Label file not found: {labels[1]}")
     # Never relaxed here, whatever the configuration says.
     config.compatibility.require_pose_profile = True
     config.export.require_validated = True
     inputs = [{"file_name": source.name, "sha256": sha256_file(source)} for source in sources]
     root = Path(config.output_root).resolve()
-    identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode)
+    given = {"kind": labels[0], "file_name": labels[1].name,
+             "sha256": sha256_file(labels[1])} if labels else None
+    identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
+                      (given["kind"], given["sha256"]) if given else None)
     path = root / "runs" / identity / REPORT_NAME
-    state: dict[str, Any] = {"name": name}
-    todo: list[tuple[str, Callable[[], dict]]] = [
+    state: dict[str, Any] = {"name": name, "labels": labels}
+    todo: list[tuple[str, Callable[[], dict] | None]] = [
         ("extract", lambda: extract_stage(sources, config, state)),
+        ("segment", (lambda: segment_stage(config, state)) if labels else None),
         ("plan", lambda: plan_stage(config, state)),
         ("assemble", lambda: assemble_stage(config, state)),
         ("validate", lambda: validate_stage(config, state)),
         ("export", lambda: export_stage(config, state)),
     ]
-    stages, status, next_steps = [], "completed", []
+    stages, status, next_steps, stopped_at = [], "completed", [], None
     for stage, action in todo:
         entry: dict[str, Any] = {"stage": stage, "status": "not_run", "findings": [],
                                  "outputs": [], "started_at": None, "seconds": None}
         stages.append(entry)
+        if action is None:
+            entry["status"] = "skipped"      # not asked for; nothing was left out of a check
+            continue
         if status != "completed":
             continue
         entry["started_at"] = cli.now()
         began = time.monotonic()
         try:
             done = action()
-            entry.update(status="passed", findings=done["findings"],
+            entry.update(status=done.get("status", "passed"), findings=done["findings"],
                          outputs=described(done["outputs"], root))
         except Stopped as stop:
             entry.update(status=stop.status, findings=stop.findings,
                          outputs=described(stop.outputs, root))
-            status, next_steps = stop.status, stop.next_steps
+            status, next_steps, stopped_at = stop.status, stop.next_steps, stage
         except (BlenderRunError, cli.UsageError, FileNotFoundError, KeyError,
                 json.JSONDecodeError) as error:
             # A stage that could not do its work. What it left is not counted as output.
             entry.update(status="failed", findings=[f"{type(error).__name__}: {error}"])
-            status = "failed"
+            status, stopped_at = "failed", stage
         entry["seconds"] = round(time.monotonic() - began, 3)
     report = {
         "schema_version": SCHEMA_VERSION,
         "run_id": identity,
         "status": status,
-        "stopped_at": next((entry["stage"] for entry in stages
-                            if entry["status"] in ("needs_review", "failed")), None),
+        "stopped_at": stopped_at,
         "tool": {"name": "modularcharacter", "version": __version__},
         "finished_at": cli.now(),
         "inputs": inputs,
+        "segmentation_labels": given,
         "policy": {"require_pose_profile": True, "require_validated": True,
                    "approvals_used": state.get("approvals_used", [])},
         "workspaces": [workspace.name for workspace in state.get("workspaces", [])],
@@ -279,6 +372,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--name", help="character name used in exported file and mesh names")
     parser.add_argument("--mode", choices=["objects", "materials"],
                         help="override the extraction mode")
+    labels = parser.add_mutually_exclusive_group()
+    labels.add_argument("--segment-labels", type=Path, metavar="FILE",
+                        help="divide the one input into a part per label with this label file "
+                             "(`segment --labels FILE --separate`)")
+    labels.add_argument("--segment-shell-labels", type=Path, metavar="FILE",
+                        help="the same with labels given per shell (`segment --shell-labels`)")
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     parser.add_argument("--output-root", type=Path, help="override output_root")
     parser.add_argument("--blender", type=Path, help="override blender.executable")
@@ -295,7 +394,10 @@ def main(argv: list[str] | None = None) -> int:
             config.blender.executable = args.blender
         if args.mode:
             config.extraction.mode = args.mode
-        report, path = run(args.inputs, config, args.name)
+        labels = (("labels", args.segment_labels) if args.segment_labels else
+                  ("shell-labels", args.segment_shell_labels) if args.segment_shell_labels
+                  else None)
+        report, path = run(args.inputs, config, args.name, labels)
     except (ConfigError, cli.UsageError, BlenderNotFoundError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

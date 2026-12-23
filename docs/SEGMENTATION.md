@@ -449,6 +449,14 @@ python -m modularcharacter assemble "data\output\assemblies\<assembly_id>\assemb
 - 검토 대상이 된 분할은 사람이 확인한 뒤 `approve`로 승인을 기록할 수 있다(아래 [검토 결과 승인](#검토-결과-승인)). 승인이 없으면 계속 거부된다.
 - 조립 뒤의 `validate`는 분리로 열린 경계를 `seams`에서, 몸과 의상이 겹치는 곳을 `intersections`에서 그대로 보고한다. 분리만으로는 이 검사를 통과하지 못하는 것이 정상이다.
 
+### 한 명령으로 (`run`)
+
+```powershell
+python -m modularcharacter run "D:\Assets\character.fbx" --segment-shell-labels shell-labels.json
+```
+
+위의 세 단계와 조립·검증·내보내기를 `run`이 차례로 돌리고 보고서 하나(`run-report.json`)를 쓴다([Run](RUN.md)). 라벨 파일은 미리 만들어 둔 것을 준다(`--segment-labels`는 면별, `--segment-shell-labels`는 껍질별). 포즈가 변환된 에셋이면 변환된 복사본을 분할한다. 분할이 검토 대상이면 게이트에서 멈추고 어떤 `approve` 명령을 쓸지 알려 준다. 승인한 뒤 같은 입력으로 다시 실행하면, 추출과 분할 결과가 그대로인 한 다시 만들지 않으므로 승인이 유지된다. 경계 절단, 마스크, 모델은 `run`에서 쓸 수 없고 `segment`를 직접 실행해야 한다.
+
 ### 검토 결과 승인
 
 ```powershell

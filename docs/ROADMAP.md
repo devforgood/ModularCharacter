@@ -82,7 +82,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [~] Assemble head/hair/body/clothing from separate source assets (`modularcharacter assemble`, [Assembly](ASSEMBLY.md)). Works for skinned parts of separate assets on generated fixtures; not tried on real characters.
 - [x] Preserve separate meshes and shared skeleton binding.
 - [~] Validate categories, transforms, seams, intersections, materials, and pose deformation (`modularcharacter validate`, [Validation](VALIDATION.md)). Limits are uncalibrated; transforms, seam matching between parts and multi-bone poses are not checked.
-- [~] One command from file to export with one report (`modularcharacter run`, [Run](RUN.md)): extract, plan, assemble, validate, export; stops for review, never relaxes the gate, reuses an unchanged extraction so approvals keep holding. Generated fixtures only; segmentation, materials, face repair and Unreal are not stages of it yet.
+- [~] One command from file to export with one report (`modularcharacter run`, [Run](RUN.md)): extract, plan, assemble, validate, export; stops for review, never relaxes the gate, reuses an unchanged extraction so approvals keep holding. With a label file it also divides a single-mesh character (`--segment-labels`, `--segment-shell-labels`) and reuses an unchanged segmentation. The one real character at hand reaches validation this way with development approvals and stops there. Materials, face repair and Unreal are not stages of it yet.
 - [ ] Publish reproducible sample output and automated tests.
 
 ## Phase 7 — Unreal Engine 5.9

@@ -22,7 +22,8 @@
     "schema_version": {
       "type": "string",
       "enum": [
-        "1.0"
+        "1.0",
+        "1.1"
       ]
     },
     "run_id": {
@@ -47,6 +48,7 @@
       ],
       "enum": [
         "extract",
+        "segment",
         "plan",
         "assemble",
         "validate",
@@ -93,6 +95,35 @@
         "additionalProperties": false
       }
     },
+    "segmentation_labels": {
+      "description": "Since 1.1. The label file the one input was divided by, or null when no segmentation was asked for.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "kind",
+        "file_name",
+        "sha256"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "labels",
+            "shell-labels"
+          ]
+        },
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
     "policy": {
       "description": "What the run required. Both requirements are always on in a run, whatever the configuration says.",
       "type": "object",
@@ -135,7 +166,7 @@
     "stages": {
       "type": "array",
       "minItems": 5,
-      "maxItems": 5,
+      "maxItems": 6,
       "items": {
         "type": "object",
         "required": [
@@ -151,6 +182,7 @@
             "type": "string",
             "enum": [
               "extract",
+              "segment",
               "plan",
               "assemble",
               "validate",
@@ -158,12 +190,14 @@
             ]
           },
           "status": {
+            "description": "skipped (since 1.1): the stage was not asked for. A segmentation that needs review does not stop the run; the gate decides at `plan`.",
             "type": "string",
             "enum": [
               "passed",
               "needs_review",
               "failed",
-              "not_run"
+              "not_run",
+              "skipped"
             ]
           },
           "findings": {
@@ -211,7 +245,8 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "description": "The stages in order. Since 1.1 six, with `segment` after `extract`."
     },
     "next_steps": {
       "description": "What a person can do when the run stopped for review.",
