@@ -32,6 +32,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     triangulated_differences,
     world_matrix,
 )
+from modularcharacter.core.export.fbx import fbx_options, missing_options  # noqa: E402
 from modularcharacter.core.inspection.topology import same_indexed_mesh  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
@@ -56,16 +57,15 @@ def export_fbx(path: Path, objects, settings: dict) -> None:
     for obj in bpy.context.view_layer.objects:
         obj.select_set(obj in objects)
     bpy.context.view_layer.objects.active = objects[0]
+    options = fbx_options(deform_bones_only=settings["deform_bones_only"],
+                          mesh_smooth_type=settings["mesh_smooth_type"])
+    missing = missing_options(options, bpy.ops.export_scene.fbx.get_rna_type().properties.keys())
+    if missing:
+        raise RuntimeError(
+            f"The FBX exporter of Blender {bpy.app.version_string} has no option "
+            + ", ".join(missing) + ". The export names every option; see docs/EXPORT.md.")
     bpy.ops.export_scene.fbx(
-        filepath=str(path),
-        use_selection=True,
-        object_types={"ARMATURE", "MESH"},
-        add_leaf_bones=False,
-        bake_anim=False,
-        path_mode="RELATIVE",
-        use_armature_deform_only=settings["deform_bones_only"],
-        mesh_smooth_type=settings["mesh_smooth_type"],
-    )
+        filepath=str(path), **{**options, "object_types": set(options["object_types"])})
     if not path.is_file():
         raise RuntimeError(f"Exporter did not write {path.name}.")
 

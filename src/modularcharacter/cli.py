@@ -50,6 +50,7 @@ from modularcharacter.core.customization.preset import (
     resolve_values,
 )
 from modularcharacter.core.customization.profile import build_deformation_profile
+from modularcharacter.core.export.fbx import fbx_options
 from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
@@ -1322,7 +1323,10 @@ def export(
             for part in names["parts"]
         ],
         "fbx_settings": {**settings, "add_leaf_bones": False, "bake_anim": False,
-                         "object_types": ["ARMATURE", "MESH"]},
+                         "object_types": ["ARMATURE", "MESH"],
+                         "options": fbx_options(
+                             deform_bones_only=settings["deform_bones_only"],
+                             mesh_smooth_type=settings["mesh_smooth_type"])},
         "textures": [{**texture, "sha256": sha256_file(target / texture["file"])}
                      for texture in textures],
         "customization": customization,

@@ -46,7 +46,13 @@ Running `export` again replaces the directory. Assembling the plan again deletes
 | Leaf bones | not added |
 | Bones | deform bones only (`export.deform_bones_only`) |
 | Smoothing | face (`export.mesh_smooth_type`) |
-| Axes, scale, units | Blender's FBX exporter defaults |
+| Axes | forward `-Z`, up `Y`, with Blender's space transform and without baking it into the data |
+| Scale, units | scale 1, unit scale applied, `FBX_SCALE_NONE` |
+| Bone axes, armature node | primary `Y`, secondary `X`, node type `NULL` |
+| Meshes | modifiers applied, no tangent space, not triangulated, no loose edges, vertex colours as sRGB |
+| Textures | relative paths to the files beside the FBX, nothing embedded |
+
+Every option that decides what the engine receives is passed to the exporter by name, also where its value is the exporter's default in Blender 4.5.18: the table is `FBX_OPTIONS` in `core/export/fbx.py`, and the manifest's `fbx_settings.options` holds every option of the export as it was passed. A Blender whose exporter lacks one of them refuses the export and names it. The values are the ones the import into Unreal Engine 5.9 was checked with; changing one means checking again ([Unreal Verification](UNREAL_VERIFICATION.md)). The defaults of Blender 5.3 were not compared with this table.
 
 Every bone influence of a vertex is written; FBX has no limit of four.
 
