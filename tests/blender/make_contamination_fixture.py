@@ -3,7 +3,7 @@
 Usage: blender --background --python make_contamination_fixture.py -- <out.blend> [kind ...]
 Kinds: `stain`, a disc of skin colour on the cloth, across the UV seam; `sleeve`, one of
 cloth colour on the skin; `twin`, a second object that shows the stained texels;
-`moved`, a mapping node before the texture. Beside the file: labels.json.
+`cover`, a block around the place of the stain; `moved`, a mapping node before the texture. Beside the file: labels.json.
 """
 from __future__ import annotations
 
@@ -70,6 +70,8 @@ def main() -> None:
         twin = bpy.data.objects.new("Twin", mesh.copy())
         twin.location.x = 2.0
         bpy.context.scene.collection.objects.link(twin)
+    if "cover" in kinds:
+        bpy.ops.mesh.primitive_cube_add(size=0.6, location=(0.0, 0.0, 1.4))
     bpy.ops.wm.save_as_mainfile(filepath=output)
     Path(output).with_name("labels.json").write_text(json.dumps({
         "object": "Figure", "face_count": len(faces),

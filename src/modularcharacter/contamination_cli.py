@@ -4,7 +4,9 @@ clothes on skin.
 Takes an asset and a label per face (body, clothing), as `segment` writes them, and
 measures the base colour on the surface. A place is reported when its colour is one the
 other label is known by and is not at home where it lies; what else speaks for or against
-it is weighed in core/texture_contamination.py. Nothing is repaired, nothing is confirmed
+it is weighed in core/texture_contamination.py. Every place is then looked at in pictures of
+the asset from ten directions: a view that does not show it says nothing, and views that
+show something else make it doubtful. Nothing is repaired, nothing is confirmed
 and the asset is not changed. See docs/TEXTURE_CONTAMINATION.md.
 """
 from __future__ import annotations
@@ -23,15 +25,18 @@ from modularcharacter.adapters.blender.runner import (
 )
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.jsonfile import write_json
+from modularcharacter.core.segmentation.fusion import view_directions
 from modularcharacter.core.segmentation.labels import LabelError, read_label_file
 from modularcharacter.core.texture_contamination import (
-    DIRECTIONS, JudgeParameters, judge_region, review_reasons,
+    DIRECTIONS, JudgeParameters, judge_region, review_reasons, weigh_views,
 )
 
 REPORT_NAME = "texture-contamination.json"
 FOLDER = "texture-contamination"
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 SEGMENT_LABELS, SEGMENT_REPORT = "labels-refined.json", "segmentation-report.json"
+VIEW_COUNT, VIEW_SIZE, VIEW_SAMPLES = 10, 1024, 8
+WRITTEN = ("mask_*.png", "regions_*.npy.gz", "region_*.png", "views/*_*.png", "views/*_*.npy.gz")
 MAX_SHARED = 0.01       # of a region's texels: as `face apply` refuses more
 
 
@@ -65,19 +70,27 @@ def read_labels(path: Path) -> tuple[Path, dict]:
                   "object": data.get("object"), "provenance": data.get("provenance")}
 
 
+def written(workspace: Path) -> list[Path]:
+    """The files of a run beside its report."""
+    return sorted(path for pattern in WRITTEN for path in workspace.glob(pattern))
+
+
 def describe(found: dict, number: int, whole: float, textures: list[dict],
              parameters: JudgeParameters) -> dict:
     """One region as the report has it."""
-    shown = [{"image": texture["image"], "mask": texture["mask"],
-              **{key: entry[key] for key in ("texels", "shared_texels")}}
+    shown = [{**{key: texture[key] for key in ("image", "mask", "region_map")},
+              **{key: entry[key] for key in (
+                  "texels", "shared_texels", "uv_islands", "seam_texels")}}
              for texture in textures for entry in texture["regions"]
              if entry["region"] == number]
     texels = sum(entry["texels"] for entry in shown)
     shared = sum(entry["shared_texels"] for entry in shown)
     blocks = [name for name, met in (
         ("texels_shared", shared > MAX_SHARED * texels), ("no_texels", not texels)) if met]
+    views = weigh_views(found["views"], found["seen"], parameters)
     return {
-        "id": number, **judge_region(found, found["lies_on"], parameters),
+        "id": number, **judge_region(found, found["lies_on"], parameters, views),
+        "views": views, "picture": found["picture"],
         "area_ratio": round(found["area"] / whole, 6) if whole else 0.0,
         "center": [round(value, 5) for value in found["center"]],
         "bounds": [[round(value, 5) for value in corner] for corner in found["bounds"]],
@@ -107,7 +120,7 @@ def inspect(args: argparse.Namespace) -> int:
         return 2
     asset_id = "asset-" + source_hash[:16]
     workspace = args.output_root.expanduser().resolve() / asset_id / FOLDER
-    for path in (workspace.glob("mask_*.png") if workspace.is_dir() else ()):
+    for path in written(workspace):
         path.unlink()       # an earlier result does not describe this run
     (workspace / REPORT_NAME).unlink(missing_ok=True)
     workspace.mkdir(parents=True, exist_ok=True)
@@ -118,15 +131,15 @@ def inspect(args: argparse.Namespace) -> int:
         "source": {"file_name": source.name, "sha256": source_hash, "unchanged": None},
         "labels": record, "object": target, "status": "failed", "review_required": True,
         "review_reasons": [], "messages": [], "parameters": {"judge": asdict(judging)},
-        "surface": None, "regions": [], "textures": [], "files": {}}
+        "surface": None, "views": None, "regions": [], "textures": [], "files": {}}
 
     def finish(status: str, messages: list[str]) -> int:
         report["source"]["unchanged"] = sha256_file(source) == source_hash
         if not report["source"]["unchanged"]:
             status, messages = "failed", ["The source file changed during the run."]
         report.update(status=status, review_required=status != "completed", messages=messages)
-        report["files"] = {path.name: sha256_file(path)
-                           for path in sorted(workspace.glob("mask_*.png"))}
+        report["files"] = {path.relative_to(workspace).as_posix(): sha256_file(path)
+                           for path in written(workspace)}
         write_json(workspace / REPORT_NAME, report)
         print(f"Texture contamination: {status}")
         for message in messages:
@@ -138,6 +151,8 @@ def inspect(args: argparse.Namespace) -> int:
     try:
         job_path.write_text(json.dumps({
             "object": target, "labels": str(labels), "output_dir": str(workspace),
+            "views": {"directions": view_directions(VIEW_COUNT), "size": VIEW_SIZE,
+                      "samples": VIEW_SAMPLES},
             "parameters": {}, "directions": [[label, other] for label, (other, _)
                                              in DIRECTIONS.items()]}), encoding="utf-8")
         run_blender_script(blender, script_path("blender_texture_contamination.py"), [
@@ -161,7 +176,8 @@ def inspect(args: argparse.Namespace) -> int:
         "area_by_label": {label: round(share, 6) for label, share in shares.items()},
         "measured": round(measured, 6), "not_measured_because": found["refused"],
         "colours_alike": {label: round(share, 4) for label, share in found["alike"].items()}}
-    report["textures"] = [{key: texture[key] for key in ("image", "size", "mask")}
+    report["views"] = found["views"]
+    report["textures"] = [{key: texture[key] for key in ("image", "size", "mask", "region_map")}
                           for texture in found["textures"]]
     report["regions"] = [describe(region, number, whole, found["textures"], judging)
                          for number, region in enumerate(found["regions"])]

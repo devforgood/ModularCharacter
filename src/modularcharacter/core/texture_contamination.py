@@ -3,7 +3,7 @@
 The search (adapters/blender/surface_patches.py) hands over places whose colour belongs
 to the other label and is not at home where it lies. That alone is not enough: leather
 straps, stitching and shadows do the same. Here the rest of the evidence is weighed, and
-what does not agree is `ambiguous`. Nothing is ever confirmed: a person looks at all of it.
+what does not agree is `ambiguous`, also with what pictures of the asset show. Nothing is ever confirmed: a person looks at all of it.
 """
 from __future__ import annotations
 
@@ -25,6 +25,10 @@ class JudgeParameters:
     fine_floor: float = 3.0       # lightness: detail below this is never too rough
     touching: float = 0.1         # of what lies around it: it reaches over the border
     colours_alike: float = 0.5    # of the other label's surface
+    min_pixels: int = 24          # of a region in a view, for the view to have a say
+    max_apart: float = 10.0       # L*a*b* distance of what a view shows from the texture
+    min_seen: float = 0.25        # of the region, in all views together
+    min_agree: float = 0.75       # of the pixels of the views that have a say
     unknown_area: float = 0.05
     unmeasured_area: float = 0.02
 
@@ -32,9 +36,35 @@ class JudgeParameters:
 DEFAULTS = JudgeParameters()
 
 
-def judge_region(region: Mapping, lies_on: str,
-                 parameters: JudgeParameters = DEFAULTS) -> dict:
-    """`type`, `resembles`, `doubts` (why it is ambiguous) and a `score` from 0 to 1."""
+def weigh_views(views: Sequence[Mapping], seen: float,
+                parameters: JudgeParameters = DEFAULTS) -> dict:
+    """What the views come to: a verdict for each and `agree`, the share of the pixels with a
+    say that are in views that agree. A view agrees when it shows the colour found in the
+    texture, set off from what lies around it. None when no view has a say: a place that is
+    hidden, or shown in a few pixels, is neither confirmed nor cleared by a picture."""
+    entries, say = [], {"agrees": 0, "disagrees": 0}
+    for view in views:
+        verdict = "agrees"
+        if view["pixels"] < parameters.min_pixels:
+            verdict = "too_little"
+        elif view["apart"] > parameters.max_apart or (
+                view["step"] is not None and view["step"] < parameters.min_step):
+            verdict = "disagrees"
+        if verdict in say:
+            say[verdict] += view["pixels"]
+        entries.append({
+            "view": view["view"], "pixels": view["pixels"], "apart": round(view["apart"], 2),
+            "step": None if view["step"] is None else round(view["step"], 2),
+            "verdict": verdict})
+    total = sum(say.values())
+    return {"seen": round(seen, 4), "agree": round(say["agrees"] / total, 4) if total else None,
+            "by_view": entries}
+
+
+def judge_region(region: Mapping, lies_on: str, parameters: JudgeParameters = DEFAULTS,
+                 views: Mapping | None = None) -> dict:
+    """`type`, `resembles`, `doubts` (why it is ambiguous) and a `score` from 0 to 1.
+    `views` is what `weigh_views` returns; without it no picture was looked at."""
     resembles, kind = DIRECTIONS[lies_on]
     limit = max(parameters.rougher * region["other_fine"], parameters.fine_floor)
     doubts = [name for name, met in (
@@ -43,12 +73,19 @@ def judge_region(region: Mapping, lies_on: str,
         # A strap, a patch or a finger that was given the wrong label.
         ("a_piece_of_its_own", region["fills"] >= parameters.whole_piece),
         # Stitching and trim that only on average have the colour of the other material.
-        ("not_its_detail", region["fine"] > limit)) if met]
+        ("not_its_detail", region["fine"] > limit),
+        # Inside or under something: no picture speaks for it, and nobody would see it.
+        ("hardly_seen", views is not None and (
+            views["agree"] is None or views["seen"] < parameters.min_seen)),
+        ("views_disagree", views is not None and views["agree"] is not None
+         and views["agree"] < parameters.min_agree)) if met]
     if not doubts and region["touching"] >= parameters.touching:
         kind = "boundary_bleed"
     score = ((1.0 - ramp(region["step"], parameters.min_step / 2, 30.0))
              * ramp(region["at_home"], 0.0, 0.5)
              * ramp(region["fills"], 0.1, 1.0) * ramp(region["fine"], limit / 2, limit * 2))
+    if views is not None:
+        score *= views["agree"] or 0.0
     return {"type": "ambiguous" if doubts else kind, "lies_on": lies_on, "resembles": resembles,
             "doubts": doubts, "score": round(score, 4)}
 

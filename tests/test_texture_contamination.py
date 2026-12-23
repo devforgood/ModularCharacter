@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from modularcharacter.core.texture_contamination import judge_region, review_reasons
+from modularcharacter.core.texture_contamination import (
+    judge_region, review_reasons, weigh_views,
+)
 
 numpy = pytest.importorskip("numpy")
 
+from modularcharacter.adapters.blender import region_views  # noqa: E402
 from modularcharacter.adapters.blender import surface_patches as patches  # noqa: E402
 
 BODY, CLOTHING = 0, 1
@@ -27,6 +30,71 @@ def test_what_agrees_is_suspected_and_what_does_not_is_ambiguous() -> None:
         doubted = judge_region({**CLEAR, "touching": 0.4, **change}, "clothing")
         assert doubted["type"] == "ambiguous" and doubted["doubts"] == [doubt]
         assert doubted["score"] < found["score"]
+
+
+def view(pixels: int, apart: float = 1.0, step: float | None = 30.0) -> dict:
+    return {"view": "front", "pixels": pixels, "apart": apart, "step": step}
+
+
+def test_views_that_show_something_else_make_a_region_doubtful() -> None:
+    sure = judge_region(CLEAR, "clothing")
+    agreed = weigh_views([view(300), view(100, step=None)], 0.9)
+    assert agreed["agree"] == 1.0
+    assert judge_region(CLEAR, "clothing", views=agreed) == sure
+    # Another colour than the texture has there; no difference from what lies around it.
+    for other in (view(200, apart=40.0), view(200, step=2.0)):
+        weighed = weigh_views([view(200), other], 0.9)
+        assert weighed["agree"] == 0.5
+        assert [entry["verdict"] for entry in weighed["by_view"]] == ["agrees", "disagrees"]
+        found = judge_region(CLEAR, "clothing", views=weighed)
+        assert found["type"] == "ambiguous" and found["doubts"] == ["views_disagree"]
+        assert found["score"] == pytest.approx(sure["score"] / 2, abs=1e-3)
+
+
+def test_a_view_that_does_not_show_a_region_has_no_say() -> None:
+    few = weigh_views([view(400), view(3, apart=90.0)], 0.9)
+    assert few["agree"] == 1.0 and few["by_view"][1]["verdict"] == "too_little"
+    for hidden in (weigh_views([], 0.0), weigh_views([view(3)], 0.9), weigh_views([view(400)], 0.1)):
+        found = judge_region(CLEAR, "clothing", views=hidden)
+        assert found["type"] == "ambiguous" and found["doubts"] == ["hardly_seen"]
+
+
+def test_a_pixel_leads_back_to_the_patch_it_shows() -> None:
+    # A wall of 40 x 40 cubes seen straight on along +Y, two pixels to a cube.
+    size, scale = 100, 50.0
+    along = (numpy.arange(size) + 0.5) / size * scale - 5.0
+    on = (along > 0.0) & (along < 40.0)
+    ids = numpy.where(on[:, None] & on[None], 0, -1)
+    depth = numpy.where(ids >= 0, 19.5, -numpy.inf)
+    points = region_views.places(depth, (1, 0, 0), (0, 0, 1), (0, -1, 0), (20, 20, 20), scale)
+    assert points[ids >= 0].min(axis=0) == pytest.approx([0.25, 0.5, 0.25])
+    cubes = numpy.array([[x + 0.5, 0.5, z + 0.5] for x in range(10, 20) for z in range(5, 9)])
+    wanted = numpy.sort(patches.keys(cubes, numpy.ones(40, dtype=int), numpy.zeros(3), 1.0))
+    look = (ids, points, numpy.array([CLOTHING]), wanted, numpy.zeros(3), 1.0)
+    shown = region_views.patches_shown(*look)
+    assert numpy.bincount(shown[shown >= 0]).tolist() == [4] * 40
+    inside = shown >= 0
+    rows, columns = numpy.nonzero(inside)
+    assert (rows.min(), rows.max(), columns.min(), columns.max()) == (20, 27, 30, 49)
+    # The same place with the other label is another patch.
+    assert (region_views.patches_shown(ids, points, numpy.array([BODY]), *look[3:]) < 0).all()
+
+    picture = numpy.full((size, size, 3), 0.2)
+    picture[inside] = 0.8
+    light = patches.lab(numpy.array([0.8] * 3))
+    found = region_views.region_in_view(inside, (ids >= 0) & ~inside, points, picture, light, 1.0)
+    assert found["pixels"] == 160 and found["apart"] < 1e-6 and found["step"] > 40.0
+    nothing = region_views.region_in_view(inside, ids > 0, points, picture, light, 1.0)
+    assert nothing["step"] is None
+    behind = points.copy()
+    behind[~inside, 1] += 10.0                # what lies far behind is not around it
+    assert region_views.region_in_view(
+        inside, (ids >= 0) & ~inside, behind, picture, light, 1.0)["step"] is None
+    sheet = region_views.crop_with_outline(inside, picture)
+    half = (sheet.shape[1] - 8) // 2
+    assert half >= region_views.PANE and sheet.shape[0] == half
+    line = (sheet == region_views.OUTLINE).all(axis=2)
+    assert line[:, half + 8:].any() and not line[:, :half].any()
 
 
 def test_a_clean_result_needs_everything_to_have_been_judged() -> None:

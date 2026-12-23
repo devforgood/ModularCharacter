@@ -1,6 +1,7 @@
 """`texture-contamination inspect` on a generated figure, in a real Blender."""
 from __future__ import annotations
 
+import gzip
 import json
 import math
 from pathlib import Path
@@ -40,7 +41,9 @@ def inspect(source: Path, blender: str, labels: Path | None = None) -> tuple[int
 def test_a_clean_figure_passes(blender: str, tmp_path: Path) -> None:
     code, report, folder = inspect(figure(blender, tmp_path), blender)
     assert code == 0 and report["status"] == "completed" and report["regions"] == []
-    assert report["surface"]["measured"] == 1.0 and not list(folder.glob("mask_*"))
+    assert report["surface"]["measured"] == 1.0 and report["views"] is None
+    assert report["files"] == {} and [path.name for path in folder.iterdir()] == [
+        "texture-contamination.json"]
     assert report["surface"]["area_by_label"]["body"] == pytest.approx(0.5, abs=1e-6)
 
 
@@ -68,6 +71,21 @@ def test_stains_are_found_across_the_seam_and_masked_in_the_texture(
         # The faces it names are those that lie there: rows of 48, 0.03 high.
         rows = {face // 48 for face in region["faces"]}
         assert all(abs((row + 0.5) * 0.03 - region["center"][2]) < 0.08 for row in rows)
+        # The views from the other side do not show it; from the front and the back its
+        # edge is seen at a slant, in a few pixels.
+        views = region["views"]
+        verdicts = {entry["view"]: entry["verdict"] for entry in views["by_view"]}
+        assert not verdicts.keys() & {"right", "front_right", "back_right", "top", "bottom"}
+        assert {verdicts[name] for name in ("left", "front_left", "back_left")} == {"agrees"}
+        assert views["agree"] == 1.0 and views["seen"] > 0.9
+        pixel = report["views"]["ortho_scale"] / report["views"]["size"]
+        straight, = (entry for entry in views["by_view"] if entry["view"] == "left")
+        assert straight["pixels"] * pixel ** 2 == pytest.approx(
+            region["area_ratio"] * whole, rel=0.05)
+        assert region["picture"]["view"] == "left"
+        assert region["textures"][0]["uv_islands"] == 1
+    assert {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()
+            } == {*report["files"], "texture-contamination.json"}
     script = tmp_path / "read.py"
     script.write_text(
         "import bpy, numpy, sys\nimage = bpy.data.images.load(sys.argv[-2])\n"
@@ -81,6 +99,25 @@ def test_stains_are_found_across_the_seam_and_masked_in_the_texture(
     assert mask.sum() == sum(one["textures"][0]["texels"] for one in report["regions"])
     row = int(1.4 / 1.8 * 512)
     assert mask[row, 3] and mask[row, 508] and not mask[row, 256] and not mask[20].any()
+    # From a texel to its region, and from a pixel of a view to the faces the region names.
+    regions = numpy.load(gzip.open(folder / report["textures"][0]["region_map"]))
+    assert ((regions >= 0) == mask).all()
+    stain, = (one for one in report["regions"] if one["lies_on"] == "clothing")
+    assert regions[row, 3] == stain["id"]
+    faces = numpy.load(gzip.open(folder / "views" / "left_faces.npy.gz"))
+    middle = 512 + int((1.4 - 0.9) / report["views"]["ortho_scale"] * 1024)
+    assert faces[middle, 512] in stain["faces"]
+    # The same input gives the same files.
+    assert inspect(source, blender)[1]["files"] == report["files"]
+
+
+def test_a_stain_no_view_shows_is_left_to_a_person(blender: str, tmp_path: Path) -> None:
+    _, report, _ = inspect(figure(blender, tmp_path, "stain", "cover"), blender)
+    region, = report["regions"]
+    assert region["type"] == "ambiguous" and region["doubts"] == ["hardly_seen"]
+    assert region["views"] == {"seen": 0.0, "agree": None, "by_view": []}
+    assert region["picture"] is None and region["score"] == 0.0
+    assert report["review_reasons"] == ["ambiguous_regions"]
 
 
 def test_texels_another_surface_shows_are_not_safe_to_repair(
