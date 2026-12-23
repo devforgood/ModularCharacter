@@ -23,9 +23,9 @@ Blender is found from `--blender`, then `BLENDER_BIN`, then `PATH`. Results are 
 | `inventory.json` | `inspect` | every material of the asset |
 | `refined.blend` | `refine` | the asset with the refined materials in place |
 | `refined.json` | `refine` | the inventory, what was changed and the preservation check |
-| `ai/NN_*.png` | `refine --mode full` | per refined material: the base colour sent, its mask, what came back, the composite; the manifest's `materials[].ai.tile_changes` lists how much each 32-texel tile changed and where the most changed ones are |
+| `ai/NN_*.png` | `refine --mode full` | per refined material: the base colour sent, its mask, what came back, the composite; the manifest's `materials[].ai` holds what the repaint did to it ([measures](#what-a-repaint-did)) |
 | `textures/T_<material>_<channel>.png` | `refine --bake` | base colour, roughness and normal of each refined material |
-| `material-manifest.json` | `inspect`, `refine` | what was run and with what result (`schemas/material-manifest.schema.json`, 1.4) |
+| `material-manifest.json` | `inspect`, `refine` | what was run and with what result (`schemas/material-manifest.schema.json`, 1.5) |
 | `validation.json` | `validate` | every check and what it found (`schemas/material-validation.schema.json`) |
 
 Exit codes: `0` done, `1` the run failed, nothing was refined, or full mode was not done in full, `2` bad input (no such file, unsupported format, unknown or invalid profile, full mode without a usable workflow or with a server on another machine, Blender not found).
@@ -97,6 +97,20 @@ What happens:
 
 Only Base Color is repainted. Roughness, normal and height textures are not generated.
 
+`--protect-detail <level>` takes the 32-texel tiles whose fine detail is `level` or more out of the mask before the texture is sent, so that step 5 cannot change them: an emblem or lettering stays as it was. Fine detail is the mean distance of a texel's brightness from that of its surroundings, on a 0-255 scale, the same figure `tile_detail` reports. The option is off by default and no level is calibrated; the mask ends hard at a protected tile. `materials[].ai.protected_detail` records the level and how many texels were taken out.
+
+### What a repaint did
+
+Recorded per repainted material in `materials[].ai`, for the person who reviews. **None of these accepts or rejects a repaint**: it needs review whatever they say, and every limit in them is uncalibrated. Positions are texels from the image's top-left corner.
+
+| Record | Holds |
+| --- | --- |
+| `tile_changes` | how much the colour of each 32-texel tile changed, for tiles the mask covers at least half of; the five most changed |
+| `tile_detail` | fine detail of every tile the mask touches, also in part, before and after. A tile that had at least 2.0 and kept less than half of it is a candidate for lost detail (`loss_candidates`, the five worst with before, after and how much of the tile the mask covers) |
+| `new_lines` | texels on straight lines one or two texels wide, at least 16 long and 8 apart in brightness from both sides, that the composite has inside the mask where the original had none within two texels. Lines along rows and columns only |
+| `seams` | for every mesh edge of the material that lies in two places of the UV map, how unlike the colours just inside the island on each side are, before and after (median, 95th percentile, largest), and the seams whose sides moved apart by more than 8 (`edges_grown`, the five worst with both positions) |
+| `uv_overlap` | written before the repaint: texels more than one UV triangle of the material lies over, of those any lies over. Islands laid over each other, as mirrored halves often are, are repainted as one and shown as several |
+
 | `ai_stage` | Meaning | Status |
 | --- | --- | --- |
 | `completed` | every refined material was repainted | `completed` |
@@ -126,6 +140,8 @@ The largest-change tiles listed in the manifest found the vanished coin and an e
 Because of this, **a refinement whose AI stage painted anything is `review_required: true`**, with a message saying so, even when every check passed. The repaint changes the texture as a whole, so details a model does not recognise (emblems, coins, lettering) are at risk; a mask that leaves them out, or a lower denoise, are the levers, and neither was tried.
 
 ## Baking
+
+The record of the normal map holds `sideways`: how many of its texels hold a normal more than 45° off the surface's own, of all texels, margin included. It is recorded at every bake and not judged; a few such texels belong to steep detail, streaks of them along island borders are the fault described under [Scope and limitations](#scope-and-limitations).
 
 `refine --bake` bakes each refined material with Cycles on the CPU, after refinement and after the AI stage if there was one, into four 8-bit PNG files of one size:
 
@@ -175,6 +191,7 @@ Passing means the files are what the manifest says they are. It does not say a m
 - The texture is sent whole, at its own size. Nothing tiles or downsizes it for a model's working resolution.
 - Nothing was imported into Unreal Engine 5.9. An FBX or GLB with the refined materials is not written; `refined.blend` and the baked textures are the result, and connecting the textures in an engine is manual.
 - The baked normal map of the real character has streaks of wrong colour along some UV island borders: 14,891 of 4.2 million texels hold a normal pointing more sideways than outwards, where the source normal map has an ordinary one. The cause is not known. Ruled out: how the margin is filled (extending the island's own texels gives the same 14,891), squashed or sliver UV triangles (259 of them lie there), mirrored UV islands (21). 61% of the texels lie in the margin outside every UV triangle and the rest on island borders, so most are never shown on the mesh, but a border texel can be. The mesh has custom split normals, which were not looked into. Baked textures are 8-bit; height, emission, alpha, sheen and subsurface are not baked, so a fabric's sheen and a skin's subsurface exist in `refined.blend` only.
+- The repaint measures look at brightness in whole 32-texel tiles, at lines along rows and columns, and at one point on each side of a seam. Slanted lines, repeated motifs and colour shifts without a change in detail are not looked for. They were run on generated textures only; what their figures are on a real repaint, good or bad, is not known.
 - `validate` does not compare a baked texture with what the material shows; the tests do that on a generated asset.
 - Height connections, UV islands and image file formats are not in the inventory.
 - The material stage has its own output directory and manifest. It is not a stage of the job workspace that `extract` writes, and `export` does not read it.

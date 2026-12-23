@@ -66,6 +66,10 @@ def build_parser() -> argparse.ArgumentParser:
                 "Texels by which the mask reaches past the material's UV islands."))
             command.add_argument("--mask-feather", type=int, default=4,
                                  help="Texels over which the mask's edge fades.")
+            command.add_argument("--protect-detail", type=float, metavar="LEVEL", help=(
+                "Full mode: take the 32-texel tiles whose fine detail is LEVEL or more "
+                "(0-255 scale) out of the mask, so that the repaint cannot change them. "
+                "Off by default; no level is calibrated."))
             command.add_argument("--bake", action="store_true", help=(
                 "Bake base colour, roughness and normal of each refined material to files."))
             command.add_argument("--bake-size", type=int, help=(
@@ -73,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-MANIFEST_SCHEMA_VERSION = "1.4"
+MANIFEST_SCHEMA_VERSION = "1.5"
 VALIDATION_SCHEMA_VERSION = "1.0"
 BAKE_DIR = "textures"
 AI_DIR = "ai"
@@ -247,6 +251,8 @@ def main(argv: list[str] | None = None) -> int:
         if full:
             if args.mask_expand < 0 or args.mask_feather < 0:
                 raise ValueError("--mask-expand and --mask-feather cannot be negative.")
+            if args.protect_detail is not None and args.protect_detail <= 0:
+                raise ValueError("--protect-detail takes a level above 0.")
             workflow, workflow_hash = load_workflow(args.workflow.expanduser().resolve())
             client = ComfyUIClient(args.comfyui_url, allow_remote=args.allow_remote_comfyui)
         blender = find_blender(args.blender)
@@ -331,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
             "prompt": values["{{prompt}}"], "negative_prompt": values["{{negative_prompt}}"],
             "seed": args.seed, "mask_expand_texels": args.mask_expand,
             "mask_feather_texels": args.mask_feather,
+            "protect_detail_level": args.protect_detail,
         }
         # Asked before any work: a full refinement without the AI stage is not one.
         try:
@@ -354,6 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         if full:
             script_args += ["--ai-dir", str(ai_dir), "--mask-expand", str(args.mask_expand),
                             "--mask-feather", str(args.mask_feather)]
+            if args.protect_detail is not None:
+                script_args += ["--protect-detail", str(args.protect_detail)]
     try:
         run_blender_script(blender, script, script_args, timeout_seconds=1800)
         report = json.loads(report_path.read_text(encoding="utf-8"))

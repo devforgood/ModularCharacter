@@ -20,7 +20,8 @@
         "1.1",
         "1.2",
         "1.3",
-        "1.4"
+        "1.4",
+        "1.5"
       ]
     },
     "created_at": {
@@ -192,7 +193,7 @@
             }
           },
           "ai": {
-            "description": "Since 1.2, in full mode. The texture and mask given to the image model, the job and the composite, or `skipped` with the reason.",
+            "description": "Since 1.2, in full mode. The texture and mask given to the image model, the job and the composite, or `skipped` with the reason. Since 1.5 it also holds `uv_overlap` (texels more than one UV triangle of the material lies over), `protected_detail` when --protect-detail was given, and after the repaint `tile_detail`, `new_lines` and `seams`: measures for the reviewer that accept nothing.",
             "type": "object"
           },
           "baked": {
@@ -284,6 +285,34 @@
                       "sRGB",
                       "Non-Color"
                     ]
+                  },
+                  "sideways": {
+                    "description": "Since 1.5. Texels of the baked normal map whose normal points more sideways than outwards (more than 45 degrees off the surface normal), of all its texels. Recorded, not judged.",
+                    "type": "object",
+                    "required": [
+                      "texels",
+                      "sideways_texels",
+                      "sideways_ratio"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "texels": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "sideways_texels": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "sideways_ratio": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
                   }
                 }
               },
@@ -420,6 +449,14 @@
             "status",
             "checks"
           ]
+        },
+        "protect_detail_level": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Since 1.5. The --protect-detail level: tiles with this much fine detail or more were taken out of every mask. Null when the option was not given."
         }
       },
       "additionalProperties": false

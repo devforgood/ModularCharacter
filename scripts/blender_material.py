@@ -18,6 +18,13 @@ from modularcharacter.core.materials.profiles import classify_material  # noqa: 
 from modularcharacter.adapters.blender.scene import load_source  # noqa: E402
 
 
+def measures():
+    """The repaint measures. They need numpy, which this file does not ask for
+    until a texture is read."""
+    from modularcharacter.adapters.blender import repaint_measures
+    return repaint_measures
+
+
 def arguments():
     raw = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
@@ -28,6 +35,7 @@ def arguments():
     parser.add_argument("--ai-dir", type=Path)
     parser.add_argument("--mask-expand", type=int, default=4)
     parser.add_argument("--mask-feather", type=int, default=4)
+    parser.add_argument("--protect-detail", type=float)
     parser.add_argument("--job", type=Path)
     args, unknown = parser.parse_known_args(raw)
     if unknown:
@@ -356,8 +364,59 @@ def uv_triangles(material, image) -> tuple[list, list]:
     return own, others
 
 
-def prepare_ai_input(entry: dict, index: int, directory: Path, expand: int, feather: int) -> None:
+def seam_pairs(material, width: int, height: int) -> list:
+    """For every mesh edge of `material` that lies in two places of the UV map, a
+    point just inside the island on each side: neighbours on the surface, apart in
+    the texture. The points are the middles of the two UV edges, moved a texel and
+    a half toward the middle of their polygons."""
+    reach = 1.5 / max(min(width, height), 1)
+    pairs = []
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or not obj.data.uv_layers.active:
+            continue
+        own = [slot.material == material for slot in obj.material_slots]
+        if not any(own):
+            continue
+        mesh = obj.data
+        uv = mesh.uv_layers.active.data
+        sides: dict[tuple[int, int], list] = {}
+        for polygon in mesh.polygons:
+            if polygon.material_index >= len(own) or not own[polygon.material_index]:
+                continue
+            loops = list(polygon.loop_indices)
+            corners = [uv[loop].uv for loop in loops]
+            middle = (sum(corner[0] for corner in corners) / len(corners),
+                      sum(corner[1] for corner in corners) / len(corners))
+            for first, second in zip(loops, loops[1:] + loops[:1], strict=True):
+                key = tuple(sorted((mesh.loops[first].vertex_index,
+                                    mesh.loops[second].vertex_index)))
+                ends = {mesh.loops[first].vertex_index: tuple(uv[first].uv),
+                        mesh.loops[second].vertex_index: tuple(uv[second].uv)}
+                sides.setdefault(key, []).append((ends[key[0]], ends[key[1]], middle))
+        for found in sides.values():
+            if len(found) != 2:
+                continue        # an open edge, or one more than two polygons meet at
+            (a1, b1, m1), (a2, b2, m2) = found
+            if max(abs(a1[0] - a2[0]), abs(a1[1] - a2[1]),
+                   abs(b1[0] - b2[0]), abs(b1[1] - b2[1])) < 1e-6:
+                continue        # the same place in the UV map: no seam
+            points = []
+            for a, b, m in ((a1, b1, m1), (a2, b2, m2)):
+                x, y = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                away = ((m[0] - x) ** 2 + (m[1] - y) ** 2) ** 0.5
+                step = min(reach, away) / away if away > 0 else 0.0
+                points.append([x + (m[0] - x) * step, y + (m[1] - y) * step])
+            if all(0 <= value <= 1 for point in points for value in point):
+                pairs.append(points)
+    return pairs
+
+
+def prepare_ai_input(entry: dict, index: int, directory: Path, expand: int, feather: int,
+                     protect_detail: float | None = None) -> None:
     """Write the base colour texture of one refined material and the mask of its texels.
+
+    With `protect_detail`, the tiles of the texture whose fine detail is that much
+    or more are taken out of the mask: the repaint cannot change them.
 
     Sets entry["ai_input"], or entry["ai_skipped"] with the reason when the
     material has nothing an image model could safely be given.
@@ -389,6 +448,12 @@ def prepare_ai_input(entry: dict, index: int, directory: Path, expand: int, feat
                          hard.astype(numpy.float64))
     overlap = int((hard & taken).sum())
     soft[taken] = 0.0  # texels another material shows are never changed
+    protected = None
+    if protect_detail is not None:
+        kept = measures().detailed_tiles(pixels_of(image), protect_detail) & (soft > 0)
+        soft[kept] = 0.0
+        protected = {"level": protect_detail, "tile_size": measures().TILE,
+                     "texels": int(kept.sum())}
     soft = numpy.round(soft * 255.0) / 255.0  # as the 8-bit file will hold it
     mask = numpy.zeros((height, width, 4), dtype=numpy.float32)
     mask[..., :3] = soft[..., None]
@@ -405,6 +470,9 @@ def prepare_ai_input(entry: dict, index: int, directory: Path, expand: int, feat
         "texels_shared_with_other_materials": overlap,
         "triangles_outside_unit_square": outside,
         "reduced_to_8_bit": bool(image.is_float),
+        # Islands laid over each other are repainted as one and shown as several.
+        "uv_overlap": measures().uv_overlap(own, width, height),
+        **({"protected_detail": protected} if protected is not None else {}),
     }
 
 
@@ -446,6 +514,13 @@ def apply_ai(job: dict) -> list[dict]:
         bpy.data.images.remove(generated_image)
         inside = mask[..., 0] > 0
         tiles = tile_changes(before, result, mask[..., 0], height)
+        # Measured for the reviewer; none of them accepts or rejects the repaint.
+        measured = {
+            "tile_detail": measures().tile_detail(before, result, mask[..., 0]),
+            "new_lines": measures().new_lines(before, result, mask[..., 0]),
+            "seams": measures().seam_differences(
+                before, result, seam_pairs(material, width, height)),
+        }
         applied.append({
             "refined_material": material.name, "source_image": original.name,
             "image": composite.name, "composite_file": item["composite_file"],
@@ -454,7 +529,7 @@ def apply_ai(job: dict) -> list[dict]:
             "max_difference_outside_mask": outside,
             "mean_change_inside_mask": round(float(difference[inside][:, :3].mean()), 6)
             if inside.any() else 0.0,
-            "tile_changes": tiles,
+            "tile_changes": tiles, **measured,
         })
     return applied
 
@@ -595,6 +670,8 @@ def bake_material(material, directory: Path, size: int | None) -> dict:
             image.save()
             result[name] = {"file": f"{directory.name}/{path.name}", "size": [size, size],
                             "colorspace": colorspace}
+            if name == "normal":
+                result[name]["sideways"] = measures().sideways_normals(pixels_of(image))
             targets[material].image = scratch
             bpy.data.images.remove(image)
     finally:
@@ -836,7 +913,8 @@ def main():
         after = snapshot(renamed)
         if args.ai_dir:
             for index, entry in enumerate(changes):
-                prepare_ai_input(entry, index, args.ai_dir, args.mask_expand, args.mask_feather)
+                prepare_ai_input(entry, index, args.ai_dir, args.mask_expand, args.mask_feather,
+                                 args.protect_detail)
         try:  # the refined file must not depend on where the source's textures lie
             bpy.ops.file.pack_all()
         except RuntimeError as error:
