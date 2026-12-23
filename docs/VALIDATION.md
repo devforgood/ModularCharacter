@@ -158,6 +158,14 @@ Two numbers are measured for every mesh and decide no check, because nothing is 
 - `max_bone_influences` and `bone_influence_counts`: how many bones a vertex is weighted to, and how many vertices are weighted to each number of bones.
 - `small_weight_count`: weights above 0 and below 1/255, one step of a weight stored in 8 bits.
 
+Measured the same way, and deciding no check either:
+
+- the skeleton's root bones, all of them and those an export with deform bones only would write (`measurements.skeleton`); a note says so when there is more than one, because the import into Unreal Engine was checked with one root only;
+- an armature or mesh that is mirrored (an odd number of negative scale axes) or scaled differently on each axis;
+- bones, a mesh's materials or a mesh's morph targets that Unreal Engine would take for one name: it drops what stands before a colon, replaces characters a name cannot hold, and does not tell upper from lower case.
+
+`inspect` warns of the scale and the root bones of a source in its report as well. What Unreal Engine makes of several roots or of a mirrored mesh has not been tried.
+
 They are in `validation.measurements.meshes`. Where a mesh has vertices on more than 8 bones, or weights below 1/255, `validation.engine_notes` says so in a sentence, and `export` copies those sentences into the warnings of the export manifest: Unreal Engine keeps 8 bones for a vertex and stores weights in 8 bits by default, and the character then deforms differently from Blender ([KI-21](KNOWN_ISSUES.md)). Nothing is cut or normalized. Whether more than 8 bones should send a character to review is undecided; the generated test character has 19 on every vertex.
 
 ## Limits

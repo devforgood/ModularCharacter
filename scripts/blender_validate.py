@@ -36,6 +36,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     triangles_of,
     world_matrix,
 )
+from modularcharacter.core.inspection.structure import root_bones, scale_findings  # noqa: E402
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
 from modularcharacter.core.rigging.cape import chain_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
@@ -132,6 +133,10 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
         "bone_influence_counts": {str(count): bones_per_vertex[count]
                                   for count in sorted(bones_per_vertex)},
         "small_weight_count": small_weights,
+        "scale": [round(value, 6) for value in obj.scale],
+        "scale_findings": scale_findings(obj.scale),
+        "morph_targets": ([key.name for key in mesh.shape_keys.key_blocks[1:]]
+                          if mesh.shape_keys else []),
         "boundary_edge_count": welded["boundary_edge_count"],
         "non_manifold_edge_count": welded["non_manifold_edge_count"],
         "materials": [slots[index].material.name
@@ -292,6 +297,10 @@ def main():
         result["skeleton_fingerprint"] = structural_fingerprint(bones)
         result["bind_pose_fingerprint"] = bind_pose_fingerprint(bones, world_matrix(armature))
         result["rest_matrices"] = deform_rest_matrices(bones, world_matrix(armature))
+        result["skeleton"] = {
+            "bones": [bone["name"] for bone in bones], **root_bones(bones),
+            "scale": [round(value, 6) for value in armature.scale],
+            "scale_findings": scale_findings(armature.scale)}
         bound = [obj for obj in meshes if obj.data.polygons and any(
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
         if bound:

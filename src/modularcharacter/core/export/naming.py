@@ -57,6 +57,18 @@ def export_plan(name: str, entries: Sequence[Mapping[str, Any]]) -> dict[str, An
     }
 
 
+def same_unreal_names(names: Sequence[str], *, bone: bool = False) -> list[list[str]]:
+    """Names that Unreal Engine would take for one: each group, and the names in it, sorted.
+
+    Two names are one there when `unreal_name` makes them equal, or equal but for
+    upper and lower case: the engine compares names without regard to case.
+    """
+    groups: dict[str, set[str]] = {}
+    for name in names:
+        groups.setdefault(unreal_name(name, bone=bone).lower(), set()).add(name)
+    return sorted(sorted(group) for group in groups.values() if len(group) > 1)
+
+
 # INVALID_OBJECTNAME_CHARACTERS of Unreal Engine 5.9.
 _UNREAL_INVALID = "\"' ,/.:|&!~\n\r\t@#(){}[]=;^%$`"
 

@@ -1174,7 +1174,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         **kept,
         **verdict["results"],
         "findings": verdict["findings"],
-        "engine_notes": engine_notes(measured["meshes"]),
+        "engine_notes": engine_notes(measured["meshes"], measured.get("skeleton")),
         "seam_origins": verdict["seam_origins"],
         "intersection_origins": verdict["intersection_origins"],
         "review_files": [
@@ -1198,6 +1198,9 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
             "meshes": measured["meshes"],
             "pose": measured.get("pose"),
             "intersections": measured.get("intersections", []),
+            # Without the bone names: the skeleton profile has them.
+            "skeleton": {key: value for key, value in (measured.get("skeleton") or {}).items()
+                         if key != "bones"} or None,
         },
     }
     result["status"] = "validated" if all_passed else "assembled"

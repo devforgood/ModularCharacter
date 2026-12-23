@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from modularcharacter.core.export.naming import same_unreal_names
 from modularcharacter.core.rigging.fingerprint import skeleton_problems
 from modularcharacter.core.validation.deformation import (
     DEFAULT_TEAR_LIMITS,
@@ -36,16 +37,44 @@ _ORDER = {"passed": 0, "not_run": 1, "needs_review": 2, "failed": 3}
 ENGINE_BONE_INFLUENCES = 8  # bones Unreal Engine keeps for a vertex by default (KI-21)
 
 
-def engine_notes(meshes: Sequence[Mapping[str, Any]]) -> list[str]:
-    """What a game engine's defaults will change in the weights of these meshes.
+_SCALE = {"mirrored": "is mirrored (an odd number of its scale's axes is negative): its "
+                      "faces can come out inside out in an FBX file",
+          "non_uniform": "has a different scale on each axis"}
+
+
+def _same_names(what: str, names: Sequence[str], *, bone: bool = False) -> list[str]:
+    return [f"{what} {' and '.join(group)} would be one name in Unreal Engine, which drops "
+            "what stands before a colon, replaces characters a name cannot hold and does "
+            "not tell upper from lower case."
+            for group in same_unreal_names(names, bone=bone)]
+
+
+def engine_notes(meshes: Sequence[Mapping[str, Any]],
+                 skeleton: Mapping[str, Any] | None = None) -> list[str]:
+    """What a game engine will change in these meshes and this skeleton, or may trip over.
 
     Nothing here is wrong with the file, so no check result depends on it: the meshes
     are as their sources were. It is what a person importing them has to know before
-    the character deforms differently in the engine. A mesh measured before these
-    numbers were taken says nothing.
+    the character comes out differently in the engine. A mesh or skeleton measured
+    before a number was taken says nothing about it.
     """
     notes = []
+    if skeleton is not None:
+        roots, deform = skeleton["root_bones"], skeleton["deform_root_bones"]
+        if len(roots) > 1:
+            notes.append(
+                f"The skeleton has {len(roots)} root bones ({', '.join(roots)})"
+                + (f", {len(deform)} of them with deform bones ({', '.join(deform)})"
+                   if deform != roots else "")
+                + ". The import into Unreal Engine was checked with one root only.")
+        notes += [f"The armature {_SCALE[finding]}." for finding in skeleton["scale_findings"]]
+        notes += _same_names("The bones", skeleton["bones"], bone=True)
     for mesh in meshes:
+        notes += [f"{mesh['name']} {_SCALE[finding]}."
+                  for finding in mesh.get("scale_findings", [])]
+        notes += _same_names(f"{mesh['name']}: the materials",
+                             [name for name in mesh["materials"] if name])
+        notes += _same_names(f"{mesh['name']}: the morph targets", mesh.get("morph_targets", []))
         counts = mesh.get("bone_influence_counts")
         if counts is None:
             continue

@@ -73,6 +73,35 @@ def test_weights() -> None:
     assert lenient["results"]["weight_integrity"] == "passed"
 
 
+def test_engine_notes_on_roots_scale_and_names_that_become_one() -> None:
+    skeleton = {"bones": ["rig:Hip", "Hip", "Spine", "spine", "Hand L", "Hand-L"],
+                "root_bones": ["Hip", "Prop"], "deform_root_bones": ["Hip"],
+                "scale": [1, 1, -1], "scale_findings": ["mirrored"]}
+    body = mesh("part-a", materials=["Skin.001", "Skin_001", "Cloth"],
+                morph_targets=["Wide", "wide"], scale_findings=["non_uniform"])
+    notes = engine_notes([body, mesh("part-b")], skeleton)
+    assert notes == [
+        "The skeleton has 2 root bones (Hip, Prop), 1 of them with deform bones (Hip). "
+        "The import into Unreal Engine was checked with one root only.",
+        "The armature is mirrored (an odd number of its scale's axes is negative): its faces "
+        "can come out inside out in an FBX file.",
+        *(f"The bones {pair} would be one name in Unreal Engine, which drops what stands "
+          "before a colon, replaces characters a name cannot hold and does not tell upper "
+          "from lower case." for pair in ("Hand L and Hand-L", "Hip and rig:Hip",
+                                         "Spine and spine")),
+        "part-a has a different scale on each axis.",
+        "part-a: the materials Skin.001 and Skin_001 would be one name in Unreal Engine, which "
+        "drops what stands before a colon, replaces characters a name cannot hold and does "
+        "not tell upper from lower case.",
+        "part-a: the morph targets Wide and wide would be one name in Unreal Engine, which "
+        "drops what stands before a colon, replaces characters a name cannot hold and does "
+        "not tell upper from lower case.",
+    ]
+    sound = {"bones": ["Hip", "Spine"], "root_bones": ["Hip"], "deform_root_bones": ["Hip"],
+             "scale": [0.01] * 3, "scale_findings": []}
+    assert engine_notes([mesh("part-a"), mesh("part-b")], sound) == []
+
+
 def test_engine_notes_say_what_an_engine_will_change_and_decide_nothing() -> None:
     """More bones for a vertex than Unreal keeps, and weights below one 8-bit step."""
     many = mesh("part-a", max_bone_influences=19, small_weight_count=0,

@@ -81,7 +81,7 @@ Fingerprint algorithm v2 ([Skeleton Fingerprint](SKELETON_FINGERPRINT.md)) is te
 
 ### KI-21 — Unreal import works; names, weight precision and influence count change
 Checked in Unreal Engine 5.9.0 with `tools/verify_unreal.py` on the generated sample and four real characters ([results](UNREAL_VERIFICATION.md#results)). Size, axes, skeleton, shared Skeleton, triangles, morph targets and material slots arrive as exported. What Unreal changes on import:
-- **Names.** `mixamorig:Head` becomes `Head`, `Material.001` becomes `Material_001`. The export manifest, including the bones of customization parameters, still has Blender's names. `unreal_name` in `core/export/naming.py` gives the Unreal one; nothing warns when two names become the same.
+- **Names.** `mixamorig:Head` becomes `Head`, `Material.001` becomes `Material_001`. The export manifest, including the bones of customization parameters, still has Blender's names. `unreal_name` in `core/export/naming.py` gives the Unreal one. `validate` notes bones, materials of a mesh and morph targets of a mesh that would become one name, and `export` copies the note into the manifest's warnings ([What an engine will change](VALIDATION.md#what-an-engine-will-change)); nothing is renamed.
 - **Weight precision.** The default is 8 bits. A character with clean weights moved by up to 0.064 cm when a bone turned 30 degrees, one with weights that do not add up to 1 and many tiny ones by up to 0.52 cm. With "Use High Precision Skin Weights" both are exact to 0.002 cm.
 - **Influences.** Vertices keep 8 bones at most by default. The generated sample has 19 on every body vertex and deforms wrongly; no real character tried has more than 5.
 

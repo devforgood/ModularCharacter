@@ -27,6 +27,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 )
 from modularcharacter.core.formats import COORDINATE_FRAME  # noqa: E402
 from modularcharacter.core.inspection.files import sha256_file  # noqa: E402
+from modularcharacter.core.inspection.structure import root_bones, scale_findings  # noqa: E402
 from modularcharacter.core.inspection.topology import (  # noqa: E402
     topology_stats,
     welded_topology_stats,
@@ -228,6 +229,18 @@ def collect_warnings(meshes, armatures, images) -> list[str]:
     for image in images:
         if image["size"] == [0, 0]:
             warnings.append("Image '" + image["name"] + "' could not be loaded.")
+    said = {"mirrored": "is mirrored: an odd number of its scale's axes is negative",
+            "non_uniform": "has a different scale on each axis"}
+    for kind, objects in (("Mesh", meshes), ("Armature", armatures)):
+        for obj in objects:
+            scale = ", ".join(f"{value:g}" for value in obj.scale)
+            warnings += [f"{kind} '{obj.name}' {said[finding]} ({scale})."
+                         for finding in scale_findings(obj.scale)]
+    for obj in armatures:
+        roots = root_bones(armature_bones(obj))["root_bones"]
+        if len(roots) > 1:
+            warnings.append(f"Armature '{obj.name}' has {len(roots)} root bones: "
+                            + ", ".join(roots) + ".")
     return sorted(set(warnings))
 
 
