@@ -1,7 +1,7 @@
 # ModularCharacter
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/60fc4ff4-2695-4b5f-a652-464b5ac13f85" alt="ModularCharacter conceptual project overview" width="100%">
+  <img src="https://github.com/user-attachments/assets/dcc5c7b6-2bdb-40ee-99f0-ec0e65b5d650" alt="ModularCharacter conceptual project overview" width="100%">
 </p>
 
 <p align="center">
