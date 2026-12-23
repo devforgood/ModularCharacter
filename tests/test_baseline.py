@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from modularcharacter.core.validation.baseline import baseline_pair, make_baseline
+from modularcharacter.core.validation.baseline import (
+    baseline_pair, compare_crossing, describe_origin, make_baseline,
+)
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1] / "schemas"
                      / "intersection-baseline.schema.json").read_text(encoding="utf-8"))
@@ -63,3 +65,53 @@ def test_a_baseline_says_nothing_about_files_it_did_not_measure() -> None:
     assert baseline_pair(record, "part-a", "part-b", changed) is None
     assert baseline_pair(record, "part-a", "part-c", changed)["face_pairs"] == 0
     assert baseline_pair(record, "part-a", "part-b", {"part-a": "a" * 64}) is None
+
+
+def side(faces: int, area: float, reach: float) -> dict:
+    return {"faces": faces, "area": area, "max_distance": reach}
+
+
+BASE = {"a": "part-a", "b": "part-b", "face_pairs": 11,
+        "in_a": side(7, 0.14, 0.2385), "in_b": side(3, 0.135, 0.3041)}
+
+
+def test_a_crossing_the_asset_always_had_is_told_from_one_that_grew() -> None:
+    same = compare_crossing(BASE, BASE, "source", 0.01)
+    assert same["origin"] == "source_asset" and same["growth"] == []
+    assert "As in the asset as it was given (11 face pairs" in describe_origin(same)
+    # Measured the other way round, and one face pair fewer after a file round trip.
+    swapped = {"a": "part-b", "b": "part-a", "face_pairs": 10,
+               "in_a": BASE["in_b"], "in_b": BASE["in_a"]}
+    found = compare_crossing(swapped, BASE, "source", 0.01)
+    assert found["origin"] == "source_asset" and (found["a"], found["b"]) == ("part-a", "part-b")
+    assert found["face_pairs"] == 10 and found["baseline_face_pairs"] == 11
+    # Within the tolerance is not growth; beyond it is, and says where.
+    near = {**BASE, "in_a": side(7, 0.1413, 0.2385)}
+    assert compare_crossing(near, BASE, "source", 0.01)["origin"] == "source_asset"
+    more = {**BASE, "in_b": side(5, 0.2, 0.3041)}
+    grown = compare_crossing(more, BASE, "source", 0.01)
+    assert grown["origin"] == "increased"
+    assert grown["growth"] == [{"part": "part-b", "figure": "area", "baseline": 0.135,
+                                "measured": 0.2}]
+    assert "area of part-b 0.135 -> 0.2" in describe_origin(grown)
+    deeper = {**BASE, "in_a": side(7, 0.14, 0.4)}
+    assert compare_crossing(deeper, BASE, "source", 0.01)["growth"][0]["figure"] == "max_distance"
+    # Less than before is not a reason for a review.
+    less = {**BASE, "face_pairs": 4, "in_a": side(2, 0.04, 0.1), "in_b": side(1, 0.05, 0.1)}
+    assert compare_crossing(less, BASE, "source", 0.01)["origin"] == "source_asset"
+
+
+def test_a_crossing_without_a_usable_baseline_stays_a_matter_of_review() -> None:
+    none = compare_crossing(BASE, None, None, 0.01)
+    assert none["origin"] == "no_baseline" and none["baseline_face_pairs"] is None
+    assert "no baseline" in describe_origin(none)
+    # The parts did not cross when they were extracted.
+    new = compare_crossing(BASE, {"a": "part-a", "b": "part-b", "face_pairs": 0}, "source", 0.01)
+    assert new["origin"] == "increased" and new["baseline_face_pairs"] == 0
+    assert "0 face pairs then" in describe_origin(new)
+    bare = compare_crossing({"a": "part-a", "b": "part-b", "face_pairs": 3},
+                            {"a": "part-a", "b": "part-b", "face_pairs": 0}, "source", 0.01)
+    assert bare["origin"] == "increased" and bare["growth"][0]["figure"] == "face_pairs"
+    # Unchanged, but the baseline is of a copy the pipeline changed first.
+    copy = compare_crossing(BASE, BASE, "derived_copy", 0.01)
+    assert copy["origin"] == "derived_copy" and "not known" in describe_origin(copy)

@@ -105,6 +105,11 @@ class ValidationConfig(_Section):
     max_pose_edge_stretch: float = Field(
         default=1.5, ge=1, description="Edges that change by a larger factor are judged."
     )
+    intersection_growth_tolerance: float = Field(
+        default=0.01, ge=0,
+        description="Share by which a crossing's area or reach may exceed the asset's "
+                    "baseline and still count as the crossing the asset had.",
+    )
 
 
 class DeformationConfig(_Section):

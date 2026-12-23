@@ -77,7 +77,9 @@ from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.adapters.blender.baseline import measure_parts
 from modularcharacter.core.validation.assembly import evaluate_assembly
-from modularcharacter.core.validation.baseline import BASELINE_NAME, make_baseline
+from modularcharacter.core.validation.baseline import (
+    BASELINE_NAME, baseline_pair, make_baseline,
+)
 
 MANIFEST_SCHEMA_VERSION = "1.3"
 REPORT_SCHEMA_VERSION = "1.3"
@@ -919,6 +921,35 @@ def recorded_triangulation(part_file: Path) -> dict | None:
     return (read_json(record_path).get("geometry") or {}).get("triangulated")
 
 
+def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list[dict[str, Any]]:
+    """For every pair of planned parts that one baseline describes as they are: what
+    it says of the pair, and what it was measured on. Pairs of different assets, and
+    parts whose files are not the ones measured, have none."""
+    cache: dict[Path, dict | None] = {}
+
+    def baseline_of(part_id: str) -> tuple[Path, dict | None]:
+        # Beside the folder of the part files: the asset's workspace, or its segmentation.
+        path = files[part_id].parent.parent / BASELINE_NAME
+        if path not in cache:
+            try:
+                cache[path] = read_json(path) if path.is_file() else None
+            except (OSError, json.JSONDecodeError):
+                cache[path] = None
+        return path, cache[path]
+
+    hashes = {entry["part_id"]: entry["file"]["sha256"] for entry in parts}
+    found = []
+    for index, first in enumerate(parts):
+        for second in parts[index + 1:]:
+            a, b = sorted((first["part_id"], second["part_id"]))
+            (here, baseline), (there, _) = baseline_of(a), baseline_of(b)
+            pair = baseline_pair(baseline, a, b, hashes) if here == there else None
+            if pair is not None:
+                found.append({"a": a, "b": b, "measured_on": baseline["measured_on"],
+                              "pair": pair})
+    return found
+
+
 def assemble(
     plan_path: Path, config: PipelineConfig, workspaces: list[Path]
 ) -> tuple[dict[str, Any], Path]:
@@ -991,6 +1022,7 @@ def assemble(
                     "cut_boundary_edge_count": geometry.get("cut_boundary_edge_count", 0),
                     "weld_tolerance": geometry.get("weld_tolerance"),
                 }
+        done["intersection_baselines"] = known_baselines(ordered, files)
     except (BlenderRunError, OSError, ValueError, KeyError) as error:
         output.unlink(missing_ok=True)
         result.update(status="failed", error=str(error) or type(error).__name__, output=None)
@@ -1012,6 +1044,7 @@ def assemble(
             "order": [entry["part_id"] for entry in ordered],
             "skeleton": done["skeleton"],
             "parts": done["parts"],
+            "intersection_baselines": done["intersection_baselines"],
         },
         validation={
             "shared_skeleton": "passed",
@@ -1084,6 +1117,12 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         part_geometry={part["part_id"]: part["source_geometry"]
                        for part in result.get("assembly", {}).get("parts", [])
                        if part.get("source_geometry")},
+        # A plan assembled before baselines were recorded has none: every crossing
+        # is then reviewed as it was.
+        intersection_baselines=(
+            {(entry["a"], entry["b"]): entry
+             for entry in result["assembly"]["intersection_baselines"]}
+            if "intersection_baselines" in result.get("assembly", {}) else None),
         limits=limits,
     )
     kept = {key: result["validation"][key] for key in
@@ -1098,6 +1137,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         **verdict["results"],
         "findings": verdict["findings"],
         "seam_origins": verdict["seam_origins"],
+        "intersection_origins": verdict["intersection_origins"],
         "review_files": [
             {"file": f"{REVIEW_DIR}/{path.name}", "sha256": sha256_file(path),
              "check": check, "description": description}

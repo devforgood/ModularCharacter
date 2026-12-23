@@ -37,7 +37,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | Extract | verified | eight real samples; attribute preservation checked by reading parts again | categories from name rules only; one part per object or material (KI-19) |
 | Plan (gate) | verified | fingerprint v2 recognises the same rig across formats and scales; fail-closed reasons | canonical skeleton, cross-skeleton conversion (by design later) |
 | Assemble | tested; one real run | generated fixtures; one real character assembled with development approvals | fitting, gap detection, anchors for unskinned parts |
-| Validate | tested; real runs reach review | structure, weights, materials, follow and bend tests, intersections, open edges | calibrated intersection and seam limits; multi-bone poses; self-intersection |
+| Validate | tested; real runs reach review | structure, weights, materials, follow and bend tests, intersections (told from the crossings an asset already had, by its baseline), open edges | a baseline from before a pose conversion; calibrated intersection and seam limits; multi-bone poses; self-intersection |
 | Export | tested | FBX read back and compared in Blender | — |
 | Unreal | verified for import and skinning | skinned vertices match Blender for posed bones | runtime part swapping, Leader Pose/Copy Pose demonstration, animation checks, Mutable evaluation |
 | Material refinement (#11) | verified once | profiles, compositing, baking, validation against `fake_comfyui`; one real character repainted by a real local ComfyUI (SDXL base), files and preservation checked, result looked at (KI-26) | details damaged inside the mask; no measure that judges a repaint, so every repaint needs review |

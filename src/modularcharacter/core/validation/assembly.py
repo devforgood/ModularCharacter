@@ -15,6 +15,7 @@ from modularcharacter.core.validation.deformation import (
     describe_summary,
     describe_tears,
 )
+from modularcharacter.core.validation.baseline import compare_crossing, describe_origin
 from modularcharacter.core.validation.intersections import describe_crossing
 
 DEFAULT_LIMITS = {
@@ -22,6 +23,9 @@ DEFAULT_LIMITS = {
     "follow_tolerance": 1e-4,        # scene units a vertex may lag the skeleton by
     "bend_degrees": 30.0,            # how far each bone is turned in the bend test
     "max_pose_edge_stretch": 1.5,    # edges that change by a larger factor are judged
+    # A crossing's area or reach may exceed the asset's baseline by this share and still
+    # count as the same crossing. Not calibrated: file formats were seen to change neither.
+    "intersection_growth_tolerance": 0.01,
     **DEFAULT_TEAR_LIMITS,
 }
 CHECKS = ("structure", "weight_integrity", "materials", "pose_deformation",
@@ -40,6 +44,7 @@ def evaluate_assembly(
     target_fingerprints: tuple[str | None, str | None],
     target_rest_matrices: Mapping[str, Any] | None = None,
     part_geometry: Mapping[str, Mapping[str, Any]] | None = None,
+    intersection_baselines: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
     limits: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Return {check: result}, the findings behind them, and an overall result.
@@ -47,6 +52,11 @@ def evaluate_assembly(
     A check fails when the file is not what the plan says or would not deform
     as a character at all. It needs review when the file is sound but a person
     should look: parts cutting into each other, open edges, loose weights.
+
+    `intersection_baselines` maps a pair of part IDs (sorted) to what the baseline
+    of their asset says of them: `{"pair": ..., "measured_on": ...}`. A pair that
+    is not in it has no baseline. None means nobody looked for one, and every
+    crossing needs review as it did before there were baselines.
     """
     settings = {**DEFAULT_LIMITS, **(limits or {})}
     findings: dict[str, list[str]] = {check: [] for check in CHECKS}
@@ -134,10 +144,22 @@ def evaluate_assembly(
         results["pose_deformation"] = _worst(verdicts)
 
     # -- parts cutting into each other
+    # A crossing needs review unless the asset its parts are from had it already:
+    # sound characters cross themselves, and that is told from a crossing that
+    # assembly or a later change added by the baseline of the asset.
     overlaps = [pair for pair in measured.get("intersections", []) if pair["face_pairs"]]
+    intersection_origins = []
     for pair in overlaps:
-        findings["intersections"].append(describe_crossing(pair))
-    results["intersections"] = "needs_review" if overlaps else "passed"
+        known = (intersection_baselines or {}).get(tuple(sorted((pair["a"], pair["b"]))))
+        origin = compare_crossing(pair, known and known["pair"], known and known["measured_on"],
+                                  settings["intersection_growth_tolerance"])
+        intersection_origins.append(origin)
+        if intersection_baselines is None:        # nobody looked for a baseline
+            findings["intersections"].append(describe_crossing(pair))
+        elif origin["origin"] != "source_asset":
+            findings["intersections"].append(
+                describe_crossing(pair) + " " + describe_origin(origin))
+    results["intersections"] = "needs_review" if findings["intersections"] else "passed"
 
     # -- open edges, where a part was cut from its neighbour
     # Open edges always need review. Where they come from is recorded with them:
@@ -178,5 +200,6 @@ def evaluate_assembly(
         "findings": {check: found for check, found in findings.items() if found},
         "overall": "needs_review" if overall == "not_run" else overall,
         "seam_origins": seam_origins,
+        "intersection_origins": intersection_origins,
         "limits": settings,
     }

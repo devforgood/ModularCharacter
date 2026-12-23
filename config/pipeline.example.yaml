@@ -97,6 +97,10 @@ validation:
   # max_pose_edge_stretch are judged by `deformation`.
   bend_degrees: 30.0
   max_pose_edge_stretch: 1.5
+  # Parts of one asset that cross as they did when they were extracted need no review.
+  # A crossing counts as the same while its area and its reach exceed that baseline by
+  # no more than this share (0.01 is one percent).
+  intersection_growth_tolerance: 0.01
 
 deformation:
   # When a stretched edge is damage and not a fold at the joint that turned, in pose

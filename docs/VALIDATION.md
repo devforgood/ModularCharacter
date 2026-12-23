@@ -86,9 +86,22 @@ A count of crossing face pairs says little to the person who has to judge it, so
 | `max_distance`, `median_distance` | How far the corners of the crossing triangles lie from the other part's surface. No crossing is deeper than its faces reach, so this bounds the depth from above; it is not the depth |
 | `max_distance_ratio` | `max_distance` over `extent`, the height of the two parts together |
 
-The finding quotes these, and `validate` writes `review/intersections.blend` beside the plan: the crossing parts at rest, with the corners of the crossing faces red in the colour attribute `intersection`. It is listed under `validation.review_files` like the bend test's file. **None of these figures changes the result: any crossing needs review.** What share or depth could pass without a person is a limit to be set from real characters (issue #8), and none is set.
+The finding quotes these, and `validate` writes `review/intersections.blend` beside the plan: the crossing parts at rest, with the corners of the crossing faces red in the colour attribute `intersection`. It is listed under `validation.review_files` like the bend test's file. **None of these figures changes the result by itself: a crossing needs review unless the asset its parts are from had it already** (the baseline, below). What share or depth could pass without a person is a limit to be set from real characters (issue #8), and none is set.
 
-**The baseline of an asset** ([issue #27](https://github.com/devforgood/ModularCharacter/issues/27)). Sound characters cross themselves: tight clothes, belts, hair on a collar. After `extract` has written the parts it reads them again and measures every pair of them the way `validate` measures an assembly, and writes `intersection-baseline.json` into the workspace: the SHA-256 of each part file measured, the pairs that cross with the figures above, and `measured_on`, which is `source` when the parts were cut from the asset as given and `derived_copy` when the pipeline changed a copy first (a converted pose, cloth given bones of its own). Of a pair, `a` is the part whose ID sorts first. If the measurement cannot be made the extraction still succeeds and no file is written. `segment --separate` writes the same record for the parts it makes, beside its report (`segmentation/intersection-baseline.json`); there `derived_copy` also covers parts cut from a mesh whose boundary faces were cut first (`--boundary-refine cut`). A baseline of a derived copy includes whatever the change before it did. On the one real character at hand the baseline of the body and clothing parts is the crossing `validate` found in their assembly, figure for figure (587 face pairs). `validate` does not read the baseline yet.
+**The baseline of an asset** ([issue #27](https://github.com/devforgood/ModularCharacter/issues/27)). Sound characters cross themselves: tight clothes, belts, hair on a collar. After `extract` has written the parts it reads them again and measures every pair of them the way `validate` measures an assembly, and writes `intersection-baseline.json` into the workspace: the SHA-256 of each part file measured, the pairs that cross with the figures above, and `measured_on`, which is `source` when the parts were cut from the asset as given and `derived_copy` when the pipeline changed a copy first (a converted pose, cloth given bones of its own). Of a pair, `a` is the part whose ID sorts first. If the measurement cannot be made the extraction still succeeds and no file is written. `segment --separate` writes the same record for the parts it makes, beside its report (`segmentation/intersection-baseline.json`); there `derived_copy` also covers parts cut from a mesh whose boundary faces were cut first (`--boundary-refine cut`). A baseline of a derived copy includes whatever the change before it did. On the one real character at hand the baseline of the body and clothing parts is the crossing `validate` found in their assembly, figure for figure (587 face pairs).
+
+**What the baseline changes.** `assemble` copies into the plan what a baseline says of each pair of planned parts (`assembly.intersection_baselines`), and only when one baseline describes both parts as the files they are now: same asset, same SHA-256. `validate` then sorts every crossing it measures (`validation.intersection_origins`):
+
+| `origin` | Meaning | Result |
+|---|---|---|
+| `source_asset` | The parts cross as they did in the asset as it was given | no review |
+| `derived_copy` | They cross as when extracted, but were cut from a copy the pipeline changed first; what that change added is not known | needs review |
+| `increased` | On either part the crossing area or its reach exceeds the baseline by more than `intersection_growth_tolerance`, or the parts did not cross before; `growth` lists the figures | needs review |
+| `no_baseline` | Parts of different assets, a part file that is not the one measured, or no baseline | needs review |
+
+This loosens no limit: a crossing that is new, larger or between assets is reviewed as before, and a crossing that shrank is not a finding. The number of face pairs is recorded on both sides and not judged, because a file format that writes the same mesh changes it by one: on a generated asset, across nine combinations of part format and assembly format, the faces, area and reach of each part were identical and the face pairs were 10 or 11. The tolerance (0.01, one percent) is therefore a margin for file round trips and is not calibrated on real characters. A plan assembled before baselines were recorded has none, and every crossing in it is reviewed.
+
+What this does not do: the one real character at hand is converted from T-pose first, so its crossing is `derived_copy` and still reviewed. Telling a conversion's share needs a baseline measured before the conversion, which is not made.
 
 ## Mesh attribute round-trip regression checks
 
@@ -136,7 +149,7 @@ An edge that lies under another surface does not show in a picture; open the `.b
 
 ## Configuration
 
-The `validation` section of the configuration file sets `weight_sum_tolerance`, `follow_tolerance`, `bend_degrees` and `max_pose_edge_stretch`; the `deformation` section sets what counts as a tear.
+The `validation` section of the configuration file sets `weight_sum_tolerance`, `follow_tolerance`, `bend_degrees`, `max_pose_edge_stretch` and `intersection_growth_tolerance`; the `deformation` section sets what counts as a tear.
 
 ## Limits
 

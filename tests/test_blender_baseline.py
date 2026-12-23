@@ -66,3 +66,83 @@ def test_a_baseline_of_a_converted_copy_says_what_it_was_measured_on(
     # The T-pose asset is converted first; its parts are cut from the copy.
     record = checked(extract(blender, assets / "humanoid_t_sleeve.fbx", tmp_path))
     assert record["measured_on"] == "derived_copy"
+
+
+RULES = ("extraction:\n  category_rules:\n"
+         "    - {match: '*', category: body, applies_to: object}\n")
+PLAN_SCHEMA = json.loads((Path(__file__).resolve().parents[1] / "schemas"
+                          / "assembly-plan.schema.json").read_text(encoding="utf-8"))
+
+
+def validated(blender: str, root: Path, *sources: Path, spoil: bool = False) -> dict:
+    """Extract, plan, assemble and validate; returns the plan."""
+    config = root / "pipeline.yaml"
+    config.write_text(RULES, encoding="utf-8")
+    common = ["--output-root", str(root), "--blender", blender, "--config", str(config)]
+    workspaces = []
+    for source in sources:
+        assert main(["extract", str(source), *common]) == 0
+        workspaces.append(max((path for path in root.iterdir() if (path / NAME).is_file()),
+                              key=lambda path: (path / NAME).stat().st_mtime))
+    if spoil:  # the baseline in the workspace describes other files than the parts there
+        record = read(workspaces[0] / NAME)
+        record["parts"] = {part: "0" * 64 for part in record["parts"]}
+        (workspaces[0] / NAME).write_text(json.dumps(record), encoding="utf-8")
+    main(["plan", *map(str, workspaces), "--target", str(workspaces[0]), "--output-root",
+          str(root), "--config", str(config), "--allow-unknown-pose"])
+    [plan] = (root / "assemblies").glob("*/assembly-plan.json")
+    assert main(["assemble", str(plan), *common]) == 0
+    main(["validate", str(plan), *common])
+    found = read(plan)
+    assert [error.message for error in Draft202012Validator(PLAN_SCHEMA).iter_errors(found)] == []
+    return found
+
+
+def test_a_crossing_the_asset_was_made_with_is_not_sent_to_review(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    plan = validated(blender, tmp_path, assets / "humanoid_a_band.fbx")
+    [known] = plan["assembly"]["intersection_baselines"]
+    assert known["measured_on"] == "source" and known["pair"]["face_pairs"] > 0
+    [measured] = plan["validation"]["measurements"]["intersections"]
+    assert measured["face_pairs"] > 0                  # it is measured as before
+    [origin] = plan["validation"]["intersection_origins"]
+    assert origin["origin"] == "source_asset" and origin["growth"] == []
+    assert origin["baseline_face_pairs"] == known["pair"]["face_pairs"]
+    assert plan["validation"]["intersections"] == "passed"
+    assert "intersections" not in plan["validation"]["findings"]
+    assert plan["validation"]["limits"]["intersection_growth_tolerance"] == 0.01
+
+
+def test_parts_of_different_assets_that_cross_are_reviewed_as_before(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    plan = validated(blender, tmp_path, assets / "humanoid_a.fbx",
+                     assets / "humanoid_a_shifted.fbx")
+    assert plan["assembly"]["intersection_baselines"] == []
+    assert plan["validation"]["intersections"] == "needs_review"
+    [origin] = plan["validation"]["intersection_origins"]
+    assert origin["origin"] == "no_baseline"
+    assert "no baseline" in plan["validation"]["findings"]["intersections"][0]
+
+
+def test_a_baseline_of_other_part_files_is_not_used(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    plan = validated(blender, tmp_path, assets / "humanoid_a_band.fbx", spoil=True)
+    assert plan["assembly"]["intersection_baselines"] == []
+    assert plan["validation"]["intersections"] == "needs_review"
+    assert plan["validation"]["intersection_origins"][0]["origin"] == "no_baseline"
+
+
+def test_a_crossing_in_a_converted_copy_is_still_reviewed(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    # The band asset in T-pose: its parts are cut from the A-pose copy.
+    plan = validated(blender, tmp_path, assets / "humanoid_t_band.fbx")
+    [known] = plan["assembly"]["intersection_baselines"]
+    assert known["measured_on"] == "derived_copy"
+    [origin] = plan["validation"]["intersection_origins"]
+    assert origin["origin"] == "derived_copy" and origin["growth"] == []
+    assert plan["validation"]["intersections"] == "needs_review"
+    assert "not known" in plan["validation"]["findings"]["intersections"][0]

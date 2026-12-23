@@ -399,6 +399,7 @@ def main() -> None:
         "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
         "humanoid_t": {"left_arm": 0.0},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
+        "humanoid_t_band": {"left_arm": 0.0, "band": True},
         "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
         "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True},
         "humanoid_t_skirt": {"left_arm": 0.0, "skirt": True},
