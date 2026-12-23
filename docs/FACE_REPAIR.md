@@ -225,15 +225,30 @@ It decides three things by itself, a bounded number of times, and records each s
 
 **Why nothing is accepted automatically.** Issue #18 asks that only results past the quality gates succeed by themselves. The gates that exist keep out what is measurably broken; none tells a good mouth from an ugly one. Tried on mouths painted on Pirate_T: the landmarks of the one with teeth outside its lips moved *less* (0.029 of the face's width) than those of the good one (0.055). Until a measure is found that agrees with the eye, a person decides.
 
-### State on 2026-12-23
+### Runs on real characters
 
-**`face run` has not been run to its end on a real character.** Its steps have, one by one ([Results](#results), [on the asset](#the-textures-size-decides-how-much-detail-survives)); together only on a generated figure, with stand-ins for ComfyUI and the landmark model. A run over four characters (Pirate with her texture blurred, Pirate as she is, Pirate_t1, Yi) was stopped during the first one's skin. So whether the retries help, how far real faces move in the lit views, and how long a run takes are not known.
+Run on 2026-12-23 with ComfyUI 0.49.0 and SDXL base (`--allow-unapproved-model`), seed 7, on a GTX 1060 6 GB; pictures judged by eye by whoever wrote this.
+
+| Asset | Status | Time | What happened |
+|---|---|---|---|
+| Pirate, texture blurred on purpose | `review_required` | 5.8 min | skin, eyes and brow, lips painted at the first seed; the texture was too coarse and was enlarged to 4096; diagnosed anew without a finding |
+| Pirate as she is | `succeeded` | 0.5 min | nothing found, nothing painted |
+| Pirate_t1 (generated, black smears for eyes) | `review_required` | 9.7 min | eyes and lips painted; texture enlarged to 8192, 4 times refused as too large and the 2 times copy kept; some detail still lost |
+| Yi (generated, a helmet over the eyes) | `failed`, `nothing_painted` | 2.4 min | a face was seen in one view, in the wrong place, and the repair refused it |
+
+- **Pirate**: iris, lashes and lips are sharp and close to the original. The brow is red-brown although dark brows were asked for; no check sees that.
+- **Pirate_t1**: he has eyes where there were smears, and they hold from both sides. They look drawn beside his soft skin, and a dark wedge is left at the outer corner of one eye.
+- **How far faces moved** in the lit views: 0.007 and 0.009 of the face's width for Pirate, 0.018 to 0.036 for Pirate_t1, whose new eyes are why. The third view gave him `face_moved_front_right`: a review reason that eyes painted where there were none will always tend to give.
+- **The retries:** enlarging the texture was used and helped in both. Painting again because the irises changed colour did not come up, so it is tested with stand-ins only.
+- `face validate` on Pirate's folder: unchanged files are accepted as the run's; with a reviewer it stays `review_required` for the model that is `pending`; one byte added to `review.png` and the folder is refused.
 
 ### Into Unreal Engine
 
 The repaired copy is an asset like any other. For Unreal it goes through the [pipeline](PIPELINE.md): `extract`, `plan`, `assemble`, `validate`, `export`, then `python tools/verify_unreal.py --blender <blender> --engine <UE_5.9> <export dir>` ([Unreal Verification](UNREAL_VERIFICATION.md)). An enlarged texture is imported at its new size; Unreal streams and compresses it, and 8192 costs memory.
 
-Done on 2026-12-23 with the repaired Pirate (texture enlarged to 4096), as far as the export: the texture beside the exported FBX is the repaired one, equal in every pixel. The plan needed `--allow-unknown-pose` and the export `--allow-unvalidated`, for reasons that have nothing to do with the face: her T-pose conversion waits for a review, and the source mesh has 641 open edges. **The import into Unreal was not run.**
+Done on 2026-12-23 with the repaired Pirate (texture enlarged to 4096), as far as the export: the texture beside the exported FBX is the repaired one, equal in every pixel. The plan needed `--allow-unknown-pose` and the export `--allow-unvalidated`, for reasons that have nothing to do with the face: her T-pose conversion waits for a review, and the source mesh has 641 open edges. 
+
+**Imported into Unreal 5.9** the same day: the material samples the repaired texture, as colour, and the normal map; the mesh, skinned in four poses, is within 0.028 cm of Blender's. The check as a whole says `failed`, for a warning that Unreal made the bind pose anew, which has nothing to do with the face ([results](UNREAL_VERIFICATION.md#results)). Nobody has looked at her in Unreal.
 
 ## Limits
 
