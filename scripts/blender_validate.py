@@ -38,11 +38,18 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
 )
 from modularcharacter.core.inspection.structure import root_bones, scale_findings  # noqa: E402
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
+from modularcharacter.core.pose.classify import classify_rest_pose  # noqa: E402
 from modularcharacter.core.rigging.cape import chain_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
     deform_rest_matrices,
     structural_fingerprint,
+    world_rest_matrices,
+)
+from modularcharacter.core.validation.compound import (  # noqa: E402
+    compound_poses,
+    mirrored_bone_pairs,
+    weight_symmetry,
 )
 from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
@@ -267,6 +274,102 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
             "skeleton_size": round(size, 6), "torn_poses": torn_poses, **worst}
 
 
+def profile_bones(armature) -> list[dict]:
+    """The armature's bones as the pose classifier takes them: world-space rest
+    matrices. The chains of a cape or skirt hang from the body and are no limbs."""
+    bones = armature_bones(armature)
+    rest = world_rest_matrices(bones, world_matrix(armature))
+    return [{"name": bone["name"], "parent_name": bone["parent"],
+             "use_deform": bone["use_deform"], "rest_matrix": rest[bone["name"]]}
+            for bone in bones if not chain_row(bone["name"])]
+
+
+def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dict,
+                        at_rest: list[dict]) -> dict:
+    """Pose several bones at once and measure what each pose does: how far edges
+    change, whether a mesh tears, and where meshes cut into each other that do not
+    at rest. `meshes` follow the armature; `others` have faces and do not.
+    Measured and recorded; nothing here is judged."""
+    bones = profile_bones(armature)
+    planned = compound_poses(bones, classify_rest_pose(bones))
+    if planned["status"] != "measured":
+        return planned
+    rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
+    edges = {obj.name: edges_of(obj) for obj in meshes}
+    rest_lengths = {name: edge_lengths(rest[name], edges[name]) for name in rest}
+    midpoints = {name: (rest[name][edges[name][:, 0]] + rest[name][edges[name][:, 1]]) / 2
+                 for name in rest}
+    size = skeleton_size([armature.matrix_world @ bone.head_local
+                          for bone in armature.data.bones if bone.use_deform])
+    crossing_at_rest = {(pair["a"], pair["b"]): pair["face_pairs"] for pair in at_rest}
+    to_armature = armature.matrix_world.to_quaternion().inverted()
+    still = [Solid(obj) for obj in others]
+    measured = []
+    for pose in planned["poses"]:
+        for turn in pose["turns"]:
+            bone = armature.pose.bones[turn["bone"]]
+            # The axis is given in the world at rest; the bone turns in its own frame.
+            axis = bone.bone.matrix_local.to_3x3().inverted() @ (
+                to_armature @ Vector(turn["axis"]))
+            bone.matrix_basis = Matrix.Rotation(math.radians(turn["degrees"]), 4, axis)
+        bpy.context.view_layer.update()
+        joints = numpy.array([turn["pivot"] for turn in pose["turns"]])
+        finite, per_mesh, solids = True, {}, []
+        for obj in meshes:
+            bent = world_positions(obj, evaluated=True)
+            finite &= bool(numpy.isfinite(bent).all())
+            before, after = rest_lengths[obj.name], edge_lengths(bent, edges[obj.name])
+            usable = (before > 1e-9) & (after > 1e-9)
+            collapsed = bool(((before > 1e-9) & (after <= 1e-9)).any())
+            stretch = 1e9 if collapsed else (
+                float(numpy.maximum(after[usable] / before[usable],
+                                    before[usable] / after[usable]).max()) if usable.any() else 1.0)
+            over = (before > 1e-9) | (after > 1e-9)
+            over &= numpy.maximum(before, after) > limit * numpy.minimum(before, after)
+            tears = find_tears(
+                before[over].tolist(), after[over].tolist(),
+                numpy.linalg.norm(midpoints[obj.name][over][:, None] - joints, axis=2)
+                .min(axis=1).tolist(),
+                size=size, edge_count=len(before), stretch_limit=limit, limits=tear_limits)
+            per_mesh[obj.name] = {"max_edge_stretch": round(stretch, 6), "tears": tears}
+            if numpy.isfinite(bent).all():
+                solids.append(Solid(obj, bent))
+        found, _ = measure_crossings(sorted(solids + still, key=lambda solid: solid.obj.name))
+        for pair in found:
+            pair["face_pairs_at_rest"] = crossing_at_rest.get((pair["a"], pair["b"]), 0)
+        measured.append({
+            "name": pose["name"], "skipped": pose["skipped"],
+            "turns": [{"bone": turn["bone"], "role": turn["role"], "degrees": turn["degrees"]}
+                      for turn in pose["turns"]],
+            "finite": finite, "meshes": per_mesh,
+            "torn_meshes": sorted(name for name, entry in per_mesh.items()
+                                  if entry["tears"]["torn"]),
+            # Only the pairs that cross in this pose; each says how many of its
+            # triangle pairs cross at rest.
+            "intersections": [pair for pair in found if pair["face_pairs"]],
+        })
+        for bone in armature.pose.bones:
+            bone.matrix_basis.identity()
+    bpy.context.view_layer.update()
+    return {"status": "measured", "reason": None, "missing": planned["missing"],
+            "poses": measured}
+
+
+def weight_symmetries(armature, meshes) -> dict:
+    """For each mesh, how alike the bones of each mirrored pair are weighted."""
+    pairs = mirrored_bone_pairs(profile_bones(armature))
+    found = {}
+    for obj in meshes:
+        names = {group.index: group.name for group in obj.vertex_groups}
+        totals: dict[str, float] = {}
+        for vertex in obj.data.vertices:
+            for group in vertex.groups:
+                name = names[group.group]
+                totals[name] = totals.get(name, 0.0) + group.weight
+        found[obj.name] = weight_symmetry(pairs, totals)
+    return {"mirrored_bone_pairs": len(pairs), "meshes": found}
+
+
 def main():
     args = arguments()
     load_source(args.input.expanduser().resolve() if args.input else None)
@@ -290,6 +393,8 @@ def main():
         "bind_pose_fingerprint": None,
         "rest_matrices": None,
         "pose": None,
+        "compound_poses": None,
+        "weight_symmetry": None,
         "intersections": [],
     }
     if armature is not None:
@@ -310,6 +415,11 @@ def main():
 
     result["intersections"] = crossings(
         [Solid(obj) for obj in meshes if obj.data.polygons], args.intersection_review_file)
+    if armature is not None and bound:
+        result["compound_poses"] = compound_pose_tests(
+            armature, bound, [obj for obj in meshes if obj.data.polygons and obj not in bound],
+            args.edge_stretch_limit, args.tear_limits, result["intersections"])
+        result["weight_symmetry"] = weight_symmetries(armature, bound)
 
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Measured {len(meshes)} meshes.")

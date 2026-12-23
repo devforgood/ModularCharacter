@@ -217,3 +217,38 @@ def test_a_bend_over_the_limit_leaves_a_file_to_look_at(
     code, plan = setup.validate(plan_path)
     assert code == 0 and plan["validation"]["review_files"] == []
     assert not (plan_path.parent / "review").exists()
+
+
+def test_several_bones_posed_at_once_are_measured_and_not_judged(setup: Setup) -> None:
+    plan_path = setup.assembled("compound", "humanoid_a", "humanoid_a_shifted")
+    code, plan = setup.validate(plan_path)
+    measured = plan["validation"]["measurements"]
+    compound = measured["compound_poses"]
+    assert compound["status"] == "measured" and compound["missing"] == []
+    poses = {pose["name"]: pose for pose in compound["poses"]}
+    assert list(poses) == ["arms_raised_elbows_bent", "arms_forward", "crouch", "spine_twist"]
+    # The limbs were found by where the bones are: the fixture's names say nothing.
+    assert [turn["role"] for turn in poses["crouch"]["turns"]] == [
+        "left_thigh", "right_thigh", "left_calf", "right_calf"]
+    assert len({turn["bone"] for pose in poses.values() for turn in pose["turns"]}) >= 9
+    meshes = {mesh["name"] for mesh in measured["meshes"]}
+    for pose in poses.values():
+        assert pose["finite"] and pose["skipped"] == [] and set(pose["meshes"]) == meshes
+        assert all(entry["max_edge_stretch"] >= 1.0 and "torn" in entry["tears"]
+                   for entry in pose["meshes"].values())
+    assert max(entry["max_edge_stretch"] for pose in poses.values()
+               for entry in pose["meshes"].values()) > 1.0     # the poses did move the meshes
+    # Where the parts cross in a pose, with what they cross at rest beside it.
+    at_rest = measured["intersections"][0]["face_pairs"]
+    [raised] = poses["arms_raised_elbows_bent"]["intersections"]
+    assert raised["face_pairs_at_rest"] == at_rest and raised["face_pairs"] > 0
+    assert raised["in_a"]["faces"] > 0
+    symmetry = measured["weight_symmetry"]
+    assert symmetry["mirrored_bone_pairs"] >= 6 and set(symmetry["meshes"]) == meshes
+    for entry in symmetry["meshes"].values():
+        assert entry["pairs_compared"] == symmetry["mirrored_bone_pairs"]
+        assert 0 <= entry["max_difference"] <= 1
+    # None of it is judged: the verdict is what it was without these measurements.
+    checks = plan["validation"]
+    assert checks["pose_deformation"] == "passed" and code == 1
+    assert set(checks["findings"]) == {"intersections"}

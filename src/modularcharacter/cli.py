@@ -1230,6 +1230,9 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         "measurements": {
             "meshes": measured["meshes"],
             "pose": measured.get("pose"),
+            # Several bones posed at once, and left against right: recorded, not judged.
+            "compound_poses": measured.get("compound_poses"),
+            "weight_symmetry": measured.get("weight_symmetry"),
             "intersections": measured.get("intersections", []),
             # Without the bone names: the skeleton profile has them.
             "skeleton": {key: value for key, value in (measured.get("skeleton") or {}).items()

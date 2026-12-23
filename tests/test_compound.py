@@ -1,0 +1,114 @@
+"""Compound test poses and left-right weight symmetry, without Blender."""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from modularcharacter.core.pose.classify import classify_rest_pose
+from modularcharacter.core.validation.compound import (
+    COMPOUND_POSES, compound_poses, limb_roles, mirrored_bone_pairs, pose_turns,
+    weight_symmetry,
+)
+from test_pose import humanoid
+
+
+def head(bones: list[dict], name: str) -> tuple[float, ...]:
+    [bone] = [bone for bone in bones if bone["name"] == name]
+    return tuple(bone["rest_matrix"][row][3] for row in range(3))
+
+
+def turned(direction, axis, degrees):
+    """`direction` turned about `axis` (Rodrigues)."""
+    angle = math.radians(degrees)
+    cross = (axis[1] * direction[2] - axis[2] * direction[1],
+             axis[2] * direction[0] - axis[0] * direction[2],
+             axis[0] * direction[1] - axis[1] * direction[0])
+    dot = sum(a * d for a, d in zip(axis, direction, strict=True))
+    return tuple(d * math.cos(angle) + c * math.sin(angle) + a * dot * (1 - math.cos(angle))
+                 for d, c, a in zip(direction, cross, axis, strict=True))
+
+
+def test_the_limbs_are_found_without_reading_a_name() -> None:
+    bones = humanoid(twist=True, fingers=True)
+    found = limb_roles(bones, classify_rest_pose(bones))
+    roles = found["roles"]
+    assert found["missing"] == [] and found["reason"] is None
+    for side, sign in (("left", 1), ("right", -1)):
+        assert head(bones, roles["upper_arm"][side]) == pytest.approx((0.18 * sign, 0, 1.45))
+        # The forearm starts at the elbow, not at the twist bone halfway down the arm.
+        elbow = head(bones, roles["forearm"][side])
+        assert math.dist(elbow, head(bones, roles["upper_arm"][side])) == pytest.approx(0.28)
+        assert head(bones, roles["thigh"][side]) == pytest.approx((0.1 * sign, 0, 1.0))
+        assert head(bones, roles["calf"][side]) == pytest.approx((0.1 * sign, 0, 0.55))
+    # From above the hips to the bone the arms hang from, lowest first.
+    assert [head(bones, name)[2] for name in roles["spine"]] == [1.2, 1.4]
+
+
+def test_each_turn_takes_its_limb_where_the_pose_says() -> None:
+    bones = humanoid()
+    found = limb_roles(bones, classify_rest_pose(bones))
+    by_name = {pose["name"]: pose_turns(pose, found) for pose in COMPOUND_POSES}
+    raised = {turn["role"]: turn for turn in by_name["arms_raised_elbows_bent"]["turns"]}
+    assert set(raised) == {f"{side}_{role}" for side in ("left", "right")
+                           for role in ("upper_arm", "forearm")}
+    for side in ("left", "right"):
+        arm = found["joints"][raised[f"{side}_upper_arm"]["bone"]]["direction"]
+        after = turned(arm, raised[f"{side}_upper_arm"]["axis"], 60.0)
+        # 45 degrees below horizontal at rest, 15 above it when raised by 60.
+        assert math.degrees(math.atan2(after[2], abs(after[0]))) == pytest.approx(15.0)
+        fore = found["joints"][raised[f"{side}_forearm"]["bone"]]["direction"]
+        bent = turned(fore, raised[f"{side}_forearm"]["axis"], 75.0)
+        assert bent[1] < 0                                   # toward the front
+    crouch = {turn["role"]: turn for turn in by_name["crouch"]["turns"]}
+    thigh = turned((0, 0, -1), crouch["left_thigh"]["axis"], 70.0)
+    calf = turned((0, 0, -1), crouch["left_calf"]["axis"], 100.0)
+    assert thigh[1] < 0 < calf[1]                            # knee forward, shin back
+    twist = by_name["spine_twist"]["turns"]
+    assert [turn["axis"] for turn in twist] == [[0.0, 0.0, 1.0]] * 2
+    assert sum(turn["degrees"] for turn in twist) == pytest.approx(40.0)
+    # Parents come before their children in every pose.
+    assert [turn["role"] for turn in by_name["crouch"]["turns"]] == [
+        "left_thigh", "right_thigh", "left_calf", "right_calf"]
+    assert all(pose["skipped"] == [] for pose in by_name.values())
+
+
+def test_a_limb_that_is_not_there_is_named_not_passed_over() -> None:
+    bones = humanoid(wrists=False)        # no wrist: where the forearm points is unknown
+    poses = compound_poses(bones, classify_rest_pose(bones))
+    assert poses["status"] == "measured"
+    assert poses["missing"] == ["left_forearm", "right_forearm"]
+    raised = next(pose for pose in poses["poses"] if pose["name"] == "arms_raised_elbows_bent")
+    assert raised["skipped"] == ["left_forearm", "right_forearm"]
+    assert {turn["role"] for turn in raised["turns"]} == {"left_upper_arm", "right_upper_arm"}
+
+    legless = humanoid(legs=False)
+    none = compound_poses(legless, classify_rest_pose(legless))
+    assert none["status"] == "not_run" and none["poses"] == []
+    assert none["reason"].startswith("No mirrored pair of")     # the classifier's reason
+
+
+def test_mirrored_bones_are_paired_by_where_they_are() -> None:
+    bones = humanoid()
+    pairs = mirrored_bone_pairs(bones)
+    # Three of each arm and three of each leg. The clavicles start too close to the
+    # centre line to count as off it.
+    assert len(pairs) == 6
+    for left, right in pairs:
+        one, other = head(bones, left), head(bones, right)
+        assert one[0] > 0 and other == pytest.approx((-one[0], one[1], one[2]))
+    # A bone without a mirror image has no partner.
+    lopsided = [bone for bone in bones if bone["name"] != pairs[0][1]]
+    assert pairs[0][0] not in {left for left, _ in mirrored_bone_pairs(lopsided)}
+
+
+def test_weight_on_one_side_only_shows() -> None:
+    pairs = [("a", "b"), ("c", "d"), ("e", "f")]
+    even = weight_symmetry(pairs, {"a": 2.0, "b": 2.0, "c": 3.0, "d": 1.0})
+    assert even["pairs_compared"] == 2 and even["max_difference"] == 0.5
+    assert even["one_sided_pairs"] == 0
+    assert even["worst"][0] == {"left": "c", "right": "d", "left_weight": 3.0,
+                                "right_weight": 1.0, "difference": 0.5}
+    sleeve = weight_symmetry(pairs, {"a": 4.0})
+    assert sleeve["max_difference"] == 1.0 and sleeve["one_sided_pairs"] == 1
+    assert weight_symmetry(pairs, {})["max_difference"] is None

@@ -24,11 +24,12 @@ def rest_positions(obj) -> numpy.ndarray:
 
 
 class Solid:
-    """A mesh at rest as triangles in world space, with what a crossing is described by."""
+    """A mesh as triangles in world space, with what a crossing is described by: at
+    rest, or with `points` where a pose has moved its vertices to."""
 
-    def __init__(self, obj) -> None:
+    def __init__(self, obj, points: numpy.ndarray | None = None) -> None:
         self.obj = obj
-        self.points = rest_positions(obj)
+        self.points = rest_positions(obj) if points is None else points
         self.triangles = triangles_of(obj)
         self.tree = BVHTree.FromPolygons([Vector(point) for point in self.points],
                                          self.triangles, all_triangles=True)

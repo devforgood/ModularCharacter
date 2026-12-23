@@ -34,6 +34,23 @@ Two tests, on the assembled file as imported:
 
 The check is `not_run` when the structure check failed.
 
+### Compound poses
+
+After the bend test, several bones are turned at once (`measurements.compound_poses`). **Nothing here is judged**: no check, finding or verdict depends on it, and it has no limits yet. The numbers are there to set limits from, on real characters.
+
+The bones are the ones the [pose classifier](POSE_CLASSIFICATION.md) finds from positions and hierarchy: upper arms and thighs, the bones that start at the elbows and knees, and the spine between the bone both legs hang from and the bone both arms hang from. No bone name is read. A turn is given as the limb lies at rest and is carried along by the bones above it.
+
+| Pose | Turns |
+| --- | --- |
+| `arms_raised_elbows_bent` | upper arms 60° toward up, forearms 75° toward the front |
+| `arms_forward` | upper arms 70° toward the front |
+| `crouch` | thighs 70° toward the front, calves 100° toward the back |
+| `spine_twist` | 40° about the vertical, shared equally by the spine bones |
+
+For each pose the record holds the bones turned and by how much, every role the skeleton lacks (`skipped`; a pose with a skipped turn is another pose than its name says, and the record shows which), for each mesh the largest edge change and what the tear limits of [Folds and tears](#folds-and-tears) make of it, and every pair of meshes that cross in the pose, described as at rest, with `face_pairs_at_rest` beside it. When the classifier finds no arms or legs, `status` is `not_run` with its reason and there are no poses. The chains of a cape or skirt are not turned.
+
+`measurements.weight_symmetry` compares left with right. Deform bones that mirror each other about the centre plane are paired by position; for each mesh and pair, the sum of the vertex weights on the left bone is set against the right one as `|left - right| / (left + right)`: 0 for the same on both sides, 1 for weight on one side only. The five most different pairs are listed. A garment worn on one side is as lopsided as a rig whose sides were confused; the figure cannot tell them apart.
+
 ### Folds and tears
 
 How many times longer or shorter an edge became does not separate damage from a fold: in sound characters very short edges change by factors of 15 to more than 10,000. An edge that changes by more than a factor of 1.5 (`validation.max_pose_edge_stretch`, `pose.max_edge_stretch`) is therefore only looked at. A mesh is **torn** when, with lengths as fractions of the skeleton's height,
@@ -177,8 +194,10 @@ They are in `validation.measurements.meshes`. Where a mesh has vertices on more 
 
 - **The tear limits rest on few characters**: four sound or accepted ones, one damaged one and damage made on purpose. One accepted character comes within 5% of the length limit.
 - **A joint that collapses is not caught.** Many short edges shrinking near the joint look like a fold to these limits. Surface area and volume are recorded for the reviewer.
-- **Bending tests one bone at a time, about one axis, by one angle.** It does not pose a walk, a crouch or a raised arm, and does not look for self-intersection or volume loss.
-- **Intersections are tested at rest only**, between parts, not within a part.
+- **Bending tests one bone at a time, about one axis, by one angle**, and only this decides. The four compound poses are measured and not judged: their angles are choices, no limit is set on what they show, and they are not a walk or any animation. Neither looks for self-intersection or volume loss.
+- **Intersections are judged at rest only**, between parts, not within a part. Crossings in the compound poses are recorded beside the count at rest; they are not compared with the source's own crossings in the same pose.
+- **Compound poses need a skeleton the pose classifier reads as a humanoid**: a mirrored pair of arms and of legs. Any other rig gets none, and fingers, neck, head and feet are never turned.
+- **Left and right are compared as sums per bone pair.** Bones are paired about X = 0 by position, so a character that does not stand on the centre plane gets no pairs. Mirrored vertices are not compared.
 - **The distribution figures are recorded, not judged.** No limit is set on area and volume change.
 - **`seams` counts open edges.** It does not measure whether the edge of one part meets the edge of its neighbour.
 - **The check reads the file through Blender's importer.** Unreal's import of the same file is not tested.

@@ -36,7 +36,7 @@ The public repository has no selected license. Decide before accepting external 
 
 ### KI-16 — The compatibility gate accepts nothing by default; assembly does no fitting
 The gate ([Compatibility Gate](COMPATIBILITY.md)) writes assembly plans and the assembler ([Assembly](ASSEMBLY.md)) builds them.
-- The assembler places parts where they were authored and does not fit a part to another body. [Validation](VALIDATION.md) reports parts that cut into each other, open edges and bones that tear a mesh, with uncalibrated limits; it does not repair anything, pose more than one bone at a time, or test the file in Unreal.
+- The assembler places parts where they were authored and does not fit a part to another body. [Validation](VALIDATION.md) reports parts that cut into each other, open edges and bones that tear a mesh, with uncalibrated limits; it does not repair anything or test the file in Unreal, and what it measures with several bones posed at once (four compound poses) is recorded without being judged.
 - Materials with the same name from different assets are kept separately, not merged.
 - The default policy accepts only parts of assets whose pose profile passed, which today means fully rigged humanoids already in A-pose (KI-18). `--allow-unknown-pose` is an experimental override for development; its plans are marked and are not production results.
 - Unrigged and rigidly attached parts are always rejected; anchors for them are not defined.
