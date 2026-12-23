@@ -24,7 +24,8 @@
       "enum": [
         "1.0",
         "1.1",
-        "1.2"
+        "1.2",
+        "1.3"
       ]
     },
     "run_id": {
@@ -48,6 +49,7 @@
         "null"
       ],
       "enum": [
+        "materials",
         "extract",
         "segment",
         "plan",
@@ -126,6 +128,29 @@
       },
       "additionalProperties": false
     },
+    "material_refinement": {
+      "description": "Since 1.3. The profile each named material of the one input was refined with before extraction (the numbers of a profile only; nothing repainted or baked), or null when no refinement was asked for. The stages after `materials` then work on the refined copy, whose asset ID is its own.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "material",
+          "profile_id"
+        ],
+        "properties": {
+          "material": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "policy": {
       "description": "What the run required. Both requirements are always on in a run, whatever the configuration says.",
       "type": "object",
@@ -168,7 +193,7 @@
     "stages": {
       "type": "array",
       "minItems": 5,
-      "maxItems": 6,
+      "maxItems": 7,
       "items": {
         "type": "object",
         "required": [
@@ -183,6 +208,7 @@
           "stage": {
             "type": "string",
             "enum": [
+              "materials",
               "extract",
               "segment",
               "plan",

@@ -47,7 +47,8 @@ def test_a_sound_asset_goes_from_file_to_export(
     code, report = run(tmp_path, blender, source, more=("--name", "Hero"))
     assert code == 0 and report["status"] == "completed" and report["stopped_at"] is None
     assert statuses(report) == {**dict.fromkeys(
-        ("extract", "plan", "assemble", "validate", "export"), "passed"), "segment": "skipped"}
+        ("extract", "plan", "assemble", "validate", "export"), "passed"), "materials": "skipped", "segment": "skipped"}
+    assert report["material_refinement"] is None
     assert report["segmentation_labels"] is None
     assert report["inputs"] == [{"file_name": "humanoid_a.fbx",
                                  "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}]
@@ -72,14 +73,14 @@ def test_a_sound_asset_goes_from_file_to_export(
     code, again = run(tmp_path, blender, source, more=("--name", "Hero"))
     assert code == 0 and again["run_id"] == report["run_id"]
     # What was extracted and is unchanged is not extracted again.
-    assert "not extracted again" in again["stages"][0]["findings"][0]
-    assert again["stages"][0]["outputs"] == report["stages"][0]["outputs"]
+    assert "not extracted again" in again["stages"][1]["findings"][0]
+    assert again["stages"][1]["outputs"] == report["stages"][1]["outputs"]
     # A part changed by hand is: the workspace is no longer what extraction left.
     workspace = tmp_path / report["workspaces"][0]
     part = next((workspace / "parts").glob("*.json"))
     part.write_text(part.read_text(encoding="utf-8") + " ", encoding="utf-8")
     code, third = run(tmp_path, blender, source, more=("--name", "Hero"))
-    assert code == 0 and "not extracted again" not in third["stages"][0]["findings"][0]
+    assert code == 0 and "not extracted again" not in third["stages"][1]["findings"][0]
 
 
 def test_parts_that_cross_stop_at_validation_and_nothing_is_exported(
@@ -89,10 +90,11 @@ def test_parts_that_cross_stop_at_validation_and_nothing_is_exported(
                        assets / "humanoid_a_shifted.fbx")
     assert code == 1 and report["status"] == "needs_review"
     assert report["stopped_at"] == "validate"
-    assert statuses(report) == {"extract": "passed", "segment": "skipped", "plan": "passed",
+    assert statuses(report) == {"materials": "skipped", "extract": "passed",
+                                "segment": "skipped", "plan": "passed",
                                 "assemble": "passed", "validate": "needs_review",
                                 "export": "not_run"}
-    stopped = report["stages"][4]
+    stopped = report["stages"][5]
     assert any(finding.startswith("intersections:") for finding in stopped["findings"])
     assert any(output["path"].endswith("review/intersections.blend")
                for output in stopped["outputs"])
@@ -108,16 +110,16 @@ def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(
     code, report = run(tmp_path, blender, source)
     assert code == 1 and report["status"] == "needs_review" and report["stopped_at"] == "plan"
     assert statuses(report)["assemble"] == "not_run"
-    assert any("pose_not_validated" in finding for finding in report["stages"][2]["findings"])
+    assert any("pose_not_validated" in finding for finding in report["stages"][3]["findings"])
     assert "--subject pose" in report["next_steps"][0]
     [workspace] = report["workspaces"]
     assert main(["approve", str(tmp_path / workspace), "--subject", "pose",
                  "--reviewer", "Kim"]) == 0
     code, again = run(tmp_path, blender, source)
     assert again["run_id"] == report["run_id"]
-    assert "not extracted again" in again["stages"][0]["findings"][0]
+    assert "not extracted again" in again["stages"][1]["findings"][0]
     assert statuses(again)["plan"] == "passed" and len(again["policy"]["approvals_used"]) == 1
-    assert any("approval" in finding for finding in again["stages"][2]["findings"])
+    assert any("approval" in finding for finding in again["stages"][3]["findings"])
 
 
 def test_the_run_does_not_take_the_shortcuts_a_configuration_offers(
@@ -156,13 +158,14 @@ def test_a_mesh_of_body_and_clothing_is_divided_and_stops_for_its_review(
     code, report = run(tmp_path, blender, source, config=blend, more=more)
     # A box cut along its edges: the segmentation needs review, and the gate holds it.
     assert code == 1 and report["status"] == "needs_review" and report["stopped_at"] == "plan"
-    assert statuses(report) == {"extract": "passed", "segment": "needs_review",
+    assert statuses(report) == {"materials": "skipped", "extract": "passed",
+                                "segment": "needs_review",
                                 "plan": "needs_review", "assemble": "not_run",
                                 "validate": "not_run", "export": "not_run"}
     assert report["segmentation_labels"]["kind"] == "labels"
     assert report["segmentation_labels"]["sha256"] == hashlib.sha256(
         labels.read_bytes()).hexdigest()
-    segmented = report["stages"][1]
+    segmented = report["stages"][2]
     assert len(segmented["outputs"]) == 5 and "low_confidence" in segmented["findings"][-1]
     assert "--subject segmentation" in report["next_steps"][0]
 
@@ -172,9 +175,9 @@ def test_a_mesh_of_body_and_clothing_is_divided_and_stops_for_its_review(
     code, again = run(tmp_path, blender, source, config=blend, more=more)
     assert again["run_id"] == report["run_id"]
     # Neither extracted nor segmented again, so the approval is of the files that are there.
-    assert "not extracted again" in again["stages"][0]["findings"][0]
-    assert "not segmented again" in again["stages"][1]["findings"][0]
-    assert again["stages"][1]["outputs"] == segmented["outputs"]
+    assert "not extracted again" in again["stages"][1]["findings"][0]
+    assert "not segmented again" in again["stages"][2]["findings"][0]
+    assert again["stages"][2]["outputs"] == segmented["outputs"]
     assert statuses(again)["plan"] == "passed" and statuses(again)["assemble"] == "passed"
     assert len(again["policy"]["approvals_used"]) == 1
     # The halves of the box are open where they were cut: validation asks a person.
@@ -191,7 +194,7 @@ def test_a_mesh_of_body_and_clothing_is_divided_and_stops_for_its_review(
     assert len(reports) == 2
     [changed] = [found for found in reports if found["run_id"] != report["run_id"]]
     assert changed["stopped_at"] == "plan" and changed["policy"]["approvals_used"] == []
-    assert "not segmented again" not in changed["stages"][1]["findings"][0]
+    assert "not segmented again" not in changed["stages"][2]["findings"][0]
 
 
 def test_segmentation_in_a_run_takes_one_input_and_an_existing_label_file(
@@ -212,7 +215,7 @@ def test_segmentation_in_a_run_takes_one_input_and_an_existing_label_file(
     [path] = (tmp_path / "out" / "runs").glob("*/run-report.json")
     report = read(path)
     assert report["status"] == "failed" and report["stopped_at"] == "segment"
-    assert report["stages"][1]["findings"]
+    assert report["stages"][2]["findings"]
 
 
 def test_words_for_local_models_label_shells_and_leave_the_rest_to_a_person(
@@ -260,10 +263,10 @@ def test_words_for_local_models_label_shells_and_leave_the_rest_to_a_person(
         "kind": "words", "file_name": "all.json",
         "sha256": hashlib.sha256(given.read_bytes()).hexdigest()}
     assert statuses(report)["segment"] == "passed" and report["stopped_at"] == "plan"
-    assert "The masks decided 2 of 2 shells" in report["stages"][1]["findings"][-1]
+    assert "The masks decided 2 of 2 shells" in report["stages"][2]["findings"][-1]
     code, again = run(root, blender, character, config=blend,
                       more=("--segment-words", str(given)))
-    assert "not segmented again" in again["stages"][1]["findings"][0]
+    assert "not segmented again" in again["stages"][2]["findings"][0]
 
     # A shell the model found nothing on has no label, and nobody plans a part of unknown.
     hidden.append("accessory")
@@ -273,14 +276,14 @@ def test_words_for_local_models_label_shells_and_leave_the_rest_to_a_person(
                        more=("--segment-words", str(words("some.json", "boot"))))
     assert code == 1 and report["status"] == "needs_review"
     assert report["stopped_at"] == "segment" and statuses(report)["plan"] == "not_run"
-    assert "The masks decided 1 of 2 shells" in report["stages"][1]["findings"][-1]
+    assert "The masks decided 1 of 2 shells" in report["stages"][2]["findings"][-1]
     voted = root / report["workspaces"][0] / "segmentation" / "shell-labels-voted.json"
     # The run leaves what a person needs to name the rest: the labels so far, to fill
     # in, outside the workspace, and a picture of every shell.
     run_dir = root / "runs" / report["run_id"]
     todo = run_dir / "shell-labels-to-complete.json"
     assert read(todo) == read(voted)
-    assert report["stages"][1]["outputs"][-1]["path"].endswith("shell-labels-to-complete.json")
+    assert report["stages"][2]["outputs"][-1]["path"].endswith("shell-labels-to-complete.json")
     [open_shell] = [number for number, label in read(todo)["shells"].items()
                     if label == "unknown"]
     hint = report["next_steps"][0]
@@ -313,4 +316,58 @@ def test_words_without_a_model_fail_the_stage_and_say_what_is_missing(
     code, report = run(tmp_path, blender, assets / "humanoid_a.fbx",
                        more=("--segment-words", str(words)))
     assert code == 1 and report["status"] == "failed" and report["stopped_at"] == "segment"
-    assert "SAM 2 needs" in report["stages"][1]["findings"][0]
+    assert "SAM 2 needs" in report["stages"][2]["findings"][0]
+
+
+def test_named_materials_are_refined_before_extraction(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    source = assets / "humanoid_a_tex.blend"
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+    asked = ("--refine-material", "Skin=worn_leather")
+    code, report = run(tmp_path, blender, source, more=asked)
+    assert code == 0 and report["status"] == "completed", report["stages"]
+    assert statuses(report)["materials"] == "passed"
+    assert report["material_refinement"] == [{"material": "Skin", "profile_id": "worn_leather"}]
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+    refined = report["stages"][0]["outputs"][-1]
+    assert refined["path"] == f"asset-{before[:16]}/materials/refined.blend"
+    assert report["stages"][0]["findings"][0].startswith("Skin: worn_leather, ")
+    # The stages after it work on the refined copy, which is an asset of its own.
+    assert report["workspaces"] == ["asset-" + refined["sha256"][:16]]
+    manifest = read(tmp_path / report["workspaces"][0] / "manifest.json")
+    assert manifest["source"]["sha256"] == refined["sha256"]
+    # The same run again refines nothing anew, so the asset and its parts stay.
+    code, again = run(tmp_path, blender, source, more=asked)
+    assert code == 0 and again["run_id"] == report["run_id"]
+    assert "not refined again" in again["stages"][0]["findings"][0]
+    assert again["workspaces"] == report["workspaces"]
+    assert "not extracted again" in again["stages"][1]["findings"][0]
+    # Without the refinement it is another run, on the source itself.
+    code, plain = run(tmp_path, blender, source)
+    assert plain["run_id"] != report["run_id"]
+    assert plain["workspaces"] == [f"asset-{before[:16]}"]
+
+
+def test_a_material_the_asset_does_not_have_fails_the_materials_stage(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    code, report = run(tmp_path, blender, assets / "humanoid_a_tex.blend",
+                       more=("--refine-material", "Nothing=worn_leather"))
+    assert code == 1 and report["status"] == "failed" and report["stopped_at"] == "materials"
+    assert "Skin" in " ".join(report["stages"][0]["findings"])   # the names it has
+    assert statuses(report)["extract"] == "not_run" and report["workspaces"] == []
+
+
+def test_refinement_takes_one_input_and_a_known_profile(
+    blender: str, assets: Path, tmp_path: Path, capsys
+) -> None:
+    source = str(assets / "humanoid_a_tex.blend")
+    base = ["run", source, "--output-root", str(tmp_path), "--blender", blender]
+    assert main(["run", source, *base[1:], "--refine-material", "Skin=worn_leather"]) == 2
+    assert "takes one input" in capsys.readouterr().err
+    assert main([*base, "--refine-material", "Skin=no_such_profile"]) == 2
+    assert "no_such_profile" in capsys.readouterr().err
+    assert main([*base, "--refine-material", "Skin"]) == 2
+    assert "NAME=PROFILE" in capsys.readouterr().err
+    assert not (tmp_path / "runs").exists()

@@ -27,14 +27,15 @@ from pathlib import Path
 from typing import Any
 
 from modularcharacter import __version__
-from modularcharacter import cli, segment_cli
+from modularcharacter import cli, material_cli, segment_cli
 from modularcharacter.adapters.blender.runner import BlenderNotFoundError, BlenderRunError
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core.inspection.files import sha256_file
+from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.2"
-STAGES = ("extract", "segment", "plan", "assemble", "validate", "export")
+SCHEMA_VERSION = "1.3"
+STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
 # Reasons of the gate that a person's recorded approval can answer.
@@ -52,8 +53,11 @@ class Stopped(Exception):
 
 
 def run_id(hashes: list[str], name: str | None, mode: str | None,
-           labels: tuple[str, str] | None = None) -> str:
-    key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ())])
+           labels: tuple[str, str] | None = None,
+           materials: dict[str, str] | None = None) -> str:
+    key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ()),
+                    *(f"material:{material}={profile}"
+                      for material, profile in sorted((materials or {}).items()))])
     return "run-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -114,8 +118,72 @@ def extracted_before(job: cli.Job) -> tuple[Path, dict] | None:
     return workspace, manifest
 
 
+MATERIAL_MANIFEST = "material-manifest.json"
+
+
+def refined_before(folder: Path, sha256: str, asked: dict[str, str]) -> dict | None:
+    """The manifest of a refinement of this source with these profiles whose files
+    are all still what it wrote, or None."""
+    try:
+        manifest = cli.read_json(folder / MATERIAL_MANIFEST)
+        same = (manifest["source"]["sha256"] == sha256 and manifest["operation"] == "refine"
+                and manifest["mode"] == "parameters" and manifest["status"] == "completed"
+                and manifest["output"] in manifest["files"]
+                and {entry["source_material"]: entry["profile_id"]
+                     for entry in manifest["materials"]} == asked
+                and all(not ({"ai", "baked"} & set(entry)) for entry in manifest["materials"])
+                and all(sha256_file(folder / name) == recorded
+                        for name, recorded in manifest["files"].items()))
+    except (OSError, KeyError, TypeError, json.JSONDecodeError):
+        return None
+    return manifest if same else None
+
+
+def materials_stage(sources: list[Path], config: PipelineConfig, state: dict) -> dict:
+    """Refine the named materials of the one input in a derived copy, which the
+    stages after this one work on. The numbers of a profile only: nothing is
+    repainted or baked here."""
+    source, asked = sources[0], state["materials"]
+    root = Path(config.output_root).resolve()
+    folder = root / ("asset-" + sha256_file(source)[:16]) / "materials"
+    manifest = refined_before(folder, sha256_file(source), asked)
+    findings = []
+    if manifest is not None:
+        # Refining again would write another file, and so another asset with new parts.
+        findings.append("Refined before from the same file with the same profiles and "
+                        "unchanged since, not refined again.")
+    else:
+        said, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(errors):
+            code = material_cli.main([
+                "refine", str(source), "--mode", "parameters", "--output-root", str(root),
+                *(option for material, profile in sorted(asked.items())
+                  for option in ("--material", f"{material}={profile}")),
+                "--blender", str(cli.find_blender(config.blender.executable))])
+        if code == 2 or not (folder / MATERIAL_MANIFEST).is_file():
+            raise Stopped("failed", [line for line in errors.getvalue().splitlines() if line]
+                          or ["`material refine` wrote no manifest."])
+        manifest = cli.read_json(folder / MATERIAL_MANIFEST)
+        told = [line.strip() for line in said.getvalue().splitlines()[1:]
+                if line.startswith("  ")]
+        if manifest["status"] != "completed":
+            raise Stopped(manifest["status"] if manifest["status"] == "needs_review"
+                          else "failed",
+                          [f"Material refinement {manifest['status']}.", *told],
+                          outputs=[folder / MATERIAL_MANIFEST])
+    findings += [f"{entry['source_material']}: {entry['profile_id']}, "
+                 f"{len(entry['changes'])} values changed"
+                 + (f", {len(entry['skipped'])} left as they were" if entry["skipped"] else "")
+                 + "." for entry in manifest["materials"]]
+    findings += [f"warning: {warning}" for warning in manifest["warnings"]]
+    refined = folder / manifest["output"]
+    state["sources"] = [refined]
+    return {"findings": findings, "outputs": [folder / MATERIAL_MANIFEST, refined]}
+
+
 def extract_stage(sources: list[Path], config: PipelineConfig, state: dict) -> dict:
     workspaces, outputs, findings = [], [], []
+    sources = state.get("sources", sources)
     for source in sources:
         job = cli.Job(source, config)
         before = extracted_before(job)
@@ -365,10 +433,12 @@ def export_stage(config: PipelineConfig, state: dict) -> dict:
 
 
 def run(sources: list[Path], config: PipelineConfig, name: str | None,
-        labels: tuple[str, Path] | None = None) -> tuple[dict, Path]:
+        labels: tuple[str, Path] | None = None,
+        materials: dict[str, str] | None = None) -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
     `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
+    `materials` asks for material refinement: a profile ID per material name.
     """
     sources = [source.expanduser().resolve() for source in sources]
     for source in sources:
@@ -381,6 +451,15 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                                  "body and the clothing of that asset.")
         if not labels[1].is_file():
             raise cli.UsageError(f"Label file not found: {labels[1]}")
+    if materials:
+        if len(sources) != 1:
+            raise cli.UsageError("Material refinement in a run takes one input: the "
+                                 "materials named are that asset's.")
+        for profile in sorted(set(materials.values())):
+            try:
+                load_profile(profile)
+            except MaterialProfileError as error:
+                raise cli.UsageError(str(error)) from error
     # Never relaxed here, whatever the configuration says.
     config.compatibility.require_pose_profile = True
     config.export.require_validated = True
@@ -389,10 +468,12 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     given = {"kind": labels[0], "file_name": labels[1].name,
              "sha256": sha256_file(labels[1])} if labels else None
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
-                      (given["kind"], given["sha256"]) if given else None)
+                      (given["kind"], given["sha256"]) if given else None, materials)
     path = root / "runs" / identity / REPORT_NAME
-    state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent}
+    state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent,
+                             "materials": materials}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
+        ("materials", (lambda: materials_stage(sources, config, state)) if materials else None),
         ("extract", lambda: extract_stage(sources, config, state)),
         ("segment", (lambda: segment_stage(config, state)) if labels else None),
         ("plan", lambda: plan_stage(config, state)),
@@ -435,6 +516,9 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         "finished_at": cli.now(),
         "inputs": inputs,
         "segmentation_labels": given,
+        "material_refinement": [{"material": material, "profile_id": profile}
+                                for material, profile in sorted(materials.items())]
+        if materials else None,
         "policy": {"require_pose_profile": True, "require_validated": True,
                    "approvals_used": state.get("approvals_used", [])},
         "workspaces": [workspace.name for workspace in state.get("workspaces", [])],
@@ -464,6 +548,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="let local models (SAM 2, Grounding DINO) label whole shells from "
                              "words per label (`segment --sam2-text FILE --shell-vote`); the "
                              "shells they leave open stop the run for a person")
+    parser.add_argument("--refine-material", action="append", default=[],
+                        metavar="NAME=PROFILE",
+                        help="refine this material of the one input with this profile before "
+                             "extraction (`material refine --material NAME=PROFILE`, numbers "
+                             "only); may be given several times")
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     parser.add_argument("--output-root", type=Path, help="override output_root")
     parser.add_argument("--blender", type=Path, help="override blender.executable")
@@ -483,7 +572,14 @@ def main(argv: list[str] | None = None) -> int:
         labels = (("labels", args.segment_labels) if args.segment_labels else
                   ("shell-labels", args.segment_shell_labels) if args.segment_shell_labels
                   else ("words", args.segment_words) if args.segment_words else None)
-        report, path = run(args.inputs, config, args.name, labels)
+        materials = {}
+        for item in args.refine_material:
+            material, separator, profile = item.rpartition("=")
+            if not separator or not material or not profile:
+                raise cli.UsageError(f"--refine-material takes NAME=PROFILE, not {item!r}.")
+            if materials.setdefault(material, profile) != profile:
+                raise cli.UsageError(f"Material {material!r} was given two profiles.")
+        report, path = run(args.inputs, config, args.name, labels, materials or None)
     except (ConfigError, cli.UsageError, BlenderNotFoundError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

@@ -6,10 +6,12 @@
 python -m modularcharacter run <asset> [<asset> ...] [--name NAME] [--mode objects|materials]
 python -m modularcharacter run <asset> --segment-shell-labels shell-labels.json
 python -m modularcharacter run <asset> --segment-words words.json
+python -m modularcharacter run <asset> --refine-material Jacket_MAT=worn_leather
 ```
 
 - The first asset gives the target skeleton; the parts of all assets are planned against it.
 - `--segment-labels FILE`, `--segment-shell-labels FILE` or `--segment-words FILE` divides the one asset into a part per label before planning, for a character whose body and clothing are one mesh object ([below](#segmentation-in-a-run)).
+- `--refine-material NAME=PROFILE` (may be given several times) refines that material of the one asset with that profile before extraction ([below](#material-refinement-in-a-run)).
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
 Exit codes: `0` the run completed and the export was written, `1` it stopped (needs review, or failed), `2` bad input. The report is written in every case but the last.
@@ -18,7 +20,8 @@ Exit codes: `0` the run completed and the export was written, `1` it stopped (ne
 
 | Stage | What runs | Passes when |
 |---|---|---|
-| `extract` | `extract` for each asset: inspection, pose classification and conversion, part extraction | every asset gave at least one part |
+| `materials` | `material refine --mode parameters --material NAME=PROFILE` on the one asset; `skipped` when no material was named | the refinement completed: every named material was refined and the check of what the copy kept passed |
+| `extract` | `extract` for each asset, or for the refined copy: inspection, pose classification and conversion, part extraction | every asset gave at least one part |
 | `segment` | `segment --job-workspace --separate` with the given labels; `skipped` when none were given | the parts were written and kept what the source had. A segmentation that needs review does not stop the run here: the gate decides |
 | `plan` | `plan` over all workspaces, or over the segmented parts, target the first workspace | the gate accepted every part |
 | `assemble` | `assemble` | Blender assembled the plan |
@@ -26,6 +29,16 @@ Exit codes: `0` the run completed and the export was written, `1` it stopped (ne
 | `export` | `export` | the files were written and read back |
 
 The run stops at the first stage that does not pass. Later stages are recorded as `not_run`.
+
+## Material refinement in a run
+
+With `--refine-material` the run first refines the named materials ([Material Refinement](MATERIAL_REFINEMENT.md)): the numbers of a profile are set on a derived copy, `asset-<source hash>/materials/refined.blend`; the source is not changed. Every stage after that works on the copy. The copy is a file of its own, so it is an asset of its own: its workspace, part IDs and approvals are not those of the source, and the report's `workspaces` names the copy's.
+
+- The run takes one asset. Materials are named exactly (`material inspect` lists them); a name the asset does not have fails the stage and lists the names it has. Nothing is chosen from a material's name here.
+- Only the numbers of a profile are set. Repainting by an image model (`--mode full`) and baking are not part of a run: a repaint always needs a person's review, and both belong to `material refine` itself.
+- A refinement that is still what an earlier run wrote (same source, same profile per material, every recorded file with its recorded hash) is not made again, so the copy, its asset ID and the approvals given for its parts stay. The profile is compared by its ID, not by its content: after editing a profile file, delete `refined.blend` to refine anew.
+- `material validate` is not run by the stage.
+- A label file made for the source fits the copy as long as the mesh is the same, which a refinement of numbers leaves it.
 
 ## Segmentation in a run
 
@@ -54,15 +67,15 @@ On the one real character at hand (2026-12-23, SAM 2.1 small and Grounding DINO 
 
 ## Running again
 
-The run ID is derived from the hashes of the inputs, the name, the extraction mode and the label file, so the same run again has the same ID and replaces its report.
+The run ID is derived from the hashes of the inputs, the name, the extraction mode, the label file and the profiles given for materials, so the same run again has the same ID and replaces its report.
 
-An asset is not extracted again when its workspace is still what the earlier extraction left: the same source hash, the same recorded settings, the same tool version, and every recorded file present with its recorded hash. The stage then says so. This matters for approvals: extracting again writes the same results under new dates, and an approval holds only for the files it was given for. Files that a person or a later command adds to the workspace (`approvals.json`, `segmentation/`, `review/`, the deformation profile) do not count as a change. Anything else that differs, a part edited by hand for one, causes a new extraction, and approvals of the old files then no longer apply.
+A material refinement is kept the same way ([above](#material-refinement-in-a-run)). An asset is not extracted again when its workspace is still what the earlier extraction left: the same source hash, the same recorded settings, the same tool version, and every recorded file present with its recorded hash. The stage then says so. This matters for approvals: extracting again writes the same results under new dates, and an approval holds only for the files it was given for. Files that a person or a later command adds to the workspace (`approvals.json`, `segmentation/`, `review/`, the deformation profile) do not count as a change. Anything else that differs, a part edited by hand for one, causes a new extraction, and approvals of the old files then no longer apply.
 
 Planning, assembly, validation and export are always run again.
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.2; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.3; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`):
 
 | Field | Meaning |
 |---|---|
@@ -70,6 +83,7 @@ Planning, assembly, validation and export are always run again.
 | `stopped_at` | The stage that did not pass, or null |
 | `inputs` | File name and SHA-256 of each asset |
 | `segmentation_labels` | Kind, file name and SHA-256 of the label file, or null |
+| `material_refinement` | The profile ID per named material, or null |
 | `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on |
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, start time and seconds |
@@ -81,6 +95,6 @@ The plan file is written again by each later stage, so its hash under `assemble`
 
 - **A person still finishes the labels.** A character whose body and clothing are one mesh object gets no category from extraction and, without labels or words, fails at the gate (`category_unknown`); the report says so. With words the local models label the shells they are sure of, less than half the surface of the real character tried, and the rest is named by hand.
 - Segmentation in a run is for one asset, with `segment`'s defaults.
-- Material refinement, face repair, customization parameters and the Unreal import are not part of the run.
+- Of material refinement only the numbers of a profile are part of the run (repainting and baking are not). Face repair, customization parameters and the Unreal import are not part of the run.
 - No stage is retried. A stage that fails in Blender fails the run.
 - Tested on generated fixtures. The one real character at hand, with labels given per shell, stops at the gate for its two reviews (converted pose, segmentation); with development test approvals of both, which are not a sign-off, the same command goes on through assembly and stops at validation for the intersections of body and clothing (26 seconds the first time, 6 the second). No real character has completed a run.
