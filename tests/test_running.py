@@ -94,6 +94,8 @@ def test_a_marker_whose_process_is_gone_is_an_interrupted_run_and_is_replaced(
     assert marker.interrupted["pid"] == dead and marker.interrupted["stage"] == "assemble"
     now = json.loads((tmp_path / "running.json").read_text(encoding="utf-8"))
     assert now["pid"] == os.getpid() and now["command"] == "resume" and now["stage"] is None
+    # Who started this process is noted too (marker 1.1), for a program that starts a run.
+    assert now["parent_pid"] == os.getppid() and now["marker_version"] == "1.1"
     marker.release()
     assert not (tmp_path / "running.json").exists()
 

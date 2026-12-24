@@ -32,7 +32,10 @@ from pathlib import Path
 from typing import Any
 
 MARKER_NAME = "running.json"
-MARKER_VERSION = "1.0"
+# 1.1 added `parent_pid`: the process that started this one. A program that starts
+# a run through a launcher (a virtual environment's `python.exe` on Windows starts
+# the interpreter as a child) knows that number and not `pid`, and finds its run by it.
+MARKER_VERSION = "1.1"
 # Attempts to replace or remove the marker while a reader holds it open (Windows).
 ATTEMPTS, PAUSE_SECONDS = 20, 0.05
 
@@ -211,7 +214,8 @@ def take(folder: Path, run_id: str, started_at: str, tool_version: str,
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / MARKER_NAME
     content = {"marker_version": MARKER_VERSION, "run_id": run_id, "command": command,
-               "pid": os.getpid(), "host": socket.gethostname(), "started_at": started_at,
+               "pid": os.getpid(), "parent_pid": os.getppid(),
+               "host": socket.gethostname(), "started_at": started_at,
                "stage": None, "updated_at": started_at,
                "tool": {"name": "modularcharacter", "version": tool_version}}
     try:
