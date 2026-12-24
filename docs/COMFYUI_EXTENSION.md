@@ -1,6 +1,6 @@
 # ComfyUI Extension: the approval interface in Core, the review panel and the first nodes
 
-Status: **two slices are written and neither has been run in ComfyUI.** [Issue #37](https://github.com/devforgood/ModularCharacter/issues/37) asks for a ComfyUI extension with a human approval workflow. Built: the interface in Core that a review screen calls (sections 1 to 3); in `integrations/comfyui/modularcharacter_review/` a review panel, the routes behind it and a gate node ([section 5](#5-the-extension-the-first-slice-built-not-yet-run-in-comfyui)); and five nodes that load a character, show its inspection, give Core's `run` and `resume` and show what was exported, passing references between them and stopping at reviews ([section 6](#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)). The extension's Python is tested without ComfyUI and its panel script against a stand-in page; **nobody has loaded it in a real ComfyUI yet**, and until somebody goes through [the checklist](#to-try-in-a-real-comfyui) it must not be taken to work there. There are no nodes for analysis, segmentation, textures or rigging as steps of their own, no workflow template file, and no registry package. [What is not built](#what-is-not-built) lists the rest.
+Status: **three slices are written and none has been run in ComfyUI.** [Issue #37](https://github.com/devforgood/ModularCharacter/issues/37) asks for a ComfyUI extension with a human approval workflow. Built: the interface in Core that a review screen calls (sections 1 to 3); in `integrations/comfyui/modularcharacter_review/` a review panel, the routes behind it and a gate node ([section 5](#5-the-extension-the-first-slice-built-not-yet-run-in-comfyui)); five nodes that load a character, show its inspection, give Core's `run` and `resume` and show what was exported, passing references between them and stopping at reviews ([section 6](#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)); and a way to ask a going run to stop, a processing monitor in the panel and two nodes that only read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read-built-not-yet-run-in-comfyui)). The extension's Python is tested without ComfyUI and its panel script against a stand-in page; **nobody has loaded it in a real ComfyUI yet**, and until somebody goes through [the checklist](#to-try-in-a-real-comfyui) it must not be taken to work there. There are no nodes for analysis, segmentation, textures or rigging as steps of their own, no workflow template file, and no registry package. [What is not built](#what-is-not-built) lists the rest.
 
 The plan of the issue in one sentence: the pipeline stays a standalone program that runs and is tested without ComfyUI; a ComfyUI extension is a second way to look at a run and to answer what it asks of a person; approvals are managed and stored by Core, and the extension is a thin layer over Core's interface.
 
@@ -29,9 +29,9 @@ Other stops for review are not approvals and have no record: shells that the loc
 
 ### How a run stops and goes on
 
-`run` ([Run](RUN.md)) executes the stages in one process, stops at the first that does not pass, and writes `runs/<run_id>/run-report.json` with `status` (`completed`, `needs_review`, `failed`), `stopped_at`, `next_steps`, pictures under `runs/<run_id>/review/`, and `review.html`. There is no process that waits: the run has ended. A person records an approval with `approve`, and gives the same `run` command again; the run ID is the same, finished work whose files are unchanged is kept, and the stages go on from the approved state.
+`run` ([Run](RUN.md)) executes the stages in one process, stops at the first that does not pass, and writes `runs/<run_id>/run-report.json` with `status` (`completed`, `needs_review`, `failed`, and since report 1.6 `cancelled`), `stopped_at`, `next_steps`, pictures under `runs/<run_id>/review/`, and `review.html`. There is no process that waits: the run has ended. A person records an approval with `approve`, and gives the same `run` command again; the run ID is the same, finished work whose files are unchanged is kept, and the stages go on from the approved state.
 
-Since run report 1.5 the report records how the run was given (`invocation`), and `resume <run>` gives it again from the report: the same `run` command through the same code, which approves nothing and stops where `run` stops ([Run](RUN.md#resume-the-same-run-from-its-report)). While a run works, `runs/<run_id>/running.json` says so and the same run is not started a second time ([Run](RUN.md#while-a-run-is-going)). For a program, `run --json` and `resume --json` print how the command ended as one JSON object, which tells a run that stopped from one that was refused because it is going ([Run](RUN.md#for-a-program-run---json-and-resume---json)).
+Since run report 1.5 the report records how the run was given (`invocation`), and `resume <run>` gives it again from the report: the same `run` command through the same code, which approves nothing and stops where `run` stops ([Run](RUN.md#resume-the-same-run-from-its-report)). While a run works, `runs/<run_id>/running.json` says so and the same run is not started a second time ([Run](RUN.md#while-a-run-is-going)). For a program, `run --json` and `resume --json` print how the command ended as one JSON object, which tells a run that stopped from one that was refused because it is going ([Run](RUN.md#for-a-program-run---json-and-resume---json)). `stop <run>` asks a run that is going to end before its next stage; the run then ends itself and its report says `cancelled` ([Run](RUN.md#stopping-a-run-stop)).
 
 ## 2. The states the issue suggests, and what stands behind each
 
@@ -46,16 +46,19 @@ The issue suggests the states `queued`, `running`, `review_required`, `approved`
 | `rejected` | a request whose last answer was a rejection | `review-decisions.json` (new, below) |
 | `changes_requested` | a request whose last answer asked for changes | the same |
 | `running` | `running.json` in the run's folder names a process that lives on this host (or cannot be checked: another host, an unreadable marker). The report on disk, if any, is of the run before | `running.json`, written before the first stage, updated as each stage begins, removed when the run ends |
+| `cancelled` | report `status: cancelled` (run report 1.6): somebody asked the run to stop with `stop`, the run read the request before a stage and ended itself there. `stopped_at` is the stage that was not begun, `stop_request` says who asked and when | the report. The request itself (`stop-request.json`) is gone by then: the run took it |
 | `queued` | **nothing.** There is no queue: a run starts when the command is given | – |
-| `cancelled` | **nothing.** A run stopped with Ctrl-C removes its marker and writes no report of being stopped; an earlier report of the same run ID stays. A run that is killed leaves its marker, and that is `interrupted` (below), which does not say why | – |
 
-One state the issue does not name is printed: **`interrupted`**, when `running.json` is there and its process is gone. It is what the files can honestly say of a run that was killed, crashed, or lost its machine. It was not called `cancelled` because a marker cannot tell a person's intent from a crash, and because the ordinary way to stop a run (Ctrl-C) leaves no marker at all. The next `run` or `resume` replaces the marker and runs.
+`cancelled` has this one basis and no other. A run stopped with Ctrl-C removes its marker and writes no report of being stopped; an earlier report of the same run ID stays. A run that is killed (Task Manager, ComfyUI's interruption of a node on Windows, a crash, the machine going down) leaves its marker and writes nothing.
 
-`reviews` (below) prints one of `completed`, `failed`, `review_required`, `approved`, `rejected`, `changes_requested` for a run, worked out as the table says; `running` or `interrupted` when there is a marker, before anything else; and `stale` when the plan on disk is not the one the report describes. It never prints `queued` or `cancelled`, because nothing could make them true.
+For that, one state the issue does not name is printed: **`interrupted`**, when `running.json` is there and its process is gone. It is what the files can honestly say of a run that was killed, crashed, or lost its machine. It is not called `cancelled` because a marker cannot tell a person's intent from a crash. The next `run` or `resume` replaces the marker and runs.
+
+`reviews` (below) prints one of `completed`, `failed`, `cancelled`, `review_required`, `approved`, `rejected`, `changes_requested` for a run, worked out as the table says; `running` or `interrupted` when there is a marker, before anything else; and `stale` when the plan on disk is not the one the report describes. It never prints `queued`, because nothing could make it true.
 
 Two things a reader might assume and should not:
 
-- `rejected` and `changes_requested` **change nothing in the pipeline.** A rejected result was already held back because it has no approval; the record says that somebody looked and why they said no. Nothing reads it to route work, start a repair, or fail a run.
+- `rejected` and `changes_requested` **change nothing in the pipeline.** A rejected result was already held back because it has no approval; the record says that somebody looked and why they said no. Nothing reads it to route work, start a repair, or fail a run. What `reviews` adds since 1.2 is words: who said no with their comment, and what a person can do next (`held_back`, `next_steps` of the request).
+- `cancelled` **is not `failed` and undoes nothing.** The stages that finished wrote what they wrote; `resume` gives the same run again and it goes on. A cancelled run's requests, if it has any, can be answered as always.
 - `approved` is a state of the requests, not of the run. The run has not gone on. Somebody gives the `run` command again, or `resume`.
 - `running` is read from a file and a process ID. A process ID can pass to another program after a crash; the marker then looks alive until a person deletes it ([Run](RUN.md#while-a-run-is-going)).
 
@@ -71,14 +74,17 @@ A review request is one thing a person is asked to judge in a run: the pose or t
 python -m modularcharacter reviews <run folder or run-report.json>
 ```
 
-prints one JSON object (`reviews_version` 1.1; 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`):
+prints one JSON object (`reviews_version` 1.2; 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`; 1.1 had not the state `cancelled`, no `finished_at`, `stages`, `stop_request` and `validation`, no `stages` and `stop_request` inside `running`, and no `held_back` and `next_steps` in a request):
 
 | Field | Meaning |
 |---|---|
 | `run_id`, `report`, `run_status`, `stopped_at`, `next_steps` | From the run report |
 | `state` | The state of the run, as in the table above, or `stale` |
 | `stale` | Null, or why the report can no longer be used (the plan was changed or is gone). No requests are given then |
-| `running` | Null, or what `running.json` says: `marker` (its path), `run_id`, `pid`, `host`, `started_at`, `stage`, `updated_at`, `alive` (true: the process lives on this host; false: it is gone; null: it cannot be known), and `problem` (why it cannot be known) |
+| `running` | Null, or what `running.json` says: `marker` (its path), `run_id`, `pid`, `host`, `started_at`, `stage`, `updated_at`, `alive` (true: the process lives on this host; false: it is gone; null: it cannot be known), `problem` (why it cannot be known), `stages` (marker 1.2: every stage of the run that is going with where it stands, as of `updated_at`; null from an older marker), and `stop_request` (who asked this very run to stop and when, or null) |
+| `finished_at`, `stages` | From the run report: when it was written, and for each stage its `status`, `started_at`, `seconds` and `findings`, without the files it wrote. Null without a report. While the state is `running` they are of the report on disk, which is of the run before |
+| `stop_request` | From the run report: the request to stop that the run found (`requested_by`, `requested_at`, `note`, `honoured`), or null |
+| `validation` | Null, or what the plan's validation says: `result` and `checks`, the result of every check by name, the passed ones too. Null when the plan was not validated, while the run is going, and for a stale report |
 | `resume_command` | The command that gives the run again from its report, or null when the report does not say how it was given (before run report 1.5) |
 | `requests` | The review requests. None while the state is `running`: nothing is read of files a run may be writing |
 
@@ -101,9 +107,11 @@ and for each request:
 | `review_files` | Files to open in Blender: the pose conversion's review file, the parts of a segmentation, the review file `validate` wrote for the check |
 | `approval` | The approval of it that applies now, or null |
 | `history` | Every answer to this request, oldest first: approvals (with `standing` true, or false once replaced or withdrawn) and the decisions that are not approvals |
+| `held_back` | For a request whose state is `rejected` or `changes_requested`: the "no" that holds it back now (`decision`, `reviewer`, `at`, `kind`, `comment`). Null otherwise |
+| `next_steps` | For such a request, sentences for a person: the comment first, then that the decision started nothing, that changed inputs, labels or configuration are given with `run` (and with changed inputs or labels are another run), and that the same files can still be approved. Empty otherwise |
 | `records` | The folder the records are in |
 
-The requests are read from the files as they are when the command runs, not from what the report said then. The report only tells which plan and which run folder. Requests that were answered stay in the list with their state, so a screen can show what was decided. Exit code `0` when the run is `completed` or `approved`, `1` otherwise, `2` when there is neither a report nor a marker to read.
+The requests are read from the files as they are when the command runs, not from what the report said then. The report only tells which plan and which run folder. Requests that were answered stay in the list with their state, so a screen can show what was decided. Exit code `0` when the run is `completed` or `approved`, `1` otherwise (a `cancelled` run included), `2` when there is neither a report nor a marker to read.
 
 ### Recording a decision
 
@@ -153,7 +161,7 @@ The records are JSON files, as before; state survives a restart because there is
 |---|---|---|
 | Direction | The pipeline calls a ComfyUI server | ComfyUI (a person in its screen) calls the pipeline |
 | Code | `src/modularcharacter/adapters/comfyui/client.py`, used by `material refine`, `face repair`, `texture-contamination inpaint` | `integrations/comfyui/modularcharacter_review/` |
-| Purpose | Repainting textures: upload, queue a workflow, fetch the image | Showing a run, its review requests and pictures; recording decisions; nodes that give `run` and `resume` ([section 6](#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)) |
+| Purpose | Repainting textures: upload, queue a workflow, fetch the image | Showing a run, how far it is, its review requests and pictures; recording decisions; asking a run to stop; nodes that give `run` and `resume` ([section 6](#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)) and nodes that read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read-built-not-yet-run-in-comfyui)) |
 | Safety rule | Refuses a server that is not on this machine unless `--allow-remote-comfyui` | Answers only requests from this computer and from its own page unless `allow_remote` is set ([below](#who-may-call-the-routes)) |
 | Needed by Core | No: without a server the repaint steps say so | No: Core and its tests never import it |
 
@@ -171,10 +179,10 @@ They stay separate. The client does not learn about approvals, and the extension
 |---|---|
 | `__init__.py` | What ComfyUI reads: `NODE_CLASS_MAPPINGS`, `NODE_DISPLAY_NAME_MAPPINGS`, `WEB_DIRECTORY`. Its two last blocks are the only place that imports ComfyUI: one (`server.PromptServer`, `aiohttp.web`) adds the routes, one (`comfy.model_management`, `comfy.utils`) gives the nodes ComfyUI's interruption and progress. Without ComfyUI the package imports all the same |
 | `settings.py` | The settings, from a JSON file and environment variables |
-| `service.py` | The adapter: calls Core's commands as a process, names run folders, finds pictures, keeps the `resume` processes it started. Standard library only |
+| `service.py` | The adapter: calls Core's commands as a process, names run folders, finds pictures, passes on a request to stop, keeps the `resume` processes it started and the last lines of a process a node started. Standard library only |
 | `routes.py` | The routes as plain functions from a `Call` to a `Reply`, the rules of who may call (`guard`), and `register`, which wraps them for aiohttp |
-| `pipeline.py` | The adapter of the nodes of section 6: references, which input files may be read, Core's long commands as processes that can be stopped. Standard library only |
-| `nodes.py` | The six nodes: ModularCharacter Review Gate and the five of section 6 |
+| `pipeline.py` | The adapter of the nodes of sections 6 and 7: references, which input files may be read, Core's long commands as processes that can be stopped, what the reading nodes show. Standard library only |
+| `nodes.py` | The eight nodes: ModularCharacter Review Gate, the five of section 6 and the two of section 7 |
 | `texts.py`, `web/texts.ko.json` | Every sentence a person reads, in Korean, in one file that the panel and the node both read |
 | `web/review_panel.js`, `web/review_model.js` | The sidebar panel (plain ES modules, no build step) and its logic apart from the page |
 
@@ -182,7 +190,7 @@ The extension imports nothing of `modularcharacter`, and nothing under `src/` kn
 
 ### Core is called as a command, not imported
 
-The adapter runs `<python> -m modularcharacter reviews|decide|resume|inspect|run ...` with the Python named in the settings and reads the JSON it prints. It was not made to import the package because ComfyUI runs custom nodes in its own Python environment, where every extension's dependencies are installed side by side, and the pipeline needs `pydantic` and `PyYAML` (`pyproject.toml`); Core's logic is standard library only, but the commands go through `cli.py` and `config.py`, which are not. As a command the extension has no dependencies at all, it always meets the same code and rules as the command line, and a pipeline of another version only has to print the same JSON.
+The adapter runs `<python> -m modularcharacter reviews|decide|resume|stop|inspect|run ...` with the Python named in the settings and reads the JSON it prints. It was not made to import the package because ComfyUI runs custom nodes in its own Python environment, where every extension's dependencies are installed side by side, and the pipeline needs `pydantic` and `PyYAML` (`pyproject.toml`); Core's logic is standard library only, but the commands go through `cli.py` and `config.py`, which are not. As a command the extension has no dependencies at all, it always meets the same code and rules as the command line, and a pipeline of another version only has to print the same JSON.
 
 The price: a Python is started for every question (some tenths of a second each). The list of runs asks once per run, four at a time, and only about the 40 newest runs of each output root. The process's output is read as UTF-8 (`PYTHONIOENCODING` is set for it), and what a person typed is passed as one argument each (`--reviewer=<text>`, `--comment=<text>`), never through a shell.
 
@@ -217,20 +225,21 @@ Added to ComfyUI's server under `/modularcharacter/review` (ComfyUI also serves 
 
 | Route | Does | Answers |
 |---|---|---|
-| `GET /runs` | Lists the runs of every output root, newest first, each with the state `reviews` gives it | `200` `{configured, settings, problems, allow_remote, roots: [{index, path, runs: [{run_id, state, run_status, stopped_at, requests, waiting, stale, problem, modified}], more, problem}]}`. A run Core cannot read has the state `unreadable` and why |
-| `GET /reviews?root=<n>&run=<run ID>` | What `modularcharacter reviews` prints for that run, unchanged, and the `resume` started from here | `200` `{root, run, listing, job}` |
+| `GET /runs` | Lists the runs of every output root, newest first, each with the state `reviews` gives it | `200` `{configured, settings, problems, allow_remote, roots: [{index, path, runs: [{run_id, state, run_status, stopped_at, requests, waiting, stale, problem, modified, stage, stage_since, stop_asked}], more, problem}]}`. `stage` and `stage_since` are the marker's while the state is `running`, null otherwise; `stop_asked` says that somebody asked the going run to stop. A run Core cannot read has the state `unreadable` and why |
+| `GET /reviews?root=<n>&run=<run ID>` | What `modularcharacter reviews` prints for that run, unchanged; the `resume` started from here; and the last lines of a process a node of this ComfyUI started for the run | `200` `{root, run, listing, job, node}` (`node`: `{state: none|running|ended, pid, started_at, ended_at, output}`) |
 | `GET /picture?root=&run=&request=<request ID>&name=<picture name>` | Sends one picture of a request | The PNG, or `404` |
 | `POST /decision` with `{root, run, request_id, decision, reviewer, comment, reviewed}` | Calls `modularcharacter decide`. `decision` is `approve`, `reject` or `request-changes`; `reviewed` is a list of picture names of that request. The kind is always `human` | `200` Core's `recorded` object; `409` Core's refusal with `reason` `stale_request`, `conflict`, `not_approvable` or `running`; `400` `bad_input` |
 | `POST /resume` with `{root, run}` | Starts `modularcharacter resume <run>` as a process and returns at once | `202` `{status: "started", job}`; `409` `running` while the one started here before has not ended |
 | `GET /resume?root=&run=` | How that process stands | `200` `{job: {state: none|running|ended, pid, started_at, ended_at, exit_code, output, result}}` (`output`: its last 200 lines; `result`: what `resume --json` printed, or null) |
+| `POST /stop` with `{root, run, reviewer}` | Calls `modularcharacter stop <run> --by=<reviewer>`: asks the run to end before its next stage. Ends no process ([section 7](#stop-after-this-stage-and-interrupt-are-two-things)) | `200` Core's object, `status` `requested` or `already_requested`; `409` Core's refusal with `reason` `not_running`, `interrupted`, `cannot_check` or `conflict`; `400` `bad_input` (no name) |
 
-Every error is `{status, reason, message}`. Besides Core's reasons: `forbidden` (`403`), `not_found` (`404`), `not_configured` (`503`, no `python`), `core_unavailable` (`502`, the process could not be started or printed no JSON). The `message` is Core's or the adapter's English sentence; the panel shows its own Korean sentence for the `reason` and the message beneath it.
+Every error is `{status, reason, message}`. Besides Core's reasons: `forbidden` (`403`), `not_found` (`404`), `not_configured` (`503`, no `python`), `core_unavailable` (`502`, the process could not be started or printed no JSON; a pipeline from before `stop` answers the stop route so). The `message` is Core's or the adapter's English sentence; the panel shows its own Korean sentence for the `reason` and the message beneath it.
 
 - **A run is named by the number of its output root and its ID**, never by a path. The ID must be a single name, and `<root>/runs/<ID>` must be that very folder once every link is followed: `..`, separators, absolute paths and a link or junction that leads elsewhere are refused.
 - **A picture is named by request ID and name.** The route looks the name up in the listing Core gave for that request and sends the file only when it is a `.png` inside the run's `review` folder. No path from a request is read, and a listing that named a file elsewhere would not be served either.
 - **`reviewed` goes the same way**: only pictures Core listed for that request can be named as looked at.
 - **The adapter judges the form of a decision, not the decision.** What may be approved, what an approval binds, and whether the run is going are asked of Core each time; nothing is cached but where the listed pictures are.
-- **`resume` is one at a time per run** among those started here. One started elsewhere is refused by Core through its marker: the process then ends with exit code `1` and Core's sentence is in `output`. The exit code is `resume`'s: `0` completed, `1` stopped again or refused, `2` the run could not be given again. The process is started as `resume --json`, and the object it prints last is `result` ([Run](RUN.md#for-a-program-run---json-and-resume---json)): the panel says from its `status` and `reason` whether the run stopped again (and at which stage), failed, was refused because it is going, or could not be given again, and falls back on the exit code only when there is no `result` (a pipeline before `--json`). The bookkeeping is in memory: after a restart of ComfyUI `job` is `none`, and a `resume` that is still going shows as the state `running` of the listing. Nothing stops a process; one that is going when ComfyUI is closed is not ended by this code (what the operating system then does with it was not tried).
+- **`resume` is one at a time per run** among those started here. One started elsewhere is refused by Core through its marker: the process then ends with exit code `1` and Core's sentence is in `output`. The exit code is `resume`'s: `0` completed, `1` stopped again or refused, `2` the run could not be given again. The process is started as `resume --json`, and the object it prints last is `result` ([Run](RUN.md#for-a-program-run---json-and-resume---json)): the panel says from its `status` and `reason` whether the run stopped again (and at which stage), failed, was refused because it is going, or could not be given again, and falls back on the exit code only when there is no `result` (a pipeline before `--json`). The bookkeeping is in memory: after a restart of ComfyUI `job` is `none`, and a `resume` that is still going shows as the state `running` of the listing. No route ends a process: `POST /stop` asks the run to end itself between stages. A process that is going when ComfyUI is closed is not ended by this code (what the operating system then does with it was not tried).
 - The handlers wait for a process, so each runs in a thread (`run_in_executor`) and ComfyUI's server loop is not held up.
 
 ### Who may call the routes
@@ -240,8 +249,8 @@ The decision route writes approvals. ComfyUI has no user identity: its server an
 - **Only this computer, by default.** The address the connection came from (the socket's peer, never a header such as `X-Forwarded-For`) must be a loopback address, or the answer is `403`. This holds for every route, reading ones included, since the listing holds paths of this machine.
 - **Only addressed as this computer.** The `Host` header must be `localhost` or a loopback address. A foreign web page whose name was made to resolve to `127.0.0.1` (DNS rebinding) is thereby refused, and so is ComfyUI opened as `http://<machine name>:8188` even from the same machine.
 - **Not from a foreign page.** An `Origin` header must match `Host`, and `Sec-Fetch-Site`, when the browser sends it, must be `same-origin` or `none`.
-- **A header a form cannot send.** Every route but the picture needs `X-ModularCharacter-Review`; `POST` also needs the content type `application/json`. A page of another origin cannot add that header without a preflight request, and ComfyUI's own CORS option (`--enable-cors-header`) does not allow it (its allowed headers are `Content-Type, Authorization`).
-- **`allow_remote: true` lifts the first two points and nothing else.** Then whoever can reach ComfyUI's port can list runs, see pictures, record approvals under any name and start `resume`. It is for a trusted network only, and the panel shows a warning while it is on.
+- **A header a form cannot send.** Every route but the picture needs `X-ModularCharacter-Review`; every `POST` (a decision, a resume, a stop) also needs the content type `application/json`. A page of another origin cannot add that header without a preflight request, and ComfyUI's own CORS option (`--enable-cors-header`) does not allow it (its allowed headers are `Content-Type, Authorization`).
+- **`allow_remote: true` lifts the first two points and nothing else.** Then whoever can reach ComfyUI's port can list runs, see pictures, record approvals under any name, start `resume` and ask a run to stop. It is for a trusted network only, and the panel shows a warning while it is on.
 - **The reviewer's name is free text.** It is what was typed into the panel, remembered in that browser. It is recorded as given and proves nothing about who decided; the record's kind is always `human` because a person pressed the button, which the server cannot check either.
 
 ComfyUI adds a check of its own in front (read in its `server.py`): a request marked `cross-site`, or one to a loopback `Host` whose `Origin` differs, gets `403` unless `--enable-cors-header` is set. The rules above do not rely on it.
@@ -253,10 +262,11 @@ Not covered: another program or another user account on the same computer can ca
 A sidebar tab ("ModularCharacter 검토"):
 
 - the reviewer's name, kept in the browser's `localStorage`;
-- the runs of every output root with their state and how many requests wait;
-- for the chosen run its state with a sentence of explanation, the stage it stopped at, Core's `next_steps`, what `running.json` says while it is going, and why it is stale;
-- for each request: subject and check, state, Core's findings, the pictures (the sheets with front, side and back, and the detail sheet) with a tick "looked at" each, the files to open in Blender as paths, the files and hashes the decision is bound to, the history of answers, a comment field and the three buttons;
-- "이어서 실행" (continue the run) when the run is `approved` or `interrupted` and its report says how it was given, then the process's state and its last output, asked for every three seconds while it goes.
+- the runs of every output root with their state, how many requests wait, and for a run that is going the stage it is at;
+- for the chosen run its state with a sentence that says what it means and what the person can do, the stage it stopped at, Core's `next_steps`, the processing monitor ([section 7](#the-processing-monitor)), and why it is stale;
+- for each request: subject and check, state, for one that was rejected or sent back the comment first with what can be done ([section 7](#a-no-made-visible)), Core's findings, the pictures (the sheets with front, side and back, and the detail sheet) with a tick "looked at" each, the files to open in Blender as paths, the files and hashes the decision is bound to, the history of answers, a comment field and the three buttons;
+- "이어서 실행" (continue the run) when the run is `approved`, `interrupted` or `cancelled` and its report says how it was given, then the process's state and its last output, asked for every three seconds while it goes;
+- "다음 단계 전에 중지" (stop before the next stage) while the run is `running`.
 
 The panel refuses to send what Core would refuse as badly formed (no name; no comment for a "no"; no picture ticked for `pose_deformation`) and offers no button for a request that is not approvable, for a run that is going, or for a stale report. Those are conveniences: Core decides again on every call. Text from files is put on the page as text, never as markup. A decision that Core refuses is shown with the Korean sentence for its reason and Core's own message, and the list is read again.
 
@@ -280,7 +290,13 @@ It approves nothing, starts nothing, and there is no node that approves. `approv
 | `test_run_through_a_real_process_says_that_blender_is_missing`, `test_export_info_says_...` | Through a real process of `python -m modularcharacter` (`run --json`, `reviews`), on a path that ends before Blender | That `run_long`, the command line and `--json` fit together |
 | `test_a_long_command_...`, `test_an_interrupted_execution_...` | A stand-in command that starts a child of its own and writes a marker as Core does | That a process and what it started are ended on an interruption and after the time allowed, that the marker left is read by Core as `interrupted`, and that the host's own exception is raised |
 | `test_with_comfyui_there_...` | Mock: stand-ins for `comfy.model_management` and `comfy.utils` | That the block in `__init__.py` wires what was read in ComfyUI's source |
-| `tests/test_blender_comfyui_nodes.py` | With Blender, through real processes of Core: Load, Asset Info, run, the gate, a decision, Continue Run, Export Info on generated characters. **Written and not run yet** | Once run: that the nodes and Core fit together on a real run |
+| `test_a_going_run_is_asked_to_stop_...`, the stop part of `test_registered_on_a_server_...` (`tests/test_comfyui_review_extension.py`) | Without ComfyUI: the route's real Python and Core's real `stop` in the same process; the run that is "going" is a marker that names the test's own process | What the stop route sends and answers, its guards, its refusals, and that Core's marker and the process are left alone |
+| `test_stop_is_core_s_own_command_through_a_real_process` | Through a real process of `python -m modularcharacter stop` | The command line, the encoding of a Korean name, the exit codes |
+| `test_a_run_that_was_asked_to_stop_...` (`tests/test_comfyui_character_nodes.py`) | Core's real `run` in the same process with a stand-in first stage, asked to stop through the route while that stage works | That the run ends `cancelled`, the node fails with a sentence of its own, and queued again the same run goes on |
+| `test_view_report_...`, `test_validation_result_...` | The nodes' real Python and Core's real `reviews` in the same process, on run folders built by hand; once through a real process | What the two reading nodes show for each state, and that they write nothing |
+| `test_the_lines_of_...` (both files) | A stand-in command; the adapter's own bookkeeping | That the lines a node's process prints reach the route |
+| `tests/test_blender_comfyui_nodes.py` | With Blender, through real processes of Core: Load, Asset Info, run, the gate, a decision, Continue Run, Export Info, View Report and Validation Result on generated characters. **Written and not run yet** | Once run: that the nodes and Core fit together on a real run |
+| `tests/test_blender_run.py`, the two tests about `stop` | With Blender: a real run asked to stop between stages, in the same process and from another process. **Written and not run yet** | Once run: that a real run ends `cancelled` before a stage and that `resume` completes it |
 | Against a real ComfyUI | **None.** | – |
 
 No test starts ComfyUI, loads the panel in a browser, or sends an HTTP request.
@@ -289,7 +305,7 @@ No test starts ComfyUI, loads the panel in a browser, or sends an HTTP request.
 
 Nobody has done these yet. Note the ComfyUI and frontend versions with the result.
 
-1. ComfyUI starts without an import error for `modularcharacter_review`, and its log (at level INFO) has the line "ModularCharacter review: 6 routes added under /modularcharacter/review". The node menu has the category `ModularCharacter` with six nodes under their Korean names.
+1. ComfyUI starts without an import error for `modularcharacter_review`, and its log (at level INFO) has the line "ModularCharacter review: 7 routes added under /modularcharacter/review". The node menu has the category `ModularCharacter` with eight nodes under their Korean names.
 2. The sidebar shows the tab with an icon (the icon class `pi pi-check-square` is of a set the documentation calls phased out; if nothing shows, it is to be changed to a Lucide class the frontend has).
 3. Without `settings.json` the panel says that settings are missing, and nothing else happens.
 4. With the settings, the runs of an output root are listed with their states. Opened as `http://<machine name>:8188`, the panel reports that it was refused.
@@ -313,9 +329,21 @@ The nodes of section 6 (set `input_roots` first):
 19. A character that fails (for one, a single mesh without labels): the node fails with the stage and its findings; queued again after nothing changed, it runs again and fails again (it was not cached).
 20. Save the six nodes as a workflow and load it again; if the fields come back in place, add it as `example_workflows/character_preparation.json` and check that it shows under the template browser.
 
+Stopping, the monitor and the reading nodes (section 7):
+
+21. While Prepare Character works, the panel shows the run as "실행 중" with the stage it is at; the stage list moves on as stages begin (asked every three seconds), the current one in bold; under it the last lines the node's process printed.
+22. "다음 단계 전에 중지" with a reviewer name: the panel says that the stop was asked and by whom, the button is then disabled; the stage that is going finishes (Blender is not ended: watch Task Manager); the node then fails with the sentence about "취소됨", ComfyUI reports an error and not an interrupted execution, and no marker and no `stop-request.json` are left in the run folder. The panel shows the run as "취소됨" with who asked, and offers "이어서 실행". Without a name the button sends nothing and says so.
+23. Queueing the workflow again after that: Prepare Character runs again (it failed, so nothing was cached) and the run goes on from what was finished. The same with "이어서 실행" in the panel.
+24. ComfyUI's own stop button while a stage works, for comparison: the process is ended at once, ComfyUI reports an interrupted execution, and the panel shows "중단됨", not "취소됨".
+25. A run started in a terminal, seen in the panel while it goes: the stage list moves, the stop button works, and the panel says that it has no output of a process it did not start.
+26. A run whose marker was written on another computer (a shared output folder): the stop button is disabled and the panel says why.
+27. A request that was rejected, and one sent back for changes: the comment stands first in its card with the three sentences on what can be done, and the three buttons are still there.
+28. View Report connected to the `run` output of Prepare Character or the gate: its text shows stages, findings and next steps; whether the text shows on the node without a text preview node. Validation Result on a run that stopped at validation: every check with its status, the findings, the names of the pictures, and after an approval in the panel (queue again) the approval.
+29. Every state once in the panel (`running`, `review_required`, `approved`, `rejected`, `changes_requested`, `failed`, `cancelled`, `interrupted`, `stale`, `completed`): the label and the sentence under it fit what the run really is.
+
 ### What ComfyUI offers, as far as verified
 
-Read on 2026-12-24. The documentation pages do not say which ComfyUI version they describe. Nothing here was tried against a running ComfyUI. The rows the extension uses were read again when its code was written; the V3, bottom panel, `ExecutionBlocker`, publishing, standards, ComfyUI-Manager and dependency rows are from the audit before it, the same day. The rows from "A custom data type" on are for the nodes of section 6, read the same day.
+Read on 2026-12-24. The documentation pages do not say which ComfyUI version they describe. Nothing here was tried against a running ComfyUI. The rows the extension uses were read again when its code was written; the V3, bottom panel, `ExecutionBlocker`, publishing, standards, ComfyUI-Manager and dependency rows are from the audit before it, the same day. The rows from "A custom data type" on are for the nodes of section 6, read the same day. Section 7 relies on no ComfyUI API beyond these: its route is added like the others, its nodes are declared like the others, and the panel's new parts are drawn into the same sidebar element and call `api.fetchApi` as before.
 
 | Fact | Used for | Source |
 |---|---|---|
@@ -351,7 +379,9 @@ Read on 2026-12-24. The documentation pages do not say which ComfyUI version the
 
 Relied on and **not verified**:
 
-- That the page shows a node's `ui` text for a custom node that has no script for it.
+- That the page shows a node's `ui` text for a custom node that has no script for it. View Report and Validation Result return their text as an output too, for that reason.
+- That a node which raises an ordinary exception is not answered from ComfyUI's cache when the workflow is queued again. The node for `run` fails for a cancelled run (as for a failed one) so that queueing again gives the run again; this rests on that.
+- How the sidebar element behaves when the panel redraws itself every three seconds while a run goes (focus, scroll position in a long stage list). The panel keeps its own scroll position; nothing else was tried.
 - That `comfy.model_management` and `comfy.utils` can be imported by a custom node while ComfyUI loads it, and what importing them costs there. The files are in ComfyUI's repository; the import was not tried. If it fails, the nodes work without interruption and progress (a run then ends by itself or at the time allowed), and nothing else is affected.
 - That a `ProgressBar` made without a node ID inside a node function is shown on that node.
 - How `widgets_values` of a saved workflow are matched to a node's fields, and which version of the format the frontend saves and the template browser loads. This is why no template file was written.
@@ -489,7 +519,7 @@ Asset Info, Prepare Character, Continue Run and Export Info also return a senten
 - **when interrupted, ends the process and every process it started**, Blender included, and then raises ComfyUI's own interruption (`throw_exception_if_processing_interrupted()`), so that ComfyUI reports an interrupted execution and not an error. On POSIX the group is sent what Ctrl-C sends, so Core removes its marker, and is killed if it has not ended after ten seconds. On Windows a process without this console cannot be sent that; the tree is killed (`taskkill /PID <pid> /T /F`), and **Core's marker stays behind**. The extension does not delete it: it is Core's file, and Core reads it as the state `interrupted` and replaces it at the next `run` or `resume` ([Run](RUN.md#while-a-run-is-going)). The node writes to ComfyUI's log which run was left so, when it found that out;
 - ends the process the same way after the time allowed, and fails with "정해진 시간 안에 끝나지 않아 프로세스를 끝냈습니다".
 
-An interrupted or timed-out run leaves what its finished stages wrote; nothing is rolled back, as with a run stopped on the command line. No report says that it was stopped: there is still no state `cancelled`.
+An interrupted or timed-out run leaves what its finished stages wrote; nothing is rolled back, as with a run stopped on the command line. No report says that it was stopped: this is `interrupted`, not `cancelled`. The stop that leaves a report is another one, asked for in the panel ([section 7](#stop-after-this-stage-and-interrupt-are-two-things)).
 
 ### The workflow, and why there is no template file
 
@@ -514,34 +544,132 @@ No template file was added. Where a custom node's templates are picked up is doc
 - Asset Info reads an existing inspection report of the same file and does not inspect again; it writes into the asset's real workspace when it does inspect.
 - Inputs only under `input_roots`, with no default: after an update the nodes read nothing until the setting is made. Label and configuration files are held to the same roots as assets.
 - One source per run node; no material refinement and no `--blender` from a node.
-- The interrupt on Windows kills the process tree and leaves Core's marker; a gentler stop would need Core to offer one.
+- The interrupt on Windows kills the process tree and leaves Core's marker. The gentler stop is the panel's ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read-built-not-yet-run-in-comfyui)); ComfyUI's interruption was not changed to use it.
 - `run_timeout_seconds` defaults to two hours.
 - The type names `MODULARCHARACTER_SOURCE` and `MODULARCHARACTER_RUN`, the node class names, and the shape of the references.
 - Core gained `--json` for `run` and `resume` and `parent_pid` in the marker (1.1) for this.
 
+## 7. Stopping a run, the processing monitor and the nodes that only read (built, not yet run in ComfyUI)
+
+The third slice. It added to Core what `cancelled` rests on ([Run](RUN.md#stopping-a-run-stop)), and to the extension a route and a button that ask for it, a view of how far a run is, two nodes that read a run, and words for a request that was answered with a "no". It relies on no ComfyUI API the first two slices did not already use. None of it has been seen in a real ComfyUI.
+
+### "Stop after this stage" and "interrupt" are two things
+
+| | "다음 단계 전에 중지" in the panel (`POST /stop`, Core's `stop`) | ComfyUI's stop button (`POST /interrupt`) on a node that waits for a run |
+|---|---|---|
+| What happens | A file `stop-request.json` is written beside the marker. The run reads it before it begins its next stage, and ends itself | The node ends the process and everything it started, Blender included ([section 6](#a-long-command-waiting-progress-interruption)) |
+| The stage that is going | Finishes, however long it takes. Nothing is ended | Is cut off |
+| Works for | Any run that is going on this computer, whoever started it: a node, the panel's "이어서 실행", a terminal | Only a run a node of the workflow that is executing started |
+| What is left | A run report with `status: cancelled`, `stopped_at` the stage that was not begun, and who asked and when. No marker, no request file | On Windows the marker, and no report of this run. On POSIX no marker (Core is sent what Ctrl-C sends) and no report |
+| State afterwards | `cancelled` ("취소됨") | `interrupted` ("중단됨") on Windows; on POSIX whatever the report of the run before says |
+| What the node reports | An error with the sentence about "취소됨" | ComfyUI's interrupted execution |
+| Going on | `resume`, the panel's "이어서 실행", or queueing the workflow again | The same |
+
+The route does what the decision route does before anything else: the same guard (loopback, `Host`, `Origin`, the header, JSON), the run's folder found under an output root by its ID, and a reviewer name, which Core records as who asked. Then it calls `python -m modularcharacter stop <run folder> --by=<name>` and passes Core's answer on. Core decides everything:
+
+- It refuses unless the marker names a process that lives on this computer: `not_running` (no marker), `interrupted` (the process is gone; there is nothing to ask), `cannot_check` (the marker is of another host or unreadable). A request left for a run that is not there could otherwise stop the next one.
+- The request is bound to the marker it was written for (process, host, start time). A run takes only a request bound to its own marker, and a new run removes one that is not.
+- A second request while one stands changes nothing and answers `already_requested`; the first asker stays the one recorded.
+- A request that arrives while the last stage is going stops nothing. The run completes (or stops for its own reasons) and its report records the request with `honoured: false`; the panel says that it came too late.
+
+The button shows only for the state `running`, is disabled once a request stands and when the marker's process cannot be checked from here, and sends nothing without a reviewer name. The stop asks for no confirmation: it destroys nothing and the run can be given again.
+
+A node whose run was cancelled **fails**, with `run_cancelled` ("사람의 요청으로 실행이 취소되었습니다…"), as it does for a failed run and for the same reason: a node that returned a reference would be answered from ComfyUI's cache when the workflow is queued again, and the run would never go on. Continue Run still goes on for `approved` only; a cancelled run goes on through Prepare Character (or the Continue Run node that was cancelled) being executed again, or through the panel.
+
+### The processing monitor
+
+For the chosen run the panel shows, under the state and its sentence, a block "진행 상황". Everything in it is something Core recorded or a process of this ComfyUI printed; nothing is estimated.
+
+| Shown | From | Limits |
+|---|---|---|
+| While `running`: the stage, when it began, when the run began, the process | `running.json` (`stage`, `updated_at`, `started_at`, `pid`) through `reviews` | Renewed every three seconds while the run goes |
+| While `running`: every stage with "통과", "진행 중", "대기" and so on, the current one marked | The marker's `stages` (marker 1.2), written as each stage begins | Changes only when a stage begins: a stage that just ended shows as going until the next begins. **No progress within a stage** and no estimate of time left. A marker of an older pipeline has no list; the panel then shows the last report's stages and says that they are of the run before |
+| Otherwise: every stage of the last report with its status, seconds and findings; when the report was written | `stages`, `finished_at` of `reviews` 1.2 | A stage that was not reached says "실행 안 됨" |
+| That a stop was asked, by whom and when; or that the run was stopped by it; or that it came too late | `running.stop_request` while going, the report's `stop_request` after | – |
+| The last lines the process printed | For a `resume` started in the panel: the `job` the route keeps. For a process a node started: the lines the node keeps (`node` of `GET /reviews`) | In memory only, of this ComfyUI since it started, at most 200 lines. A node's lines are known to the panel from the node's first look at the marker (two seconds in) and for `run` only once the run has a marker. For a run started in a terminal there are none, and the panel says so |
+
+The states and what the panel says of each, one sentence on what it is and what the person can do (`state_help` in `web/texts.ko.json`):
+
+| State | Label | The person can |
+|---|---|---|
+| `running` | 실행 중 | wait, or ask it to stop before the next stage. Requests are not shown and not decided |
+| `review_required` | 검토 필요 | look at the requests and record a decision for each |
+| `approved` | 승인됨 | press "이어서 실행": nothing went on by itself |
+| `rejected` | 거절됨 | change inputs, labels or configuration and run anew, or look again and approve the same files |
+| `changes_requested` | 수정 요청됨 | the same, as the comment asks |
+| `failed` | 실패 | read the stage's findings, fix the input or the environment, run again. No approval gets past it |
+| `cancelled` | 취소됨 | press "이어서 실행" to give the same run again |
+| `interrupted` | 중단됨 | the same. Why it ended is not recorded |
+| `stale` | 낡음 | run again with the same input; nothing can be decided on this report |
+| `completed` | 완료 | nothing |
+
+`queued` is not among them: there is no queue. A run Core cannot read shows as "읽을 수 없음" with Core's reason.
+
+### A "no" made visible
+
+`rejected` and `changes_requested` still start nothing, repair nothing and delete nothing. The owner's rule stands that only a person's approval of unchanged files lets a result through, and there is no recorded way yet to say what a re-run after a "no" should change. What changed is that the "no" can no longer be overlooked:
+
+- `reviews` 1.2 gives each such request `held_back` (the decision that holds it back now, with reviewer, time and comment) and `next_steps` (the comment first, then what a person can do).
+- The panel shows, at the top of such a request's card, "거절됨 · who · when" or "수정 요청됨 · …", the comment (or "(의견 없음)"), and three sentences under "할 수 있는 일": that the decision is a record and the pipeline did nothing for it; that changed inputs, labels or configuration are given with `run`, and with changed inputs or labels are a new run with reviews of its own; that the same files can still be approved while they are unchanged. The three buttons stay.
+- The Validation Result node shows the same for a validation check.
+
+The Korean sentences are the panel's own (`held` in `web/texts.ko.json`); Core's `next_steps` are English and are for the command line and for programs.
+
+### The nodes that only read
+
+| Node (class) | In | Out | Does |
+|---|---|---|---|
+| **View Report** (`ModularCharacterViewReport`, "실행 보고서 보기") | `run` | `text`, `json`, `run` | Shows where the run stands and its stages |
+| **Validation Result** (`ModularCharacterValidationResult`, "검증 결과 보기") | `run` | `text`, `json`, `run` | Shows what validation said, check by check |
+
+Both call Core's `reviews` for the run of the reference and nothing else: no Blender, no long command, no file read by the extension itself and none written. Both are executed every time the workflow is queued (`IS_CHANGED` gives NaN), because what they show changes without their input changing; the reference they pass on carries the state as it is at that moment. They never fail because of the state the run is in: a run that is going, stale, failed or cancelled is exactly what one wants to look at. They fail for a reference that is not one, a run folder that is gone or outside the output roots, and a pipeline whose `reviews` is older than 1.2 (`core_outdated`: it lacks the fields they show).
+
+**View Report.** `text` is Korean lines: the run and its state with the sentence for it, when the report was written, each stage with its status, seconds and findings, Core's next steps, a stop request if there was one, and while the run is going the marker's stage list with a line saying that the report below it is of the run before. `json` holds the same as an object (`run_id`, `state`, `run_status`, `stopped_at`, `report`, `finished_at`, `stale`, `stages`, `next_steps`, `stop_request`, `running`). It does not show the files a stage wrote.
+
+**Validation Result.** `json` holds `result` (`passed`, `needs_review`, `failed`, or null when there is no validation to show: the run did not come that far, is going, or its report is stale) and `checks`: for every check its `result`, and for one that did not pass its `state` as a review request, `findings`, `approvable` with the `refusal` when not, `pictures_required`, the `approval` that stands, `held_back`, and the names of the `pictures`. The node judges nothing and approves nothing; the pictures themselves are in the panel.
+
+Compare (two runs, or before and after) is not built: nothing in Core says what the two sides of a comparison are.
+
+### Decisions an owner can overrule
+
+- `stop` is refused unless the marker's process lives on this host. A run on another computer over a shared folder cannot be asked to stop.
+- A cancelled run exits with `1` like every run that did not complete; `status` tells them apart. `stop` exits `0` when the request stands, `1` when refused.
+- `--by` is required and is free text, as a reviewer name is. The first request stands; a second does not replace who asked.
+- A request during the last stage stops nothing and is recorded as `honoured: false`.
+- A request no run took is removed by the next run of that folder, with a line on standard error, and stops nothing.
+- The marker's stage list changes only when a stage begins.
+- A cancelled run fails the node that waited for it. Continue Run does not go on from `cancelled`; the panel's "이어서 실행" does.
+- The words: `cancelled` is "취소됨", `interrupted` is "중단됨", the button is "다음 단계 전에 중지".
+- ComfyUI's interruption still ends the process at once. It could ask for a stop first and wait; that would make the page's stop button take as long as a stage.
+- `reviews` 1.2 carries the stages, the validation's checks and the sentences after a "no"; the sentences are English in Core and Korean in the panel.
+- The reading nodes need `reviews` 1.2 and refuse an older pipeline instead of showing less.
+- The lines of a node's process are kept in memory only and shown to whoever may call the routes.
+
 ## What is not built
 
-- A try of any of sections 5 and 6 in a real ComfyUI. A run of `tests/test_blender_comfyui_nodes.py`.
+- A try of any of sections 5, 6 and 7 in a real ComfyUI. A run of `tests/test_blender_comfyui_nodes.py` and of the two tests about `stop` in `tests/test_blender_run.py`.
 - Nodes for single steps: analysis, pose, segmentation, textures and materials, rigging, assembly, validation or export on their own. The nodes give `inspect`, `run` and `resume` whole. A node that approves (there will be none).
 - A workflow template file ([why](#the-workflow-and-why-there-is-no-template-file)).
 - Several assets in one run, material refinement in a run, and a choice of Blender, from a node.
 - A node that makes a run reference from a run ID or lists runs; the gate makes one from a folder.
 - A start of a new run from the panel: `resume` gives an existing run again; the first `run` needs the Prepare Character node or its command line.
-- Cancelling as a state: a node's process is ended when ComfyUI interrupts, and nothing stops a run from the panel; Core has no record that a run was stopped on purpose. No queue. No progress within a stage: the marker names the stage and when it began.
+- A queue, and so the state `queued`. A stop within a stage: the stage that is going always finishes, and only ComfyUI's interruption or the operating system cuts one off. A stop of a run on another computer. No progress within a stage and no estimate of time: the marker names the stages and when the current one began.
+- A Compare node. A node that lists runs. The files of a stage, and the pictures, in a node.
 - Messages pushed from the server: the panel asks again while something goes.
 - Authentication. The routes trust the computer they run on (above).
 - Languages other than Korean in the panel. The sentences are in one file, `web/texts.ko.json`; choosing another is not built.
-- Any effect of `rejected` or `changes_requested` besides the record and the state shown.
+- Any effect of `rejected` or `changes_requested` besides the record, the state and the sentences shown ([section 7](#a-no-made-visible)): no re-run, no repair, nothing deleted, and no record of what a re-run should change.
 - A schema file for what `reviews` and `decide` print, or for the routes. The formats are described above; `reviews_version` versions Core's.
 - Registry packaging.
 
 ## Next steps
 
-Done: the interface in Core, with a Blender test of a real run through its reviews; `resume`, the marker of a run that is going, and `--json` for how `run` and `resume` ended; the first slice of the extension (panel, routes, gate node) and the second (references and the nodes that give `inspect`, `run` and `resume`), both tested without ComfyUI.
+Done: the interface in Core, with a Blender test of a real run through its reviews; `resume`, the marker of a run that is going, and `--json` for how `run` and `resume` ended; the first slice of the extension (panel, routes, gate node) and the second (references and the nodes that give `inspect`, `run` and `resume`), both tested without ComfyUI; and the third: `stop` and the status `cancelled` in Core, the stop route and button, the processing monitor, View Report and Validation Result, and the words after a "no", tested without ComfyUI and without Blender.
 
-1. Run `tests/test_blender_comfyui_nodes.py` with Blender, and go through [the checklist](#to-try-in-a-real-comfyui) in a real ComfyUI and fix what it finds. Until then the extension is untried.
-2. Decide the open points an owner can overrule: those of the first slice (the settings file's place, the routes' paths, whether reading routes may be opened wider than deciding ones, the gate passing at `approved` and not only at `completed`) and [those of the nodes](#decisions-an-owner-can-overrule).
+1. Run `tests/test_blender_comfyui_nodes.py` and the two tests about `stop` in `tests/test_blender_run.py` with Blender, and go through [the checklist](#to-try-in-a-real-comfyui) in a real ComfyUI and fix what it finds. Until then the extension is untried.
+2. Decide the open points an owner can overrule: those of the first slice (the settings file's place, the routes' paths, whether reading routes may be opened wider than deciding ones, the gate passing at `approved` and not only at `completed`), [those of the nodes](#decisions-an-owner-can-overrule) and [those of stopping and the monitor](#decisions-an-owner-can-overrule-1).
 3. Save the workflow of the six nodes from a real ComfyUI as the template.
-4. Decide whether a run is to be stopped from the screen, and stopped gently. That needs something Core does not have: a way to ask a run to stop between stages and a record that it was asked, which is what `cancelled` would have to rest on, and what would let an interruption on Windows leave no marker behind.
-5. Registry packaging, once the publisher and the place of the package are decided.
-6. Only then nodes for single pipeline steps.
+4. Decide what a "no" is to lead to. Today it is a record. A re-run after `changes_requested` needs a recorded statement of what to change (labels, configuration, a threshold), and a rule for which approvals and files of the earlier run still count; neither exists.
+5. Decide whether ComfyUI's interruption should first ask the run to stop and end the process only after a time, so that an interruption on Windows leaves no marker.
+6. Registry packaging, once the publisher and the place of the package are decided.
+7. Only then nodes for single pipeline steps, and a Compare node once Core says what is compared.

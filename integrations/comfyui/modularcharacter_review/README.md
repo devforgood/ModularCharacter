@@ -1,8 +1,8 @@
 # ModularCharacter for ComfyUI: review panel and character preparation nodes
 
-A sidebar panel that lists the runs of the ModularCharacter pipeline, shows what each asks of a person with its pictures, records approvals, rejections and requests for changes through the pipeline's own commands, and gives a run again after the last approval.
+A sidebar panel that lists the runs of the ModularCharacter pipeline, shows how far each is stage by stage and what it asks of a person with its pictures, records approvals, rejections and requests for changes through the pipeline's own commands, gives a run again after the last approval, and can ask a run that is going to stop before its next stage.
 
-Six nodes, category `ModularCharacter`:
+Eight nodes, category `ModularCharacter`:
 
 | Node | Does |
 |---|---|
@@ -12,10 +12,12 @@ Six nodes, category `ModularCharacter`:
 | Review Gate | Fails the workflow unless every review request of the run is approved |
 | Continue Run | Gives an approved run again (`resume`) and waits |
 | Export Info | Shows where a completed run's export is and what its manifest says |
+| View Report | Shows a run's stages, findings and next steps as text. Reads only |
+| Validation Result | Shows what validation said check by check, the approval that covers each, and the names of the review pictures. Reads only |
 
 Between the nodes go references to files the pipeline owns, never meshes. No node approves anything: a person does that in the panel. The nodes read only under `input_roots` and let the pipeline write only under `output_roots`.
 
-It does not contain the pipeline: it calls `python -m modularcharacter inspect | run | resume | reviews | decide` in the Python environment you name, and uses nothing of ComfyUI's own Python packages.
+It does not contain the pipeline: it calls `python -m modularcharacter inspect | run | resume | reviews | decide | stop` in the Python environment you name, and uses nothing of ComfyUI's own Python packages.
 
 **Not yet run inside a real ComfyUI.** The Python side is tested without ComfyUI; neither the panel's script nor the nodes have been loaded by a ComfyUI.
 
@@ -27,4 +29,6 @@ Short form:
 2. Copy `settings.example.json` to `settings.json` in this folder and set `output_roots`, `input_roots`, `python` and, for the nodes, `blender`.
 3. Restart ComfyUI and open it as `http://127.0.0.1:8188` or `http://localhost:8188`.
 
-The workflow: Load Character → Asset Info → Prepare Character (run) → Review Gate → Continue Run → Export Info. It stops at the gate until a person has reviewed in the panel; queue it again afterwards.
+The workflow: Load Character → Asset Info → Prepare Character (run) → Review Gate → Continue Run → Export Info. It stops at the gate until a person has reviewed in the panel; queue it again afterwards. View Report and Validation Result can be connected to any `run` output.
+
+Two ways to stop a run, which are not the same: "다음 단계 전에 중지" in the panel asks the pipeline to end before its next stage (the stage that is going finishes, the run is recorded as `cancelled`); ComfyUI's own stop button ends the process a node started at once (the run is then `interrupted`).

@@ -8,6 +8,7 @@ python -m modularcharacter run <asset> --segment-shell-labels shell-labels.json
 python -m modularcharacter run <asset> --segment-words words.json
 python -m modularcharacter run <asset> --refine-material Jacket_MAT=worn_leather
 python -m modularcharacter resume <output_root>/runs/<run_id>
+python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 ```
 
 - The first asset gives the target skeleton; the parts of all assets are planned against it.
@@ -16,8 +17,9 @@ python -m modularcharacter resume <output_root>/runs/<run_id>
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
 - `resume` gives a run again from its report, with the inputs and options the report recorded ([below](#resume-the-same-run-from-its-report)).
+- `stop` asks a run that is going to end before its next stage ([below](#stopping-a-run-stop)).
 
-Exit codes: `0` the run completed and the export was written, `1` it stopped (needs review, or failed) or was not started because the same run is going ([below](#while-a-run-is-going)), `2` bad input. The report is written when the run ended by itself: not for bad input, and not when the same run was going.
+Exit codes of `run` and `resume`: `0` the run completed and the export was written, `1` it did not complete (it stopped for review, failed, or was cancelled because somebody asked it to stop) or was not started because the same run is going ([below](#while-a-run-is-going)), `2` bad input. The report is written when the run ended by itself: not for bad input, and not when the same run was going.
 
 `run --json` and `resume --json` print one JSON object in place of the sentences, for a program that has to tell these apart ([below](#for-a-program-run---json-and-resume---json)).
 
@@ -33,7 +35,7 @@ Exit codes: `0` the run completed and the export was written, `1` it stopped (ne
 | `validate` | `validate` | every check passed |
 | `export` | `export` | the files were written and read back |
 
-The run stops at the first stage that does not pass. Later stages are recorded as `not_run`.
+The run stops at the first stage that does not pass. Later stages are recorded as `not_run`. A run that was asked to stop ends before the next stage it would have begun; that stage and the ones after it are `not_run` too.
 
 ## Material refinement in a run
 
@@ -99,7 +101,7 @@ When a run stops, `run` prints the `resume` command for it.
 
 ## While a run is going
 
-A run writes `runs/<run_id>/running.json` before its first stage and removes it when it ends, however it ends: completed, stopped, failed, an error nobody foresaw, or Ctrl-C. The marker holds the run ID, the command (`run` or `resume`), the process ID, the host name, when it started, and the stage it is at with the time that stage began. Since marker version 1.1 it also holds `parent_pid`, the process that started the run's process: a program that starts a run knows the ID of what it started, which on Windows is a launcher when the Python is a virtual environment's, and finds its run's marker by that number. Nothing decides anything by it.
+A run writes `runs/<run_id>/running.json` before its first stage and removes it when it ends, however it ends: completed, stopped, failed, an error nobody foresaw, or Ctrl-C. The marker holds the run ID, the command (`run` or `resume`), the process ID, the host name, when it started, and the stage it is at with the time that stage began. Since marker version 1.1 it also holds `parent_pid`, the process that started the run's process: a program that starts a run knows the ID of what it started, which on Windows is a launcher when the Python is a virtual environment's, and finds its run's marker by that number. Nothing decides anything by it. Since marker version 1.2 it holds `stages`: every stage of this run in order with where it stands (`skipped`; `pending`; `running`; or the status it ended with, and its seconds). The marker is rewritten when a stage begins and not otherwise, so `stages` and `updated_at` are as of the beginning of the stage that is going; there is no progress within a stage.
 
 - **The same run is not started twice.** `run` or `resume` of a run whose marker names a living process on this host is refused: exit code `1`, a message that names the marker, the process and the stage, nothing run and the report left as it was. Runs of other inputs have other IDs and are not held back, although they may share workspaces; see what is not guaranteed.
 - **A marker whose process is gone was left by an interrupted run**: the process was killed, it crashed, or the machine went down. The next `run` or `resume` says so on standard error, replaces the marker and runs. Nothing is cleaned up: finished work whose files are unchanged is kept as in any second run, and what a stage left half done is made anew because its records do not match.
@@ -112,26 +114,53 @@ Not guaranteed:
 
 - **A process ID is given out again.** After a crash, another program can get the number; the marker then looks alive and the run is refused until a person deletes the file. The marker cannot tell a run from any other process with that number.
 - A process killed in the instant between taking the lock and releasing it leaves the lock file; every later start is refused, and the message names the file to delete.
-- A run stopped with Ctrl-C removes its marker and writes no report: nothing on disk says that it was stopped, and an earlier report of the same run stays. A marker cannot tell why a process is gone either. There is no state `cancelled`.
+- A run stopped with Ctrl-C removes its marker and writes no report: nothing on disk says that it was stopped, and an earlier report of the same run stays. A marker cannot tell why a process is gone either. Only a run that was asked to stop with `stop` and ended itself is recorded as `cancelled` ([below](#stopping-a-run-stop)); a run that was killed is `interrupted`.
 - Two runs of different inputs that share an asset (the same file in two runs) are not kept apart. Each has its own marker.
 - A file system where exclusive creation is not atomic (some network shares) gives no exclusion.
 - On Windows a marker cannot be removed while another program holds it open; the run tries for a second and then leaves it. It is then found as the marker of a process that is gone.
 
+## Stopping a run: `stop`
+
+```powershell
+python -m modularcharacter stop <run folder or run-report.json> --by "<name>" [--note "<why>"]
+```
+
+`stop` asks a run that is going to end before its next stage. It ends no process and waits for nothing: it writes `runs/<run_id>/stop-request.json` (who asked, when, an optional note) and returns. The run looks for that file each time a stage is about to begin. When it finds one, it does not begin the stage: it writes its report with `status: cancelled`, `stopped_at` the stage that was not begun and `stop_request` (who, when, the note, `honoured: true`), removes the request and its marker, and exits with code `1`.
+
+- **The stage that is going is finished first.** Blender is never ended in the middle of writing a file. A stage can take minutes; the stop takes that long. For a stop that does not wait, the process has to be ended from outside (Ctrl-C, or the interruption of a program that started it), and that is not `cancelled` ([above](#while-a-run-is-going)).
+- **Nothing is undone.** What the finished stages wrote stays, as after any stop. `resume` (or the same `run` command) gives the same run again, with the same ID: finished work whose files are unchanged is kept, and it goes on. A cancelled run is not a failed one, and its approvals stay as they are.
+- **A run that is not going is not asked.** `stop` is refused, with exit code `1` and nothing written, when there is no marker (`not_running`), when the marker's process is gone (`interrupted`), and when the marker cannot be checked from this machine: another host, or an unreadable marker (`cannot_check`). A request is never left lying for a run that might start later.
+- **A request is for one run and no other.** It names the marker it was written for (process ID, host, start time), and a run takes a request only when those are its own. A request left behind by a run that was killed before reading it is not the next run's: the next `run` or `resume` removes it, says so on standard error, and is not cancelled.
+- **Asked twice, the first request stands**: the second `stop` answers `already_requested` with who asked first, and exit code `0`.
+- **A request that comes while the last stage works stops nothing.** The run ends as it would have, and its report records the request with `honoured: false`.
+- The name is free text and is not verified, like a reviewer's.
+
+`stop` prints one JSON object: `status` `requested` or `already_requested` with `run_id`, `stop_request` (`requested_by`, `requested_at`, `note`), `running` (what the marker says, as in `reviews`) and a `message`; or `refused` with `reason` (`not_running`, `interrupted`, `cannot_check`, or `conflict` when another `stop` holds the lock at that moment); or `error` with `bad_input` (nobody named with `--by`, no such folder). Exit codes `0`, `1`, `2` in that order. The Python functions are `run_cli.stop(run, requested_by, note)` and, without the command line, `core.running.request_stop`.
+
+Guaranteed, between commands that go through this code: the request is written whole or not at all, under a lock file (`.stop-request.json.lock`); after writing, `stop` looks at the marker again and takes the request back if the run ended meanwhile.
+
+Not guaranteed:
+
+- A run that ends in the instant between that second look and the end of `stop` leaves the request in its folder although `stop` answered `requested`. It stops nothing: it names a run that is over, and the next run removes it. What happened is in the report: `completed` (or whatever the run ended as) and no `stop_request`.
+- A request stops a run only between stages. A stage that hangs is not ended by it.
+- Whoever can write into the run's folder can ask. There is no check of who may stop a run.
+
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.5; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.6; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`):
 
 | Field | Meaning |
 |---|---|
-| `status` | `completed`, `needs_review` or `failed` |
-| `stopped_at` | The stage that did not pass, or null |
+| `status` | `completed`, `needs_review`, `failed`, or `cancelled` when somebody asked the run to stop and it ended before a stage ([above](#stopping-a-run-stop)) |
+| `stopped_at` | The stage that did not pass; for a cancelled run the stage that was not begun; or null |
 | `inputs` | File name and SHA-256 of each asset |
 | `segmentation_labels` | Kind, file name and SHA-256 of the label file, or null |
 | `material_refinement` | The profile ID per named material, or null |
 | `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on |
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, start time and seconds |
-| `next_steps` | What a person can do when the run stopped |
+| `next_steps` | What a person can do when the run stopped. For a cancelled run: who asked, and the command that gives it again |
+| `stop_request` | Null, or the request to stop this run found in its folder: `requested_by`, `requested_at`, `note`, and `honoured` (true: the run ended because of it; false: it came while the last stage worked and stopped nothing) |
 | `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
 
 **`invocation` holds paths of the machine the run was made on**, which can contain a user name or a project name. The report is a local file under the output root, like the workspaces; nothing that is exported with the character reads it, and the export manifest (`export.json`) has no such field. Look at it before sending a run folder to somebody else. Before 1.5 the report named the inputs by file name and hash only; absolute paths were, and are, also in the sentences of `next_steps` and in the path of an output a stage wrote outside the output root. The review page shows none of `invocation`.
@@ -142,7 +171,7 @@ The plan file is written again by each later stage, so its hash under `assemble`
 
 Beside the report every run writes `runs/<run_id>/review.html`, and prints its path: one page, in Korean, that a person opens in a browser to see how far the run came and what waits for them. It is a static file without scripts that loads nothing from the network; it shows what the report and the plan say and decides nothing.
 
-- For every stage: its status, its findings, and the pictures drawn for it.
+- For every stage: its status, its findings, and the pictures drawn for it. For a cancelled run, the stage it stopped before and who asked.
 - For validation, every check with its status and findings, the figures behind a seam finding (`seam_origins`), the pictures, the review file to open in Blender, and then one of three: the approval that stands (who, when, of what kind), the `approve` command to record one, or that the check cannot be approved by a person (a failed check, or one that is not `seams`, `intersections` or `pose_deformation`).
 - What a person can do next, as the report lists it.
 
@@ -156,9 +185,9 @@ Exit code `1` means both "the run stopped" and "the run was not started because 
 
 | Field | Meaning |
 |---|---|
-| `result_version` | `1.0` |
+| `result_version` | `1.1` (1.0 had no status `cancelled`) |
 | `command` | `run` or `resume` |
-| `status` | The report's `completed`, `needs_review` or `failed` when the run ended by itself; `refused` when it was not started because the same run is going; `error` when it could not be started as given |
+| `status` | The report's `completed`, `needs_review`, `failed` or `cancelled` when the run ended by itself (a cancelled run ended itself, because it was asked to); `refused` when it was not started because the same run is going; `error` when it could not be started as given |
 | `reason` | Null with a report. `running` with `refused`. With `error`: `bad_input` (a missing or changed file, a report that cannot be given again, a bad configuration) or `blender_not_found` |
 | `message` | Null with a report; otherwise the sentence the command prints as `error: ...` without `--json` |
 | `run_id` | The run's ID; with `refused`, the one its marker names; null with `error` |
@@ -178,11 +207,13 @@ python -m modularcharacter reviews <output_root>/runs/<run_id>
 python -m modularcharacter decide <output_root>/runs/<run_id> <request ID> --decision approve|reject|request-changes --reviewer "<name>" --comment "<text>"
 ```
 
-- `reviews` prints as JSON every review request of the run: the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise, `2` without a report.
+- `reviews` prints as JSON every review request of the run: the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. Since `reviews_version` 1.2 it also gives the report's stages (status, seconds, findings), the result of every validation check, and the report's `stop_request`. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise (a cancelled run included), `2` without a report.
 - `decide` answers one request by its ID. `approve` records the same approval as the `approve` command, through the same code. `reject` and `request-changes` need a comment and are written to `review-decisions.json` beside the approvals; they let nothing pass, and they withdraw an approval of the same request that stood.
+- **A "no" starts nothing.** `reject` and `request-changes` run no stage again, repair nothing and delete nothing. `reviews` then shows, for that request, who said no with their comment (`held_back`) and what a person can do (`next_steps`): change the input, the labels or the configuration and give `run` with them, which with changed inputs or labels is another run with its own ID and reviews; or approve the request after all, which is possible while its files are unchanged.
 - The ID of a request is derived from its files and findings. When they change, a decision for the old ID is refused (exit code `1`, `stale_request`).
 - Neither command runs a stage. After an approval the run is given again, as above. A run does not go on by itself. When the report says how the run was given, `reviews` names the command for that (`resume_command`), and `decide` repeats it in `next` once everything asked is approved.
-- While the run is going, `reviews` reports the state `running` with what the marker says (`running`: process, host, stage) and lists no request, and `decide` is refused (exit code `1`, `running`): the files a decision would be about may be about to change. A marker whose process is gone gives the state `interrupted`; the requests are then listed from the files as they are and can be answered, and an approval holds for those files only, as always.
+- While the run is going, `reviews` reports the state `running` with what the marker says (`running`: process, host, stage) and lists no request, and `decide` is refused (exit code `1`, `running`): the files a decision would be about may be about to change. A marker whose process is gone gives the state `interrupted`; the requests are then listed from the files as they are and can be answered, and an approval holds for those files only, as always. While the run is going, `running.stop_request` says whether somebody asked it to stop.
+- A run that was asked to stop and did has the state `cancelled`. Its requests, if its plan has any, are listed and can be answered as always: a decision is about files and bound to their hashes, not to how the run ended. `resume_command` names the command that gives it again.
 
 ## Limits
 

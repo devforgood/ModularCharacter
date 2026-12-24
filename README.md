@@ -47,7 +47,7 @@ The repository is organized around a local processing core, Blender execution ad
 
 | Stage | Command | What it does | Details |
 | --- | --- | --- | --- |
-| Run | `run`, `resume` | Extraction to export in one command, with one report; stops where a person is needed and takes no shortcut. `resume` gives a run again from its report, as the same command and nothing more. While a run works a marker in its folder says so, and the same run is not started twice. `--json` prints how either ended as one JSON object for a program | [Run](docs/RUN.md) |
+| Run | `run`, `resume`, `stop` | Extraction to export in one command, with one report; stops where a person is needed and takes no shortcut. `resume` gives a run again from its report, as the same command and nothing more. While a run works a marker in its folder says so, and the same run is not started twice. `stop` asks a run that is going to end before its next stage; it ends no process, and the run is then recorded as `cancelled`. `--json` prints how `run` and `resume` ended as one JSON object for a program | [Run](docs/RUN.md) |
 | Inspect | `inspect` | Reads an asset in headless Blender and reports objects, topology, materials, rig, shape keys | [Asset Inspector](docs/ASSET_INSPECTOR.md) |
 | Pose | `pose` | Finds arms and legs of a rigged humanoid without bone names, labels the rest pose, converts T-pose to A-pose in a copy | [Classification](docs/POSE_CLASSIFICATION.md), [Conversion](docs/POSE_CONVERSION.md) |
 | Segment | `segment` | For a single mesh holding body and clothes: labels faces, cuts along the boundary, writes one part per label | [Segmentation](docs/SEGMENTATION.md) (Korean) |
@@ -55,7 +55,7 @@ The repository is organized around a local processing core, Blender execution ad
 | Extract | `extract` | Writes each mesh object, or each material region, as a part file with a part record | [Extraction](docs/EXTRACTION.md) |
 | Plan | `plan` | The compatibility gate: compares parts with a target skeleton by fingerprint and writes an assembly plan | [Compatibility Gate](docs/COMPATIBILITY.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md) |
 | Approve | `approve` | Records that a person reviewed a pose conversion or segmentation that needs review, for the files as they are; the gate accepts nothing else in its place | [Compatibility Gate](docs/COMPATIBILITY.md#approvals) |
-| Review | `reviews`, `decide` | For a screen or an agent: lists what waits for a person in a run as JSON, and records an answer by request ID — an approval exactly as `approve` does, a rejection or a request for changes as a record that lets nothing pass. A review panel for ComfyUI that calls them, and nodes that give `inspect`, `run` and `resume` from a ComfyUI workflow and stop at reviews, are written in `integrations/comfyui/` and have not yet been run in a real ComfyUI | [ComfyUI Extension](docs/COMFYUI_EXTENSION.md) |
+| Review | `reviews`, `decide` | For a screen or an agent: lists what waits for a person in a run as JSON, and records an answer by request ID — an approval exactly as `approve` does, a rejection or a request for changes as a record that lets nothing pass. A review panel for ComfyUI that calls them, shows how far a run is and can ask it to stop, and nodes that give `inspect`, `run` and `resume` from a ComfyUI workflow, stop at reviews and show a run's report and validation, are written in `integrations/comfyui/` and have not yet been run in a real ComfyUI | [ComfyUI Extension](docs/COMFYUI_EXTENSION.md) |
 | Assemble | `assemble` | Puts accepted parts from one or several assets on one shared skeleton, as separate meshes | [Assembly](docs/ASSEMBLY.md) |
 | Validate | `validate` | Checks structure, weights and materials, poses the character and looks for parts cutting into each other | [Validation](docs/VALIDATION.md) |
 | Export | `export` | Writes FBX files for Unreal and a review GLB, with an export manifest | [Export](docs/EXPORT.md) |
@@ -240,7 +240,7 @@ Parts fall into six categories: `head`, `hair`, `body`, `clothing`, `accessory`,
 | `schemas/` | JSON Schema contracts for every report and record |
 | `config/` | Example pipeline settings, material profiles, ComfyUI workflows |
 | `tools/`, `unreal/` | Unreal Engine import verification and its project |
-| `integrations/comfyui/` | A ComfyUI custom node package with a review panel over `reviews`, `decide` and `resume` and nodes over `inspect`, `run` and `resume`; not part of the Python package, and not yet tried in a real ComfyUI ([ComfyUI Extension](docs/COMFYUI_EXTENSION.md)) |
+| `integrations/comfyui/` | A ComfyUI custom node package with a review panel over `reviews`, `decide`, `resume` and `stop` and nodes over `inspect`, `run`, `resume` and `reviews`; not part of the Python package, and not yet tried in a real ComfyUI ([ComfyUI Extension](docs/COMFYUI_EXTENSION.md)) |
 | `tests/` | Unit tests, and Blender tests that build their own assets |
 | `docs/` | One page per stage; start with [Architecture](docs/ARCHITECTURE.md) and [Pipeline](docs/PIPELINE.md) |
 
