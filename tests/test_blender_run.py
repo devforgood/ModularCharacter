@@ -73,9 +73,15 @@ def test_a_sound_asset_goes_from_file_to_export(
     assert report["policy"] == {"require_pose_profile": True, "require_validated": True,
                                 "approvals_used": [], "validation_approvals": []}
     assert report["next_steps"] == []
+    # What Blender printed in each stage that started it, as it lies there.
+    logs = {entry["stage"]: entry["logs"] for entry in report["stages"]}
+    assert all(logs[stage] for stage in ("extract", "assemble", "validate", "export"))
+    assert logs["materials"] == logs["segment"] == logs["plan"] == []
+    for log in (log for found in logs.values() for log in found):
+        assert hashlib.sha256((tmp_path / log["path"]).read_bytes()).hexdigest() == log["sha256"]
     # How it was given, so that `resume` can give it again. Paths of this machine:
     # they are in the report and in nothing that is exported with the character.
-    assert report["schema_version"] == "1.7"
+    assert report["schema_version"] == "1.8"
     assert report["invocation"] == {
         "inputs": [str(source.resolve())], "name": "Hero", "mode": None,
         "segmentation": None, "refine_material": [], "anchors": None,

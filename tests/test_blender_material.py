@@ -97,7 +97,8 @@ def test_inventory_says_what_drives_each_input_and_what_is_missing(
     manifest = read(workspace / "material-manifest.json")
     assert manifest_errors(manifest) == []
     assert manifest["operation"] == "inspect" and manifest["materials"] == []
-    assert manifest["files"] == {"inventory.json": digest(workspace / "inventory.json")}
+    assert manifest["files"] == {name: digest(workspace / name)
+                                 for name in ("inventory.json", "logs/inspect.log")}
 
 
 def test_refinement_changes_one_material_and_keeps_everything_else(
@@ -117,7 +118,7 @@ def test_refinement_changes_one_material_and_keeps_everything_else(
         "geometry": "passed", "uvs": "passed", "material_assignments": "passed",
         "skin_weights": "passed", "armatures": "passed"}
     assert manifest["files"] == {name: digest(workspace / name)
-                                 for name in ("refined.json", "refined.blend")}
+                                 for name in ("refined.json", "refined.blend", "logs/refine.log")}
     assert digest(outfit) == before
 
     assert [entry["source_material"] for entry in manifest["materials"]] == ["Leather_Coat"]
@@ -287,7 +288,7 @@ def test_full_mode_repaints_the_materials_own_texels_and_no_others(
     assert manifest["ai"]["seed"] == 11
     assert sorted(manifest["files"]) == [
         "ai/00_base_color.png", "ai/00_composite.png", "ai/00_generated.png", "ai/00_mask.png",
-        "refined.blend", "refined.json"]
+        "logs/apply-ai.log", "logs/refine.log", "refined.blend", "refined.json"]
     assert all(manifest["files"][name] == digest(workspace / name) for name in manifest["files"])
     made = manifest["materials"][0]["ai"]
     assert made["image"] == "outfit_color_ai" and made["source_image"] == "outfit_color"

@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__, face_apply_run, face_repair_run, face_run
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -101,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
                       workspace / "applied", workspace / "before", workspace / "recheck"):
         shutil.rmtree(directory, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
+    logs = LogFolder(workspace, blender, workspace.parents[1], (source.parent, "<source>"))
     # An earlier result does not describe this run.
     for name in (REPORT_NAME, LABELS_NAME, DIAGNOSIS_NAME, face_run.REPORT_NAME,
                  face_run.SHEET_NAME):
@@ -132,14 +134,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Report: {workspace / REPORT_NAME}")
         return 0 if status == "completed" else 1
 
-    def in_blender(script: str, *arguments: str, job: dict | None = None) -> dict:
+    def in_blender(log: str, script: str, *arguments: str, job: dict | None = None) -> dict:
         if job is not None:
             job_path.write_text(json.dumps(job), encoding="utf-8")
             arguments = (*arguments, "--job", str(job_path))
         try:
             run_blender_script(blender, script_path(script), [
                 *arguments, "--input", str(source), "--output", str(result_path)],
-                timeout_seconds=3600)
+                timeout_seconds=3600, **logs.keep(log))
             return json.loads(result_path.read_text(encoding="utf-8"))
         finally:
             job_path.unlink(missing_ok=True)
@@ -155,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         report["stages"].update(head="not_run", landmarks="unavailable")
         return finish("unavailable", [str(error)])
     try:
-        head = in_blender("blender_face.py")
+        head = in_blender("head", "blender_face.py")
         report["head"] = {"frame": head["frame"], "candidates": head["candidates"]}
         if head["status"] != "completed":
             return finish("failed", [f"The head was not placed: {head['reason']}."])
@@ -169,14 +171,15 @@ def main(argv: list[str] | None = None) -> int:
         def look() -> tuple[dict, dict]:
             for directory in (view_dir, mask_dir):
                 shutil.rmtree(directory, ignore_errors=True)
-            pictures = in_blender("blender_segment.py", "--action", "views", job=job)
+            pictures = in_blender("views", "blender_segment.py", "--action", "views", job=job)
             report["stages"].update(views="completed", landmarks="failed")
             return pictures, face_landmarks.run_landmarker(
                 python, script_path("face_landmarks.py"), {
                     "view_dir": str(view_dir), "output_dir": str(mask_dir),
                     "views": list(FACE_VIEWS), "size": args.view_size, "model": str(model),
                     "min_detection_confidence": args.min_detection,
-                    "min_presence_confidence": args.min_detection}, job_path, result_path)
+                    "min_presence_confidence": args.min_detection}, job_path, result_path,
+                **logs.keep("landmarks", (python.parent, "<python>"), (model.parent, "<model>")))
 
         drawn, found = look()
         if not any(view["detected"] for view in found["views"]):
@@ -198,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
         if seen_in:
             # Hair often has the most vertices at a head: what the box shows is the face.
             # And from closer, fewer mesh faces fall between two pixels.
-            shown = in_blender("blender_face.py", job={
+            shown = in_blender("face_box", "blender_face.py", job={
                 "frame": head["frame"], "direction": facing[seen_in["view"]],
                 "size": args.view_size, "box": seen_in["face_box"]})
             report["head"]["objects_in_face_box"] = shown["hits"]
@@ -219,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         masks = [{"file": mask["file"], "path": str(mask_dir / mask["file"]),
                   "view": view["view"], "label": mask["region"], "confidence": 1.0}
                  for view in found["views"] for mask in view["masks"]]
-        counted = in_blender("blender_segment.py", "--action", "views", job={
+        counted = in_blender("masks", "blender_segment.py", "--action", "views", job={
             **job, "masks": masks, "count_only": True}) if masks else {"views": []}
         faces_of = {view["name"]: view["masks"] for view in counted["views"]}
         views = [{"name": shown["name"], "detected": answer["detected"],
@@ -236,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         if seen_in:
             # One picture to measure the textures in, the same size for every face: the
             # colours alone, and solid, as the pixel-to-face map has the surface.
-            in_blender("blender_segment.py", "--action", "views", job={
+            in_blender("closeup", "blender_segment.py", "--action", "views", job={
                 **job, "frame": close, "size": CLOSE_UP_SIZE, "samples": CLOSE_UP_SAMPLES,
                 "directions": [[seen_in["view"], facing[seen_in["view"]]]],
                 "output_dir": str(workspace / "closeup"), "opaque": "everything",
@@ -274,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
             return finish("needs_review", messages)
         try:
             view = seen_in["view"]
-            measured = in_blender("blender_face_texture.py", job={
+            measured = in_blender("texture", "blender_face_texture.py", job={
                 "object": target, "regions": fused["labels"],
                 "picture": str(workspace / "closeup" / f"{view}_albedo.png"),
                 "faces": str(workspace / "closeup" / f"{view}_faces.npy.gz")})

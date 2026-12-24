@@ -44,7 +44,9 @@ def test_a_clean_figure_passes(blender: str, tmp_path: Path) -> None:
     assert report["surface"]["measured"] == 1.0
     # What was seen of it is on record for a clean one too; an edge at a slant may be missed.
     assert len(report["views"]["views"]) == 10 and report["surface"]["seen"] > 0.99
-    assert report["textures"] == [] and all(name.startswith("views/") for name in report["files"])
+    assert report["textures"] == []
+    assert [name for name in report["files"] if not name.startswith("views/")] == [
+        "logs/search.log"]
     assert report["surface"]["area_by_label"]["body"] == pytest.approx(0.5, abs=1e-6)
 
 
@@ -108,8 +110,9 @@ def test_stains_are_found_across_the_seam_and_masked_in_the_texture(
     faces = numpy.load(gzip.open(folder / "views" / "left_faces.npy.gz"))
     middle = 512 + int((1.4 - 0.9) / report["views"]["ortho_scale"] * 1024)
     assert faces[middle, 512] in stain["faces"]
-    # The same input gives the same files.
-    assert inspect(source, blender)[1]["files"] == report["files"]
+    # The same input gives the same files, but for the log: Blender prints times in it.
+    again = inspect(source, blender)[1]["files"]
+    assert {**again, "logs/search.log": None} == {**report["files"], "logs/search.log": None}
 
 
 def test_a_stain_no_view_shows_is_left_to_a_person(blender: str, tmp_path: Path) -> None:

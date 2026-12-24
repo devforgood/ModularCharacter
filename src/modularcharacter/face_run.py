@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__, face_apply_run
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -203,6 +204,8 @@ def compare_views(args: argparse.Namespace, blender: Path, source: Path, folder:
     names.sort(key=lambda name: name != close["view"])
     directions = face_apply_run.view_directions(read(folder, "regions"))
     job_path, result_path = folder / ".job.json", folder / ".result.json"
+    # Beside the logs of `diagnose`, which works in the same folder.
+    logs = LogFolder(folder, blender, folder.parents[1], (source.parent, "<source>"), clear=False)
     try:
         job_path.write_text(json.dumps({
             "object": read(folder, "applied")["object"], "size": close["picture_size"],
@@ -211,7 +214,7 @@ def compare_views(args: argparse.Namespace, blender: Path, source: Path, folder:
             "opaque": "everything"}), encoding="utf-8")
         run_blender_script(blender, script_path("blender_segment.py"), [
             "--action", "views", "--input", str(source), "--output", str(result_path),
-            "--job", str(job_path)], timeout_seconds=3600)
+            "--job", str(job_path)], timeout_seconds=3600, **logs.keep("before"))
         for path in before.glob("*.npy.gz"):
             path.unlink()
         job_path.write_text(json.dumps({"action": "sheet", "rows": [
@@ -219,7 +222,7 @@ def compare_views(args: argparse.Namespace, blender: Path, source: Path, folder:
             [str(after / f"{name}_color.png") for name in names]],
             "result": str(folder / SHEET_NAME)}), encoding="utf-8")
         run_blender_script(blender, script_path("blender_face_patch.py"), [
-            "--output", str(result_path), "--job", str(job_path)])
+            "--output", str(result_path), "--job", str(job_path)], **logs.keep("sheet"))
     except (BlenderRunError, OSError) as error:
         return [{"view": name, "moved": None, "found_before": None, "found_after": None,
                  "problem": str(error)[-400:]} for name in names]
@@ -237,7 +240,8 @@ def compare_views(args: argparse.Namespace, blender: Path, source: Path, folder:
                 "view_dir": str(directory), "output_dir": str(folder / ".masks"),
                 "views": names, "size": close["picture_size"], "model": str(model),
                 "min_detection_confidence": 0.5, "min_presence_confidence": 0.5},
-                job_path, result_path)
+                job_path, result_path, **logs.keep(
+                    f"landmarks_{key}", (python.parent, "<python>"), (model.parent, "<model>")))
             points[key] = {view["view"]: view["points"] for view in found["views"]}
     except face_landmarks.LandmarkError as error:
         return [{"view": name, "moved": None, "found_before": None, "found_after": None,
@@ -260,6 +264,8 @@ def recheck(args: argparse.Namespace, folder: Path, step, machine: list[str]) ->
     (folder / "recheck").mkdir(exist_ok=True)
     for path in out.glob("*/face/face-*.json"):
         shutil.copyfile(path, folder / "recheck" / path.name)
+    for path in out.glob("*/face/logs"):
+        shutil.copytree(path, folder / "recheck" / path.name, dirs_exist_ok=True)
     shutil.rmtree(out, ignore_errors=True)
 
 

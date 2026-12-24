@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from modularcharacter.adapters import process_log
 from modularcharacter.adapters.blender import runner
 from modularcharacter.cli import main
 
@@ -116,10 +117,24 @@ def test_paths_are_replaced_in_every_spelling_a_program_prints() -> None:
     folder = Path("C:/Assets/hero") if sys.platform == "win32" else Path("/assets/hero")
     plain = str(folder)
     text = f"{plain} | {plain.replace(chr(92), '/')} | {plain.replace(chr(92), chr(92) * 2)}"
-    assert runner.without_paths(text, [(folder, "<source>")]) == "<source> | <source> | <source>"
+    assert process_log.without_paths(text, [(folder, "<source>")]) == "<source> | <source> | <source>"
     inner = folder / "parts"
-    assert runner.without_paths(str(inner / "a.glb"), [
+    assert process_log.without_paths(str(inner / "a.glb"), [
         (folder, "<source>"), (inner, "<parts>")]).startswith("<parts>")  # longest first
+
+
+def test_a_command_numbers_the_logs_of_a_program_it_starts_again(tmp_path: Path) -> None:
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "old.log").write_text("an earlier run", encoding="utf-8")
+    logs = process_log.LogFolder(tmp_path, Path(sys.executable), tmp_path.parent)
+    assert not (tmp_path / "logs").exists()
+    given = [logs.keep(name) for name in ("views", "head", "views")]
+    assert [one["log_path"].name for one in given] == ["views.log", "head.log", "views-2.log"]
+    process_log.write_log(given[0]["log_path"], "a.py", 0, str(tmp_path / "x"), "",
+                          given[0]["redact"])
+    assert "<workspace>" in given[0]["log_path"].read_text(encoding="utf-8")
+    process_log.LogFolder(tmp_path, Path(sys.executable), tmp_path.parent, clear=False)
+    assert given[0]["log_path"].is_file()
 
 
 def test_repository_scripts_are_found() -> None:

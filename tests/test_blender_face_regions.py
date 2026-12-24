@@ -80,7 +80,7 @@ json.dump(views, open(job["answer"], "w"))
 
     calls: dict[str, list[float]] = {}      # by asset: a repaired copy starts anew
 
-    def run(python, script_path, job, job_path, result_path, timeout_seconds=600):
+    def run(python, script_path, job, job_path, result_path, timeout_seconds=600, **more):
         Path(job["output_dir"]).mkdir(parents=True, exist_ok=True)
         cosine = {"front": 1.0, "front_left": 0.5 ** 0.5, "front_right": 0.5 ** 0.5}
         note, answer = folder / "paint.json", folder / "answer.json"

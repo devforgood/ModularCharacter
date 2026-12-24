@@ -36,6 +36,7 @@ from typing import Any
 
 from modularcharacter import __version__
 from modularcharacter import cli, material_cli, segment_cli
+from modularcharacter.adapters.process_log import logs_written
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, run_blender_script, script_path,
 )
@@ -47,7 +48,7 @@ from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.7"
+SCHEMA_VERSION = "1.8"
 STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -404,9 +405,10 @@ def review_pictures(folder: Path, files: list[tuple[str, Path]],
                              "color_attribute": None,
                              "files": [{"stem": name, "file": str(file)}
                                        for name, file in files]})
-        run_blender_script(cli.find_blender(config.blender.executable),
-                           script_path("blender_render_views.py"),
-                           ["--job", str(job), "--result", str(result)], timeout_seconds=600)
+        blender = cli.find_blender(config.blender.executable)
+        run_blender_script(blender, script_path("blender_render_views.py"),
+                           ["--job", str(job), "--result", str(result)], timeout_seconds=600,
+                           **cli.blender_log(folder.parent, "review_pictures", config, blender))
         done = cli.read_json(result)["files"]
     except (BlenderRunError, OSError, KeyError, json.JSONDecodeError):
         return []
@@ -446,9 +448,10 @@ def validation_pictures(state: dict, plan: dict, config: PipelineConfig) -> list
     try:
         cli.write_json(job, {"output_dir": str(folder), "width": 512, "height": 768,
                              "color_attribute": None, "files": files})
-        run_blender_script(cli.find_blender(config.blender.executable),
-                           script_path("blender_render_views.py"),
-                           ["--job", str(job), "--result", str(result)], timeout_seconds=600)
+        blender = cli.find_blender(config.blender.executable)
+        run_blender_script(blender, script_path("blender_render_views.py"),
+                           ["--job", str(job), "--result", str(result)], timeout_seconds=600,
+                           **cli.blender_log(state["run_dir"], "validation_pictures", config, blender))
         done = cli.read_json(result)["files"]
     except (BlenderRunError, OSError, KeyError, json.JSONDecodeError):
         return []
@@ -731,7 +734,7 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
     ]
     stages: list[dict[str, Any]] = [
         {"stage": stage, "status": "not_run" if action else "skipped", "findings": [],
-         "outputs": [], "started_at": None, "seconds": None}
+         "outputs": [], "logs": [], "started_at": None, "seconds": None}
         # `skipped`: not asked for; nothing was left out of a check
         for stage, action in todo]
     status, next_steps, stopped_at, asked = "completed", [], None, None
@@ -760,9 +763,10 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
             continue
         entry["started_at"] = cli.now()
         marker.stage(stage, entry["started_at"], standing(stage))
-        began = time.monotonic()
+        began, logs = time.monotonic(), []
         try:
-            done = action()
+            with logs_written() as logs:
+                done = action()
             entry.update(status=done.get("status", "passed"), findings=done["findings"],
                          outputs=described(done["outputs"], root))
         except Stopped as stop:
@@ -775,6 +779,7 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
             entry.update(status="failed", findings=[f"{type(error).__name__}: {error}"])
             status, stopped_at = "failed", stage
         entry["seconds"] = round(time.monotonic() - began, 3)
+        entry["logs"] = described([log for log in logs if log.is_file()], root)
     # A request that came while the last stage worked stopped nothing: it is
     # recorded as not honoured, and taken away so that it stops no later run.
     late = marker.consume_stop_request() if asked is None else None

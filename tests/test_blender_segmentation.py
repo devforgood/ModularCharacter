@@ -69,7 +69,8 @@ def test_analysis_alone_describes_the_mesh_and_changes_nothing(
     code, workspace = run(character, tmp_path)
     assert code == 0
     assert digest(character) == before
-    assert sorted(path.name for path in workspace.iterdir()) == ["segmentation-report.json"]
+    assert sorted(path.name for path in workspace.iterdir()) == [
+        "logs", "segmentation-report.json"]
     report = read(workspace / "segmentation-report.json")
     assert schema_errors(report) == []
     assert report["status"] == "analyzed" and not report["review_required"]
@@ -125,7 +126,7 @@ def test_ragged_labels_from_a_file_are_refined(character: Path, tmp_path: Path) 
     assert report["label_counts"]["after"]["unknown"]["face_count"] == 0
     assert report["label_counts"]["before"]["unknown"]["face_count"] == 6
 
-    names = ["face-features.json", "labels-input.json", "labels-refined.json"]
+    names = ["face-features.json", "labels-input.json", "labels-refined.json", "logs/read.log"]
     assert report["files"] == {name: digest(workspace / name) for name in names}
     truth = read(character.parent / "labels-truth.json")["labels"]
     given = read(workspace / "labels-input.json")
@@ -201,7 +202,7 @@ def test_labels_that_do_not_fit_fail_and_leave_no_labels(character: Path, tmp_pa
     assert report["status"] == "failed" and report["review_required"]
     assert report["stages"]["label_input"] == "failed"
     assert report["stages"]["refinement"] == "not_run"
-    assert report["files"] == {} and report["boundary"] is None
+    assert list(report["files"]) == ["logs/read.log"] and report["boundary"] is None
     assert not (workspace / "labels-refined.json").exists()
 
     other = tmp_path / "other.json"
@@ -215,7 +216,8 @@ def test_an_earlier_result_does_not_outlive_a_new_run(character: Path, tmp_path:
                           str(character.parent / "labels-truth.json"))
     assert code == 0 and (workspace / "labels-refined.json").is_file()
     assert run(character, tmp_path)[0] == 0
-    assert sorted(path.name for path in workspace.iterdir()) == ["segmentation-report.json"]
+    assert sorted(path.name for path in workspace.iterdir()) == [
+        "logs", "segmentation-report.json"]
 
 
 # --- views and masks -----------------------------------------------------------
@@ -293,7 +295,7 @@ def test_views_are_drawn_and_every_pixel_is_mapped_to_a_face(
         assert view["target_pixel_count"] > 0.15 * SIZE * SIZE
         for name in view["files"].values():
             assert report["files"][f"views/{name}"] == digest(rendered / "views" / name)
-    assert len(report["files"]) == 3 * 8
+    assert len(report["files"]) == 3 * 8 + 2     # and the logs of reading and drawing
     # Drawing again gives the same face maps, so masks drawn once stay valid.
     code, again = run(character, tmp_path, "--render-views", "--view-size", str(SIZE))
     assert code == 0
@@ -825,7 +827,7 @@ def sam2_stand_in(blender: str, character: Path):
     """In place of the model: masks painted from the true labels, reported as the
     script that runs SAM 2 reports them. The model itself runs in
     tests/test_sam2_local.py, on a machine that has it."""
-    def run_sam2(python, script, job, job_path, result_path, timeout_seconds=3600):
+    def run_sam2(python, script, job, job_path, result_path, timeout_seconds=3600, **more):
         blender_script(blender, MAKE_MASKS, job["view_dir"],
                        str(character.parent / "labels-truth.json"), job["output_dir"])
         made = sorted(Path(job["output_dir"]).glob("*.png"))
@@ -1150,7 +1152,7 @@ def test_more_directions_are_drawn_for_the_surface_the_fixed_ones_do_not_show(
         assert view["silhouette_mismatch"] < 0.005, view["name"]
         for name in view["files"].values():
             assert report["files"][f"views/{name}"] == digest(workspace / "views" / name)
-    assert len(report["files"]) == 3 * len(names)
+    assert len(report["files"]) == 3 * len(names) + 2
     # The same asset gives the same directions.
     code, again = run(character, tmp_path / "again", "--render-views", "--view-size", str(SIZE),
                       "--extra-views", "3")

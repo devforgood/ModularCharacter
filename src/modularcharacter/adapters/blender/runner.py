@@ -7,6 +7,8 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from modularcharacter.adapters.process_log import write_log
+
 SCRIPTS_DIR = Path(__file__).resolve().parents[4] / "scripts"
 _OUTPUT_TAIL_LINES = 25
 ISOLATION_FLAGS = ("--factory-startup", "--offline-mode", "--disable-autoexec")
@@ -64,20 +66,6 @@ def build_command(
     return command
 
 
-def without_paths(text: str, redact: Sequence[tuple[Path, str]]) -> str:
-    """`text` with each given folder replaced by its label, longest folder first.
-
-    A folder is found as Blender and Python print it: with backslashes, with forward
-    slashes, and with doubled backslashes inside a quoted string. Any other spelling
-    of it (another case, a short 8.3 name) stays in the text.
-    """
-    for folder, label in sorted(redact, key=lambda pair: len(str(pair[0])), reverse=True):
-        plain = str(folder)
-        for spelled in (plain.replace("\\", "\\\\"), plain, plain.replace("\\", "/")):
-            text = text.replace(spelled, label)
-    return text
-
-
 def run_blender_script(
     blender: Path,
     script: Path,
@@ -109,13 +97,8 @@ def run_blender_script(
         ) from error
     kept = ""
     if log_path is not None:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        log_path.write_text(without_paths(
-            f"# {script.name}, exit code {completed.returncode}\n"
-            f"# standard output\n{completed.stdout}\n# standard error\n{completed.stderr}",
-            redact), encoding="utf-8")
-        # Named without its folder: this message is copied into records.
-        kept = f"\nThe whole output is in {log_path.parent.name}/{log_path.name}."
+        kept = "\n" + write_log(log_path, script.name, completed.returncode,
+                                completed.stdout, completed.stderr, redact)
     if completed.returncode != 0:
         lines = (completed.stdout + completed.stderr).strip().splitlines()
         tail = "\n".join(lines[-_OUTPUT_TAIL_LINES:])

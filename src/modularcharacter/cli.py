@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from modularcharacter import __version__
+from modularcharacter.adapters.process_log import LOGS_DIR
 from modularcharacter.adapters.blender.runner import (
     SCRIPTS_DIR,
     BlenderNotFoundError,
@@ -115,7 +116,6 @@ DEFORMATION_PROFILE_NAME = "deformation-profile.json"
 CUSTOMIZED_DIR = "customized"
 REVIEW_DIR = "review"
 SEAM_BASELINE_NAME = "seam-baseline.json"
-LOGS_DIR = "logs"
 
 
 APPROVALS_NAME = "approvals.json"
@@ -1772,6 +1772,7 @@ def customize(
             blender, script_path("blender_customize.py"),
             ["--input", str(review), "--job", str(job_path), "--result", str(result_path)],
             timeout_seconds=config.blender.timeout_seconds,
+            **blender_log(directory, "customize", config, blender),
         )
         measured = read_json(result_path)
         verdict, checks, findings = judge_preview(

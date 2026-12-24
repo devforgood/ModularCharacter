@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -152,6 +153,7 @@ def repair(args: argparse.Namespace) -> int:
     shutil.rmtree(out, ignore_errors=True)
     shutil.rmtree(folder / "applied", ignore_errors=True)   # made from an earlier painting
     out.mkdir()
+    logs = LogFolder(out, blender, out.parents[2])
     diagnosis = given["diagnosis"]
     report: dict = {
         "schema_version": SCHEMA_VERSION, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -186,7 +188,8 @@ def repair(args: argparse.Namespace) -> int:
                 **{key: str(value) if isinstance(value, Path) else value
                    for key, value in more.items()}}), encoding="utf-8")
             run_blender_script(blender, script_path("blender_face_patch.py"),
-                               ["--output", str(result_path), "--job", str(job_path)])
+                               ["--output", str(result_path), "--job", str(job_path)],
+                               **logs.keep(action))
             return json.loads(result_path.read_text(encoding="utf-8"))
         finally:
             job_path.unlink(missing_ok=True)
@@ -294,7 +297,8 @@ def repair(args: argparse.Namespace) -> int:
     report["ai_stage"] = "completed" if len(done) == len(report["jobs"]) else "partial"
     shutil.copyfile(picture, out / "repaired.png")
     report["result"] = "repaired.png"
-    report["landmarks"], note = compare_landmarks(args, given["picture"], picture, out)
+    report["landmarks"], note = compare_landmarks(args, given["picture"], picture, out,
+                                                   logs)
     if note:
         messages.append(note)
     report["review_reasons"] = [name for name, met in (
@@ -314,7 +318,8 @@ def repair(args: argparse.Namespace) -> int:
     return finish("needs_review", messages)
 
 
-def compare_landmarks(args, before: Path, after: Path, out: Path) -> tuple[dict, str | None]:
+def compare_landmarks(args, before: Path, after: Path, out: Path,
+                      logs: LogFolder) -> tuple[dict, str | None]:
     """Whether the face is still the same shape, by the model that found it."""
     views = out / ".views"
     try:
@@ -329,7 +334,8 @@ def compare_landmarks(args, before: Path, after: Path, out: Path) -> tuple[dict,
             "view_dir": str(views), "output_dir": str(views / "masks"),
             "views": ["before", "after"], "size": 1024, "model": str(model),
             "min_detection_confidence": 0.5, "min_presence_confidence": 0.5},
-            out / ".job.json", out / ".result.json")
+            out / ".job.json", out / ".result.json",
+            **logs.keep("landmarks", (python.parent, "<python>"), (model.parent, "<model>")))
         points = [view["points"] for view in found["views"]]
         return {**drift(*points), "found_before": points[0] is not None,
                 "found_after": points[1] is not None}, None

@@ -29,7 +29,8 @@
         "1.4",
         "1.5",
         "1.6",
-        "1.7"
+        "1.7",
+        "1.8"
       ]
     },
     "run_id": {
@@ -286,6 +287,27 @@
                     "string",
                     "null"
                   ],
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "logs": {
+            "description": "Since 1.8. What the programs this stage started printed (Blender, a model's process), whether the stage passed or not: one file each, by path from the output root, with its hash. Empty when the stage started none, as when an earlier result was kept.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "sha256"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
                   "pattern": "^[0-9a-f]{64}$"
                 }
               },

@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -489,6 +490,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {error}", file=sys.stderr)
             return 2
     workspace.mkdir(parents=True, exist_ok=True)
+    logs = LogFolder(workspace, blender, workspace.parents[1], (source.parent, "<source>"))
     shutil.rmtree(view_dir, ignore_errors=True)
     shutil.rmtree(parts_dir, ignore_errors=True)
     shutil.rmtree(mask_dir, ignore_errors=True)
@@ -541,7 +543,7 @@ def main(argv: list[str] | None = None) -> int:
                 report["stages"][stage] = "not_run"
         report["files"] = {name: sha256_file(workspace / name) for name in names.values()
                            if (workspace / name).is_file()}
-        for directory in (view_dir, mask_dir, shell_dir, parts_dir):
+        for directory in (view_dir, mask_dir, shell_dir, parts_dir, logs.folder):
             if directory.is_dir():
                 report["files"].update({
                     f"{directory.name}/{path.name}": sha256_file(path)
@@ -561,7 +563,7 @@ def main(argv: list[str] | None = None) -> int:
         job_path.write_text(json.dumps({"vertex_groups": groups,
                                         "default_label": args.default_label}), encoding="utf-8")
         run_blender_script(blender, script, ["--input", str(source), "--output", str(dump_path),
-                                             "--job", str(job_path)])
+                                             "--job", str(job_path)], **logs.keep("read"))
         dump = json.loads(dump_path.read_text(encoding="utf-8"))
     except (BlenderRunError, OSError, json.JSONDecodeError) as error:
         return finish("failed", [f"The mesh could not be read in Blender: {error}"])
@@ -620,7 +622,7 @@ def main(argv: list[str] | None = None) -> int:
                 }), encoding="utf-8")
             run_blender_script(blender, script, [
                 "--action", "views", "--input", str(source), "--output", str(result_path),
-                "--job", str(job_path)], timeout_seconds=3600)
+                "--job", str(job_path)], timeout_seconds=3600, **logs.keep("views"))
             evidence = json.loads(result_path.read_text(encoding="utf-8"))
         except (BlenderRunError, OSError, json.JSONDecodeError) as error:
             report["stages"]["multi_view_rendering"] = "failed"
@@ -672,7 +674,9 @@ def main(argv: list[str] | None = None) -> int:
                         "max_figure_fraction": sam2.MAX_FIGURE_FRACTION, "rules": rules},
                     "skin_colour": skin,
                     "hair_model": str(hair_model) if hair_model else None,
-                }, workspace / ".sam2-job.json", workspace / ".sam2-result.json")
+                }, workspace / ".sam2-job.json", workspace / ".sam2-result.json",
+                    **logs.keep("sam2", (model["python"].parent, "<python>"),
+                                (model["checkpoint"].parent, "<model>")))
                 masks = load_masks(mask_dir, [name for name, _ in directions], args.view_size)
                 job_path.write_text(json.dumps({
                     "object": target["name"], "directions": directions, "size": args.view_size,
@@ -680,7 +684,7 @@ def main(argv: list[str] | None = None) -> int:
                     encoding="utf-8")
                 run_blender_script(blender, script, [
                     "--action", "views", "--input", str(source), "--output", str(result_path),
-                    "--job", str(job_path)])
+                    "--job", str(job_path)], **logs.keep("masks"))
                 counted = json.loads(result_path.read_text(encoding="utf-8"))
                 for view, found in zip(evidence["views"], counted["views"], strict=True):
                     view["masks"] = found["masks"]
@@ -704,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
                     encoding="utf-8")
                 run_blender_script(blender, script, [
                     "--action", "views", "--input", str(source), "--output", str(result_path),
-                    "--job", str(job_path)])
+                    "--job", str(job_path)], **logs.keep("shells"))
                 pictured = {entry["shell"]: entry for entry in json.loads(
                     result_path.read_text(encoding="utf-8"))["shells"]}
             except (BlenderRunError, OSError, json.JSONDecodeError, KeyError) as error:
@@ -904,7 +908,7 @@ def main(argv: list[str] | None = None) -> int:
                              "source_face_count": graph.face_count}}), encoding="utf-8")
                 run_blender_script(blender, script, [
                     "--action", "cut", "--input", str(source), "--output", str(result_path),
-                    "--job", str(job_path)])
+                    "--job", str(job_path)], **logs.keep("cut"))
                 applied = json.loads(result_path.read_text(encoding="utf-8"))
                 outcome.update(status=applied["status"], reasons=applied["failed_checks"],
                                checks=applied["checks"], not_checked=applied["not_checked"])
@@ -981,7 +985,8 @@ def main(argv: list[str] | None = None) -> int:
                 blender, script_path("blender_inspect.py"),
                 [*([] if source.suffix.lower() == ".blend" else ["--input", str(source)]),
                  "--output", str(inspection_path), "--weld-tolerance", repr(args.weld_tolerance)],
-                startup_file=source if source.suffix.lower() == ".blend" else None)
+                startup_file=source if source.suffix.lower() == ".blend" else None,
+                **logs.keep("inspect"))
             inspection = json.loads(inspection_path.read_text(encoding="utf-8"))
             job_path.write_text(json.dumps({
                 "object": target["name"], "labels": cut_labels or refined,
@@ -989,7 +994,7 @@ def main(argv: list[str] | None = None) -> int:
                 "weld_tolerance": args.weld_tolerance}), encoding="utf-8")
             run_blender_script(blender, script, [
                 "--action", "separate", "--input", str(base_path), "--output", str(result_path),
-                "--job", str(job_path)])
+                "--job", str(job_path)], **logs.keep("separate"))
             separated = json.loads(result_path.read_text(encoding="utf-8"))
             polygons = sum(part["geometry"]["polygon_count"] for part in separated["parts"])
             outcome.update(status=separated["status"], reasons=separated["failed_checks"],
@@ -1062,7 +1067,8 @@ def main(argv: list[str] | None = None) -> int:
                                       for found in records], timeout_seconds=3600,
                             converted=(converted_from[0], source) if converted_from else None,
                             asset=None if changed_first else source,
-                            weld_tolerance=args.weld_tolerance),
+                            weld_tolerance=args.weld_tolerance,
+                            **logs.keep("crossing_baseline")),
                         measured_at=report["created_at"], tool_version=__version__,
                         converted_from=converted_from[1] if converted_from else None))
                 except (BlenderRunError, OSError, json.JSONDecodeError, KeyError,

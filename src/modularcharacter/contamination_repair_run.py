@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -132,6 +133,7 @@ def repair(args: argparse.Namespace) -> int:
     out = folder / FOLDER
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
+    logs = LogFolder(out, blender, out.parents[2], (source.parent, "<source>"))
     judging = JudgeParameters()
     entries = [{
         "id": region["id"], "type": region["type"], "lies_on": region["lies_on"],
@@ -188,7 +190,8 @@ def repair(args: argparse.Namespace) -> int:
                 **search_job(found, source, labels, out), "blend": str(out / BLEND_NAME),
                 **job}), encoding="utf-8")
             run_blender_script(blender, script_path("blender_contamination_repair.py"), [
-                "--output", str(result_path), "--job", str(job_path)], timeout_seconds=3600)
+                "--output", str(result_path), "--job", str(job_path)], timeout_seconds=3600,
+                **logs.keep(job["action"]))
             return json.loads(result_path.read_text(encoding="utf-8"))
         finally:
             job_path.unlink(missing_ok=True)

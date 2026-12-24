@@ -158,7 +158,7 @@ Not guaranteed:
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.7; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.8; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage):
 
 | Field | Meaning |
 |---|---|
@@ -170,7 +170,7 @@ Not guaranteed:
 | `attachment_anchors` | File name and SHA-256 of the anchor file, or null. The anchors are in the plan |
 | `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on |
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
-| `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, start time and seconds |
+| `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, the logs of the programs it started (`logs`: path and hash; [Development](DEVELOPMENT.md)), start time and seconds |
 | `next_steps` | What a person can do when the run stopped. For a cancelled run: who asked, and the command that gives it again |
 | `stop_request` | Null, or the request to stop this run found in its folder: `requested_by`, `requested_at`, `note`, and `honoured` (true: the run ended because of it; false: it came while the last stage worked and stopped nothing) |
 | `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |

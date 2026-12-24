@@ -111,6 +111,24 @@ def test_a_model_that_fails_or_says_nothing_is_an_error(
     assert not (tmp_path / "job.json").exists()
 
 
+def test_what_the_model_printed_is_kept_whether_it_failed_or_not(tmp_path: Path) -> None:
+    def kept(body: str) -> str:
+        script = stand_in(tmp_path, "print('마스크', job)\n" + body)
+        try:
+            sam2.run_sam2(Path(sys.executable), script, {}, tmp_path / "job.json",
+                          tmp_path / "result.json", log_path=tmp_path / "logs" / "sam2.log",
+                          redact=[(tmp_path, "<workspace>")])
+        finally:
+            text = (tmp_path / "logs" / "sam2.log").read_text(encoding="utf-8")
+        return text
+
+    text = kept(f"json.dump({RESULT!r}, open(result, 'w'))\n")
+    assert text.startswith("# stand_in.py, exit code 0\n") and "마스크 <workspace>" in text
+    with pytest.raises(Sam2Error, match="The whole output is in logs/sam2.log"):
+        kept("sys.exit('no CUDA here')\n")
+    assert "no CUDA here" in (tmp_path / "logs" / "sam2.log").read_text(encoding="utf-8")
+
+
 def test_a_python_that_is_not_there_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(Sam2Error, match="could not be run"):
         sam2.run_sam2(tmp_path / "nowhere" / "python", tmp_path / "s.py", {},

@@ -10,7 +10,8 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from modularcharacter import __version__, run_cli
-from modularcharacter.adapters.blender.runner import BlenderNotFoundError
+from modularcharacter.adapters.blender.runner import BlenderNotFoundError, BlenderRunError
+from modularcharacter.adapters.process_log import write_log
 from modularcharacter.cli import UsageError, main
 from modularcharacter.config import PipelineConfig
 from modularcharacter.core import running
@@ -115,7 +116,7 @@ def report_of(root: Path) -> tuple[dict, Path]:
 def test_the_report_says_how_the_run_was_given(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
-    assert report["schema_version"] == "1.7" and report["stopped_at"] == "extract"
+    assert report["schema_version"] == "1.8" and report["stopped_at"] == "extract"
     assert report["stop_request"] is None
     assert report["invocation"] == {
         "inputs": [str(given["source"].resolve())], "name": "Hero", "mode": "objects",
@@ -317,6 +318,26 @@ def test_an_anchor_file_that_cannot_be_used_is_bad_input_and_runs_nothing(
     assert main([*given["command"], "--anchors", str(anchors)]) == 2
     assert said in capsys.readouterr().err
     assert given["calls"] == [] and not (given["root"] / "runs").exists()
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_report_names_the_logs_of_a_stage_that_stopped_or_failed(
+    given: dict, monkeypatch, fails: bool
+) -> None:
+    def extract(sources, settings, state):
+        folder = given["root"] / "asset-1" / "logs"
+        write_log(folder / "extract.log", "blender_extract.py", 0, "hello", "")
+        write_log(folder / "gone.log", "blender_extract.py", 0, "", "")
+        (folder / "gone.log").unlink()
+        raise (BlenderRunError("no") if fails else run_cli.Stopped("needs_review", ["Look."]))
+
+    monkeypatch.setattr(run_cli, "extract_stage", extract)
+    assert main(given["command"]) == 1
+    report, _ = report_of(given["root"])
+    assert {stage["stage"]: stage["logs"] for stage in report["stages"]} == {
+        **dict.fromkeys(run_cli.STAGES, []), "extract": [{
+            "path": "asset-1/logs/extract.log",
+            "sha256": sha(given["root"] / "asset-1" / "logs" / "extract.log")}]}
 
 
 def test_an_anchor_file_changed_while_the_run_goes_is_not_used(tmp_path: Path) -> None:

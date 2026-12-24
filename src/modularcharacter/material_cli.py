@@ -9,6 +9,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -191,7 +192,9 @@ def validate_refinement(args) -> int:
             run_blender_script(blender, script, ["--input", str(source), "--action", "validate",
                                                  "--job", str(job_path),
                                                  "--output", str(result_path)],
-                               timeout_seconds=1800)
+                               timeout_seconds=1800, **LogFolder(
+                                   workspace, blender, workspace.parents[1],
+                                   (source.parent, "<source>"), clear=False).keep("validate"))
             measured = json.loads(result_path.read_text(encoding="utf-8"))
             checks.update(measured["checks"])
             blender_version = measured["blender"]
@@ -265,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     asset_id = "asset-" + source_hash[:16]
     workspace = args.output_root.expanduser().resolve() / asset_id / "materials"
     workspace.mkdir(parents=True, exist_ok=True)
+    logs = LogFolder(workspace, blender, workspace.parents[1], (source.parent, "<source>"))
     output_file = workspace / "refined.blend"
     ai_dir = workspace / AI_DIR
     bake_dir = workspace / BAKE_DIR
@@ -301,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
                         output=output_file.name if kept else None)
         if not kept:
             manifest["materials"] = []
-        names = [report_path, *([output_file] if kept else []),
+        names = [report_path, *sorted(logs.folder.glob("*.log")), *([output_file] if kept else []),
                  *(sorted(ai_dir.glob("*.png")) if ai_dir.is_dir() else []),
                  *(sorted(bake_dir.glob("*.png")) if kept and bake_dir.is_dir() else [])]
         manifest["files"] = {path.relative_to(workspace).as_posix(): _sha256(path)
@@ -363,7 +367,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.protect_detail is not None:
                 script_args += ["--protect-detail", str(args.protect_detail)]
     try:
-        run_blender_script(blender, script, script_args, timeout_seconds=1800)
+        run_blender_script(blender, script, script_args, timeout_seconds=1800,
+                           **logs.keep(args.action))
         report = json.loads(report_path.read_text(encoding="utf-8"))
         if _sha256(source) != source_hash:
             raise RuntimeError("Source asset hash changed; source preservation check failed.")
@@ -407,7 +412,8 @@ def main(argv: list[str] | None = None) -> int:
                         blender, script,
                         ["--action", "apply-ai", "--job", str(job_path),
                          "--output", str(result_path)],
-                        startup_file=output_file, timeout_seconds=1800)
+                        startup_file=output_file, timeout_seconds=1800,
+                        **logs.keep("apply-ai"))
                     applied = json.loads(result_path.read_text(encoding="utf-8"))
                 finally:
                     job_path.unlink(missing_ok=True)
@@ -446,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             run_blender_script(blender, script, ["--action", "bake", "--job", str(job_path),
                                                  "--output", str(result_path)],
-                               startup_file=output_file, timeout_seconds=3600)
+                               startup_file=output_file, timeout_seconds=3600, **logs.keep("bake"))
             baked = json.loads(result_path.read_text(encoding="utf-8"))["baked"]
             for entry in entries:
                 entry["baked"] = baked[entry["refined_material"]]

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -89,6 +90,7 @@ def apply(args: argparse.Namespace) -> int:
     out = folder / "applied"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
+    logs = LogFolder(out, blender, out.parents[2], (source.parent, "<source>"))
     diagnosis = given["diagnosis"]
     report: dict = {
         "schema_version": SCHEMA_VERSION, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -128,7 +130,7 @@ def apply(args: argparse.Namespace) -> int:
                                             for key, value in job.items()}), encoding="utf-8")
             run_blender_script(blender, script_path(script), [
                 *arguments, "--output", str(result_path), "--job", str(job_path)],
-                timeout_seconds=3600)
+                timeout_seconds=3600, **logs.keep(job.get("action", "views")))
             return json.loads(result_path.read_text(encoding="utf-8"))
         finally:
             job_path.unlink(missing_ok=True)

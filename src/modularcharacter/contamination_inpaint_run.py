@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -122,6 +123,7 @@ def inpaint(args: argparse.Namespace) -> int:
     out = folder / PAINT_FOLDER
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
+    logs = LogFolder(out, blender, out.parents[2], (source.parent, "<source>"))
     entries = [{"id": region["id"], "lies_on": region["lies_on"],
                 "area_ratio": region["area_ratio"], "refused": None, "closeup": None,
                 "prompt": None, "negative_prompt": None, "attempts": [], "accepted": None,
@@ -166,7 +168,8 @@ def inpaint(args: argparse.Namespace) -> int:
                 **search_job(found, source, labels, out), "size": settings["size"], **job}),
                 encoding="utf-8")
             run_blender_script(blender, script_path("blender_contamination_paint.py"), [
-                "--output", str(result_path), "--job", str(job_path)], timeout_seconds=3600)
+                "--output", str(result_path), "--job", str(job_path)], timeout_seconds=3600,
+                **logs.keep(job["action"]))
             made = json.loads(result_path.read_text(encoding="utf-8"))
         finally:
             job_path.unlink(missing_ok=True)

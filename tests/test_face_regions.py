@@ -118,11 +118,13 @@ def test_the_landmarker_has_to_be_there_and_to_answer(
         script = tmp_path / "script.py"
         script.write_text("import json, sys\nresult = sys.argv[4]\n" + body, encoding="utf-8")
         return face_landmarks.run_landmarker(Path(sys.executable), script, {"views": ["front"]},
-                                             tmp_path / "job.json", tmp_path / "result.json")
+                                             tmp_path / "job.json", tmp_path / "result.json",
+                                             log_path=tmp_path / "logs" / "landmarks.log")
     answer = {"views": [{"view": "front"}]}
     assert run(f"open(result, 'w').write({json.dumps(json.dumps(answer))})") == answer
-    with pytest.raises(face_landmarks.LandmarkError, match="exit 1.*boom"):
+    with pytest.raises(face_landmarks.LandmarkError, match="exit 1.*boom.*logs/landmarks.log"):
         run("raise SystemExit('boom')")
+    assert "boom" in (tmp_path / "logs" / "landmarks.log").read_text(encoding="utf-8")
     with pytest.raises(face_landmarks.LandmarkError, match="every view"):
         run("""open(result, 'w').write('{"views": []}')""")
     with pytest.raises(face_landmarks.LandmarkError, match="no readable result"):

@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from modularcharacter import __version__, contamination_inpaint_run, contamination_repair_run
+from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
@@ -37,7 +38,8 @@ FOLDER = "texture-contamination"
 SCHEMA_VERSION = contamination_repair_run.INSPECTION_VERSION
 SEGMENT_LABELS, SEGMENT_REPORT = "labels-refined.json", "segmentation-report.json"
 VIEW_COUNT, VIEW_SIZE, VIEW_SAMPLES = 10, 1024, 8
-WRITTEN = ("mask_*.png", "regions_*.npy.gz", "region_*.png", "views/*_*.png", "views/*_*.npy.gz")
+WRITTEN = ("mask_*.png", "regions_*.npy.gz", "region_*.png", "views/*_*.png", "views/*_*.npy.gz",
+           "logs/*.log")
 MAX_SHARED = 0.01       # of a region's texels: as `face apply` refuses more
 
 
@@ -131,6 +133,7 @@ def inspect(args: argparse.Namespace) -> int:
     for made_from_it in (contamination_repair_run.FOLDER, contamination_repair_run.PAINT_FOLDER):
         shutil.rmtree(workspace / made_from_it, ignore_errors=True)
     workspace.mkdir(parents=True, exist_ok=True)
+    logs = LogFolder(workspace, blender, workspace.parents[1], (source.parent, "<source>"))
     judging = JudgeParameters()
     report: dict = {
         "schema_version": SCHEMA_VERSION, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -164,11 +167,14 @@ def inspect(args: argparse.Namespace) -> int:
                                              in DIRECTIONS.items()]}), encoding="utf-8")
         run_blender_script(blender, script_path("blender_texture_contamination.py"), [
             "--input", str(source), "--output", str(result_path), "--job", str(job_path)],
-            timeout_seconds=3600)
+            timeout_seconds=3600, **logs.keep("search"))
         found = json.loads(result_path.read_text(encoding="utf-8"))
     except (BlenderRunError, OSError, json.JSONDecodeError) as error:
-        shutil.rmtree(workspace, ignore_errors=True)
-        workspace.mkdir(parents=True)
+        for path in workspace.iterdir():   # nothing half made is left, but what was said
+            if path.is_dir() and path != logs.folder:
+                shutil.rmtree(path, ignore_errors=True)
+            elif path.is_file():
+                path.unlink()
         return finish("failed", [str(error)])
     finally:
         job_path.unlink(missing_ok=True)

@@ -376,6 +376,12 @@ def test_a_run_report_may_say_that_the_run_was_cancelled_and_who_asked() -> None
     assert errors("run-report.schema.json", {**RUN_REPORT, "stop_request": None}) == []
     # Reports before 1.6 have no such field and are still accepted.
     earlier = {key: value for key, value in RUN_REPORT.items() if key != "stop_request"}
+    log = {"path": "asset-1/logs/extract.log", "sha256": "c" * 64}
+    for logs, good in (([], True), ([log], True), ([{**log, "sha256": None}], False)):
+        stages = [{**stage, "logs": logs} for stage in RUN_REPORT["stages"]]
+        found = errors("run-report.schema.json", {**RUN_REPORT, "schema_version": "1.8",
+                                                  "stages": stages})
+        assert (found == []) is good
     # Nor do reports before 1.7 say anything of anchors.
     anchors = {"file_name": "anchors.json", "sha256": "b" * 64}
     for said in (None, anchors):
@@ -396,4 +402,4 @@ def test_the_writer_of_run_reports_writes_the_newest_version() -> None:
     from modularcharacter import run_cli
 
     versions = load("run-report.schema.json")["properties"]["schema_version"]["enum"]
-    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.7"
+    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.8"
