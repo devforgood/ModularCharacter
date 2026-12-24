@@ -206,6 +206,93 @@ def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
     assert third["policy"]["validation_approvals"] == []
 
 
+def test_a_program_lists_what_waits_in_a_run_and_records_the_decisions(
+    blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`reviews` and `decide` on what a run really left, from the gate to the export."""
+    source = assets / "humanoid_t_band.fbx"
+
+    def waiting(run_dir: Path) -> tuple[int, dict]:
+        capsys.readouterr()
+        code = main(["reviews", str(run_dir)])
+        return code, json.loads(capsys.readouterr().out)
+
+    def decide(run_dir: Path, request: dict, decision: str, *more: str) -> tuple[int, dict]:
+        capsys.readouterr()
+        code = main(["decide", str(run_dir), request["request_id"], "--decision", decision,
+                     "--reviewer", "Kim", "--kind", "development", *more])
+        return code, json.loads(capsys.readouterr().out)
+
+    code, report = run(tmp_path, blender, source, config=BAND)
+    assert code == 1 and report["stopped_at"] == "plan"
+    run_dir = tmp_path / "runs" / report["run_id"]
+    # At the gate one thing waits: the converted pose, with the files it is about.
+    code, listing = waiting(run_dir)
+    assert code == 1 and listing["state"] == "review_required" and listing["stale"] is None
+    [pose] = listing["requests"]
+    assert (pose["subject"], pose["state"], pose["approvable"]) == (
+        "pose", "review_required", True)
+    assert pose["files"] and pose["findings"]
+    for picture in pose["pictures"]:
+        assert Path(picture["path"] if isinstance(picture, dict) else picture).is_file()
+    code, answer = decide(run_dir, pose, "approve")
+    assert code == 0 and answer["decision"] == "approved"
+    assert answer["next"] == "Run again with the same inputs."
+
+    code, report = run(tmp_path, blender, source, config=BAND)
+    assert code == 1 and report["stopped_at"] == "validate"
+    code, listing = waiting(run_dir)
+    assert code == 1 and listing["state"] == "review_required"
+    by_check = {entry["check"]: entry for entry in listing["requests"]}
+    assert set(by_check) == {None, "intersections", "pose_deformation"}
+    # The approval the plan rests on is the request that was answered.
+    assert by_check[None]["request_id"] == pose["request_id"]
+    assert by_check[None]["state"] == "approved"
+    crossing, tear = by_check["intersections"], by_check["pose_deformation"]
+    assert not crossing["pictures_required"] and tear["pictures_required"]
+    assert [Path(entry["path"] if isinstance(entry, dict) else entry).name
+            for entry in crossing["review_files"]] == ["intersections.blend"]
+    drawn = (run_dir / "review" / "validation" / "pose_deformation.png").is_file()
+    assert bool(tear["pictures"]) == drawn
+
+    # A "no" says why, is recorded, approves nothing, and the run stops where it did.
+    assert decide(run_dir, crossing, "reject")[0] == 2
+    code, answer = decide(run_dir, crossing, "reject", "--comment", "The band cuts the arm.")
+    assert code == 0 and answer["run_state"] == "rejected"
+    folder = (tmp_path / report["plan"]).parent
+    assert not (folder / "validation-approvals.json").exists()
+    decisions = read(folder / "review-decisions.json")
+    assert [entry["decision"] for entry in decisions["decisions"]] == ["rejected"]
+    code, again = run(tmp_path, blender, source, config=BAND)
+    assert code == 1 and again["stopped_at"] == "validate"
+    code, listing = waiting(run_dir)
+    assert listing["state"] == "rejected"
+    # Nothing changed in what there is to review, so the requests are the same ones.
+    assert {entry["request_id"] for entry in listing["requests"]} == {
+        entry["request_id"] for entry in by_check.values()}
+
+    # A tear is not approved unseen; with both approved the run goes on to the export.
+    assert decide(run_dir, tear, "approve")[0] == 2
+    picture = run_dir / "review" / "validation" / "pose_deformation.png"
+    if not drawn:                   # a Blender that cannot draw: a picture of one's own
+        picture = tmp_path / "pose_deformation.png"
+        picture.write_bytes(b"what the reviewer looked at")
+    assert decide(run_dir, tear, "approve", "--reviewed", str(picture))[0] == 0
+    code, answer = decide(run_dir, crossing, "approve", "--comment", "Looked again.")
+    assert code == 0 and answer["run_state"] == "approved"
+    code, done = run(tmp_path, blender, source, config=BAND)
+    assert code == 0 and done["status"] == "completed"
+    assert len(done["policy"]["validation_approvals"]) == 2
+    code, listing = waiting(run_dir)
+    assert code == 0 and listing["state"] == "completed"
+    crossing = next(entry for entry in listing["requests"]
+                    if entry["check"] == "intersections")
+    assert [entry["decision"] for entry in crossing["history"]] == ["rejected", "approved"]
+    # A request that is not there is refused, and writes nothing.
+    code, answer = decide(run_dir, {"request_id": "review-0000000000000000"}, "approve")
+    assert code == 1 and answer["reason"] == "stale_request"
+
+
 def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(
     blender: str, assets: Path, tmp_path: Path
 ) -> None:

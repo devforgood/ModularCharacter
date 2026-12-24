@@ -598,7 +598,8 @@ def validate_stage(config: PipelineConfig, state: dict) -> dict:
 
 def export_stage(config: PipelineConfig, state: dict) -> dict:
     manifest, directory = cli.export(state["plan"], config, state["name"])
-    files = [directory / "export.json", directory / manifest["combined"]["file"],
+    # The plan too: export records itself in it, so it is not the file validation left.
+    files = [state["plan"], directory / "export.json", directory / manifest["combined"]["file"],
              directory / manifest["review"]["file"],
              *(directory / part["file"] for part in manifest["parts"]),
              *(directory / texture["file"] for texture in manifest["textures"])]
