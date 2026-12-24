@@ -888,9 +888,11 @@ def test_a_path_outside_the_roots_is_refused_before_the_file_system_is_asked(
             return _kept(self, *args, **options)
 
         monkeypatch.setattr(Path, name, noting)
-    elsewhere = ["//fileserver.example/share/hero.fbx", r"\\fileserver.example\share\hero.fbx",
+    elsewhere = ["//fileserver.example/share/hero.fbx",
                  str(out.parent / "elsewhere" / "hero.fbx"), "../elsewhere/hero.fbx",
                  str(inputs / ".." / "elsewhere" / "hero.fbx")]
+    if os.name == "nt":     # elsewhere a backslash is a letter of a file's name
+        elsewhere.append(r"\\fileserver.example\share\hero.fbx")
     for given in elsewhere:
         with pytest.raises(service.Problem) as refusal:
             pipeline.input_file(settings, given, pipeline.ASSET_EXTENSIONS, "asset file")
