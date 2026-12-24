@@ -21,7 +21,7 @@ A check **fails** when the file is not what the plan says, or would not work as 
 | `materials` | Every face has a material; every image texture is packed or on disk | `needs_review` for a face without material; `failed` for a missing texture |
 | `pose_deformation` | See below | `failed` or `needs_review` |
 | `intersections` | No face of one part crosses a face of another | `needs_review` |
-| `seams` | No part has open boundary edges (after welding by position), and none has more or fewer than when it was extracted | `needs_review`; the finding says where the edges come from |
+| `seams` | Every open boundary edge of a part (after welding by position) lies where the asset as it was given has one, and no part has more or fewer than when it was extracted | `needs_review`; the finding says where the edges come from |
 | `attachments` | Only when a part has an [anchor](ASSEMBLY.md#anchors-for-rigid-parts): every such part is bound to its bone alone, with its whole weight; its bounds are where assembly put them; and with the bone and all bones above it turned at once, every vertex is where the bone takes it. All within `follow_tolerance` | `failed` |
 
 Three results from assembly are carried along and count too: `shared_skeleton`, `categories` and `pose_profiles` ([Assembly](ASSEMBLY.md)). A plan is `validated` only when all nine are `passed`, and `attachments` where there is one. A plan assembled through the experimental pose override has `pose_profiles: not_run` and can never be validated.
@@ -80,11 +80,27 @@ When the bend test finds a tear, `validate` also writes `review/pose_deformation
 
 ### Seams
 
-Open edges always need review. Assembly records how many each part had when it was extracted, and validation compares (`seam_origins`):
+Open edges need review, except those the asset was given with: a sleeve, a hem or the neck of a body is open in a sound character. That is decided by place and not by count. Two meshes can have as many open edges in different places, so a count alone never passes.
+
+**By place.** The baseline of an asset (below, `intersection-baseline.json`, since 1.2) holds for every part both ends of each open edge, and which of these edges the asset as it was given has open at the same place (`open_edges`). `compared_with` says what they were compared with: `source` when the parts were cut from that asset itself, `before_conversion` when they were cut from a copy in a converted pose and every vertex could be followed back to the asset, null when neither was possible (cloth cut free, faces cut along a boundary, a part changed after the conversion); then nothing passes. Two edges are at the same place when both ends lie within 0.0001 of the height of the parts of each other. `assemble` copies the records of the planned parts into `seam-baseline.json` beside the plan, which names the file and its hash (`assembly.seam_baseline`). `validate` finds the open edges of every assembled mesh and compares them with its part's (`seam_origins[].open_edges`):
+
+| Figure | Meaning |
+|---|---|
+| `as_given` | Edges where the part has one that the asset as it was given has too |
+| `opened_by_cut` | Edges where the part has one the asset does not have: opened by splitting by material or by segmentation |
+| `not_in_part` | Edges where the part had none |
+| `missing` | Edges of the part that the assembly does not have |
+
+A mesh passes when it has as many open edges as its part had when extracted, all of them are `as_given`, and none is missing: origin `asset_as_given`. Everything else is reviewed as before, with these figures in the finding. A part an anchor placed is not where it was in its asset and is not compared. A plan assembled before this (schema 1.5 and earlier), or whose `seam-baseline.json` is not the file assembly wrote, is compared by count only.
+
+On the one real character at hand (2026-12-24, body and clothing separated by shell labels from a copy in a converted pose): the body part has 426 open edges and the clothing part 876, the separation opened none, and all 1,302 lie where the asset has an open edge before its pose was converted (tolerance 0.000175). `seams` passed, and with it the whole validation, so the character was exported for the first time. The approvals of its pose and its segmentation were development approvals, so this is a technical result and no production one.
+
+**By count.** Assembly also records how many open edges each part had when it was extracted, and validation compares (`seam_origins`):
 
 | `origin` | Meaning |
 |---|---|
 | `none` | No open edges, as when extracted |
+| `asset_as_given` | As many as when extracted, and by place all of them edges the asset as it was given has. No review |
 | `source_mesh` | As many as when extracted, all already open in the source mesh |
 | `material_split` | As many as when extracted, all opened by splitting the source mesh by material |
 | `source_mesh_and_material_split` | Both |
@@ -200,7 +216,7 @@ They are in `validation.measurements.meshes`. Where a mesh has vertices on more 
 - **Compound poses need a skeleton the pose classifier reads as a humanoid**: a mirrored pair of arms and of legs. Any other rig gets none, and fingers, neck, head and feet are never turned.
 - **Left and right are compared as sums per bone pair.** Bones are paired about X = 0 by position, so a character that does not stand on the centre plane gets no pairs. Mirrored vertices are not compared.
 - **The distribution figures are recorded, not judged.** No limit is set on area and volume change.
-- **`seams` counts open edges.** It does not measure whether the edge of one part meets the edge of its neighbour.
+- **`seams` looks at each part's own open edges.** It does not measure whether the edge of one part meets the edge of its neighbour. An edge the asset was given with passes without a person looking at it, also when the author left it open by mistake: the check tells what the pipeline did from what it was given, not a sound mesh from a faulty one. The tolerance for "the same place" is not calibrated.
 - **The check reads the file through Blender's importer.** Unreal's import of the same file is not tested.
 - **The bend test's cost grows with bones times vertices.** It has not been timed on a production character.
 - Tested on generated fixtures and Blender 4.5.18 only.

@@ -118,6 +118,18 @@ def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict) -> None:
     for part in assembled["assembly"]["parts"]:
         assert part["source_geometry"]["cut_boundary_edge_count"] == 8
     assert (path.parent / assembled["output"]["path"]).is_file()
+    # Those edges are not the asset's: by place too they are the separation's, and
+    # validation sends them to review.
+    main(["validate", str(path), "--output-root", str(job["root"]), "--blender", job["blender"]])
+    checked = read(path)["validation"]
+    assert checked["seams"] == "needs_review"
+    for origin in checked["seam_origins"]:
+        assert origin["origin"] == "material_split"
+        assert origin["open_edges"] == {
+            "compared_with": "source", "count": 8, "as_given": 0, "opened_by_cut": 8,
+            "not_in_part": 0, "missing": 0}
+    assert all("8 where cutting the part opened one" in text
+               for text in checked["findings"]["seams"])
 
     # A part file changed after the fact is not taken.
     part_file = job["workspace"] / found["parts"][0]["file"]["path"]

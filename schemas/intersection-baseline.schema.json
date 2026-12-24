@@ -20,7 +20,8 @@
       "type": "string",
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "asset_id": {
@@ -197,6 +198,86 @@
         },
         "additionalProperties": true
       }
+    },
+    "open_edges": {
+      "description": "Since 1.2. The open edges of every part as places, and which of them the asset as it was given has open at the same place. An edge is open when, after welding vertices at the same place, one polygon uses it.",
+      "type": "object",
+      "required": [
+        "compared_with",
+        "tolerance",
+        "weld_tolerance",
+        "parts"
+      ],
+      "properties": {
+        "compared_with": {
+          "description": "What the edges were compared with: `source` when the parts were cut from the asset as it was given, `before_conversion` when they were cut from a copy in a converted pose and every edge was followed back to that asset, null when no comparison was made.",
+          "enum": [
+            "source",
+            "before_conversion",
+            null
+          ]
+        },
+        "tolerance": {
+          "description": "How far apart two ends may lie to be the same place, in scene units.",
+          "type": "number",
+          "minimum": 0
+        },
+        "weld_tolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "parts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "count",
+              "as_given",
+              "not_as_given",
+              "edges"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "as_given": {
+                "description": "How many of the edges the asset as it was given has; null when not compared.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "not_as_given": {
+                "description": "Indices into `edges` of those it does not have: opened when the part was cut. Null when not compared.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "edges": {
+                "description": "Both ends of every open edge: x, y, z, x, y, z in world space at rest.",
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

@@ -264,15 +264,19 @@ def evaluate_assembly(
     results["intersections"] = "needs_review" if findings["intersections"] else "passed"
 
     # -- open edges, where a part was cut from its neighbour
-    # Open edges always need review. Where they come from is recorded with them:
-    # the source mesh, a material split, or a change after the part was extracted.
+    # Open edges need review, but for those the asset as it was given has: a sleeve
+    # or a hem is open in a sound character. That is taken from places, not from
+    # counts: every open edge of the mesh has to lie where the part's baseline has
+    # one that the asset has too, and none of the part's may be missing. Where only
+    # counts are known, the origin is recorded and the edges are reviewed.
     seam_origins = []
     for mesh in meshes:
         count = mesh["boundary_edge_count"]
         known = (part_geometry or {}).get(mesh["name"])
+        placed = mesh.get("open_edges")
         origin = {"mesh": mesh["name"], "boundary_edge_count": count,
                   "part_boundary_edge_count": None, "cut_boundary_edge_count": None,
-                  "origin": "unknown"}
+                  "open_edges": placed, "origin": "unknown"}
         text = f"{mesh['name']} has {count} open boundary edges."
         if known is not None:
             before, cut = known["boundary_edge_count"], known.get("cut_boundary_edge_count", 0)
@@ -291,7 +295,18 @@ def evaluate_assembly(
                         f"mesh, {max(count - cut, 0)} already open in the source mesh.")
             else:
                 origin["origin"] = "none"
-        if count or origin["origin"] == "changed_after_extraction":
+            if count and count == before and placed:
+                if (placed["count"] == count == placed["as_given"]
+                        and not placed["missing"]):
+                    origin["origin"] = "asset_as_given"
+                else:
+                    text += (f" By place: {placed['as_given']} where the asset as it was "
+                             f"given has an open edge, {placed['opened_by_cut']} where "
+                             f"cutting the part opened one, {placed['not_in_part']} where "
+                             f"the part had none; {placed['missing']} of the part's are "
+                             "not in the assembly.")
+        if ((count and origin["origin"] != "asset_as_given")
+                or origin["origin"] == "changed_after_extraction"):
             findings["seams"].append(text)
         seam_origins.append(origin)
     results["seams"] = "needs_review" if findings["seams"] else "passed"

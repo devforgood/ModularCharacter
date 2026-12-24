@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 BASELINE_NAME = "intersection-baseline.json"
-BASELINE_SCHEMA_VERSION = "1.1"
+BASELINE_SCHEMA_VERSION = "1.2"
 # What the parts were cut from: the asset as it was given, or a copy of it that the
 # pipeline changed first (a converted pose, cloth cut free and given bones).
 MEASURED_ON = ("source", "derived_copy")
@@ -53,7 +53,24 @@ def make_baseline(*, asset_id: str, measured_on: str, part_files: Mapping[str, s
         "parts": dict(sorted(part_files.items())),
         "pair_count": expected,
         "pairs": pairs,
+        **({"open_edges": measured["open_edges"]} if measured.get("open_edges") else {}),
     }
+
+
+def seam_baseline(baseline: Mapping[str, Any] | None, part_id: str,
+                  sha256: str) -> dict[str, Any] | None:
+    """What `baseline` says of the open edges of a part, for validation to compare an
+    assembly with: where they are, and which of them the asset as it was given does
+    not have. None when the baseline does not describe the part file as it is now,
+    or its edges were not compared with the asset as it was given."""
+    if not baseline or baseline.get("parts", {}).get(part_id) != sha256:
+        return None
+    recorded = baseline.get("open_edges") or {}
+    part = (recorded.get("parts") or {}).get(part_id)
+    if part is None or recorded.get("compared_with") is None or part.get("as_given") is None:
+        return None
+    return {"compared_with": recorded["compared_with"], "tolerance": recorded["tolerance"],
+            "edges": part["edges"], "not_as_given": part["not_as_given"]}
 
 
 def baseline_pair(baseline: Mapping[str, Any] | None, first: str, second: str,

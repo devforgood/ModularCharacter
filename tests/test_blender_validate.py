@@ -93,11 +93,13 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     assert part["source_geometry"]["boundary_edge_count"] == 0
     assert checks["seam_origins"] == [{
         "mesh": part["part_id"], "boundary_edge_count": 0, "part_boundary_edge_count": 0,
-        "cut_boundary_edge_count": 0, "origin": "none"}]
+        "cut_boundary_edge_count": 0, "origin": "none",
+        "open_edges": {"compared_with": "source", "count": 0, "as_given": 0,
+                       "opened_by_cut": 0, "not_in_part": 0, "missing": 0}}]
     output = plan_path.parent / plan["output"]["path"]
     assert hashlib.sha256(output.read_bytes()).hexdigest() == before.hexdigest()
     assert sorted(path.name for path in plan_path.parent.iterdir()) == sorted(
-        ["assembly-plan.json", output.name, "logs"])
+        ["assembly-plan.json", output.name, "logs", "seam-baseline.json"])
     assert set(plan["logs"]) == {"assemble", "validate"}
     assert all((plan_path.parent / log["path"]).is_file() for log in plan["logs"].values())
 

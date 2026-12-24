@@ -1060,7 +1060,9 @@ def main(argv: list[str] | None = None) -> int:
                             blender, [(found["part_id"],
                                        parts_dir / Path(found["file"]["path"]).name)
                                       for found in records], timeout_seconds=3600,
-                            converted=(converted_from[0], source) if converted_from else None),
+                            converted=(converted_from[0], source) if converted_from else None,
+                            asset=None if changed_first else source,
+                            weld_tolerance=args.weld_tolerance),
                         measured_at=report["created_at"], tool_version=__version__,
                         converted_from=converted_from[1] if converted_from else None))
                 except (BlenderRunError, OSError, json.JSONDecodeError, KeyError,

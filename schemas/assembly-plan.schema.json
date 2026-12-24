@@ -21,7 +21,8 @@
         "1.2",
         "1.3",
         "1.4",
-        "1.5"
+        "1.5",
+        "1.6"
       ]
     },
     "assembly_id": {
@@ -526,6 +527,45 @@
             },
             "additionalProperties": false
           }
+        },
+        "seam_origins": {
+          "description": "For every mesh, how many open edges it has and where they come from (docs/VALIDATION.md). Since 1.6 `open_edges` holds the comparison by place with the part's record, null when there was none; only `asset_as_given` and `none` need no review.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "mesh",
+              "boundary_edge_count",
+              "origin"
+            ],
+            "properties": {
+              "mesh": {
+                "type": "string"
+              },
+              "boundary_edge_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "origin": {
+                "enum": [
+                  "none",
+                  "asset_as_given",
+                  "source_mesh",
+                  "material_split",
+                  "source_mesh_and_material_split",
+                  "changed_after_extraction",
+                  "unknown"
+                ]
+              },
+              "open_edges": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true
+          }
         }
       },
       "additionalProperties": true
@@ -719,6 +759,34 @@
               }
             }
           }
+        },
+        "seam_baseline": {
+          "description": "Since 1.6. The file beside the plan that holds, for the parts listed, where their open edges were and which of them the asset as it was given does not have (from the parts' intersection baselines); `validate` compares the assembly with it by place. Null when no part has such a record.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "path",
+            "sha256",
+            "parts"
+          ],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
         }
       }
     },

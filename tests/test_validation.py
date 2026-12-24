@@ -184,11 +184,45 @@ def test_edges_opened_after_extraction_are_called_out() -> None:
     assert verdict["seam_origins"][0]["origin"] == "changed_after_extraction"
 
 
-def test_open_edges_need_review_whatever_their_origin() -> None:
+def test_open_edges_known_by_count_only_need_review_whatever_their_origin() -> None:
     for known in (None, {"boundary_edge_count": 6, "cut_boundary_edge_count": 0}):
         verdict = judge(measured(meshes=[mesh("part-a", boundary_edge_count=6), mesh("part-b")]),
                         part_geometry={"part-a": known} if known else None)
         assert verdict["results"]["seams"] == "needs_review"
+
+
+def placed(count: int = 6, **figures) -> dict:
+    return {"compared_with": "source", "count": count, "as_given": count,
+            "opened_by_cut": 0, "not_in_part": 0, "missing": 0, **figures}
+
+
+def by_place(found: dict, known: dict, count: int = 6) -> dict:
+    return judge(measured(meshes=[mesh("part-a", boundary_edge_count=count, open_edges=found),
+                                  mesh("part-b")]), part_geometry={"part-a": known})
+
+
+def test_open_edges_where_the_asset_has_them_need_no_review() -> None:
+    verdict = by_place(placed(), {"boundary_edge_count": 6, "cut_boundary_edge_count": 0})
+    assert verdict["results"]["seams"] == "passed" and "seams" not in verdict["findings"]
+    assert verdict["seam_origins"][0]["origin"] == "asset_as_given"
+    assert verdict["seam_origins"][0]["open_edges"] == placed()
+
+
+def test_open_edges_elsewhere_than_the_asset_has_them_are_reviewed() -> None:
+    known = {"boundary_edge_count": 6, "cut_boundary_edge_count": 0}
+    for found, said in (
+        (placed(as_given=4, opened_by_cut=2), "2 where cutting the part opened one"),
+        (placed(as_given=5, not_in_part=1, missing=1), "1 where the part had none"),
+        (placed(missing=1), "1 of the part's are not in the assembly"),
+    ):
+        verdict = by_place(found, known)
+        assert verdict["results"]["seams"] == "needs_review"
+        assert verdict["seam_origins"][0]["origin"] == "source_mesh"
+        assert said in verdict["findings"]["seams"][0]
+    # As many edges as the asset has, in the right places, but not as many as the part had.
+    changed = by_place(placed(), {"boundary_edge_count": 8, "cut_boundary_edge_count": 0})
+    assert changed["seam_origins"][0]["origin"] == "changed_after_extraction"
+    assert changed["results"]["seams"] == "needs_review"
 
 
 def test_a_torn_edge_needs_review_however_few_edges_it_is() -> None:

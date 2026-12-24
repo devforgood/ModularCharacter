@@ -173,3 +173,51 @@ def test_a_crossing_the_asset_had_before_its_pose_was_converted_passes(
     assert origin["growth"] == [] and origin["added_by_conversion"] == []
     assert plan["validation"]["intersections"] == "passed"
     assert "intersections" not in plan["validation"]["findings"]
+
+
+def seams_of(plan: dict) -> dict:
+    return {entry["mesh"]: entry for entry in plan["validation"]["seam_origins"]}
+
+
+def test_edges_the_asset_was_given_with_open_are_not_sent_to_review(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    # A coat that is open in front and below, as its author made it.
+    plan = validated(blender, tmp_path, assets / "humanoid_a_coat.fbx")
+    record = read(tmp_path / plan["parts"][0]["source_asset_id"] / NAME)
+    assert record["open_edges"]["compared_with"] == "source"
+    opened = [entry for entry in seams_of(plan).values() if entry["boundary_edge_count"]]
+    assert opened and plan["assembly"]["seam_baseline"]["parts"] == sorted(seams_of(plan))
+    for entry in opened:
+        count = entry["boundary_edge_count"]
+        assert entry["origin"] == "asset_as_given"
+        assert entry["open_edges"] == {
+            "compared_with": "source", "count": count, "as_given": count,
+            "opened_by_cut": 0, "not_in_part": 0, "missing": 0}
+        assert record["open_edges"]["parts"][entry["mesh"]]["as_given"] == count
+    assert plan["validation"]["seams"] == "passed"
+    assert "seams" not in plan["validation"]["findings"]
+
+
+def test_open_edges_are_reviewed_when_their_places_are_not_known(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    # The baseline describes other files: the count still says "as when extracted".
+    plan = validated(blender, tmp_path, assets / "humanoid_a_coat.fbx", spoil=True)
+    assert plan["assembly"]["seam_baseline"] is None
+    opened = [entry for entry in seams_of(plan).values() if entry["boundary_edge_count"]]
+    assert opened and all(entry["origin"] == "source_mesh" and entry["open_edges"] is None
+                          for entry in opened)
+    assert plan["validation"]["seams"] == "needs_review"
+
+
+def test_edges_open_before_a_pose_conversion_are_followed_back_to_the_asset(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    plan = validated(blender, tmp_path, assets / "humanoid_t_skirt.fbx")
+    opened = [entry for entry in seams_of(plan).values() if entry["boundary_edge_count"]]
+    assert opened
+    for entry in opened:
+        assert entry["open_edges"]["compared_with"] == "before_conversion"
+        assert entry["origin"] == "asset_as_given"
+    assert plan["validation"]["seams"] == "passed"

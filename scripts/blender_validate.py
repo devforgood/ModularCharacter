@@ -29,6 +29,10 @@ from modularcharacter.adapters.blender.crossing import (  # noqa: E402
     Solid,
     measure_crossings,
 )
+from modularcharacter.adapters.blender.open_edges import (  # noqa: E402
+    match_edges,
+    open_edges,
+)
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     bounds_of,
@@ -77,6 +81,8 @@ def arguments():
     parser.add_argument("--intersection-review-file", type=Path,
                         help="where to write the parts that cross, with the crossing marked")
     parser.add_argument("--weld-tolerance", type=float, default=1e-5)
+    parser.add_argument("--seam-baseline", type=Path,
+                        help="JSON file: where the open edges of the parts were, by part")
     parser.add_argument("--anchored", type=json.loads, default={},
                         help="JSON object: the bone of each mesh an anchor placed")
     args, unknown = parser.parse_known_args(raw)
@@ -153,6 +159,25 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
         "materials": [slots[index].material.name
                       if index < len(slots) and slots[index].material else None
                       for index in used],
+    }
+
+
+def compare_open_edges(obj, known: dict, weld_tolerance: float) -> dict:
+    """The open edges of a mesh against those its part had, by place: how many are
+    edges the asset as it was given has, how many the part got when it was cut, how
+    many the part does not have at all, and how many of the part's are missing."""
+    points = world_positions(obj, evaluated=False)
+    edges = open_edges(obj, points, weld_tolerance)
+    reference = numpy.array(known["edges"], dtype=numpy.float64).reshape(-1, 2, 3)
+    matched = match_edges(edges, reference, known["tolerance"])
+    cut = set(known["not_as_given"])
+    return {
+        "compared_with": known["compared_with"],
+        "count": len(edges),
+        "as_given": sum(1 for match in matched if match >= 0 and match not in cut),
+        "opened_by_cut": sum(1 for match in matched if match in cut),
+        "not_in_part": sum(1 for match in matched if match < 0),
+        "missing": len(reference) - sum(1 for match in matched if match >= 0),
     }
 
 
@@ -449,6 +474,14 @@ def main():
                                         args.review_file)
             result["attachments"] = attachment_tests(armature, bound, args.anchored,
                                                      args.bend_degrees)
+
+    if args.seam_baseline:
+        known = json.loads(args.seam_baseline.read_text(encoding="utf-8"))["parts"]
+        by_name = {obj.name: obj for obj in meshes}
+        for mesh in result["meshes"]:
+            if mesh["name"] in known and by_name[mesh["name"]].data.polygons:
+                mesh["open_edges"] = compare_open_edges(
+                    by_name[mesh["name"]], known[mesh["name"]], args.weld_tolerance)
 
     result["intersections"] = crossings(
         [Solid(obj) for obj in meshes if obj.data.polygons], args.intersection_review_file)

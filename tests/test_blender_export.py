@@ -167,7 +167,7 @@ def test_failed_export_keeps_nothing_and_reassembly_drops_the_export(
     assert setup.export(plan_path, "--name", "Second") == 1
     assert "export" not in read(plan_path)  # the earlier export is gone, not left to mislead
     assert sorted(path.suffix for path in plan_path.parent.iterdir()) == [
-        "", ".blend", ".json"]  # "" is the logs folder
+        "", ".blend", ".json", ".json"]  # "" is the logs folder
 
     monkeypatch.setattr(cli, "run_blender_script", real)
     assert setup.export(plan_path, "--name", "Third") == 0

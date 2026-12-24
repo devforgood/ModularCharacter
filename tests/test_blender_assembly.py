@@ -136,7 +136,10 @@ def test_parts_of_two_assets_are_assembled_on_one_skeleton(
     assert plan["validation"]["seams"] == "not_run"
     assert plan["validation"]["pose_profiles"] == "not_run"  # experimental override plan
     assert sorted(path.name for path in plan_path.parent.iterdir()) == sorted(
-        ["assembly-plan.json", "logs", output.name])
+        ["assembly-plan.json", "logs", output.name, "seam-baseline.json"])
+    seams = plan["assembly"]["seam_baseline"]      # where the parts' open edges were
+    assert seams["parts"] == sorted(plan["assembly"]["order"]) and seams["sha256"] == (
+        hashlib.sha256((plan_path.parent / seams["path"]).read_bytes()).hexdigest())
     log = plan_path.parent / plan["logs"]["assemble"]["path"]  # what Blender printed is kept
     assert plan["logs"]["assemble"]["sha256"] == hashlib.sha256(log.read_bytes()).hexdigest()
     assert log.read_text(encoding="utf-8").startswith("# blender_assemble.py, exit code 0\n")
@@ -236,7 +239,7 @@ def test_failure_then_success_and_other_formats(
         assert plan["status"] == "assembled" and "error" not in plan
         assert plan["output"]["format"] == export_format
         assert sorted(path.suffix for path in plan_path.parent.iterdir()) == sorted(
-            ["", ".json", "." + export_format])  # "" is the logs folder
+            ["", ".json", ".json", "." + export_format])  # "" is the logs folder
         assert schema_errors(plan) == []
 
 

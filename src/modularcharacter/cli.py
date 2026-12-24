@@ -85,7 +85,7 @@ from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.adapters.blender.baseline import measure_parts
 from modularcharacter.core.validation.assembly import engine_notes, evaluate_assembly
 from modularcharacter.core.validation.baseline import (
-    BASELINE_NAME, baseline_pair, make_baseline,
+    BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
 )
 
 MANIFEST_SCHEMA_VERSION = "1.3"
@@ -106,6 +106,7 @@ EXPORT_MANIFEST_NAME = "export.json"
 DEFORMATION_PROFILE_NAME = "deformation-profile.json"
 CUSTOMIZED_DIR = "customized"
 REVIEW_DIR = "review"
+SEAM_BASELINE_NAME = "seam-baseline.json"
 LOGS_DIR = "logs"
 
 
@@ -534,6 +535,8 @@ class Job:
                  for record in records],
                 timeout_seconds=self.config.blender.timeout_seconds,
                 converted=(self.converted_from, self.source) if self.converted_from else None,
+                asset=None if self.derived_from else self.source,
+                weld_tolerance=self.config.inspection.weld_tolerance,
                 **blender_log(self.workspace, "crossing_baseline", self.config, self.blender,
                               (self.source.parent, "<source>")))
             write_json(self.workspace / BASELINE_NAME, make_baseline(
@@ -1035,6 +1038,25 @@ def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list
     return found
 
 
+def known_seams(parts: list[dict[str, Any]], files: dict[str, Path]) -> dict[str, Any]:
+    """For every planned part whose baseline compared its open edges with the asset as
+    it was given: where those edges are and which of them that asset does not have.
+    A part an anchor placed has none, as in `known_baselines`."""
+    found = {}
+    for entry in parts:
+        if entry.get("attachment_anchor") == BONE_ANCHOR:
+            continue
+        path = files[entry["part_id"]].parent.parent / BASELINE_NAME
+        try:
+            baseline = read_json(path) if path.is_file() else None
+        except (OSError, json.JSONDecodeError):
+            baseline = None
+        seams = seam_baseline(baseline, entry["part_id"], entry["file"]["sha256"])
+        if seams is not None:
+            found[entry["part_id"]] = seams
+    return found
+
+
 def anchor_job(entry: dict[str, Any], part_file: Path, result: dict[str, Any]
                ) -> dict[str, Any] | None:
     """What the assembler needs to attach a rigid part; None for a skinned one."""
@@ -1095,6 +1117,7 @@ def assemble(
     job_path, result_path = directory / ".assembly-job.json", directory / ".assembly-result.json"
     for old in directory.glob(f"{result['assembly_id']}.*"):
         old.unlink()  # an earlier result does not describe this run
+    (directory / SEAM_BASELINE_NAME).unlink(missing_ok=True)
     shutil.rmtree(directory / EXPORT_DIR, ignore_errors=True)
     shutil.rmtree(directory / CUSTOMIZED_DIR, ignore_errors=True)
     shutil.rmtree(directory / REVIEW_DIR, ignore_errors=True)
@@ -1140,8 +1163,20 @@ def assemble(
                     "weld_tolerance": geometry.get("weld_tolerance"),
                 }
         done["intersection_baselines"] = known_baselines(ordered, files)
+        # The open edges the parts had, by place, for validate to compare with: kept
+        # beside the plan, which names the file and its hash.
+        seams = known_seams(ordered, files)
+        (directory / SEAM_BASELINE_NAME).unlink(missing_ok=True)
+        done["seam_baseline"] = None
+        if seams:
+            write_json(directory / SEAM_BASELINE_NAME, {"parts": seams})
+            done["seam_baseline"] = {
+                "path": SEAM_BASELINE_NAME,
+                "sha256": sha256_file(directory / SEAM_BASELINE_NAME),
+                "parts": sorted(seams)}
     except (BlenderRunError, OSError, ValueError, KeyError) as error:
         output.unlink(missing_ok=True)
+        (directory / SEAM_BASELINE_NAME).unlink(missing_ok=True)
         result.update(status="failed", error=str(error) or type(error).__name__, output=None)
         write_json(plan_path, result)
         raise BlenderRunError(f"Assembly failed, nothing was kept: {error}") from error
@@ -1162,6 +1197,7 @@ def assemble(
             "skeleton": done["skeleton"],
             "parts": done["parts"],
             "intersection_baselines": done["intersection_baselines"],
+            "seam_baseline": done["seam_baseline"],
         },
         validation={
             "shared_skeleton": "passed",
@@ -1217,6 +1253,13 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     if attachments:
         script_args += ["--anchored", json.dumps({name: attachment["bone"] for name, attachment
                                                   in attachments.items()})]
+    # Without the file, or with one that is not the one assembly wrote, open edges
+    # are compared by count only and reviewed.
+    seams = result.get("assembly", {}).get("seam_baseline")
+    if seams:
+        seam_file = plan_path.parent / seams["path"]
+        if seam_file.is_file() and sha256_file(seam_file) == seams["sha256"]:
+            script_args += ["--seam-baseline", str(seam_file)]
     is_blend = output.suffix.lower() == ".blend"
     try:
         try:

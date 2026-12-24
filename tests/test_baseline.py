@@ -8,7 +8,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from modularcharacter.core.validation.baseline import (
-    baseline_pair, compare_crossing, describe_origin, make_baseline,
+    baseline_pair, compare_crossing, describe_origin, make_baseline, seam_baseline,
 )
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1] / "schemas"
@@ -170,7 +170,7 @@ def test_a_baseline_records_whether_it_was_measured_before_the_conversion() -> N
     pair = {**converted(), "a": "part-a", "b": "part-b"}
     made = baseline(measured_on="derived_copy", converted_from=source, measured={
         **measured(pair), "before_conversion": {"status": "measured", "reason": None}})
-    assert made["schema_version"] == "1.1" and made["before_conversion"] == {
+    assert made["schema_version"] == "1.2" and made["before_conversion"] == {
         "asset_id": source["asset_id"], "sha256": source["sha256"],
         "status": "measured", "reason": None}
     assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(made)] == []
@@ -180,3 +180,38 @@ def test_a_baseline_records_whether_it_was_measured_before_the_conversion() -> N
     assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(failed)] == []
     # Nobody asked: the record is as it was.
     assert "before_conversion" not in baseline()
+
+
+def edges(compared_with: str | None = "source") -> dict:
+    known = compared_with is not None
+    return {"compared_with": compared_with, "tolerance": 0.0002, "weld_tolerance": 1e-5,
+            "parts": {"part-a": {"count": 2, "as_given": 1 if known else None,
+                                 "not_as_given": [1] if known else None,
+                                 "edges": [[0, 0, 0, 1, 0, 0], [1, 0, 0, 1, 1, 0]]},
+                      "part-b": {"count": 0, "as_given": 0 if known else None,
+                                 "not_as_given": [] if known else None, "edges": []},
+                      "part-c": {"count": 0, "as_given": 0 if known else None,
+                                 "not_as_given": [] if known else None, "edges": []}}}
+
+
+def test_a_baseline_keeps_the_open_edges_of_its_parts_as_places() -> None:
+    made = make_baseline(asset_id="asset-" + "1" * 16, measured_on="source", part_files=FILES,
+                         measured={**measured(), "open_edges": edges()},
+                         measured_at="2026-12-24T00:00:00Z", tool_version="0")
+    assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(made)] == []
+    assert seam_baseline(made, "part-a", "a" * 64) == {
+        "compared_with": "source", "tolerance": 0.0002,
+        "edges": [[0, 0, 0, 1, 0, 0], [1, 0, 0, 1, 1, 0]], "not_as_given": [1]}
+    # Not of this file, not in the baseline, or a baseline written before edges were kept.
+    assert seam_baseline(made, "part-a", "0" * 64) is None
+    assert seam_baseline(made, "part-z", "a" * 64) is None
+    assert seam_baseline({**made, "open_edges": None}, "part-a", "a" * 64) is None
+    assert seam_baseline(None, "part-a", "a" * 64) is None
+
+
+def test_edges_that_were_not_compared_with_the_asset_give_validation_nothing() -> None:
+    made = make_baseline(asset_id="asset-" + "1" * 16, measured_on="derived_copy",
+                         part_files=FILES, measured={**measured(), "open_edges": edges(None)},
+                         measured_at="2026-12-24T00:00:00Z", tool_version="0")
+    assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(made)] == []
+    assert seam_baseline(made, "part-a", "a" * 64) is None
