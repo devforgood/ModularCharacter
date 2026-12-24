@@ -64,7 +64,10 @@ from modularcharacter.core.export.fbx import fbx_options
 from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION, export_plan
 from modularcharacter.core.extraction.parts import build_part_record
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
-from modularcharacter.core.jsonfile import write_json
+from modularcharacter.core.jsonfile import (
+    ChangedSinceRead, read_json_guarded, replace_json, write_json,
+)
+from modularcharacter.core.review.requests import request_id as review_request_id
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.inspection.record import (
     asset_id_from_sha256,
@@ -124,6 +127,19 @@ POSE_PROFILE_NAME = "pose-profile.json"
 
 class UsageError(Exception):
     """The request cannot be carried out as given."""
+
+
+class StaleRequestError(UsageError):
+    """What is there to review is no longer what the decision was given for."""
+
+
+def still_asked(request_id: str | None, subject: str, scope_id: str, check: str | None,
+                files: dict[str, str], accepted: list[str]) -> None:
+    """Refuse an approval given for a review request that is not the one there is now."""
+    if request_id and review_request_id(subject, scope_id, check, files, accepted) != request_id:
+        raise StaleRequestError(
+            f"Request {request_id} is not what there is to review now: the files or the "
+            "findings changed since. Nothing was recorded; list the requests again.")
 
 
 def now() -> str:
@@ -776,24 +792,27 @@ def reviewed_pictures(paths: Sequence[Path]) -> list[dict[str, Any]]:
 
 def approve(workspace: Path, subject: str, reviewer: str | None, note: str | None,
             withdraw: bool, kind: str = "human",
-            reviewed: Sequence[Path] = ()) -> tuple[dict[str, Any] | None, Path]:
-    """Record the approval of a reviewed result of an asset, or withdraw it."""
+            reviewed: Sequence[Path] = (), *,
+            request_id: str | None = None) -> tuple[dict[str, Any] | None, Path]:
+    """Record the approval of a reviewed result of an asset, or withdraw it. With
+    `request_id`, only when that review request is still what there is to approve."""
     folder = asset_folder(workspace)
     manifest = folder / MANIFEST_NAME
     if not manifest.is_file():
         raise UsageError(f"Not a job workspace (no {MANIFEST_NAME}): {folder}")
     asset_id = read_json(manifest)["asset_id"]
     path = folder / APPROVALS_NAME
-    document = read_json(path) if path.is_file() else None
+    document, token = read_json_guarded(path)
     try:
         if withdraw:
-            write_json(path, without_approval(document or {}, subject))
+            replace_json(path, without_approval(document or {}, subject), token)
             return None, path
         accepted, files, details = approval_subject(folder, subject)
+        still_asked(request_id, subject, asset_id, None, files, accepted)
         approval = make_approval(subject, reviewer or "", note, accepted, files, now(),
                                  __version__, details, kind=kind,
                                  reviewed=reviewed_pictures(reviewed))
-        write_json(path, with_approval(document, asset_id, approval))
+        replace_json(path, with_approval(document, asset_id, approval), token)
     except ApprovalError as error:
         raise UsageError(str(error)) from error
     return approval, path
@@ -824,7 +843,8 @@ def validation_approvals(plan_path: Path, plan: dict[str, Any]) -> dict[str, dic
 
 def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: str | None,
                        withdraw: bool, kind: str = "human",
-                       reviewed: Sequence[Path] = ()) -> tuple[dict[str, Any] | None, Path]:
+                       reviewed: Sequence[Path] = (), *,
+                       request_id: str | None = None) -> tuple[dict[str, Any] | None, Path]:
     """Record the approval of one check that validation sent to review, or withdraw
     it. `plan_path` is the plan or its folder."""
     plan_path = plan_path.expanduser().resolve()
@@ -836,10 +856,10 @@ def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: 
     if not isinstance(plan, dict) or "assembly_id" not in plan:
         raise UsageError(f"Not an assembly plan: {plan_path}")
     path = plan_path.parent / VALIDATION_APPROVALS_NAME
-    document = read_json(path) if path.is_file() else None
+    document, token = read_json_guarded(path)
     try:
         if withdraw:
-            write_json(path, without_validation_approval(document or {}, check))
+            replace_json(path, without_validation_approval(document or {}, check), token)
             return None, path
         if plan.get("status") != "assembled" or "result" not in plan.get("validation", {}):
             raise ApprovalError("Only an assembled plan that `validate` sent to review has "
@@ -849,11 +869,13 @@ def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: 
         if files[plan["output"]["path"]] != plan["output"]["sha256"]:
             raise ApprovalError("The assembled file is missing or not the one the plan "
                                 "describes; assemble and validate again.")
+        present = {name: digest for name, digest in files.items() if digest}
+        still_asked(request_id, "validation", plan["assembly_id"], check, present, accepted)
         approval = make_validation_approval(
-            check, reviewer or "", note, accepted,
-            {name: digest for name, digest in files.items() if digest}, now(), __version__,
+            check, reviewer or "", note, accepted, present, now(), __version__,
             kind=kind, reviewed=reviewed_pictures(reviewed))
-        write_json(path, with_validation_approval(document, plan["assembly_id"], approval))
+        replace_json(path, with_validation_approval(document, plan["assembly_id"], approval),
+                     token)
     except ApprovalError as error:
         raise UsageError(str(error)) from error
     return approval, path
@@ -1941,6 +1963,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["segment-score"]:
         from modularcharacter.segment_score_cli import main as score_main
         return score_main(effective_argv[1:])
+    if effective_argv[:1] in (["reviews"], ["decide"]):
+        from modularcharacter.review_cli import main as review_main
+        return review_main(effective_argv)
     if effective_argv[:1] == ["run"]:
         from modularcharacter.run_cli import main as run_main
         return run_main(effective_argv[1:])
@@ -2118,6 +2143,9 @@ def main(argv: list[str] | None = None) -> int:
             json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    except ChangedSinceRead as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     except BlenderRunError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

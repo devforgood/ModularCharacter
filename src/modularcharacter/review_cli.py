@@ -1,0 +1,348 @@
+"""`python -m modularcharacter reviews` and `decide`: what waits for a person in a
+run, as JSON, and the recording of what they decided.
+
+    modularcharacter reviews <run folder or run-report.json>
+    modularcharacter decide <run> <request ID> --decision approve|reject|request-changes
+                            --reviewer <name> [--comment <text>] [--kind ...]
+                            [--reviewed <picture> ...]
+
+Both are for a program to call: a screen with buttons, or an agent. `reviews`
+lists the review requests of a run (docs/COMFYUI_EXTENSION.md). `decide` answers
+one of them by its ID. An approval is recorded exactly as `approve` records it,
+through the same code; a rejection or a request for changes is written to
+`review-decisions.json` beside it and lets nothing pass. A request whose files
+or findings changed has another ID, and a decision for the earlier one is
+refused.
+
+Neither command runs a stage, and neither needs Blender. After an approval the
+run is given again with the same inputs, as before. Both print one JSON object.
+Exit 0: done. Exit 1: `reviews` found something waiting or not approvable;
+`decide` was refused (`stale_request`, `conflict`, `not_approvable`). Exit 2:
+the request cannot be read as given.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from modularcharacter import __version__, cli
+from modularcharacter.core.approval.records import (
+    ApprovalError, standing_approvals, without_approval,
+)
+from modularcharacter.core.approval.validation import (
+    VALIDATION_APPROVALS_NAME, without_validation_approval,
+)
+from modularcharacter.core.inspection.files import sha256_file
+from modularcharacter.core.jsonfile import ChangedSinceRead, read_json_guarded, replace_json
+from modularcharacter.core.review.requests import (
+    ANSWERS, REVIEW_DECISIONS_NAME, REVIEWS_VERSION, DecisionError, gate_reviews,
+    make_decision, make_request, request_id_of, run_state, validation_reviews, with_decision,
+)
+
+REPORT_NAME = "run-report.json"
+PICTURES_DIR = "review"
+VALIDATION_PICTURES = "validation"
+
+
+class Refused(Exception):
+    """A decision that was understood and not recorded."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def read_document(path: Path) -> Any:
+    """A JSON document that may not be there; one that cannot be read is bad input."""
+    try:
+        return cli.read_json(path) if path.is_file() else None
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise cli.UsageError(f"{path} cannot be read: {error}") from error
+
+
+def report_of(run: Path) -> tuple[dict[str, Any], Path]:
+    """The report of a run and its folder, from the folder or the report's path."""
+    run = run.expanduser().resolve()
+    path = run / REPORT_NAME if run.is_dir() else run
+    if not path.is_file():
+        raise cli.UsageError(f"No run report at {path}.")
+    report = read_document(path)
+    if not isinstance(report, dict) or "run_id" not in report or "stages" not in report:
+        raise cli.UsageError(f"Not a run report: {path}")
+    return report, path.parent
+
+
+def pictures_in(folder: Path, wanted) -> list[dict[str, Any]]:
+    """The sheets in a folder of review pictures whose name `wanted` takes, with
+    their place, their hash and the hash of the file each was drawn of."""
+    found = []
+    for path in sorted(folder.glob("*.png")) if folder.is_dir() else []:
+        if path.stem.endswith(("_front", "_side", "_back")) or not wanted(path.stem):
+            continue        # one view of a sheet that is listed whole
+        [picture] = cli.reviewed_pictures([path])
+        found.append({**picture, "path": str(path)})
+    return found
+
+
+def gate_request(root: Path, run_dir: Path, report: dict[str, Any], subject: str,
+                 asset_id: str) -> dict[str, Any]:
+    """The request to review the pose or the segmentation of one asset."""
+    folder = root / asset_id
+    review_files: list[Path] = []
+    try:
+        if not (folder / cli.MANIFEST_NAME).is_file():
+            raise ApprovalError(f"The workspace of {asset_id} is not at {folder}.")
+        findings, files, _ = cli.approval_subject(folder, subject)
+        refusal = None
+    except ApprovalError as error:
+        findings, files, refusal = [], {}, str(error)
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:
+        findings, files, refusal = [], {}, f"The {subject} cannot be read: {error}"
+    approvals = read_document(folder / cli.APPROVALS_NAME)
+    current = {name: (sha256_file(folder / name) if (folder / name).is_file() else None)
+               for approval in (approvals or {}).get("approvals", [])
+               for name in approval.get("files") or {}}
+    if subject == "pose":
+        workspaces = report.get("workspaces") or []
+        stem = (f"pose_{workspaces.index(asset_id) + 1}"
+                if len(workspaces) > 1 and asset_id in workspaces else "pose")
+        names = (stem, f"{stem}_source", f"{stem}_converted")
+        pictures = pictures_in(run_dir / PICTURES_DIR, lambda name: name in names)
+        # The file a conversion marks its stretched edges in lies with the asset
+        # the copy was made from.
+        try:
+            relative = (cli.read_json(folder / cli.POSE_PROFILE_NAME).get("parameters")
+                        or {}).get("review_file")
+            source = (cli.read_json(folder / cli.MANIFEST_NAME).get("derived_from")
+                      or {}).get("asset_id")
+            review_files = [place / relative for place in
+                            (folder, *([root / source] if source else []))
+                            if relative and (place / relative).is_file()]
+        except (OSError, AttributeError, TypeError, json.JSONDecodeError):
+            pass
+    else:
+        pictures = pictures_in(run_dir / PICTURES_DIR,
+                               lambda name: name.startswith("segmentation_"))
+        review_files = [folder / name for name in files if not name.endswith(".json")]
+    request = make_request(
+        subject, asset_id, result="needs_review" if refusal is None else "failed",
+        findings=findings, files=files, refusal=refusal, pictures=pictures,
+        review_files=[str(path) for path in review_files],
+        standing=standing_approvals(approvals, current).get(subject),
+        approvals=approvals, decisions=read_document(folder / REVIEW_DECISIONS_NAME))
+    return {**request, "records": str(folder)}
+
+
+def validation_requests(plan_path: Path, plan: dict[str, Any], run_dir: Path
+                        ) -> list[dict[str, Any]]:
+    """The requests to review the checks of a plan's validation that did not pass."""
+    validation = plan.get("validation") or {}
+    if "result" not in validation:
+        return []
+    folder = plan_path.parent
+    files = {name: digest for name, digest in cli.reviewed_files(folder, plan).items()
+             if digest}
+    same_file = files.get(plan["output"]["path"]) == plan["output"].get("sha256")
+    approvals = read_document(folder / VALIDATION_APPROVALS_NAME)
+    decisions = read_document(folder / REVIEW_DECISIONS_NAME)
+    standing = cli.validation_approvals(plan_path, plan)
+    marked = {review["check"]: folder / review["file"]
+              for review in validation.get("review_files", [])}
+    requests = []
+    for check, result, refusal in validation_reviews(validation):
+        if refusal is None and plan.get("status") != "assembled":
+            refusal = "Only an assembled plan that `validate` sent to review can be approved."
+        if refusal is None and not same_file:
+            refusal = ("The assembled file is missing or not the one the plan describes; "
+                       "assemble and validate again.")
+        names = ("assembled", check, f"{check}_detail")
+        request = make_request(
+            "validation", plan["assembly_id"], check=check, result=result,
+            findings=(validation.get("findings") or {}).get(check) or [], files=files,
+            refusal=refusal,
+            pictures=pictures_in(run_dir / PICTURES_DIR / VALIDATION_PICTURES,
+                                 lambda name, names=names: name in names),
+            review_files=[str(marked[check])] if check in marked and marked[check].is_file()
+            else [],
+            standing=standing.get(check), approvals=approvals, decisions=decisions)
+        requests.append({**request, "records": str(folder), "plan": str(plan_path)})
+    return requests
+
+
+def plan_as_reported(report: dict[str, Any], root: Path) -> tuple[Path | None, str | None]:
+    """Where the plan of a run is and the hash the report last gave it."""
+    if not report.get("plan"):
+        return None, None
+    path = Path(report["plan"])
+    path = path if path.is_absolute() else root / path
+    recorded = None
+    for stage in report.get("stages") or []:
+        for output in stage.get("outputs") or []:
+            if output.get("path") == report["plan"] and output.get("sha256"):
+                recorded = output["sha256"]
+    return path, recorded
+
+
+def list_reviews(run: Path) -> dict[str, Any]:
+    """What waits for a person in a run: its review requests, and where it stands.
+
+    Read from the files as they are now, not from what the report said: the
+    report tells which plan and which assets, the plan and the workspaces tell
+    the rest. When the plan is no longer the one the report describes, the report
+    is stale and no request is given."""
+    report, run_dir = report_of(run)
+    root = run_dir.parent.parent
+    plan_path, recorded = plan_as_reported(report, root)
+    listing: dict[str, Any] = {
+        "reviews_version": REVIEWS_VERSION, "run_id": report["run_id"],
+        "report": str(run_dir / REPORT_NAME), "run_status": report.get("status"),
+        "stopped_at": report.get("stopped_at"), "state": None, "stale": None,
+        "next_steps": list(report.get("next_steps") or []), "requests": []}
+    if plan_path is not None:
+        if not plan_path.is_file() or sha256_file(plan_path) != recorded:
+            listing["stale"] = (f"The plan {plan_path} is missing or not the one this report "
+                                "describes. Run again with the same inputs.")
+        else:
+            plan = cli.read_json(plan_path)
+            listing["requests"] = [
+                *(gate_request(root, run_dir, report, subject, asset)
+                  for subject, asset in gate_reviews(plan)),
+                *validation_requests(plan_path, plan, run_dir)]
+    listing["state"] = "stale" if listing["stale"] else run_state(
+        str(report.get("status")), listing["requests"])
+    return listing
+
+
+def withdraw_standing(request: dict[str, Any]) -> str | None:
+    """Take back the approval of a request that stands, so that a later "no" is
+    not outvoted by an earlier "yes". Returns its ID, None when there was none."""
+    if request["approval"] is None:
+        return None
+    folder, validation = Path(request["records"]), request["subject"] == "validation"
+    path = folder / (VALIDATION_APPROVALS_NAME if validation else cli.APPROVALS_NAME)
+    document, token = read_json_guarded(path)
+    mine = [approval for approval in (document or {}).get("approvals", [])
+            if approval.get("approval_id") == request["approval"]["approval_id"]
+            and request_id_of(approval, request["scope_id"]) == request["request_id"]]
+    if not mine:
+        raise Refused("conflict", f"{path} was changed by somebody else since it was read; "
+                                  "nothing was written. List the requests again.")
+    replace_json(path, without_validation_approval(document, request["check"]) if validation
+                 else without_approval(document, request["subject"]), token)
+    return mine[0]["approval_id"]
+
+
+def decide(run: Path, identity: str, answer: str, reviewer: str | None,
+           comment: str | None = None, kind: str = "human",
+           reviewed: Sequence[Path] = ()) -> dict[str, Any]:
+    """Record what a person decided about one review request of a run.
+
+    `answer` is `approve`, `reject` or `request-changes`. Raises `Refused` when
+    the request is not (or no longer) there, cannot be approved by anybody, or
+    the records changed under the decision; `cli.UsageError` when the decision
+    cannot be recorded as given."""
+    if answer not in ANSWERS:
+        raise cli.UsageError(f"Unknown decision {answer!r}; one of {', '.join(ANSWERS)}.")
+    if not (reviewer or "").strip():
+        raise cli.UsageError("Say who reviewed it with --reviewer.")
+    listing = list_reviews(run)
+    if listing["stale"]:
+        raise Refused("stale_request", listing["stale"])
+    request = next((entry for entry in listing["requests"]
+                    if entry["request_id"] == identity), None)
+    if request is None:
+        raise Refused("stale_request",
+                      f"Request {identity} is not what there is to review in this run now: "
+                      "the files or the findings changed since, or it never was. Nothing "
+                      "was recorded; list the requests again.")
+    if not request["approvable"]:
+        raise Refused("not_approvable", "This result did not pass and nobody can approve "
+                                        f"it: there is nothing to decide. {request['refusal']}")
+    folder = Path(request["records"])
+    try:
+        if answer == "approve":
+            if request["subject"] == "validation":
+                record, path = cli.approve_validation(
+                    Path(request["plan"]), request["check"], reviewer, comment, False, kind, reviewed,
+                    request_id=identity)
+            else:
+                record, path = cli.approve(folder, request["subject"], reviewer, comment,
+                                           False, kind, reviewed, request_id=identity)
+        else:
+            path = folder / REVIEW_DECISIONS_NAME
+            document, token = read_json_guarded(path)
+            # Checked before anything is written: a decision that cannot be recorded
+            # takes no approval back.
+            make_decision(request, ANSWERS[answer], reviewer or "", comment, cli.now(),
+                          __version__, kind=kind, reviewed=cli.reviewed_pictures(reviewed))
+            withdrew = withdraw_standing(request)
+            record = make_decision(
+                request, ANSWERS[answer], reviewer or "", comment, cli.now(), __version__,
+                kind=kind, reviewed=cli.reviewed_pictures(reviewed), withdrew=withdrew)
+            replace_json(path, with_decision(document, request["scope"], request["scope_id"],
+                                             record), token)
+    except cli.StaleRequestError as error:
+        raise Refused("stale_request", str(error)) from error
+    except ChangedSinceRead as error:
+        raise Refused("conflict", str(error)) from error
+    except DecisionError as error:
+        raise cli.UsageError(str(error)) from error
+    after = list_reviews(run)
+    return {"status": "recorded", "request_id": identity, "decision": ANSWERS[answer],
+            "record": record, "written_to": str(path), "run_state": after["state"],
+            "next": "Run again with the same inputs." if after["state"] == "approved" else None}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="modularcharacter", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    lister = commands.add_parser(
+        "reviews", help="print what waits for a person in a run, as JSON")
+    lister.add_argument("run", type=Path, help="the run's folder, or its run-report.json")
+    decider = commands.add_parser(
+        "decide", help="record a decision about one review request of a run")
+    decider.add_argument("run", type=Path, help="the run's folder, or its run-report.json")
+    decider.add_argument("request", help="the request's ID, as `reviews` printed it")
+    decider.add_argument("--decision", required=True, choices=tuple(ANSWERS))
+    decider.add_argument("--reviewer", help="who reviewed it")
+    decider.add_argument(
+        "--kind", choices=cli.KINDS, default="human",
+        help="who stands behind the decision: a person who looked (default), a tool or "
+             "agent a person let decide, or a stand-in entered while developing")
+    decider.add_argument("--comment", help="what was looked at and why; needed to reject "
+                                           "or to request changes")
+    decider.add_argument("--reviewed", type=Path, nargs="+", default=[], metavar="PICTURE",
+                         help="the pictures that were looked at; their hashes are recorded")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == "reviews":
+            listing = list_reviews(args.run)
+            print(json.dumps(listing, indent=2, ensure_ascii=False))
+            return 0 if listing["state"] in ("completed", "approved") else 1
+        print(json.dumps(decide(args.run, args.request, args.decision, args.reviewer,
+                                args.comment, args.kind, args.reviewed),
+                         indent=2, ensure_ascii=False))
+        return 0
+    except Refused as error:
+        print(json.dumps({"status": "refused", "reason": error.reason, "message": str(error)},
+                         indent=2, ensure_ascii=False))
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except (cli.UsageError, FileNotFoundError, json.JSONDecodeError) as error:
+        print(json.dumps({"status": "error", "reason": "bad_input", "message": str(error)},
+                         indent=2, ensure_ascii=False))
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

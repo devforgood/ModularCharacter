@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/review-decisions.schema.json",
+  "title": "Review decisions",
+  "description": "What reviewers decided about review requests of one asset or one assembly when they did not approve: rejected, or changes requested (review-decisions.json beside approvals.json or beside the plan). Entries are only added, never changed or removed. Nothing here is an approval and nothing in the pipeline lets a result pass because of this document: an approval is a record in approvals.json or validation-approvals.json. A record of what somebody said: neither the name nor the kind is verified.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "scope",
+    "scope_id",
+    "decisions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "1.0"
+      ]
+    },
+    "scope": {
+      "enum": [
+        "asset",
+        "assembly"
+      ],
+      "description": "What the decisions are about: an asset (its pose or segmentation) or an assembly (a check of its validation)."
+    },
+    "scope_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The asset ID or the assembly ID."
+    },
+    "decisions": {
+      "type": "array",
+      "description": "In the order they were recorded.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "decision_id",
+          "request_id",
+          "decision",
+          "subject",
+          "check",
+          "kind",
+          "reviewer",
+          "comment",
+          "decided_at",
+          "tool",
+          "findings",
+          "files",
+          "reviewed",
+          "withdrew"
+        ],
+        "properties": {
+          "decision_id": {
+            "type": "string",
+            "pattern": "^decision-[0-9a-f]{16}$"
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^review-[0-9a-f]{16}$",
+            "description": "The review request that was answered. It is derived from the subject, the asset or assembly, the check, the findings and the hashes of the files, so it names exactly this state of them."
+          },
+          "decision": {
+            "enum": [
+              "rejected",
+              "changes_requested"
+            ],
+            "description": "Never an approval."
+          },
+          "subject": {
+            "enum": [
+              "pose",
+              "segmentation",
+              "validation"
+            ]
+          },
+          "check": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With subject validation: the check. Null otherwise."
+          },
+          "kind": {
+            "enum": [
+              "human",
+              "delegated",
+              "development"
+            ],
+            "description": "Who stands behind it, as given."
+          },
+          "reviewer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Who reviewed, as they named themselves. Not verified."
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why it was not let pass, or what is to change."
+          },
+          "decided_at": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "object",
+            "required": [
+              "name",
+              "version"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the pipeline said of the thing when it was decided."
+          },
+          "files": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "The files the decision was about, by their path from the asset's or the plan's folder, with their SHA-256. The decision is about these files as they were and says nothing of later ones."
+          },
+          "reviewed": {
+            "type": "array",
+            "description": "The pictures that were looked at.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "sha256",
+                "of"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "of": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "SHA-256 of the file the picture was drawn of, when that is known."
+                }
+              }
+            }
+          },
+          "withdrew": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^approval-[0-9a-f]{16}$",
+            "description": "The approval of the same request that stood and was withdrawn with this decision; null when none stood."
+          }
+        }
+      }
+    }
+  }
+}
