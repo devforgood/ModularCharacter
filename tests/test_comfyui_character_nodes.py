@@ -806,7 +806,9 @@ def test_an_interrupted_execution_ends_the_process_and_what_it_started(
     assert listing["state"] == "interrupted" and listing["running"]["alive"] is False
     # What the process printed meanwhile was kept for the panel, and is marked as ended.
     kept = service.TAILS.status(run_dir)
-    assert kept["state"] == "ended" and kept["output"] == ["working"] and kept["pid"] > 0
+    # Where a process is asked with a signal first, a Python says how it was interrupted.
+    assert kept["state"] == "ended" and kept["output"][0] == "working" and kept["pid"] > 0
+    assert os.name != "nt" or kept["output"] == ["working"]
     # A process that is gone is not asked to stop: Core refuses, and says why.
     status, answer = service.stop(settings, run_dir, "Kim", in_process)
     assert status == 409 and answer["reason"] == "interrupted"
