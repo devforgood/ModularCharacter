@@ -11,7 +11,11 @@ It adds no judgement of its own and takes no shortcut: the pose requirement of
 the gate and the refusal to export an unvalidated plan are always on here,
 whatever the configuration file says. A result that needs review stops the
 run; after `approve`, running again goes on from the approved state.
-See docs/RUN.md.
+
+The report records how the run was given, so `modularcharacter resume <run>`
+gives it again; that is this command with the same arguments. While a run
+works, `running.json` in its folder says so, and the same run is not started a
+second time. See docs/RUN.md.
 """
 from __future__ import annotations
 
@@ -20,6 +24,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import shutil
 import sys
 import time
@@ -33,13 +38,14 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, run_blender_script, script_path,
 )
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
+from modularcharacter.core import running
 from modularcharacter.core.approval.validation import CHECKS as APPROVABLE, open_reviews, results_of
 from modularcharacter.core.review.page import PAGE_NAME, review_page
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.4"
+SCHEMA_VERSION = "1.5"
 STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -609,11 +615,19 @@ def export_stage(config: PipelineConfig, state: dict) -> dict:
 
 def run(sources: list[Path], config: PipelineConfig, name: str | None,
         labels: tuple[str, Path] | None = None,
-        materials: dict[str, str] | None = None) -> tuple[dict, Path]:
+        materials: dict[str, str] | None = None, *,
+        invocation: dict[str, Any] | None = None, must_be: str | None = None,
+        command: str = "run") -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
     `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
     `materials` asks for material refinement: a profile ID per material name.
+    `invocation` is what the command line gave, for the report (`invocation_of`).
+    `must_be` is the ID this run has to have (`resume`); with another, nothing is run.
+
+    While the stages work, `running.json` in the run's folder says so
+    (`core/running.py`); raises `running.RunInProgress` when the same run is
+    going already.
     """
     sources = [source.expanduser().resolve() for source in sources]
     for source in sources:
@@ -644,7 +658,28 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
              "sha256": sha256_file(labels[1])} if labels else None
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
                       (given["kind"], given["sha256"]) if given else None, materials)
+    if must_be is not None and identity != must_be:
+        raise cli.UsageError(f"These inputs and options are run {identity}, not {must_be}.")
     path = root / "runs" / identity / REPORT_NAME
+    marker = running.take(path.parent, identity, cli.now(), __version__, command)
+    try:
+        if marker.interrupted:
+            before = marker.interrupted
+            print(f"note: an earlier run of {identity} (process {before['pid']}, started "
+                  f"{before['started_at']}) ended at stage {before['stage'] or '(none)'} "
+                  "without finishing; its marker was replaced.", file=sys.stderr)
+        return carry_out(sources, config, name, labels, materials, inputs, given, identity,
+                         path, invocation, marker)
+    finally:
+        marker.release()       # however the run ends: a stop, an error, Ctrl-C
+
+
+def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
+              labels: tuple[str, Path] | None, materials: dict[str, str] | None,
+              inputs: list[dict], given: dict | None, identity: str, path: Path,
+              invocation: dict[str, Any] | None, marker: running.Marker) -> tuple[dict, Path]:
+    """The stages of a run whose marker is held, and its report."""
+    root = Path(config.output_root).resolve()
     state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent,
                              "materials": materials}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
@@ -667,6 +702,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         if status != "completed":
             continue
         entry["started_at"] = cli.now()
+        marker.stage(stage, entry["started_at"])
         began = time.monotonic()
         try:
             done = action()
@@ -701,6 +737,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         "plan": described([state["plan"]], root)[0]["path"] if state.get("plan") else None,
         "stages": stages,
         "next_steps": next_steps,
+        "invocation": invocation,
     }
     cli.write_json(path, report)
     write_page(path.parent, report, state, root)
@@ -814,27 +851,69 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str, Any]:
+    """What the command line gave, so that the same run can be given again from its
+    report (`resume`): where the files are and which options were set. The hashes
+    of the inputs and of the label file are in the report already.
+
+    These are paths on this machine, in a report that stays on this machine.
+    Nothing that is exported with the character reads them."""
+    def absolute(path: Path) -> str:
+        return str(path.expanduser().resolve())
+
+    kind, labels = next(((kind, getattr(args, option)) for kind, option in LABEL_OPTIONS.items()
+                         if getattr(args, option)), (None, None))
+    return {
+        "inputs": [absolute(source) for source in args.inputs],
+        "name": args.name,
+        "mode": args.mode,
+        "segmentation": {"kind": kind, "path": absolute(labels)} if labels else None,
+        "refine_material": list(args.refine_material),
+        "config": {"path": absolute(args.config), "sha256": sha256_file(args.config)}
+        if args.config else None,
+        "output_root": str(Path(config.output_root).resolve()),
+        # Only when it was given: a Blender found by BLENDER_BIN or PATH is found again.
+        # Not resolved: a link to Blender is started as the link.
+        "blender": os.path.abspath(args.blender.expanduser()) if args.blender else None,
+    }
+
+
+# The kind of a label file, and the option of `run` that takes it.
+LABEL_OPTIONS = {"labels": "segment_labels", "shell-labels": "segment_shell_labels",
+                 "words": "segment_words"}
+
+
+def issue(argv: list[str] | None = None, *, must_be: str | None = None,
+          command: str = "run") -> tuple[dict, Path]:
+    """Run what a `run` command line asks for; the report and its path."""
     args = build_parser().parse_args(argv)
+    config = load_config(args.config)
+    if args.output_root:
+        config.output_root = args.output_root
+    if args.blender:
+        config.blender.executable = args.blender
+    if args.mode:
+        config.extraction.mode = args.mode
+    labels = next(((kind, getattr(args, option)) for kind, option in LABEL_OPTIONS.items()
+                   if getattr(args, option)), None)
+    materials: dict[str, str] = {}
+    for item in args.refine_material:
+        material, separator, profile = item.rpartition("=")
+        if not separator or not material or not profile:
+            raise cli.UsageError(f"--refine-material takes NAME=PROFILE, not {item!r}.")
+        if materials.setdefault(material, profile) != profile:
+            raise cli.UsageError(f"Material {material!r} was given two profiles.")
+    return run(args.inputs, config, args.name, labels, materials or None,
+               invocation=invocation_of(args, config), must_be=must_be, command=command)
+
+
+def told(action: Callable[[], tuple[dict, Path]]) -> int:
+    """Do a run and print what came of it, as `run` does. The exit code."""
     try:
-        config = load_config(args.config)
-        if args.output_root:
-            config.output_root = args.output_root
-        if args.blender:
-            config.blender.executable = args.blender
-        if args.mode:
-            config.extraction.mode = args.mode
-        labels = (("labels", args.segment_labels) if args.segment_labels else
-                  ("shell-labels", args.segment_shell_labels) if args.segment_shell_labels
-                  else ("words", args.segment_words) if args.segment_words else None)
-        materials = {}
-        for item in args.refine_material:
-            material, separator, profile = item.rpartition("=")
-            if not separator or not material or not profile:
-                raise cli.UsageError(f"--refine-material takes NAME=PROFILE, not {item!r}.")
-            if materials.setdefault(material, profile) != profile:
-                raise cli.UsageError(f"Material {material!r} was given two profiles.")
-        report, path = run(args.inputs, config, args.name, labels, materials or None)
+        report, path = action()
+    except running.RunInProgress as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     except (ConfigError, cli.UsageError, BlenderNotFoundError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -849,4 +928,111 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Report: {path}")
     if (path.parent / PAGE_NAME).is_file():
         print(f"Review page: {path.parent / PAGE_NAME}")
+    if report["status"] != "completed":
+        print(f"To run again: {resume_command(path.parent)}")
     return 0 if report["status"] == "completed" else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    return told(lambda: issue(argv))
+
+
+# --- resume: the same run again, from its report -------------------------------------------
+
+def resume_command(run_dir: Path) -> str:
+    """The command that gives a run again from the report in its folder."""
+    return f'modularcharacter resume "{run_dir}"'
+
+
+def resumable(report: dict[str, Any]) -> bool:
+    """Whether a report says how its run was given (schema 1.5 and later)."""
+    return isinstance(report.get("invocation"), dict)
+
+
+def _same_file(path: str, recorded: str, what: str) -> None:
+    """Refuse a file that is gone or is not the one the run was given."""
+    if not Path(path).is_file():
+        raise cli.UsageError(f"{what} {path} is no longer there; the run cannot be given "
+                             "again from its report.")
+    found = sha256_file(Path(path))
+    if found != recorded:
+        raise cli.UsageError(
+            f"{what} {path} is not the file this run was given (then {recorded[:16]}..., now "
+            f"{found[:16]}...). With a changed file it would be another run, with another ID "
+            "and without this one's approvals: give `run` with it instead.")
+
+
+def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
+    """The arguments of the `run` command a report was written by, after checking
+    that they still mean the same run: every input, the label file and the
+    configuration file are there and have the hash recorded. Raises
+    `cli.UsageError` otherwise. Nothing is judged here but that."""
+    if not resumable(report):
+        raise cli.UsageError(
+            f"This report (schema {report.get('schema_version')}) does not say how its run "
+            "was given; reports before 1.5 do not. Give the `run` command again with the "
+            "same inputs.")
+    given = report["invocation"]
+    try:
+        inputs, recorded = list(given["inputs"]), list(report["inputs"])
+        if len(inputs) != len(recorded) or not inputs:
+            raise ValueError("the inputs and their paths do not match")
+        root = Path(given["output_root"])
+        if (root / "runs" / report["run_id"]).resolve() != run_dir.resolve():
+            raise cli.UsageError(
+                f"This report was written to {root / 'runs' / report['run_id']} and is now in "
+                f"{run_dir}. A moved or copied run is not given again from its report: the "
+                "workspaces and approvals it rests on are under the output root it names.")
+        for path, entry in zip(inputs, recorded, strict=True):
+            _same_file(path, entry["sha256"], "Input")
+        arguments = [str(path) for path in inputs]
+        if given.get("name") is not None:
+            arguments.append(f"--name={given['name']}")
+        if given.get("mode") is not None:
+            arguments.append(f"--mode={given['mode']}")
+        labels, described_labels = given.get("segmentation"), report.get("segmentation_labels")
+        if (labels is None) != (described_labels is None):
+            raise ValueError("the label file and its path do not match")
+        if labels is not None:
+            if labels["kind"] != described_labels["kind"] or labels["kind"] not in LABEL_OPTIONS:
+                raise ValueError("the kind of the label file does not match")
+            _same_file(labels["path"], described_labels["sha256"], "Label file")
+            arguments.append(f"--segment-{labels['kind']}={labels['path']}")
+        arguments += [f"--refine-material={item}" for item in given.get("refine_material") or []]
+        if given.get("config") is not None:
+            _same_file(given["config"]["path"], given["config"]["sha256"], "Configuration file")
+            arguments.append(f"--config={given['config']['path']}")
+        arguments.append(f"--output-root={root}")
+        if given.get("blender") is not None:
+            arguments.append(f"--blender={given['blender']}")
+    except (KeyError, TypeError, ValueError) as error:
+        raise cli.UsageError(f"The report's record of how the run was given cannot be used: "
+                             f"{error}") from error
+    return arguments
+
+
+def resume(run: Path) -> tuple[dict, Path]:
+    """Give a run again from its report: the folder of the run, or its
+    `run-report.json`. Returns the new report and its path.
+
+    This is `run` with the arguments the report recorded, through the same code,
+    and nothing else: it approves nothing, and it stops where `run` stops. Raises
+    `cli.UsageError` when the report cannot be used or a file changed, and
+    `running.RunInProgress` when the run is going."""
+    from modularcharacter.review_cli import report_of
+
+    report, run_dir = report_of(run)
+    return issue(resume_arguments(report, run_dir), must_be=report["run_id"], command="resume")
+
+
+def resume_main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="modularcharacter resume",
+        description="Give a run again from its report, with the inputs and options it "
+                    "recorded. The same as the `run` command it was written by: it approves "
+                    "nothing and stops where `run` stops. Refused (exit 2) when the report "
+                    "does not say how the run was given, or an input, the label file or the "
+                    "configuration file is gone or changed. See docs/RUN.md.")
+    parser.add_argument("run", type=Path, help="the run's folder, or its run-report.json")
+    args = parser.parse_args(argv)
+    return told(lambda: resume(args.run))

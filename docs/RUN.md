@@ -7,6 +7,7 @@ python -m modularcharacter run <asset> [<asset> ...] [--name NAME] [--mode objec
 python -m modularcharacter run <asset> --segment-shell-labels shell-labels.json
 python -m modularcharacter run <asset> --segment-words words.json
 python -m modularcharacter run <asset> --refine-material Jacket_MAT=worn_leather
+python -m modularcharacter resume <output_root>/runs/<run_id>
 ```
 
 - The first asset gives the target skeleton; the parts of all assets are planned against it.
@@ -14,7 +15,9 @@ python -m modularcharacter run <asset> --refine-material Jacket_MAT=worn_leather
 - `--refine-material NAME=PROFILE` (may be given several times) refines that material of the one asset with that profile before extraction ([below](#material-refinement-in-a-run)).
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
-Exit codes: `0` the run completed and the export was written, `1` it stopped (needs review, or failed), `2` bad input. The report is written in every case but the last.
+- `resume` gives a run again from its report, with the inputs and options the report recorded ([below](#resume-the-same-run-from-its-report)).
+
+Exit codes: `0` the run completed and the export was written, `1` it stopped (needs review, or failed) or was not started because the same run is going ([below](#while-a-run-is-going)), `2` bad input. The report is written when the run ended by itself: not for bad input, and not when the same run was going.
 
 ## Stages
 
@@ -74,9 +77,47 @@ A material refinement is kept the same way ([above](#material-refinement-in-a-ru
 
 Planning, assembly, validation and export are always run again.
 
+### `resume`: the same run from its report
+
+```powershell
+python -m modularcharacter resume <run folder or run-report.json>
+```
+
+Since report schema 1.5 the report records how the run was given (`invocation`, [below](#the-report)). `resume` reads that record and gives the `run` command again with the same arguments, through the same code. It is for a program that has the run's folder and not the command line, such as the planned review screen after the last approval; a person can as well repeat the `run` command.
+
+- **It adds nothing.** It approves nothing, skips no stage and decides nothing. It stops where `run` stops: a review without an approval that applies stops it again. Its output and exit codes are those of `run`. The Python function is `run_cli.resume(run)`, which returns the new report and its path.
+- **It refuses a run that would not be the same** (exit code `2`, nothing run, nothing written):
+  - a report that has no `invocation`: one written before 1.5, or by a program that called `run_cli.run` without saying how;
+  - an input, the label or word file, or the configuration file that is no longer at the recorded path, or no longer has the recorded SHA-256. With a changed file it would be another run, with another ID and without this run's approvals; that is asked for with `run`;
+  - a report that is not in the folder its record names (`<output_root>/runs/<run_id>`): a moved or copied run folder;
+  - a record whose arguments would come out as another run ID.
+- **What it does not check.** Environment variables (`BLENDER_BIN`, the model paths of `--segment-words`), a Blender found on `PATH`, relative paths inside the configuration file (they are read from where `resume` is called), and the tool version are whatever they are now, as with any second `run`. Material profiles are named by ID and not hashed ([above](#material-refinement-in-a-run)).
+
+When a run stops, `run` prints the `resume` command for it.
+
+## While a run is going
+
+A run writes `runs/<run_id>/running.json` before its first stage and removes it when it ends, however it ends: completed, stopped, failed, an error nobody foresaw, or Ctrl-C. The marker holds the run ID, the command (`run` or `resume`), the process ID, the host name, when it started, and the stage it is at with the time that stage began.
+
+- **The same run is not started twice.** `run` or `resume` of a run whose marker names a living process on this host is refused: exit code `1`, a message that names the marker, the process and the stage, nothing run and the report left as it was. Runs of other inputs have other IDs and are not held back, although they may share workspaces; see what is not guaranteed.
+- **A marker whose process is gone was left by an interrupted run**: the process was killed, it crashed, or the machine went down. The next `run` or `resume` says so on standard error, replaces the marker and runs. Nothing is cleaned up: finished work whose files are unchanged is kept as in any second run, and what a stage left half done is made anew because its records do not match.
+- **A marker that cannot be checked is not guessed at.** One written on another host (a shared output folder), or one that is empty or unreadable, counts as a run that is going. The message says so; when no run is going anywhere, delete the file.
+- `reviews` reports the state `running` or `interrupted`, and `decide` is refused while the run is going ([below](#for-a-program-reviews-and-decide)).
+
+Guaranteed, between commands that go through this code: the marker is created with exclusive creation (`O_CREAT | O_EXCL`), and looking at an old marker, removing it and creating the new one happen under a lock file (`.running.json.lock`, created the same way), so of two runs started at the same moment one is refused, also when both find a marker that was left behind.
+
+Not guaranteed:
+
+- **A process ID is given out again.** After a crash, another program can get the number; the marker then looks alive and the run is refused until a person deletes the file. The marker cannot tell a run from any other process with that number.
+- A process killed in the instant between taking the lock and releasing it leaves the lock file; every later start is refused, and the message names the file to delete.
+- A run stopped with Ctrl-C removes its marker and writes no report: nothing on disk says that it was stopped, and an earlier report of the same run stays. A marker cannot tell why a process is gone either. There is no state `cancelled`.
+- Two runs of different inputs that share an asset (the same file in two runs) are not kept apart. Each has its own marker.
+- A file system where exclusive creation is not atomic (some network shares) gives no exclusion.
+- On Windows a marker cannot be removed while another program holds it open; the run tries for a second and then leaves it. It is then found as the marker of a process that is gone.
+
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.4; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.5; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`):
 
 | Field | Meaning |
 |---|---|
@@ -89,6 +130,9 @@ Planning, assembly, validation and export are always run again.
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, start time and seconds |
 | `next_steps` | What a person can do when the run stopped |
+| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
+
+**`invocation` holds paths of the machine the run was made on**, which can contain a user name or a project name. The report is a local file under the output root, like the workspaces; nothing that is exported with the character reads it, and the export manifest (`export.json`) has no such field. Look at it before sending a run folder to somebody else. Before 1.5 the report named the inputs by file name and hash only; absolute paths were, and are, also in the sentences of `next_steps` and in the path of an output a stage wrote outside the output root. The review page shows none of `invocation`.
 
 The plan file is written again by each later stage, so its hash under `assemble` is not its hash after `validate`.
 
@@ -116,7 +160,8 @@ python -m modularcharacter decide <output_root>/runs/<run_id> <request ID> --dec
 - `reviews` prints as JSON every review request of the run: the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise, `2` without a report.
 - `decide` answers one request by its ID. `approve` records the same approval as the `approve` command, through the same code. `reject` and `request-changes` need a comment and are written to `review-decisions.json` beside the approvals; they let nothing pass, and they withdraw an approval of the same request that stood.
 - The ID of a request is derived from its files and findings. When they change, a decision for the old ID is refused (exit code `1`, `stale_request`).
-- Neither command runs a stage. After an approval the run is given again, as above. A run does not go on by itself.
+- Neither command runs a stage. After an approval the run is given again, as above. A run does not go on by itself. When the report says how the run was given, `reviews` names the command for that (`resume_command`), and `decide` repeats it in `next` once everything asked is approved.
+- While the run is going, `reviews` reports the state `running` with what the marker says (`running`: process, host, stage) and lists no request, and `decide` is refused (exit code `1`, `running`): the files a decision would be about may be about to change. A marker whose process is gone gives the state `interrupted`; the requests are then listed from the files as they are and can be answered, and an approval holds for those files only, as always.
 
 ## Limits
 

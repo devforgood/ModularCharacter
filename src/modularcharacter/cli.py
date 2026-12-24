@@ -1969,6 +1969,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["run"]:
         from modularcharacter.run_cli import main as run_main
         return run_main(effective_argv[1:])
+    if effective_argv[:1] == ["resume"]:
+        from modularcharacter.run_cli import resume_main
+        return resume_main(effective_argv[1:])
     if effective_argv[:1] == ["segment"]:
         from modularcharacter.segment_cli import main as segment_main
         return segment_main(effective_argv[1:])
