@@ -55,6 +55,7 @@ The repository is organized around a local processing core, Blender execution ad
 | Extract | `extract` | Writes each mesh object, or each material region, as a part file with a part record | [Extraction](docs/EXTRACTION.md) |
 | Plan | `plan` | The compatibility gate: compares parts with a target skeleton by fingerprint and writes an assembly plan | [Compatibility Gate](docs/COMPATIBILITY.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md) |
 | Approve | `approve` | Records that a person reviewed a pose conversion or segmentation that needs review, for the files as they are; the gate accepts nothing else in its place | [Compatibility Gate](docs/COMPATIBILITY.md#approvals) |
+| Review | `reviews`, `decide` | For a screen or an agent: lists what waits for a person in a run as JSON, and records an answer by request ID — an approval exactly as `approve` does, a rejection or a request for changes as a record that lets nothing pass. The ComfyUI extension that is to call them does not exist yet | [ComfyUI Extension](docs/COMFYUI_EXTENSION.md) |
 | Assemble | `assemble` | Puts accepted parts from one or several assets on one shared skeleton, as separate meshes | [Assembly](docs/ASSEMBLY.md) |
 | Validate | `validate` | Checks structure, weights and materials, poses the character and looks for parts cutting into each other | [Validation](docs/VALIDATION.md) |
 | Export | `export` | Writes FBX files for Unreal and a review GLB, with an export manifest | [Export](docs/EXPORT.md) |

@@ -545,3 +545,17 @@ def test_a_record_another_writer_holds_is_not_written_over(tmp_path: Path, capsy
         assert said(capsys)["reason"] == "conflict"
     assert not (folder / "validation-approvals.json").exists()
     assert not (folder / "review-decisions.json").exists()
+
+
+def test_approve_does_not_write_over_another_writer_either(tmp_path: Path, capsys) -> None:
+    gate_run(tmp_path)
+    folder = tmp_path / ASSET
+    lock = folder / ".approvals.json.lock"
+    lock.write_text("", encoding="utf-8")
+    assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim"]) == 1
+    assert "Another writer holds" in capsys.readouterr().err
+    assert not (folder / "approvals.json").exists()
+    lock.unlink()
+    assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim"]) == 0
+    assert sorted(entry.name for entry in folder.iterdir()) == [
+        "approvals.json", "manifest.json", "pose-profile.json", "review"]

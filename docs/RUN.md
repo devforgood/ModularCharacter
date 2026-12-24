@@ -104,6 +104,20 @@ When the run stops at validation it draws into `runs/<run_id>/review/validation/
 
 The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is planned and does not exist ([Roadmap](ROADMAP.md#order-of-work)).
 
+## For a program: `reviews` and `decide`
+
+What the page shows a person, two commands give a program, such as the planned ComfyUI extension or an agent ([ComfyUI Extension](COMFYUI_EXTENSION.md#3-the-interface-in-core-built)):
+
+```powershell
+python -m modularcharacter reviews <output_root>/runs/<run_id>
+python -m modularcharacter decide <output_root>/runs/<run_id> <request ID> --decision approve|reject|request-changes --reviewer "<name>" --comment "<text>"
+```
+
+- `reviews` prints as JSON every review request of the run: the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise, `2` without a report.
+- `decide` answers one request by its ID. `approve` records the same approval as the `approve` command, through the same code. `reject` and `request-changes` need a comment and are written to `review-decisions.json` beside the approvals; they let nothing pass, and they withdraw an approval of the same request that stood.
+- The ID of a request is derived from its files and findings. When they change, a decision for the old ID is refused (exit code `1`, `stale_request`).
+- Neither command runs a stage. After an approval the run is given again, as above. A run does not go on by itself.
+
 ## Limits
 
 - **A person still finishes the labels.** A character whose body and clothing are one mesh object gets no category from extraction and, without labels or words, fails at the gate (`category_unknown`); the report says so. With words the local models label the shells they are sure of, less than half the surface of the real character tried, and the rest is named by hand.
