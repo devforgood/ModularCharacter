@@ -191,7 +191,10 @@ def test_edges_the_asset_was_given_with_open_are_not_sent_to_review(
     for entry in opened:
         count = entry["boundary_edge_count"]
         assert entry["origin"] == "asset_as_given"
-        assert entry["open_edges"] == {
+        placed = entry["open_edges"]
+        assert placed["max_offset"] <= placed.pop("tolerance") / 10 and placed.pop(
+            "max_offset") >= 0          # the file formats move an edge by far less
+        assert placed == {
             "compared_with": "source", "count": count, "as_given": count,
             "opened_by_cut": 0, "not_in_part": 0, "missing": 0}
         assert record["open_edges"]["parts"][entry["mesh"]]["as_given"] == count

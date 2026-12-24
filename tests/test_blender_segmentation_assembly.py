@@ -125,9 +125,10 @@ def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict) -> None:
     assert checked["seams"] == "needs_review"
     for origin in checked["seam_origins"]:
         assert origin["origin"] == "material_split"
-        assert origin["open_edges"] == {
-            "compared_with": "source", "count": 8, "as_given": 0, "opened_by_cut": 8,
-            "not_in_part": 0, "missing": 0}
+        assert {key: origin["open_edges"][key] for key in (
+            "compared_with", "count", "as_given", "opened_by_cut", "not_in_part",
+            "missing")} == {"compared_with": "source", "count": 8, "as_given": 0,
+                            "opened_by_cut": 8, "not_in_part": 0, "missing": 0}
     assert all("8 where cutting the part opened one" in text
                for text in checked["findings"]["seams"])
 

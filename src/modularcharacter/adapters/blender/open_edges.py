@@ -43,6 +43,14 @@ def open_edges(obj, points: numpy.ndarray, weld_tolerance: float) -> numpy.ndarr
     return points[open_edge_vertices(obj, points, weld_tolerance)].reshape(-1, 2, 3)
 
 
+def edge_offset(edge: numpy.ndarray, other: numpy.ndarray) -> float:
+    """How far the ends of two edges lie apart, taking the ends in the order that
+    brings them closer: the larger of the two distances."""
+    straight = max(numpy.linalg.norm(edge[0] - other[0]), numpy.linalg.norm(edge[1] - other[1]))
+    crossed = max(numpy.linalg.norm(edge[0] - other[1]), numpy.linalg.norm(edge[1] - other[0]))
+    return float(min(straight, crossed))
+
+
 def match_edges(edges: numpy.ndarray, reference: numpy.ndarray, limit: float) -> list[int]:
     """For every edge the index of the reference edge at the same place, or -1.
 
@@ -63,12 +71,7 @@ def match_edges(edges: numpy.ndarray, reference: numpy.ndarray, limit: float) ->
         for _, index, _ in tree.find_range(Vector(edge.mean(axis=0)), limit):
             if index in taken:
                 continue
-            other = reference[index]
-            straight = max(numpy.linalg.norm(edge[0] - other[0]),
-                           numpy.linalg.norm(edge[1] - other[1]))
-            crossed = max(numpy.linalg.norm(edge[0] - other[1]),
-                          numpy.linalg.norm(edge[1] - other[0]))
-            if min(straight, crossed) <= limit:
+            if edge_offset(edge, reference[index]) <= limit:
                 match = index
                 break
         if match >= 0:
