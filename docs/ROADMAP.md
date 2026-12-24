@@ -9,7 +9,12 @@ Status: [x] implemented, [~] partially implemented, [ ] not started.
 Set with the project owner on 2026-12-24. The phases below stay the full checklist; this is the order the open items are taken in.
 
 **Stage 1 — make what exists hold**
-1. Close the issues whose work is on main, after checking each: #22 (atomic writes) first, then #21, #23, #26, #29, #31, #32.
+1. Close the issues whose work is on main, after checking each. Checked on 2026-12-24: #22 (atomic writes) met its conditions and is closed. The other six have their code on main and a condition of the issue still open, so they stay open:
+   - #21: more than eight bones on a vertex is measured and noted, not sent to review; the limit was to come with what real characters measure (issue #8).
+   - #23: no log for `segment`, the face and material commands, or the model processes; the run report does not name the logs.
+   - #26: the same check result in Unreal before and after naming the options was not recorded.
+   - #29, #31: the rule file and the extra views exist; neither was measured on the four reference characters, and no rule value is set.
+   - #32: several roots and scales are measured and noted; what Unreal 5.9 does with several roots was not tried, so no verdict is set.
 2. Take one real character from `inspect` to `export`. It stops at `validate` on open edges its source already had; seams need the kind of measured baseline intersections got in issue #27, not a looser limit. This includes checking on the real character that separated parts kept their attributes.
 3. Calibrate the deformation and validation limits on what real characters measure ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8)).
 4. Segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13)), ended by two things: reference labels for a mesh with clothes and body in one surface, and one run of the mask propagation experiment ([issue #33](https://github.com/devforgood/ModularCharacter/issues/33)).
