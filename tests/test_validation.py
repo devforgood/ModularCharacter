@@ -73,6 +73,36 @@ def test_weights() -> None:
     assert lenient["results"]["weight_integrity"] == "passed"
 
 
+def on_each_other(a: float, b: float, face_pairs: int = 0) -> dict:
+    return {"a": "part-a", "b": "part-b", "face_pairs": face_pairs, "same_surface": {
+        "in_a": {"faces": 4, "area": 1.0, "area_share": a},
+        "in_b": {"faces": 4, "area": 1.0, "area_share": b}, "tolerance": 0.0002}}
+
+
+def test_the_same_surface_twice_is_named_and_needs_review() -> None:
+    twice = judge(measured(intersections=[on_each_other(1.0, 0.99)]), intersection_baselines={})
+    assert twice["results"]["intersections"] == "needs_review"      # though nothing crosses
+    [said] = twice["findings"]["intersections"]
+    assert "same surface twice: 100.0% and 99.0%" in said
+    inside = judge(measured(intersections=[on_each_other(0.2, 0.97, face_pairs=9)]),
+                   intersection_baselines={})
+    crossing, said = inside["findings"]["intersections"]
+    assert "9 face pairs" in crossing
+    assert said.startswith("part-b is in part-a already: 97.0%")
+    # Parts that touch in a few faces are no copy: recorded, and nothing said.
+    touching = judge(measured(intersections=[on_each_other(0.1, 0.49)]),
+                     intersection_baselines={})
+    assert touching["results"]["intersections"] == "passed"
+
+
+def test_an_asset_that_has_a_surface_twice_itself_is_as_it_was_given() -> None:
+    base = {("part-a", "part-b"): {"pair": {"a": "part-a", "b": "part-b", "face_pairs": 0},
+                                   "measured_on": "source"}}
+    verdict = judge(measured(intersections=[on_each_other(1.0, 1.0)]),
+                    intersection_baselines=base)
+    assert verdict["results"]["intersections"] == "passed"
+
+
 def test_engine_notes_on_roots_scale_and_names_that_become_one() -> None:
     skeleton = {"bones": ["rig:Hip", "Hip", "Spine", "spine", "Hand L", "Hand-L"],
                 "root_bones": ["Hip", "Prop"], "deform_root_bones": ["Hip"],

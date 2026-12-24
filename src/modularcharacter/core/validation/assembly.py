@@ -21,7 +21,7 @@ from modularcharacter.core.validation.baseline import (
     compare_crossing,
     describe_origin,
 )
-from modularcharacter.core.validation.intersections import describe_crossing
+from modularcharacter.core.validation.intersections import describe_copy, describe_crossing
 
 DEFAULT_LIMITS = {
     "weight_sum_tolerance": 1e-3,    # a vertex's weights may miss 1 by this much
@@ -261,6 +261,12 @@ def evaluate_assembly(
         elif origin["origin"] not in AS_GIVEN:
             findings["intersections"].append(
                 describe_crossing(pair) + " " + describe_origin(origin))
+    # The same surface twice is no crossing of two garments, and flat faces that lie on
+    # each other need not cross at all. Parts of one asset are as the asset has them.
+    for pair in measured.get("intersections", []):
+        known = tuple(sorted((pair["a"], pair["b"]))) in (intersection_baselines or {})
+        if not known and (copied := describe_copy(pair)):
+            findings["intersections"].append(copied)
     results["intersections"] = "needs_review" if findings["intersections"] else "passed"
 
     # -- open edges, where a part was cut from its neighbour

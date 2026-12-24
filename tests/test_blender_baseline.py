@@ -129,6 +129,24 @@ def test_parts_of_different_assets_that_cross_are_reviewed_as_before(
     [origin] = plan["validation"]["intersection_origins"]
     assert origin["origin"] == "no_baseline"
     assert "no baseline" in plan["validation"]["findings"]["intersections"][0]
+    # The same box a little to the side is another surface.
+    assert "same_surface" not in plan["validation"]["measurements"]["intersections"][0]
+
+
+def test_the_same_mesh_from_two_files_is_named_as_such(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    """The FBX and the GLB of one asset: other vertices and triangles, one surface."""
+    plan = validated(blender, tmp_path, assets / "humanoid_a_band.fbx",
+                     assets / "humanoid_a.glb")
+    checks = plan["validation"]
+    pairs = {(pair["a"], pair["b"]): pair for pair in checks["measurements"]["intersections"]}
+    same = [pair for pair in pairs.values() if "same_surface" in pair]
+    assert len(pairs) == 3 and len(same) == 1         # the two boxes, and not the band
+    assert all(same[0]["same_surface"][side]["area_share"] == 1.0 for side in ("in_a", "in_b"))
+    assert checks["intersections"] == "needs_review"
+    said = [text for text in checks["findings"]["intersections"] if "same surface twice" in text]
+    assert len(said) == 1 and same[0]["a"] in said[0] and same[0]["b"] in said[0]
 
 
 def test_a_baseline_of_other_part_files_is_not_used(

@@ -9,8 +9,10 @@ from __future__ import annotations
 import numpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 from modularcharacter.adapters.blender.scene import triangles_of
+from modularcharacter.core.rigging.fingerprint import SAME_POSITION_SHARE
 from modularcharacter.core.validation.intersections import summarize_crossing
 
 
@@ -67,6 +69,47 @@ class Solid:
                 worst = max(worst, reach[index])
             far[face] = worst
         return far
+
+
+def shared_faces(solid: Solid, other: Solid, tolerance: float) -> dict:
+    """The triangles of `solid` that lie on `other` corner on corner: every corner within
+    `tolerance` of a vertex of `other`, and the middle of its surface. Two formats may cut
+    one polygon into other triangles, so triangles are not compared with triangles."""
+    corners = KDTree(len(other.points))
+    for index, point in enumerate(other.points):
+        corners.insert(Vector(point), index)
+    corners.balance()
+    on_vertex = [corners.find(Vector(point))[2] <= tolerance for point in solid.points]
+    areas = solid.areas()
+    faces, area = 0, 0.0
+    for triangle, size in zip(solid.triangles, areas, strict=True):
+        if not all(on_vertex[index] for index in triangle):
+            continue
+        middle = Vector(solid.points[list(triangle)].mean(axis=0))
+        distance = other.tree.find_nearest(middle)[3]
+        if distance is not None and distance <= tolerance:
+            faces, area = faces + 1, area + size
+    whole = sum(areas)
+    return {"faces": faces, "area": round(area, 9),
+            "area_share": round(area / whole, 6) if whole else 0.0}
+
+
+def measure_shared_surfaces(solids: list[Solid]) -> dict[tuple[str, str], dict]:
+    """By pair of mesh names, the surface the two have in the same place, for the pairs
+    that have any: the same mesh twice, or a mesh and a part that was cut out of it."""
+    found = {}
+    for index, first in enumerate(solids):
+        for second in solids[index + 1:]:
+            if not first.triangles or not second.triangles:
+                continue
+            both = numpy.concatenate([first.points, second.points])
+            tolerance = SAME_POSITION_SHARE * float((both.max(axis=0) - both.min(axis=0)).max())
+            in_a = shared_faces(first, second, tolerance)
+            in_b = shared_faces(second, first, tolerance)
+            if in_a["faces"] or in_b["faces"]:
+                found[first.obj.name, second.obj.name] = {
+                    "in_a": in_a, "in_b": in_b, "tolerance": round(tolerance, 9)}
+    return found
 
 
 def measure_crossings(solids: list) -> tuple[list[dict], dict[str, set[int]]]:

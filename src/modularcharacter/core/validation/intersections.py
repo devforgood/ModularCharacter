@@ -65,6 +65,32 @@ def summarize_crossing(
     return result
 
 
+# From this share of a part's surface on, a part that lies on another corner on corner is
+# called a copy of it. Below, the figures are recorded and nothing is said: sound parts
+# can touch in a few faces. Not calibrated; a copy or a cut-out part has all or most.
+COPY_SHARE = 0.5
+
+
+def describe_copy(pair: Mapping[str, Any]) -> str | None:
+    """A sentence on two parts that are the same surface twice, or None when they are not:
+    one mesh from two files, or a mesh and a part that was cut out of it."""
+    same = pair.get("same_surface")
+    if not same:
+        return None
+    sides = sorted(((pair["a"], pair["b"], same["in_a"]), (pair["b"], pair["a"], same["in_b"])),
+                   key=lambda side: -side[2]["area_share"])
+    part, other, most = sides[0]
+    if most["area_share"] < COPY_SHARE:
+        return None
+    if sides[1][2]["area_share"] >= COPY_SHARE:
+        return (f"{part} and {other} are the same surface twice: {most['area_share']:.1%} and "
+                f"{sides[1][2]['area_share']:.1%} of their area lie on each other corner on "
+                "corner. Plan one of them.")
+    return (f"{part} is in {other} already: {most['area_share']:.1%} of its area lies on that "
+            "part corner on corner, as when it was cut out of it. Plan one of them, or the "
+            "rest of the other without it.")
+
+
 def describe_crossing(pair: Mapping[str, Any]) -> str:
     """One sentence on a measured crossing, with as much as was measured."""
     text = f"{pair['a']} and {pair['b']} intersect in {pair['face_pairs']} face pairs"

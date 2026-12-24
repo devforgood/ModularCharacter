@@ -29,6 +29,7 @@ from modularcharacter.adapters.blender.review import (  # noqa: E402
 from modularcharacter.adapters.blender.crossing import (  # noqa: E402
     Solid,
     measure_crossings,
+    measure_shared_surfaces,
 )
 from modularcharacter.adapters.blender.open_edges import (  # noqa: E402
     edge_offset,
@@ -211,8 +212,13 @@ def compare_open_edges(obj, known: dict | None, weld_tolerance: float
 
 
 def crossings(solids: list, review_file: Path | None) -> list[dict]:
-    """Every pair of meshes: how many of their triangles cross, where and how far."""
+    """Every pair of meshes: how many of their triangles cross, where and how far,
+    and how much of their surface is in the same place (`same_surface`)."""
     found, marked = measure_crossings(solids)
+    shared = measure_shared_surfaces(solids)
+    for pair in found:
+        if (pair["a"], pair["b"]) in shared:
+            pair["same_surface"] = shared[pair["a"], pair["b"]]
     if review_file is not None and marked:
         write_review_file(review_file, [
             crossing_object(f"{solid.obj.name}_crossing", solid.obj, solid.points.tolist(),
