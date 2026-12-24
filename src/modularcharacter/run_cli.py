@@ -941,7 +941,8 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
                invocation=invocation_of(args, config), must_be=must_be, command=command)
 
 
-RESULT_VERSION = "1.0"
+# 1.1: the status `cancelled`.
+RESULT_VERSION = "1.1"
 
 
 def result_of(command: str, report: dict | None = None, path: Path | None = None, *,

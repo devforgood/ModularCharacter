@@ -278,7 +278,7 @@ def test_json_says_how_a_run_ended_and_tells_a_stop_from_a_refusal(given: dict, 
     report, path = report_of(given["root"])
     assert "a stage talking" in said.err
     assert result == {
-        "result_version": "1.0", "command": "run", "status": "needs_review", "reason": None,
+        "result_version": "1.1", "command": "run", "status": "needs_review", "reason": None,
         "message": None, "run_id": report["run_id"], "report": str(path),
         "stopped_at": "extract", "next_steps": ["Look at it."],
         "resume_command": run_cli.resume_command(path.parent), "running": None}
@@ -414,7 +414,7 @@ def test_json_says_that_a_run_was_cancelled(stoppable: dict, capsys) -> None:
     result = json.loads(capsys.readouterr().out)
     report, path = report_of(stoppable["root"])
     assert result == {
-        "result_version": "1.0", "command": "run", "status": "cancelled", "reason": None,
+        "result_version": "1.1", "command": "run", "status": "cancelled", "reason": None,
         "message": None, "run_id": report["run_id"], "report": str(path),
         "stopped_at": "segment", "next_steps": report["next_steps"],
         "resume_command": run_cli.resume_command(path.parent), "running": None}

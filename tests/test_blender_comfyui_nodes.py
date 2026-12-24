@@ -98,3 +98,50 @@ def test_a_run_stops_for_review_and_goes_on_only_after_a_person_approved(
     with pytest.raises(nodes.NodeError):
         nodes.export_info(after, settings)                 # nothing was exported
     assert not list(out.rglob("export.json"))
+
+
+def test_the_nodes_that_only_show_read_a_real_run_and_change_nothing(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    """View Report and Validation Result on what a real run leaves when it stops
+    at validation, through real processes of `reviews`."""
+    import hashlib
+
+    settings, out = prepared(tmp_path, blender, assets / "humanoid_t_band.fbx", BAND)
+    source = nodes.load_character("humanoid_t_band.fbx", settings)
+    run = nodes.prepare(source, 0, config_file="pipeline.yaml", settings=settings)
+    run_dir = service.locate(settings, 0, run["run_id"])
+    [pose] = service.reviews(settings, run_dir)["requests"]
+    assert service.decide(settings, run_dir, pose["request_id"], "approve", "Kim",
+                          "Looked at the converted pose in a test.")[0] == 200
+    after, _ = nodes.go_on(nodes.check_reference(run=run, settings=settings)[1], settings)
+    assert (after["state"], after["stopped_at"]) == ("review_required", "validate")
+
+    def tree() -> dict[str, str]:
+        return {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in sorted(out.rglob("*")) if path.is_file()}
+
+    before = tree()
+    said, found = nodes.view_report(after, settings)
+    view = found["view"]
+    assert [stage["stage"] for stage in view["stages"]] == list(pipeline.STAGES)
+    by_stage = {stage["stage"]: stage for stage in view["stages"]}
+    assert by_stage["assemble"]["status"] == "passed" and by_stage["assemble"]["seconds"] >= 0
+    assert by_stage["validate"]["status"] == "needs_review"
+    assert by_stage["export"]["status"] == "not_run"
+    assert "- validate [검토 필요]" in said and "- export [실행 안 됨]" in said
+    assert view["next_steps"] and all(f"- {step}" in said for step in view["next_steps"])
+
+    said, found = nodes.validation_result(after, settings)
+    checks = {check["check"]: check for check in found["view"]["checks"]}
+    assert found["view"]["result"] == "needs_review" and "structure" in checks
+    assert any(check["result"] == "passed" and check["findings"] == []
+               for check in checks.values())
+    waiting = [check for check in checks.values() if check["result"] == "needs_review"]
+    assert waiting and all(check["findings"] and check["approval"] is None for check in waiting)
+    for check in waiting:
+        assert f"- {check['check']} [검토 필요]" in said
+        # Pictures are named when this Blender could draw them, and only by name.
+        assert all(name.endswith(".png") and "/" not in name and "\\" not in name
+                   for name in check["pictures"])
+    assert tree() == before                                # nothing was written
