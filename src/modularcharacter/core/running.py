@@ -38,7 +38,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from modularcharacter.core.jsonfile import write_json
+from modularcharacter.core.jsonfile import LockHeld, hold_lock, write_json
 
 MARKER_NAME = "running.json"
 # 1.1 added `parent_pid`: the process that started this one. A program that starts
@@ -178,19 +178,13 @@ def _locked(path: Path, held: Exception | None = None) -> Iterator[None]:
     """Hold `.<name>.lock` beside the marker while it is looked at and taken, so
     that two runs that both find a left-behind marker do not both replace it.
     `held` is raised in place of `RunInProgress` when another holds the lock."""
-    lock = path.with_name(f".{path.name}.lock")
-    try:
-        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        raise held or RunInProgress(
-            f"Another run of the same inputs is starting ({lock}). Try again; when no "
-            "command is running, a stopped one left the lock behind and it can be "
-            "deleted.") from None
-    try:
-        os.close(handle)
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(hold_lock(path))
+        except LockHeld as error:
+            raise held or RunInProgress(
+                f"Another run of the same inputs is starting ({error}). Try again.") from None
         yield
-    finally:
-        lock.unlink(missing_ok=True)
 
 
 def _insist(action) -> bool:
@@ -370,8 +364,7 @@ def request_stop(folder: Path, requested_by: str, at: str, tool_version: str,
                            "be going is not asked to stop from here. Nothing was written.")
     path = folder / STOP_NAME
     busy = NotStoppable("conflict", f"Somebody else is asking this run to stop right now "
-                        f"(.{STOP_NAME}.lock in {folder}). Try again; when no command is "
-                        "running, a stopped one left the lock behind and it can be deleted.")
+                        f"(.{STOP_NAME}.lock in {folder}). Try again.")
     with _locked(path, busy):
         before = stop_request_for(folder, seen)
         if before is not None:

@@ -134,7 +134,7 @@ A run writes `runs/<run_id>/running.json` before its first stage and removes it 
 - **A marker that cannot be checked is not guessed at.** One written on another host (a shared output folder), or one that is empty or unreadable, counts as a run that is going. The message says so; when no run is going anywhere, delete the file.
 - `reviews` reports the state `running` or `interrupted`, and `decide` is refused while the run is going ([below](#for-a-program-reviews-and-decide)).
 
-Guaranteed, between commands that go through this code: the marker is created with exclusive creation (`O_CREAT | O_EXCL`), and looking at an old marker, removing it and creating the new one happen under a lock file (`.running.json.lock`, created the same way), so of two runs started at the same moment one is refused, also when both find a marker that was left behind.
+Guaranteed, between commands that go through this code: the marker is created with exclusive creation (`O_CREAT | O_EXCL`), and looking at an old marker, removing it and creating the new one happen under a lock on a file beside it (`.running.json.lock`; [below](#lock-files)), so of two runs started at the same moment one is refused, also when both find a marker that was left behind.
 
 Not guaranteed:
 
@@ -163,13 +163,21 @@ python -m modularcharacter stop <run folder or run-report.json> --by "<name>" [-
 
 `stop` prints one JSON object: `status` `requested` or `already_requested` with `run_id`, `stop_request` (`requested_by`, `requested_at`, `note`), `running` (what the marker says, as in `reviews`) and a `message`; or `refused` with `reason` (`not_running`, `interrupted`, `cannot_check`, or `conflict` when another `stop` holds the lock at that moment); or `error` with `bad_input` (nobody named with `--by`, no such folder). Exit codes `0`, `1`, `2` in that order. The Python functions are `run_cli.stop(run, requested_by, note)` and, without the command line, `core.running.request_stop`.
 
-Guaranteed, between commands that go through this code: the request is written whole or not at all, under a lock file (`.stop-request.json.lock`); after writing, `stop` looks at the marker again and takes the request back if the run ended meanwhile.
+Guaranteed, between commands that go through this code: the request is written whole or not at all, under a lock on a file beside it (`.stop-request.json.lock`; [below](#lock-files)); after writing, `stop` looks at the marker again and takes the request back if the run ended meanwhile.
 
 Not guaranteed:
 
 - A run that ends in the instant between that second look and the end of `stop` leaves the request in its folder although `stop` answered `requested`. It stops nothing: it names a run that is over, and the next run removes it. What happened is in the report: `completed` (or whatever the run ended as) and no `stop_request`.
 - A request stops a run only between stages. A stage that hangs is not ended by it.
 - Whoever can write into the run's folder can ask. There is no check of who may stop a run.
+
+## Lock files
+
+`.<name>.lock` beside `running.json`, `stop-request.json`, `approvals.json`, `validation-approvals.json` and `review-decisions.json` is there for the moment in which that file is compared and written. What counts is the operating system's lock on the file (`msvcrt.locking` on Windows, `flock` elsewhere), not that the file is there. The system gives the lock back when a process ends, however it ends, so a lock file left by a killed one is taken over by the next command and need not be deleted. A lock somebody holds is not waited for: the second writer is refused and can try again.
+
+- Where the file system has no such locks, the file itself is the lock, as it was before 2026-12-24. One left behind is then refused, and has to be deleted by hand when no command is running.
+- Do not run an older version of this tool on the same output folder at the same time. It takes the file itself for the lock and does not ask the system.
+- A process killed in the instant between creating `running.json` and writing it leaves an empty marker. That is still not judged; the message names the file to delete.
 
 ## The report
 

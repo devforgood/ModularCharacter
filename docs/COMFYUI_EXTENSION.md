@@ -148,7 +148,7 @@ The price is that the history of a request is in two files. `reviews` puts it to
 The records are JSON files, as before; state survives a restart because there is nothing but the files.
 
 - **Whole or not at all.** Every record is written to a temporary file and moved into place in one step (`write_json`). A reader never finds half a record.
-- **Not over another writer's change.** `approve`, `approve --withdraw` and `decide` read a document together with a hash of its bytes and write it back through `replace_json`, which takes a lock file (`.<name>.lock`, created so that only one process can create it), compares the hash, and refuses when the document is not the one that was read. Of two writers that read the same state, one is refused: exit code `1`, `"reason": "conflict"` from `decide`. The lock is not waited for.
+- **Not over another writer's change.** `approve`, `approve --withdraw` and `decide` read a document together with a hash of its bytes and write it back through `replace_json`, which takes a lock file (`.<name>.lock`, locked by the operating system, so that a killed writer leaves no lock behind; [Run](RUN.md#lock-files)), compares the hash, and refuses when the document is not the one that was read. Of two writers that read the same state, one is refused: exit code `1`, `"reason": "conflict"` from `decide`. The lock is not waited for.
 - **Not guaranteed:**
   - A process killed between taking the lock and releasing it leaves the lock file, and every later write of that document is refused until a person deletes it. The message names the file.
   - Only writers that go through `replace_json` are held back. An editor, or a script that writes the file directly, is noticed only if it wrote before the comparison.

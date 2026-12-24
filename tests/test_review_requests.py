@@ -273,11 +273,11 @@ def test_a_writer_does_not_go_past_another_writers_lock(tmp_path: Path) -> None:
     jsonfile.write_json(path, {"approvals": []})
     token = jsonfile.read_json_guarded(path)[1]
     lock = tmp_path / ".approvals.json.lock"
-    lock.write_text("", encoding="utf-8")
-    with pytest.raises(jsonfile.ChangedSinceRead, match="Another writer holds"):
-        jsonfile.replace_json(path, {"approvals": ["mine"]}, token)
-    assert lock.is_file() and jsonfile.read_json_guarded(path)[0] == {"approvals": []}
-    lock.unlink()
+    with jsonfile.hold_lock(path):
+        with pytest.raises(jsonfile.ChangedSinceRead, match="Another writer holds"):
+            jsonfile.replace_json(path, {"approvals": ["mine"]}, token)
+        assert lock.is_file() and jsonfile.read_json_guarded(path)[0] == {"approvals": []}
+    assert not lock.exists()
     jsonfile.replace_json(path, {"approvals": ["mine"]}, token)
     assert not lock.exists()
 
@@ -570,12 +570,12 @@ def test_a_record_another_writer_holds_is_not_written_over(tmp_path: Path, capsy
     main(["reviews", str(run)])
     seams = next(request for request in said(capsys)["requests"]
                  if request["check"] == "seams")
-    for name in ("validation-approvals.json", "review-decisions.json"):
-        (folder / f".{name}.lock").write_text("", encoding="utf-8")
-    for decision in ("approve", "reject"):
-        assert main(["decide", str(run), seams["request_id"], "--decision", decision,
-                     "--reviewer", "Kim", "--comment", "looked"]) == 1
-        assert said(capsys)["reason"] == "conflict"
+    with (jsonfile.hold_lock(folder / "validation-approvals.json"),
+          jsonfile.hold_lock(folder / "review-decisions.json")):
+        for decision in ("approve", "reject"):
+            assert main(["decide", str(run), seams["request_id"], "--decision", decision,
+                         "--reviewer", "Kim", "--comment", "looked"]) == 1
+            assert said(capsys)["reason"] == "conflict"
     assert not (folder / "validation-approvals.json").exists()
     assert not (folder / "review-decisions.json").exists()
 
@@ -584,11 +584,11 @@ def test_approve_does_not_write_over_another_writer_either(tmp_path: Path, capsy
     gate_run(tmp_path)
     folder = tmp_path / ASSET
     lock = folder / ".approvals.json.lock"
-    lock.write_text("", encoding="utf-8")
-    assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim"]) == 1
-    assert "Another writer holds" in capsys.readouterr().err
-    assert not (folder / "approvals.json").exists()
-    lock.unlink()
+    with jsonfile.hold_lock(folder / "approvals.json"):
+        assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim"]) == 1
+        assert "Another writer holds" in capsys.readouterr().err
+        assert not (folder / "approvals.json").exists()
+    lock.write_text("", encoding="utf-8")          # left by one that was killed: no hindrance
     assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim"]) == 0
     assert sorted(entry.name for entry in folder.iterdir()) == [
         "approvals.json", "manifest.json", "pose-profile.json", "review"]

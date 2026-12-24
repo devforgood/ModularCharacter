@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from modularcharacter.core import running
+from modularcharacter.core.jsonfile import hold_lock
 
 RUN = "run-0123456789abcdef"
 WHEN = "2026-12-24T03:00:00+00:00"
@@ -127,10 +128,15 @@ def test_a_marker_that_cannot_be_checked_is_not_guessed_at(tmp_path: Path) -> No
 def test_two_runs_do_not_both_replace_a_marker_that_was_left(tmp_path: Path) -> None:
     path = left_marker(tmp_path, gone_pid())
     lock = tmp_path / ".running.json.lock"
-    lock.write_text("", encoding="utf-8")      # the other run is looking at it right now
-    with pytest.raises(running.RunInProgress, match="is starting"):
-        running.take(tmp_path, RUN, WHEN, "0.1.0")
-    assert lock.is_file() and json.loads(path.read_text(encoding="utf-8"))["stage"] == "assemble"
+    with hold_lock(path):                      # the other run is looking at it right now
+        with pytest.raises(running.RunInProgress, match="is starting"):
+            running.take(tmp_path, RUN, WHEN, "0.1.0")
+        assert lock.is_file()
+        assert json.loads(path.read_text(encoding="utf-8"))["stage"] == "assemble"
+    # One killed at that moment leaves the file. Nobody holds it, and the run starts.
+    lock.write_text("", encoding="utf-8")
+    running.take(tmp_path, RUN, WHEN, "0.1.0").release()
+    assert not lock.exists()
 
 
 def test_a_run_removes_only_its_own_marker(tmp_path: Path) -> None:
@@ -192,11 +198,14 @@ def test_a_run_that_is_not_going_is_not_asked_to_stop(tmp_path: Path) -> None:
         running.request_stop(tmp_path, "  ", WHEN, "0.1.0")
     # Two at once: the second does not go past the first one's lock.
     lock = tmp_path / ".stop-request.json.lock"
+    with hold_lock(tmp_path / "stop-request.json"):
+        with pytest.raises(running.NotStoppable, match="right now") as error:
+            running.request_stop(tmp_path, "Kim", WHEN, "0.1.0")
+        assert error.value.reason == "conflict" and lock.is_file()
+        assert not (tmp_path / "stop-request.json").exists()
+    # A lock file whose holder is gone stops nobody.
     lock.write_text("", encoding="utf-8")
-    with pytest.raises(running.NotStoppable, match="right now") as error:
-        running.request_stop(tmp_path, "Kim", WHEN, "0.1.0")
-    assert error.value.reason == "conflict" and lock.is_file()
-    assert not (tmp_path / "stop-request.json").exists()
+    assert running.request_stop(tmp_path, "Kim", WHEN, "0.1.0")[1] and not lock.exists()
 
 
 def test_a_request_for_an_earlier_run_does_not_stop_the_next_one(tmp_path: Path) -> None:
