@@ -177,6 +177,7 @@ class ReviewRoutes:
         self._checker = checker or (lambda settings: setup_check.run(settings, comfy=COMFY))
         self._refusals = refusals
         self._checking = threading.Lock()
+        self._checked: tuple[float, dict[str, Any]] | None = None
 
     def table(self) -> list[tuple[str, str, Callable[[Call], Reply]]]:
         """Method, path and handler of every route."""
@@ -204,10 +205,19 @@ class ReviewRoutes:
         """The setup check: what the settings name, whether it is there and
         works, and the versions found. Takes nothing from the request: only
         what the settings file and the documented variables name is examined,
-        and nothing is changed. One at a time, as it starts processes."""
+        and nothing is changed. One at a time, as it starts processes; a call
+        that waited for another's check is answered with that check, which
+        began after it asked, so that many calls at once start the programs
+        once and not once each."""
         def action(settings: Settings) -> Reply:
+            asked = time.monotonic()
             with self._checking:
-                return Reply(200, self._checker(settings))
+                if self._checked is not None and self._checked[0] >= asked:
+                    return Reply(200, self._checked[1])
+                began = time.monotonic()
+                result = self._checker(settings)
+                self._checked = (began, result)
+                return Reply(200, result)
         return self._answer(call, action)
 
     def runs(self, call: Call) -> Reply:

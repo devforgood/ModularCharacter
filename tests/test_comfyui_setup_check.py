@@ -735,6 +735,52 @@ def test_the_default_checker_is_the_setup_check_with_what_comfyui_said(
                                                     "listen": "127.0.0.1", "port": 8188}}
 
 
+def test_checks_asked_for_at_once_start_the_programs_once(place: dict, monkeypatch) -> None:
+    import threading
+
+    # A clock that counts how often it was read, so that the test knows when
+    # every waiting call has asked.
+    readings, counted = [0], threading.Lock()
+
+    def clock() -> float:
+        with counted:
+            readings[0] += 1
+            return float(readings[0])
+
+    monkeypatch.setattr(routes, "time", types.SimpleNamespace(monotonic=clock))
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    def slow(settings):
+        calls.append(len(calls))
+        started.set()
+        assert release.wait(30)
+        return {"ok": True, "checks": [], "number": calls[-1]}
+
+    served = routes_with(load(place["environ"]), checker=slow)
+    replies: list = []
+    first = threading.Thread(target=lambda: replies.append(served.check(call())))
+    first.start()
+    assert started.wait(30)                  # the clock was read twice: asked, began
+    others = [threading.Thread(target=lambda: replies.append(served.check(call())))
+              for _ in range(5)]
+    for thread in others:
+        thread.start()
+    for _ in range(3000):
+        if readings[0] >= 7:                 # and once by each of the five
+            break
+        time.sleep(0.01)
+    assert readings[0] == 7
+    release.set()
+    for thread in [first, *others]:
+        thread.join(30)
+    # The five that came while the first worked waited for one more check
+    # between them (it began after they asked), not for five.
+    assert len(replies) == 6 and len(calls) == 2
+    assert sorted(reply.body["number"] for reply in replies) == [0, 1, 1, 1, 1, 1]
+    # A call that comes later is a new check: "check again" is never answered from before.
+    assert served.check(call()).body["number"] == 2
+
+
 # --- a refusal says which rule, in the reply and in the log --------------------------------
 
 def test_a_refusal_names_its_rule_and_nothing_the_caller_did_not_send(place: dict) -> None:

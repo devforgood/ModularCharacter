@@ -742,7 +742,7 @@ ComfyUI's folder is taken from where the package was imported (`.../custom_nodes
 
 ### The route `GET /check` and the settings view
 
-The route is guarded like every reading route (loopback, `Host`, `Origin`, the header) and runs one check at a time. It is asked for only when the view is opened or "다시 점검" is pressed, since it starts processes.
+The route is guarded like every reading route (loopback, `Host`, `Origin`, the header) and runs one check at a time; calls that wait while one works are answered together by the next one, so that many at once start the programs twice at most. A call that comes after a check has ended is always a new check. The panel asks for it only when the view is opened or "다시 점검" is pressed, since it starts processes.
 
 #### The settings view
 
