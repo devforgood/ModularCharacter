@@ -922,3 +922,24 @@ def test_the_panel_s_logic_under_node(tmp_path: Path) -> None:
         capture_output=True, text=True, encoding="utf-8", check=False)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "review_model: ok" in done.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_the_panel_draws_and_sends_against_stand_ins_for_comfyui_s_page(tmp_path: Path) -> None:
+    """The panel script itself under Node, with a stand-in `document`, `app` and
+    `api` (tests/js/review_panel_check.mjs). A mock: it shows that the script
+    runs, draws what the routes answer and sends what they read. It does not
+    show that ComfyUI's frontend loads the script or offers these APIs."""
+    review = tmp_path / "extensions" / "review"
+    shutil.copytree(PACKAGE / "web", review)
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (tmp_path / "scripts" / "app.js").write_text(
+        "export const app = globalThis.__app;\n", encoding="utf-8")
+    (tmp_path / "scripts" / "api.js").write_text(
+        "export const api = globalThis.__api;\n", encoding="utf-8")
+    done = subprocess.run(
+        ["node", str(REPO / "tests" / "js" / "review_panel_check.mjs"), str(tmp_path)],
+        capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "review_panel: ok" in done.stdout

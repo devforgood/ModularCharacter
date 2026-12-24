@@ -1,0 +1,256 @@
+// The review panel under Node, against stand-ins for ComfyUI's page:
+//   node review_panel_check.mjs <folder>
+// where <folder> holds  extensions/review/{review_panel.js,review_model.js,texts.ko.json},
+// scripts/app.js and scripts/api.js (stand-ins written by the test) and a
+// package.json that makes them modules.
+//
+// The stand-ins are this file's: a few dozen lines that act like `document`, and
+// an `app` and `api` that record what the panel asks. That the panel draws and
+// sends the right things against them does not show that ComfyUI's frontend
+// loads it; only a real ComfyUI can.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL, fileURLToPath } from "node:url";
+import path from "node:path";
+
+const folder = process.argv[2];
+
+class FakeNode {}
+class FakeText extends FakeNode {
+  constructor(text) { super(); this.text = text; }
+  get textContent() { return this.text; }
+}
+class FakeElement extends FakeNode {
+  constructor(tag) {
+    super();
+    Object.assign(this, { tag, children: [], listeners: {}, attributes: {}, className: "",
+      id: "", value: "", checked: false, disabled: false, title: "", src: "", alt: "",
+      type: "", open: false, placeholder: "", maxLength: -1, loading: "", style: "",
+      scrollTop: 0 });
+  }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
+  get firstChild() { return this.children[0] || null; }
+  addEventListener(name, listener) { this.listeners[name] = listener; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  get textContent() { return this.children.map((child) => child.textContent).join(""); }
+  fire(name, event = {}) { return this.listeners[name]({ target: this, ...event }); }
+  all(test, found = []) {
+    for (const child of this.children) {
+      if (child instanceof FakeElement) {
+        if (test(child)) found.push(child);
+        child.all(test, found);
+      }
+    }
+    return found;
+  }
+}
+const head = new FakeElement("head");
+globalThis.Node = FakeNode;
+globalThis.document = {
+  head,
+  createElement: (tag) => new FakeElement(tag),
+  createTextNode: (text) => new FakeText(text),
+  getElementById: (id) => head.all((element) => element.id === id)[0] || null,
+};
+const stored = new Map();
+globalThis.localStorage = {
+  getItem: (key) => (stored.has(key) ? stored.get(key) : null),
+  setItem: (key, value) => stored.set(key, String(value)),
+};
+const opened = [];
+globalThis.window = { open: (url) => opened.push(url) };
+globalThis.fetch = async (url) => ({
+  json: async () => JSON.parse(readFileSync(fileURLToPath(url), "utf-8")) });
+
+// What the server would answer, and what the panel asked.
+const asked = [];
+let answers = {};
+globalThis.__api = {
+  fetchApi: async (route, options = {}) => {
+    asked.push({ route, options });
+    const name = `${options.method || "GET"} ${route.split("?")[0]}`;
+    const [status, body] = answers[name](route, options);
+    return { ok: status < 400, status, json: async () => body };
+  },
+  apiURL: (route) => `/api${route}`,
+};
+const registered = { extensions: [], tabs: [] };
+globalThis.__app = {
+  registerExtension: (extension) => registered.extensions.push(extension),
+  extensionManager: { registerSidebarTab: (tab) => registered.tabs.push(tab) },
+};
+
+const texts = JSON.parse(readFileSync(
+  path.join(folder, "extensions", "review", "texts.ko.json"), "utf-8"));
+await import(pathToFileURL(path.join(folder, "extensions", "review", "review_panel.js")));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const buttons = (element, label) =>
+  element.all((found) => found.tag === "button" && found.textContent.includes(label));
+
+// It registers one extension, and its tab once the page is set up.
+assert.equal(registered.extensions.length, 1);
+assert.equal(registered.extensions[0].name, "modularcharacter.review");
+assert.equal(registered.tabs.length, 0);
+await registered.extensions[0].setup();
+const [tab] = registered.tabs;
+assert.equal(tab.id, "modularcharacter-review");
+assert.equal(tab.type, "custom");
+assert.equal(tab.title, texts.panel.title);
+
+const pose = {
+  request_id: "review-0123456789abcdef", subject: "pose", check: null, stage: "plan",
+  scope: "asset", scope_id: "asset-aaaa", state: "review_required", result: "needs_review",
+  approvable: true, refusal: null, pictures_required: false,
+  findings: ["Converted assets need review. <img src=x onerror=alert(1)>"],
+  files: { "pose-profile.json": "1".repeat(64) },
+  pictures: [{ name: "pose_converted.png", path: "C:/out/runs/run-1/review/pose_converted.png",
+               sha256: "2".repeat(64), of: null }],
+  review_files: ["C:/out/asset-aaaa/review/pose_conversion.blend"], approval: null,
+  history: [{ decision: "rejected", id: "decision-1", at: "2026-12-24T01:00:00+00:00",
+              reviewer: "Lee", kind: "human", comment: "the left sleeve is torn",
+              standing: null }],
+};
+const failed = { ...pose, request_id: "review-fedcba9876543210", subject: "validation",
+                 check: "structure", state: "failed", result: "failed", approvable: false,
+                 refusal: "structure is not a check a person can approve.", pictures: [],
+                 history: [], review_files: [] };
+let listing = {
+  reviews_version: "1.1", run_id: "run-1", report: "C:/out/runs/run-1/run-report.json",
+  run_status: "needs_review", stopped_at: "plan", state: "review_required", stale: null,
+  running: null, resume_command: 'modularcharacter resume "C:/out/runs/run-1"',
+  next_steps: ["Review the pose."], requests: [pose, failed] };
+let job = { state: "none", pid: null, started_at: null, ended_at: null, exit_code: null,
+            output: [] };
+answers = {
+  "GET /modularcharacter/review/runs": () => [200, {
+    configured: true, settings: "settings.json", problems: [], allow_remote: false,
+    roots: [{ index: 0, path: "C:/out", more: 0, problem: null, runs: [{
+      run_id: "run-1", state: listing.state, run_status: "needs_review", stopped_at: "plan",
+      requests: 2, waiting: 1, stale: null, problem: null, modified: "2026-12-24" }] }] }],
+  "GET /modularcharacter/review/reviews": () => [200, { root: 0, run: "run-1", listing, job }],
+};
+
+const element = new FakeElement("div");
+const cleanup = tab.render(element);
+assert.equal(typeof cleanup, "function");
+try {
+  await settle();
+  assert.ok(head.all((found) => found.tag === "style").length === 1);
+  assert.ok(element.textContent.includes("run-1"));
+  assert.ok(element.textContent.includes(texts.state.review_required));
+  assert.ok(element.textContent.includes(texts.panel.choose_run));
+  // Every request to a route carries the header the routes ask for.
+  assert.ok(asked.length >= 1);
+  assert.ok(asked.every((call) => call.options.headers["X-ModularCharacter-Review"] === "1"));
+
+  // Choosing the run shows its requests.
+  const [runButton] = element.all((found) => found.className.includes("mcr-run"));
+  await runButton.fire("click");
+  await settle();
+  assert.ok(asked.some((call) =>
+    call.route === "/modularcharacter/review/reviews?root=0&run=run-1"));
+  const page = element.textContent;
+  for (const expected of [pose.findings[0], "pose_converted.png", pose.review_files[0],
+                          "the left sleeve is torn", texts.decision.rejected,
+                          texts.request.not_approvable, failed.refusal, "Review the pose.",
+                          pose.request_id]) {
+    assert.ok(page.includes(expected), expected);
+  }
+  // What a file says is put on the page as text: no element came of the markup in it.
+  assert.equal(element.all((found) => found.attributes.onerror !== undefined
+    || found.src === "x").length, 0);
+  const [image] = element.all((found) => found.tag === "img");
+  assert.equal(image.src, "/api/modularcharacter/review/picture?root=0&run=run-1"
+    + "&request=review-0123456789abcdef&name=pose_converted.png");
+  assert.ok(!image.src.includes("C:"));
+  // Three buttons for the request that can be decided, none for the one that cannot,
+  // and no "continue" while something waits.
+  assert.equal(buttons(element, texts.request.approve).length, 1);
+  assert.equal(buttons(element, texts.request.reject).length, 1);
+  assert.equal(buttons(element, texts.request.request_changes).length, 1);
+  assert.equal(buttons(element, texts.resume.button).length, 0);
+
+  // Without a name nothing is sent.
+  const posts = () => asked.filter((call) => call.options.method === "POST");
+  await buttons(element, texts.request.approve)[0].fire("click");
+  await settle();
+  assert.equal(posts().length, 0);
+  assert.ok(element.textContent.includes(texts.form.reviewer_needed));
+  const [nameField] = element.all((found) => found.tag === "input" && found.type === "text");
+  nameField.value = "김검토";
+  nameField.fire("input");
+  assert.equal(stored.get("modularcharacter.review.reviewer"), "김검토");
+  // A "no" without a reason is not sent either.
+  await buttons(element, texts.request.reject)[0].fire("click");
+  await settle();
+  assert.equal(posts().length, 0);
+  assert.ok(element.textContent.includes(texts.form.comment_needed));
+
+  // An approval with a comment and a picture ticked; Core refuses it as stale.
+  const [comment] = element.all((found) => found.tag === "textarea");
+  comment.value = "팔을 확인했습니다";
+  comment.fire("input");
+  const [tick] = element.all((found) => found.tag === "input" && found.type === "checkbox");
+  tick.checked = true;
+  tick.fire("change");
+  answers["POST /modularcharacter/review/decision"] = () => [409, {
+    status: "refused", reason: "stale_request", message: "Request changed. Nothing was recorded." }];
+  await buttons(element, texts.request.approve)[0].fire("click");
+  await settle();
+  assert.equal(posts().length, 1);
+  assert.equal(posts()[0].route, "/modularcharacter/review/decision");
+  assert.equal(posts()[0].options.headers["Content-Type"], "application/json");
+  assert.equal(posts()[0].options.headers["X-ModularCharacter-Review"], "1");
+  assert.deepEqual(JSON.parse(posts()[0].options.body), {
+    root: 0, run: "run-1", request_id: pose.request_id, decision: "approve",
+    reviewer: "김검토", comment: "팔을 확인했습니다", reviewed: ["pose_converted.png"] });
+  assert.ok(element.textContent.includes(texts.error.stale_request));
+  assert.ok(element.textContent.includes("Request changed. Nothing was recorded."));
+  // What was typed is still there after a refusal.
+  assert.equal(element.all((found) => found.tag === "textarea")[0].value, "팔을 확인했습니다");
+
+  // The same again, recorded; the run is then approved and can be continued.
+  answers["POST /modularcharacter/review/decision"] = () => {
+    listing = { ...listing, state: "approved", requests: [{ ...pose, state: "approved" }] };
+    return [200, { status: "recorded", request_id: pose.request_id, decision: "approved",
+                   written_to: "C:/out/asset-aaaa/approvals.json", run_state: "approved" }];
+  };
+  await buttons(element, texts.request.approve)[0].fire("click");
+  await settle();
+  assert.equal(posts().length, 2);
+  assert.ok(element.textContent.includes("C:/out/asset-aaaa/approvals.json"));
+  assert.ok(element.textContent.includes(texts.state_help.approved));
+  const [resume] = buttons(element, texts.resume.button);
+  assert.equal(resume.disabled, false);
+  answers["POST /modularcharacter/review/resume"] = () => {
+    job = { ...job, state: "running", pid: 4242, started_at: "now", output: ["Run run-1"] };
+    return [202, { status: "started", job }];
+  };
+  await resume.fire("click");
+  await settle();
+  assert.equal(posts().length, 3);
+  assert.deepEqual(JSON.parse(posts()[2].options.body), { root: 0, run: "run-1" });
+  assert.ok(element.textContent.includes("4242"));
+  assert.ok(element.textContent.includes("Run run-1"));
+  assert.equal(buttons(element, texts.resume.button)[0].disabled, true);
+
+  // While the run is going no request and no decision button is shown.
+  listing = { ...listing, state: "running", requests: [], running: {
+    pid: 4243, stage: "validate", started_at: "now", problem: null } };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.state_help.running));
+  assert.equal(buttons(element, texts.request.approve).length, 0);
+  assert.equal(buttons(element, texts.resume.button).length, 0);
+
+  // A server that refuses the page says so in words.
+  answers["GET /modularcharacter/review/runs"] = () => [403, {
+    status: "error", reason: "forbidden", message: "Only requests from this computer." }];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.error.forbidden));
+} finally {
+  cleanup();
+}
+console.log("review_panel: ok");
