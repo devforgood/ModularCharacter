@@ -54,7 +54,7 @@ With a label file the run divides the asset where `segment` would: the file `ext
 - **It does not relax the gate.** The pose requirement is on in a run even when the configuration sets `compatibility.require_pose_profile: false`.
 - **It does not export an unvalidated plan.** `export.require_validated` is on in a run whatever the configuration says. The diagnostic `export --allow-unvalidated` stays a separate, deliberate command. When validation ends `needs_review`, the run stops and names the command with which a person can approve each check that needs it ([Validation](VALIDATION.md#approving-a-check-that-needs-review)); run again with the same inputs and it goes on to the export once every such check has an approval that applies. The report lists them (`policy.validation_approvals`, run report schema 1.4).
 - **It keeps an assembly it already made.** When the plan comes out the same (same parts and files, same decisions, same tool version) and the assembled file is unchanged, the run does not assemble again and says so. An approval of a validation check is of that file; assembling anew would end it.
-- **It approves nothing.** When only reviews stand in the way at the gate (`pose_not_validated`, `segmentation_needs_review`), the run ends `needs_review` and names the `approve` command a person can use after looking ([Compatibility Gate](COMPATIBILITY.md#approvals)). To start from, it draws what is to be reviewed into `runs/<run_id>/review/`, each file from the front, the side and the back and the three side by side in one picture: for a pose the asset as it was given and as it was converted (`pose_source.png`, `pose_converted.png`; `pose_<n>_…` with several assets), for a segmentation every part it made (`segmentation_<label>.png`). The pictures show shape and textures as Blender reads the files and judge nothing; what is approved is the files, which a person opens when a picture is not enough. `approve --reviewed` records the hashes of the pictures a person names as looked at. Pictures of unchanged files are not drawn again, and where Blender cannot render the stop says so and gives none. Running again then goes on. A validation result cannot be approved.
+- **It approves nothing.** When only reviews stand in the way at the gate (`pose_not_validated`, `segmentation_needs_review`), the run ends `needs_review` and names the `approve` command a person can use after looking ([Compatibility Gate](COMPATIBILITY.md#approvals)). To start from, it draws what is to be reviewed into `runs/<run_id>/review/`, each file from the front, the side and the back and the three side by side in one picture: for a pose the asset as it was given and as it was converted (`pose_source.png`, `pose_converted.png`; `pose_<n>_…` with several assets), for a segmentation every part it made (`segmentation_<label>.png`). The pictures show shape and textures as Blender reads the files and judge nothing; what is approved is the files, which a person opens when a picture is not enough. `approve --reviewed` records the hashes of the pictures a person names as looked at. Pictures of unchanged files are not drawn again, and where Blender cannot render the stop says so and gives none. Running again then goes on.
 
 ### Words for local models
 
@@ -76,7 +76,7 @@ Planning, assembly, validation and export are always run again.
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.3; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.4; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`):
 
 | Field | Meaning |
 |---|---|
@@ -91,6 +91,18 @@ Planning, assembly, validation and export are always run again.
 | `next_steps` | What a person can do when the run stopped |
 
 The plan file is written again by each later stage, so its hash under `assemble` is not its hash after `validate`.
+
+## The review page
+
+Beside the report every run writes `runs/<run_id>/review.html`, and prints its path: one page, in Korean, that a person opens in a browser to see how far the run came and what waits for them. It is a static file without scripts that loads nothing from the network; it shows what the report and the plan say and decides nothing.
+
+- For every stage: its status, its findings, and the pictures drawn for it.
+- For validation, every check with its status and findings, the figures behind a seam finding (`seam_origins`), the pictures, the review file to open in Blender, and then one of three: the approval that stands (who, when, of what kind), the `approve` command to record one, or that the check cannot be approved by a person (a failed check, or one that is not `seams`, `intersections` or `pose_deformation`).
+- What a person can do next, as the report lists it.
+
+When the run stops at validation it draws into `runs/<run_id>/review/validation/`: the assembled character (`assembled.png`) and each review file `validate` wrote in its colours (`seams.png`, `intersections.png`, `pose_deformation.png`), from the front, the side and the back side by side, and a closer sheet on what a file marks red (`<check>_detail.png`). These are the pictures `approve --subject validation --reviewed` takes. They are drawn again on every such stop and the earlier ones removed; where Blender cannot render, the stop says so, the page has no pictures, and the review files remain.
+
+The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is planned and does not exist ([Roadmap](ROADMAP.md#order-of-work)).
 
 ## Limits
 

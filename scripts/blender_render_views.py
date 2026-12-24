@@ -172,7 +172,8 @@ def main():
     out_dir = Path(job["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     rendered = [render_file(Path(entry["file"]), entry["stem"], out_dir,
-                            job["width"], job["height"], job.get("color_attribute"))
+                            job["width"], job["height"],
+                            entry.get("color_attribute", job.get("color_attribute")))
                 for entry in job["files"]]
     result = {"blender": {"version": bpy.app.version_string}, "files": rendered}
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")

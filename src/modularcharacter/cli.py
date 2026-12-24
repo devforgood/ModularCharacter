@@ -1334,9 +1334,11 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     shutil.rmtree(review_dir, ignore_errors=True)  # an earlier run's files are not this one's
     review_file = review_dir / "pose_deformation.blend"
     crossing_file = review_dir / "intersections.blend"
+    seam_review_file = review_dir / "seams.blend"
     script_args = ["--result", str(result_path), "--bend-degrees", repr(limits["bend_degrees"]),
                    "--review-file", str(review_file),
                    "--intersection-review-file", str(crossing_file),
+                   "--seam-review-file", str(seam_review_file),
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
                    "--tear-limits", json.dumps(tear_limits),
                    "--weld-tolerance", repr(config.inspection.weld_tolerance)]
@@ -1412,6 +1414,11 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
                 (crossing_file, "intersections",
                  "The parts that cut into each other, at rest; the faces that cross "
                  "another part are red (attribute intersection)."),
+                (seam_review_file, "seams",
+                 "The meshes whose open edges are not all plainly the asset's own; the "
+                 "ends of open edges are blue where the asset as it was given has the "
+                 "edge, yellow where it does not or that is not known, red where the "
+                 "edge ends at a fold (attribute open_edges)."),
             ) if path.is_file()],
         "limits": verdict["limits"],
         "result": "passed" if all_passed else (

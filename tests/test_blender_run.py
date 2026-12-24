@@ -139,8 +139,26 @@ def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
     code, report = run(tmp_path, blender, source, config=BAND)
     assert code == 1 and report["stopped_at"] == "validate"
     assert "(intersections, pose_deformation;" in report["next_steps"][1]
-    assert len(report["next_steps"]) == 3
+    assert len(report["next_steps"]) == 4
     folder = (tmp_path / report["plan"]).parent
+    # The page for the person who decides: where it stopped, each check with the
+    # command that approves it, and the pictures when this Blender can draw.
+    run_dir = tmp_path / "runs" / report["run_id"]
+    page = (run_dir / "review.html").read_text(encoding="utf-8")
+    assert "검증 단계에서 멈췄습니다" in page
+    for check in ("intersections", "pose_deformation"):
+        assert f"--subject validation --check {check}" in page
+    drawn = sorted(path.name for path in (run_dir / "review" / "validation").glob("*.png"))
+    if "could not be drawn" in report["next_steps"][3]:
+        assert not drawn
+    else:
+        for name in ("assembled.png", "intersections.png", "intersections_detail.png",
+                     "pose_deformation.png"):
+            assert name in drawn and f"review/validation/{name}" in page
+        assert "intersections_front.png" in drawn and "intersections_front.png" not in page
+        # They are pictures of this assembly, so an approval may name them.
+        of = read(run_dir / "review" / "validation" / "pictures.json")
+        assert set(of.values()) == {read(folder / "assembly-plan.json")["output"]["sha256"]}
     assembled = read(folder / "assembly-plan.json")["output"]["sha256"]
 
     # A person lets the crossing pass; the same run then goes on to the export.
@@ -152,8 +170,10 @@ def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
     tear = ["approve", str(folder), "--subject", "validation", "--check", "pose_deformation",
             "--reviewer", "Kim", "--kind", "development"]
     assert main(tear) == 2
-    picture = tmp_path / "torn.png"
-    picture.write_bytes(b"what the reviewer looked at")
+    picture = run_dir / "review" / "validation" / "pose_deformation.png"
+    if not picture.is_file():       # a Blender that cannot draw: a picture of one's own
+        picture = tmp_path / "pose_deformation.png"
+        picture.write_bytes(b"what the reviewer looked at")
     assert main([*tear, "--reviewed", str(picture)]) == 0
     approvals = read(folder / "validation-approvals.json")["approvals"]
     code, again = run(tmp_path, blender, source, config=BAND)
@@ -161,7 +181,7 @@ def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
     assert again["policy"]["validation_approvals"] == [
         approval["approval_id"] for approval in approvals]
     assert [approval["check"] for approval in approvals] == ["intersections", "pose_deformation"]
-    assert approvals[1]["reviewed"][0]["name"] == "torn.png"
+    assert approvals[1]["reviewed"][0]["name"] == "pose_deformation.png"
     assert statuses(again)["validate"] == "passed" and statuses(again)["export"] == "passed"
     assert any("accepted on a person's approval: intersections" in finding
                and "pose_deformation" in finding for finding in again["stages"][5]["findings"])
@@ -171,6 +191,10 @@ def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
         "intersections", "pose_deformation"]
     assert any("development approvals" in warning and "Not a production export" in warning
                for warning in manifest["warnings"])
+    page = (run_dir / "review.html").read_text(encoding="utf-8")
+    assert "모든 단계가 끝났습니다" in page and "기대고 있는 승인" in page
+    assert all(approval["approval_id"] in page for approval in approvals)
+    assert "--subject validation --check" not in page
     # The assembly the approval is of was kept, not made anew.
     assert read(folder / "assembly-plan.json")["output"]["sha256"] == assembled
     assert any("not assembled again" in finding for finding in again["stages"][4]["findings"])

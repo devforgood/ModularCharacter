@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modularcharacter.adapters.blender.review import (  # noqa: E402
     crossing_object,
+    seam_object,
     review_object,
     vertex_factors,
     write_review_file,
@@ -32,8 +33,7 @@ from modularcharacter.adapters.blender.crossing import (  # noqa: E402
 from modularcharacter.adapters.blender.open_edges import (  # noqa: E402
     edge_offset,
     match_edges,
-    open_edges_at_folds,
-    open_edges,
+    open_edges_with_folds,
 )
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
@@ -83,6 +83,8 @@ def arguments():
     parser.add_argument("--intersection-review-file", type=Path,
                         help="where to write the parts that cross, with the crossing marked")
     parser.add_argument("--weld-tolerance", type=float, default=1e-5)
+    parser.add_argument("--seam-review-file", type=Path,
+                        help="where to write the meshes with their open edges marked")
     parser.add_argument("--seam-baseline", type=Path,
                         help="JSON file: where the open edges of the parts were, by part")
     parser.add_argument("--anchored", type=json.loads, default={},
@@ -164,15 +166,32 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
     }
 
 
-def compare_open_edges(obj, known: dict, weld_tolerance: float) -> dict:
+def compare_open_edges(obj, known: dict | None, weld_tolerance: float
+                       ) -> tuple[dict | None, object | None]:
     """The open edges of a mesh against those its part had, by place: how many are
     edges the asset as it was given has, how many the part got when it was cut, how
-    many the part does not have at all, and how many of the part's are missing."""
+    many the part does not have at all, and how many of the part's are missing.
+    None when nothing is known of the part's (`known`).
+
+    Also a copy of the mesh for a person to look at, with a bar along each open edge
+    in the colour of its kind, when any of them is not plainly the asset's own."""
     points = world_positions(obj, evaluated=False)
-    edges = open_edges(obj, points, weld_tolerance)
-    reference = numpy.array(known["edges"], dtype=numpy.float64).reshape(-1, 2, 3)
-    matched = match_edges(edges, reference, known["tolerance"])
-    cut = set(known["not_as_given"])
+    pairs, folds = open_edges_with_folds(obj, points, weld_tolerance)
+    edges = points[pairs].reshape(-1, 2, 3)
+    cut: set[int] = set()
+    matched = [-1] * len(edges)
+    if known is not None:
+        reference = numpy.array(known["edges"], dtype=numpy.float64).reshape(-1, 2, 3)
+        matched = match_edges(edges, reference, known["tolerance"])
+        cut = set(known["not_as_given"])
+    kinds = ["fold" if fold else "asset" if match >= 0 and match not in cut else "other"
+             for fold, match in zip(folds, matched, strict=True)]
+    drawn = [(int(pair[0]), int(pair[1]), kind)
+             for pair, kind in zip(pairs, kinds, strict=True)]
+    review = (seam_object(f"{obj.name}_open_edges", obj, points.tolist(), drawn)
+              if any(kind != "asset" for kind in kinds) else None)
+    if known is None:
+        return None, review
     return {
         "compared_with": known["compared_with"],
         "count": len(edges),
@@ -181,14 +200,14 @@ def compare_open_edges(obj, known: dict, weld_tolerance: float) -> dict:
         "not_in_part": sum(1 for match in matched if match < 0),
         "missing": len(reference) - sum(1 for match in matched if match >= 0),
         # Open edges that end where more than two faces meet: a fold or a fin.
-        "at_folds": open_edges_at_folds(obj, points, weld_tolerance),
+        "at_folds": int(folds.sum()),
         # How far the matched edges really lie apart, against the tolerance they
         # were matched within: what the tolerance can be calibrated on.
         "tolerance": known["tolerance"],
         "max_offset": round(max((edge_offset(edge, reference[match])
                                  for edge, match in zip(edges, matched, strict=True)
                                  if match >= 0), default=0.0), 9),
-    }
+    }, review
 
 
 def crossings(solids: list, review_file: Path | None) -> list[dict]:
@@ -485,13 +504,20 @@ def main():
             result["attachments"] = attachment_tests(armature, bound, args.anchored,
                                                      args.bend_degrees)
 
-    if args.seam_baseline:
-        known = json.loads(args.seam_baseline.read_text(encoding="utf-8"))["parts"]
-        by_name = {obj.name: obj for obj in meshes}
-        for mesh in result["meshes"]:
-            if mesh["name"] in known and by_name[mesh["name"]].data.polygons:
-                mesh["open_edges"] = compare_open_edges(
-                    by_name[mesh["name"]], known[mesh["name"]], args.weld_tolerance)
+    known = (json.loads(args.seam_baseline.read_text(encoding="utf-8"))["parts"]
+             if args.seam_baseline else {})
+    by_name = {obj.name: obj for obj in meshes}
+    to_review = []
+    for mesh in result["meshes"]:
+        if by_name[mesh["name"]].data.polygons:
+            compared, review = compare_open_edges(
+                by_name[mesh["name"]], known.get(mesh["name"]), args.weld_tolerance)
+            if compared is not None:
+                mesh["open_edges"] = compared
+            if review is not None:
+                to_review.append(review)
+    if to_review and args.seam_review_file:
+        write_review_file(args.seam_review_file, to_review)
 
     result["intersections"] = crossings(
         [Solid(obj) for obj in meshes if obj.data.polygons], args.intersection_review_file)

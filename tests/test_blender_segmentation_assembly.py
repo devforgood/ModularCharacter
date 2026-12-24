@@ -131,6 +131,10 @@ def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict, capsys) -
                             "opened_by_cut": 8, "not_in_part": 0, "missing": 0}
     assert all("8 where cutting the part opened one" in text
                for text in checked["findings"]["seams"])
+    # What is to be looked at is written for the person who reviews.
+    [seams_file] = [entry for entry in checked["review_files"] if entry["check"] == "seams"]
+    assert seams_file["file"] == "review/seams.blend"
+    assert (path.parent / seams_file["file"]).is_file()
 
     # A person can let that check pass, and only then is the plan exported.
     rooted = ["--output-root", str(job["root"]), "--blender", job["blender"]]

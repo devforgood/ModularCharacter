@@ -158,6 +158,29 @@ def test_a_triangle_folded_onto_a_quad_survives_every_stage(
     [seam] = run.plan["validation"]["seam_origins"]
     assert seam["origin"] == "source_mesh" and seam["open_edges"]["as_given"] == 1
     assert seam["open_edges"]["at_folds"] == 1
+    # The file for the person who reviews draws that edge as one at a fold: a bar of
+    # six vertices in pure red after the mesh's own.
+    [review] = [entry for entry in run.plan["validation"]["review_files"]
+                if entry["check"] == "seams"]
+    assert review["file"] == "review/seams.blend"
+    review_file = tmp_path / "plan" / review["file"]
+    assert hashlib.sha256(review_file.read_bytes()).hexdigest() == review["sha256"]
+    counted = tmp_path / "seams.json"
+    result = run_blender(blender, str(review_file), "--python-expr", (
+        "import bpy, json; "
+        "mesh = next(o for o in bpy.data.objects if o.type == 'MESH').data; "
+        "colours = [tuple(round(c, 3) for c in item.color) "
+        "for item in mesh.color_attributes['open_edges'].data]; "
+        f"open({str(counted)!r}, 'w').write(json.dumps("
+        "{'fold': mesh['open_edges_fold'], 'asset': mesh['open_edges_asset'], "
+        "'other': mesh['open_edges_other'], "
+        "'red': colours.count((1.0, 0.0, 0.0, 1.0)), "
+        "'white': colours.count((1.0, 1.0, 1.0, 1.0)), 'all': len(colours)}))"))
+    assert result.returncode == 0, result.stderr
+    drawn = json.loads(counted.read_text(encoding="utf-8"))
+    assert {key: drawn[key] for key in ("fold", "asset", "other", "red")} == {
+        "fold": 1, "asset": 0, "other": 0, "red": 6}
+    assert drawn["white"] == drawn["all"] - 6
     assert run.measured["source"]["triangles"] == 13  # six quads and the folded triangle
     assert run.measured["source"]["non_manifold_edges"] == 2
     assert [path.suffix for path in run.part_files] == [".blend"]

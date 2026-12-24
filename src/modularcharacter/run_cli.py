@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -32,7 +33,8 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, run_blender_script, script_path,
 )
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
-from modularcharacter.core.approval.validation import open_reviews
+from modularcharacter.core.approval.validation import CHECKS as APPROVABLE, open_reviews, results_of
+from modularcharacter.core.review.page import PAGE_NAME, review_page
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
@@ -409,6 +411,51 @@ def review_pictures(folder: Path, files: list[tuple[str, Path]],
     return sheets
 
 
+VALIDATION_PICTURES = "validation"
+# The colour attribute each review file of `validate` is drawn by.
+REVIEW_ATTRIBUTES = {"pose_deformation": "edge_change", "intersections": "intersection",
+                     "seams": "open_edges"}
+
+
+def validation_pictures(state: dict, plan: dict, config: PipelineConfig) -> list[Path]:
+    """Draw the assembled character and every review file `validate` wrote, from the
+    front, the side and the back, with a closer view of what a file marks red.
+    Returns the pictures, or nothing when this Blender cannot draw here.
+
+    `pictures.json` beside them names the assembled file as what each was drawn of:
+    the review files are made of it, and an approval of a check is of that file."""
+    directory = state["plan"].parent
+    folder = state["run_dir"] / REVIEW_PICTURES / VALIDATION_PICTURES
+    shutil.rmtree(folder, ignore_errors=True)   # pictures of an earlier validation
+    files = [{"stem": "assembled", "file": str(directory / plan["output"]["path"])}]
+    files += [{"stem": review["check"], "file": str(directory / review["file"]),
+               "color_attribute": REVIEW_ATTRIBUTES[review["check"]]}
+              for review in plan["validation"].get("review_files", [])
+              if review["check"] in REVIEW_ATTRIBUTES]
+    folder.mkdir(parents=True, exist_ok=True)
+    job, result = folder / ".job.json", folder / ".result.json"
+    try:
+        cli.write_json(job, {"output_dir": str(folder), "width": 512, "height": 768,
+                             "color_attribute": None, "files": files})
+        run_blender_script(cli.find_blender(config.blender.executable),
+                           script_path("blender_render_views.py"),
+                           ["--job", str(job), "--result", str(result)], timeout_seconds=600)
+        done = cli.read_json(result)["files"]
+    except (BlenderRunError, OSError, KeyError, json.JSONDecodeError):
+        return []
+    finally:
+        job.unlink(missing_ok=True)
+        result.unlink(missing_ok=True)
+    sheets = [folder / name for entry in done
+              for name in (entry["sheet"], (entry.get("detail") or {}).get("sheet")) if name]
+    if not all(any(entry["coverage"].values()) for entry in done) or not all(
+            sheet.is_file() for sheet in sheets):
+        return []          # empty pictures: no display driver
+    cli.write_json(folder / PICTURES_OF, {sheet.stem: plan["output"]["sha256"]
+                                          for sheet in sheets})
+    return sheets
+
+
 def files_to_review(subjects: list[str], assets: set[str], state: dict) -> list[tuple[str, Path]]:
     """What a person compares for each review the gate asks for: an asset as it was
     given and as its pose was converted, and the parts a segmentation made."""
@@ -527,6 +574,8 @@ def validate_stage(config: PipelineConfig, state: dict) -> dict:
             + "."], "outputs": outputs}
     steps = ["Look at the findings" + (" and the review files" if len(outputs) > 1 else "")
              + "."]
+    pictures = validation_pictures(state, result, config)
+    outputs += pictures
     if waiting:
         steps.append(
             "If a check may pass, record it with `approve "
@@ -537,6 +586,13 @@ def validate_stage(config: PipelineConfig, state: dict) -> dict:
         steps.append(", ".join(closed) + " did not pass and cannot be approved.")
     steps.append("`export --allow-unvalidated` writes a diagnostic export that is marked "
                  "as not validated.")
+    steps.append(
+        f"Pictures of the assembled character and of what each check marks: "
+        f"{pictures[0].parent} ({', '.join(picture.name for picture in pictures)}). Name the "
+        "ones you looked at with `approve --reviewed`."
+        if pictures else
+        "Pictures of what is to be reviewed could not be drawn by this Blender; open the "
+        "review files in Blender.")
     raise Stopped("needs_review", findings, steps, outputs)
 
 
@@ -646,7 +702,86 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         "next_steps": next_steps,
     }
     cli.write_json(path, report)
+    write_page(path.parent, report, state, root)
     return report, path
+
+
+SEAM_COLUMNS = ("count", "as_given", "opened_by_cut", "not_in_part", "missing", "at_folds")
+
+
+def page_checks(state: dict, pictures: dict[str, list[dict]]) -> tuple[list[dict], list[dict]]:
+    """What the page shows of the plan's validation, check by check, and the approvals
+    the plan rests on."""
+    try:
+        plan = cli.read_json(state["plan"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+        return [], []
+    approvals = list({approval["approval_id"]: approval for entry in plan.get("parts", [])
+                      for approval in entry.get("approvals") or []}.values())
+    validation = plan.get("validation") or {}
+    if "result" not in validation:
+        return [], approvals
+    standing = cli.validation_approvals(state["plan"], plan)
+    folder = state["plan"].parent
+    reviews = {review["check"]: review["file"] for review in validation.get("review_files", [])}
+    rows = {
+        "seams": [{"mesh": origin["mesh"], "origin": origin["origin"],
+                   "open edges": origin["boundary_edge_count"],
+                   **{column: (origin.get("open_edges") or {}).get(column)
+                      for column in SEAM_COLUMNS[1:]}}
+                  for origin in validation.get("seam_origins", [])
+                  if origin["boundary_edge_count"]],
+        "intersections": [{key: origin.get(key) for key in
+                           ("a", "b", "face_pairs", "baseline_face_pairs", "origin")}
+                          for origin in validation.get("intersection_origins", [])],
+    }
+    checks = []
+    for check, result in results_of(validation).items():
+        shown = pictures.get(check, [])
+        entry = {"check": check, "result": result,
+                 "findings": (validation.get("findings") or {}).get(check) or [],
+                 "rows": rows.get(check) if result != "passed" else None,
+                 "pictures": shown,
+                 "review_file": str(folder / reviews[check]) if check in reviews else None,
+                 "approval": standing.get(check), "command": None}
+        if result == "needs_review" and check in APPROVABLE and check not in standing:
+            entry["command"] = (
+                f'modularcharacter approve "{folder}" --subject validation --check {check} '
+                '--reviewer "<name>" --note "<what you looked at>"'
+                + "".join(f' --reviewed "{state["run_dir"] / picture["path"]}"'
+                          for picture in shown))
+        checks.append(entry)
+    return checks, [*approvals, *(standing[check] for check in sorted(standing))]
+
+
+def write_page(run_dir: Path, report: dict, state: dict, root: Path) -> Path | None:
+    """Write the page a person reads to judge the run, beside its report. A run does
+    not depend on it: when it cannot be written, there is none."""
+    try:
+        folder = run_dir / REVIEW_PICTURES
+        found = sorted(folder.rglob("*.png")) if folder.is_dir() else []
+        by_stage: dict[str, list[dict]] = {}
+        by_check: dict[str, list[dict]] = {}
+        for picture in found:
+            if picture.stem.endswith(("_front", "_side", "_back")):
+                continue       # one view of a sheet that is shown whole
+            shown = {"title": picture.stem.replace("_", " "),
+                     "path": picture.relative_to(run_dir).as_posix()}
+            if picture.parent.name == VALIDATION_PICTURES:
+                check = picture.stem.removesuffix("_detail")
+                (by_stage.setdefault("assemble", []) if check == "assembled"
+                 else by_check.setdefault(check, [])).append(shown)
+            else:
+                by_stage.setdefault(
+                    "segment" if picture.stem.startswith("segmentation") else "extract",
+                    []).append(shown)
+        checks, approvals = page_checks(state, by_check) if state.get("plan") else ([], [])
+        page = run_dir / PAGE_NAME
+        page.write_text(review_page(report, pictures=by_stage, checks=checks,
+                                    approvals=approvals), encoding="utf-8")
+        return page
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -711,4 +846,6 @@ def main(argv: list[str] | None = None) -> int:
     for step in report["next_steps"]:
         print(f"  next: {step}")
     print(f"Report: {path}")
+    if (path.parent / PAGE_NAME).is_file():
+        print(f"Review page: {path.parent / PAGE_NAME}")
     return 0 if report["status"] == "completed" else 1
