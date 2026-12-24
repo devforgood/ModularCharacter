@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -8,6 +12,7 @@ import pytest
 from modularcharacter.adapters import process_log
 from modularcharacter.adapters.blender import runner
 from modularcharacter.cli import main
+from modularcharacter.core.running import pid_alive
 
 
 def test_configured_path_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -71,19 +76,12 @@ def stand_in(tmp_path: Path, code: int) -> Path:
 
 def run_stand_in(tmp_path: Path, code: int, **options: object) -> Path:
     log = tmp_path / "work" / "logs" / "inspect.log"
-    environment = {"PYTHONIOENCODING": "utf-8"}
     command = [sys.executable, str(stand_in(tmp_path, code)), "갑옷.fbx"]
-    real = runner.subprocess.run
-
-    def as_blender(_command: list[str], **keywords: object) -> object:
-        return real(command, env={**runner.os.environ, **environment}, **keywords)
-
-    runner.subprocess.run, kept = as_blender, real
-    try:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PYTHONIOENCODING", "utf-8")
+        patch.setattr(runner, "build_command", lambda *_: command)
         runner.run_blender_script(Path("blender"), Path("blender_inspect.py"), [],
                                   log_path=log, **options)
-    finally:
-        runner.subprocess.run = kept
     return log
 
 
@@ -113,6 +111,56 @@ def test_a_failed_run_keeps_its_output_and_says_where(tmp_path: Path) -> None:
     assert text.startswith("# blender_inspect.py, exit code 3\n") and "an earlier run" not in text
 
 
+def test_a_run_that_takes_too_long_is_ended_and_keeps_what_it_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, log = tmp_path / "slow.py", tmp_path / "logs" / "slow.log"
+    script.write_text("import os, time\nprint('at', os.getpid(), flush=True)\ntime.sleep(120)\n",
+                      encoding="utf-8")
+    monkeypatch.setattr(runner, "build_command", lambda *_: [sys.executable, str(script)])
+    with pytest.raises(runner.BlenderRunError) as raised:
+        runner.run_blender_script(Path("blender"), Path("slow.py"), [], timeout_seconds=5,
+                                  log_path=log)
+    assert "did not finish within 5 seconds" in str(raised.value)
+    assert str(raised.value).endswith("The whole output is in logs/slow.log.")
+    text = log.read_text(encoding="utf-8")
+    assert text.startswith("# slow.py, ended after 5 seconds\n")
+    assert gone(int(text.split("at ")[1].split()[0]))
+
+
+def gone(pid: int, seconds: float = 20) -> bool:
+    waited = time.monotonic()
+    while pid_alive(pid) and time.monotonic() - waited < seconds:
+        time.sleep(0.05)
+    return not pid_alive(pid)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="the system offers nothing for it")
+def test_a_program_does_not_outlive_the_stage_that_was_killed(tmp_path: Path) -> None:
+    child, note = tmp_path / "child.py", tmp_path / "pid.txt"
+    child.write_text("import os, pathlib, sys, time\n"
+                     "whole = pathlib.Path(sys.argv[1] + '.tmp')\n"
+                     "whole.write_text(f'{os.getpid()} {sys.argv[2]}')\n"
+                     "whole.replace(sys.argv[1])\ntime.sleep(120)\n", encoding="utf-8")
+    source = Path(runner.__file__).parents[3]
+    parent = subprocess.Popen([sys.executable, "-c", (
+        f"import os, sys; sys.path.insert(0, {str(source)!r})\n"
+        "from modularcharacter.adapters.process import run_program\n"
+        f"run_program([sys.executable, {str(child)!r}, {str(note)!r}, str(os.getpid())],"
+        " 'child.py', 120)")])
+    try:
+        waited = time.monotonic()
+        while not note.is_file() and time.monotonic() - waited < 60:
+            time.sleep(0.05)
+        program, stage = map(int, note.read_text().split())
+        assert pid_alive(program) and pid_alive(stage)
+        os.kill(stage, signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
+        assert gone(program)
+    finally:
+        parent.kill()
+        parent.wait(30)
+
+
 def test_paths_are_replaced_in_every_spelling_a_program_prints() -> None:
     folder = Path("C:/Assets/hero") if sys.platform == "win32" else Path("/assets/hero")
     plain = str(folder)
@@ -130,7 +178,7 @@ def test_a_command_numbers_the_logs_of_a_program_it_starts_again(tmp_path: Path)
     assert not (tmp_path / "logs").exists()
     given = [logs.keep(name) for name in ("views", "head", "views")]
     assert [one["log_path"].name for one in given] == ["views.log", "head.log", "views-2.log"]
-    process_log.write_log(given[0]["log_path"], "a.py", 0, str(tmp_path / "x"), "",
+    process_log.write_log(given[0]["log_path"], "a.py", "exit code 0", str(tmp_path / "x"), "",
                           given[0]["redact"])
     assert "<workspace>" in given[0]["log_path"].read_text(encoding="utf-8")
     process_log.LogFolder(tmp_path, Path(sys.executable), tmp_path.parent, clear=False)

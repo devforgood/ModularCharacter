@@ -685,7 +685,9 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     if must_be is not None and identity != must_be:
         raise cli.UsageError(f"These inputs and options are run {identity}, not {must_be}.")
     path = root / "runs" / identity / REPORT_NAME
-    marker = running.take(path.parent, identity, cli.now(), __version__, command)
+    marker = running.take(path.parent, identity, cli.now(), __version__, command, {
+        "inputs": inputs, "segmentation_labels": given, "attachment_anchors": placed,
+        "invocation": invocation} if invocation else None)
     try:
         if marker.clear_stale_stop_request():
             # Asked of a run that has ended since. Nobody asked this one to stop.
@@ -1151,7 +1153,8 @@ def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
 
 def resume(run: Path) -> tuple[dict, Path]:
     """Give a run again from its report: the folder of the run, or its
-    `run-report.json`. Returns the new report and its path.
+    `run-report.json`. Returns the new report and its path. A run that was killed
+    before it wrote one is given again from the marker it left (`running.json`).
 
     This is `run` with the arguments the report recorded, through the same code,
     and nothing else: it approves nothing, and it stops where `run` stops. Raises
@@ -1159,14 +1162,26 @@ def resume(run: Path) -> tuple[dict, Path]:
     `running.RunInProgress` when the run is going."""
     from modularcharacter.review_cli import report_of
 
-    report, run_dir = report_of(run)
+    folder = run.expanduser().resolve()
+    folder = folder if folder.is_dir() else folder.parent
+    if not (folder / REPORT_NAME).is_file() and (seen := running.look(folder)) is not None:
+        if seen["alive"] is not False:
+            raise running.RunInProgress(running.refusal(seen), seen)
+        report, run_dir = running.given_to(folder), folder
+        if report is None:
+            raise cli.UsageError("The run was killed before it wrote a report, and its marker "
+                                 "does not say how it was given. Give the `run` command again "
+                                 "with the same inputs.")
+    else:
+        report, run_dir = report_of(run)
     return issue(resume_arguments(report, run_dir), must_be=report["run_id"], command="resume")
 
 
 def resume_main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="modularcharacter resume",
-        description="Give a run again from its report, with the inputs and options it "
+        description="Give a run again from its report, or from the marker it left when it was "
+                    "killed before it wrote one, with the inputs and options it "
                     "recorded. The same as the `run` command it was written by: it approves "
                     "nothing and stops where `run` stops. Refused (exit 2) when the report "
                     "does not say how the run was given, or an input, the label file or the "

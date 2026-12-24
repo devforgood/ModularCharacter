@@ -161,6 +161,42 @@ def test_the_marker_is_removed_however_the_run_ends(given: dict, error) -> None:
     assert list((given["root"] / "runs").iterdir()) == []
 
 
+def test_a_first_run_that_was_killed_is_given_again_from_its_marker(given: dict, capsys) -> None:
+    assert main(given["command"]) == 1
+    report, path = report_of(given["root"])
+    held = given["calls"][0]["marker"]
+    assert "given" not in held          # the paths are for `resume`, not for who looks
+    # As the same run would have left its folder, killed before it wrote its first report.
+    kept = {key: report[key] for key in ("inputs", "segmentation_labels", "attachment_anchors",
+                                         "invocation")}
+    path.unlink()
+    left_marker(path.parent, os.getpid(), run_id=report["run_id"], given=kept)
+    assert main(["resume", str(path.parent)]) == 1 and len(given["calls"]) == 1
+    assert "This run is going" in capsys.readouterr().err
+    left_marker(path.parent, gone_pid(), run_id=report["run_id"], given=None)
+    assert main(["resume", str(path.parent)]) == 2
+    assert "does not say how it was given" in capsys.readouterr().err
+
+    left_marker(path.parent, gone_pid(), run_id=report["run_id"], given=kept)
+    assert main(["reviews", str(path.parent)]) == 1
+    listing = json.loads(capsys.readouterr().out)
+    assert listing["state"] == "interrupted"
+    assert listing["resume_command"] == run_cli.resume_command(path.parent)
+    assert listing["resume_command"] in listing["next_steps"][0]
+    changed = given["labels"].read_bytes()
+    given["labels"].write_bytes(changed + b" ")
+    assert main(["resume", str(path.parent)]) == 2      # held to the same files as a report
+    assert "Label file" in capsys.readouterr().err
+    given["labels"].write_bytes(changed)
+    assert main(["resume", str(path.parent)]) == 1 and len(given["calls"]) == 2
+    assert "without finishing" in capsys.readouterr().err
+    again, same = report_of(given["root"])
+    assert same == path and again["invocation"] == report["invocation"]
+    first, second = given["calls"]
+    assert all(first[key] == second[key] for key in ("sources", "name", "labels", "mode"))
+    assert not (path.parent / "running.json").exists()
+
+
 def test_the_same_run_is_not_started_while_it_is_going(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
@@ -326,8 +362,8 @@ def test_the_report_names_the_logs_of_a_stage_that_stopped_or_failed(
 ) -> None:
     def extract(sources, settings, state):
         folder = given["root"] / "asset-1" / "logs"
-        write_log(folder / "extract.log", "blender_extract.py", 0, "hello", "")
-        write_log(folder / "gone.log", "blender_extract.py", 0, "", "")
+        write_log(folder / "extract.log", "blender_extract.py", "exit code 0", "hello", "")
+        write_log(folder / "gone.log", "blender_extract.py", "exit code 0", "", "")
         (folder / "gone.log").unlink()
         raise (BlenderRunError("no") if fails else run_cli.Stopped("needs_review", ["Look."]))
 

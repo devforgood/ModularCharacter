@@ -90,7 +90,7 @@ prints one JSON object (`reviews_version` 1.2; 1.0 had no `running`, no `resume_
 | `resume_command` | The command that gives the run again from its report, or null when the report does not say how it was given (before run report 1.5) |
 | `requests` | The review requests. None while the state is `running`: nothing is read of files a run may be writing |
 
-A first run that has not ended has a marker and no report. `reviews` then answers with `report` null, the run ID from the marker, the state `running` (or `interrupted`) and no requests.
+A first run that has not ended has a marker and no report. `reviews` then answers with `report` null, the run ID from the marker, the state `running` (or `interrupted`) and no requests. An `interrupted` one has a `resume_command` when its marker says how it was given (marker 1.3).
 
 and for each request:
 

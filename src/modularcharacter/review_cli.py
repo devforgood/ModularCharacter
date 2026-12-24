@@ -204,14 +204,17 @@ def list_reviews(run: Path) -> dict[str, Any]:
     if seen is not None and not (run / REPORT_NAME if run.is_dir() else run).is_file():
         # The first run of these inputs has not ended: there is a marker and no report.
         going = seen["alive"] is not False
+        folder = Path(seen["marker"]).parent
+        again = run_cli.resume_command(folder) if running.given_to(folder) else None
         return {
             "reviews_version": REVIEWS_VERSION, "run_id": seen["run_id"], "report": None,
             "run_status": None, "stopped_at": None,
             "state": "running" if going else "interrupted", "stale": None, "running": seen,
-            "resume_command": None, "finished_at": None, "stages": None,
+            "resume_command": again, "finished_at": None, "stages": None,
             "stop_request": None, "validation": None,
             "next_steps": [running.refusal(seen) if going else INTERRUPTED + " It left no "
-                           "report: give the `run` command again."],
+                           "report. " + (f"Run again: {again}" if again else
+                                                         "Give the `run` command again.")],
             "requests": []}
     report, run_dir = report_of(run)
     root = run_dir.parent.parent

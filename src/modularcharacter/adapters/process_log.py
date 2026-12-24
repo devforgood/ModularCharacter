@@ -27,12 +27,12 @@ def without_paths(text: str, redact: Sequence[tuple[Path, str]]) -> str:
     return text
 
 
-def write_log(path: Path, program: str, exit_code: int, output: str, errors: str,
+def write_log(path: Path, program: str, ended: str, output: str, errors: str,
               redact: Sequence[tuple[Path, str]] = ()) -> str:
-    """Write everything a program printed; returns the sentence that names the file."""
+    """Write everything a program printed and how it ended; returns the sentence that names the file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(without_paths(
-        f"# {program}, exit code {exit_code}\n"
+        f"# {program}, {ended}\n"
         f"# standard output\n{output}\n# standard error\n{errors}", redact), encoding="utf-8")
     watching = _written.get()
     if watching is not None and path not in watching:

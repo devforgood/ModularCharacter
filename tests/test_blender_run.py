@@ -759,3 +759,67 @@ def test_a_run_in_another_process_is_asked_to_stop_and_ends_cancelled(
     assert sorted(entry.name for entry in marker.parent.iterdir() if entry.is_file()) == [
         "review.html", "run-report.json"]
     assert result["resume_command"] == f'modularcharacter resume "{marker.parent}"'
+
+
+def test_a_run_killed_in_any_stage_is_taken_to_its_end_by_resume(
+    blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The process of the run is ended while Blender works, in one stage after another.
+    The first time there is no report yet: the marker says how the run was given."""
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    settings = tmp_path / "pipeline.yaml"
+    settings.write_text(RULES, encoding="utf-8")
+    given = ["run", str(assets / "humanoid_a.fbx"), "--name", "Hero", "--output-root",
+             str(tmp_path), "--blender", blender, "--config", str(settings)]
+    run_dir = None
+    for stage in ("extract", "assemble", "validate", "export"):
+        process = subprocess.Popen([sys.executable, "-m", "modularcharacter", *given],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   stdin=subprocess.DEVNULL)
+        try:
+            at, waited = None, time.monotonic()
+            while at is None and time.monotonic() - waited < 180 and process.poll() is None:
+                for path in (tmp_path / "runs").glob("*/running.json"):
+                    try:
+                        marker = read(path)
+                    except (OSError, ValueError):
+                        continue                 # being rewritten at this moment
+                    if marker.get("stage") == stage and marker["pid"] != 0:
+                        at, run_dir = marker["pid"], path.parent
+                time.sleep(0.02)
+            assert at is not None, f"the run did not come to {stage}"
+            time.sleep(0.5)                      # Blender has been started
+            os.kill(at, signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
+            process.wait(30)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(30)
+        assert (run_dir / "running.json").is_file(), f"{stage} had ended before it was killed"
+        assert not (run_dir / "run-report.json").exists()
+        capsys.readouterr()
+        assert main(["reviews", str(run_dir)]) == 1
+        listing = json.loads(capsys.readouterr().out)
+        assert listing["state"] == "interrupted" and listing["running"]["stage"] == stage
+        assert listing["resume_command"] == f'modularcharacter resume "{run_dir}"'
+        given = ["resume", str(run_dir)]
+
+    assert main(["resume", str(run_dir)]) == 0
+    assert "ended at stage export without finishing" in capsys.readouterr().err
+    report = read(run_dir / "run-report.json")
+    schema = read(SCHEMAS / "run-report.schema.json")
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(report)] == []
+    assert report["status"] == "completed" and not (run_dir / "running.json").exists()
+    # What was finished before a kill was kept, and what was made again is whole.
+    stages = {entry["stage"]: entry for entry in report["stages"]}
+    assert any("not extracted again" in text for text in stages["extract"]["findings"])
+    assert any("not assembled again" in text for text in stages["assemble"]["findings"])
+    for output in (one for entry in report["stages"] for one in entry["outputs"]):
+        assert (tmp_path / output["path"]).is_file()
+    left = [path.name for path in tmp_path.rglob("*")
+            if path.name.startswith(".") and path.name != ".gitignore"]
+    assert left == []

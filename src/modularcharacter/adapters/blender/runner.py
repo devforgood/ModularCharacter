@@ -7,7 +7,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from modularcharacter.adapters.process_log import write_log
+from modularcharacter.adapters.process import ProgramTimeout, run_program
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[4] / "scripts"
 _OUTPUT_TAIL_LINES = 25
@@ -79,26 +79,18 @@ def run_blender_script(
     """Run a script in background-mode Blender; raise BlenderRunError on failure.
 
     With `log_path`, everything Blender printed is written there, whether the run
-    succeeded or not: what an importer or exporter warned of is otherwise lost with a
+    succeeded, failed or was ended for taking too long: what an importer or exporter warned of is otherwise lost with a
     run that succeeds. `redact` names folders to replace in that file by a label.
     """
     command = build_command(blender, script, script_args, startup_file)
-    if log_path is not None:
-        log_path.unlink(missing_ok=True)  # an earlier log does not describe this run
     try:
         # Blender and its Python print UTF-8, whatever the code page of the console.
-        completed = subprocess.run(
-            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout_seconds, check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise BlenderRunError(
-            f"{script.name} did not finish within {timeout_seconds} seconds."
-        ) from error
-    kept = ""
-    if log_path is not None:
-        kept = "\n" + write_log(log_path, script.name, completed.returncode,
-                                completed.stdout, completed.stderr, redact)
+        completed, kept = run_program(command, script.name, timeout_seconds,
+                                      log_path=log_path, redact=redact)
+    except ProgramTimeout as error:
+        raise BlenderRunError(f"{script.name} did not finish within {timeout_seconds} seconds."
+                              + (f"\n{error.kept}" if error.kept else "")) from error
+    kept = kept and "\n" + kept
     if completed.returncode != 0:
         lines = (completed.stdout + completed.stderr).strip().splitlines()
         tail = "\n".join(lines[-_OUTPUT_TAIL_LINES:])

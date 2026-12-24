@@ -12,12 +12,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from modularcharacter.adapters.process_log import write_log
+from modularcharacter.adapters.process import ProgramTimeout, run_program
 from modularcharacter.core.segmentation.labels import SEMANTIC_LABELS
 
 ADAPTER = "sam2"
@@ -233,27 +232,24 @@ def run_sam2(python: Path, script: Path, job: Mapping[str, Any], job_path: Path,
     """Run the model and return what it reports. Raises Sam2Error when it fails."""
     job_path.write_text(json.dumps(job), encoding="utf-8")
     result_path.unlink(missing_ok=True)
-    if log_path is not None:
-        log_path.unlink(missing_ok=True)  # an earlier log does not describe this run
-    kept = ""
     try:
-        completed = subprocess.run(
+        completed, kept = run_program(
             [str(python), str(script), "--job", str(job_path), "--result", str(result_path)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout_seconds, check=False,
+            script.name, timeout_seconds, log_path=log_path, redact=redact,
             # A Python whose output is not a console writes the code page of the system.
             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        if log_path is not None:
-            kept = " " + write_log(log_path, script.name, completed.returncode,
-                                   completed.stdout, completed.stderr, redact)
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except ProgramTimeout as error:
+        raise Sam2Error(f"SAM 2 did not finish within {timeout_seconds} seconds. "
+                        + error.kept) from error
+    except OSError as error:
         raise Sam2Error(f"SAM 2 could not be run: {error}") from error
     finally:
         job_path.unlink(missing_ok=True)
     try:
         if completed.returncode != 0:
             tail = (completed.stderr or completed.stdout).strip().splitlines()[-3:]
-            raise Sam2Error(f"SAM 2 failed (exit {completed.returncode}): " + " | ".join(tail) + kept)
+            raise Sam2Error(f"SAM 2 failed (exit {completed.returncode}): " + " | ".join(tail)
+                            + (kept and " " + kept))
         result = json.loads(result_path.read_text(encoding="utf-8"))
         for key in ("checkpoint", "versions", "device", "masks", "views_without_prompts"):
             if key not in result:

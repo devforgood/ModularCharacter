@@ -24,7 +24,7 @@ Set with the project owner on 2026-12-24. The phases below stay the full checkli
 **Stage 2 — the pipeline as a whole**
 - Combine parts of different real characters. Measured on 2026-12-24 on six ([results](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton)): the gate rejects all 30 pairs (`bind_pose_mismatch`, 26 of them `skeleton_structure_mismatch` too), so nothing was combined, and the stages after it were run only on one character from two assets, on development approvals. Open (KI-29): a way to another skeleton (issue #34), a common size, a measure of fit, a baseline between assets, duplicates and incomplete bodies, a choice of parts in `run`; Unreal unverified.
 - Animation in Unreal Engine 5.9: the bones an AnimSequence drives ([issue #36](https://github.com/devforgood/ModularCharacter/issues/36)), and the Unreal side of issue #24 run in an engine.
-- Running a failed stage again, and recovery from a run that broke off.
+- Running a failed stage again, and recovery from a run that broke off: done for `run` on 2026-12-24. `resume` goes on after a failure or a kill in any stage, also when no report was written yet, and no Blender outlives a killed run ([Run](RUN.md#while-a-run-is-going)). Open: the single commands have no marker, and a lock left by a process killed while it held it is still deleted by hand.
 
 **Stage 3 — the wider goal**
 - Weight transfer between different skeletons ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34)).

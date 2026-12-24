@@ -46,7 +46,9 @@ MARKER_NAME = "running.json"
 # the interpreter as a child) knows that number and not `pid`, and finds its run by it.
 # 1.2 added `stages`: every stage of this run in order with where it stands
 # (`skipped`, `pending`, `running`, or the status it ended with), as of `updated_at`.
-MARKER_VERSION = "1.2"
+# 1.3 added `given`: what the run was given, as its report will say it, so that a run
+# that was killed before it wrote a report can be given again from its marker.
+MARKER_VERSION = "1.3"
 STOP_NAME = "stop-request.json"
 STOP_VERSION = "1.0"
 # What a stop request copies from the marker it is for.
@@ -143,6 +145,21 @@ def look(folder: Path) -> dict[str, Any] | None:
         return {**seen, "problem": f"The marker was written on another host ({host}); whether "
                                    "its process lives cannot be known from here."}
     return {**seen, "alive": pid_alive(pid)}
+
+
+def given_to(folder: Path) -> dict[str, Any] | None:
+    """What the run was given whose marker lies in a folder though its process is gone:
+    the entries of its report that say so, with its `run_id`. None when there is no
+    such marker, or it does not say (before 1.3, or a program started the run)."""
+    seen = look(folder)
+    if seen is None or seen["alive"] is not False:
+        return None
+    try:
+        data = json.loads((Path(folder) / MARKER_NAME).read_bytes().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    given = data.get("given")
+    return {**given, "run_id": seen["run_id"]} if isinstance(given, dict) else None
 
 
 def refusal(seen: dict[str, Any]) -> str:
@@ -257,12 +274,13 @@ class Marker:
 
 
 def take(folder: Path, run_id: str, started_at: str, tool_version: str,
-         command: str = "run") -> Marker:
+         command: str = "run", given: dict[str, Any] | None = None) -> Marker:
     """Write the marker of a run that starts now, or raise RunInProgress.
 
     The file is created so that only one process can create it. A marker that is
     there and whose process lives, or cannot be looked up, is left alone. One
-    whose process is gone is replaced, and returned as `interrupted`."""
+    whose process is gone is replaced, and returned as `interrupted`. `given` is what
+    the run was given; only `given_to` reads it."""
     folder = Path(folder)
     made_folder = not folder.is_dir()
     folder.mkdir(parents=True, exist_ok=True)
@@ -270,7 +288,7 @@ def take(folder: Path, run_id: str, started_at: str, tool_version: str,
     content = {"marker_version": MARKER_VERSION, "run_id": run_id, "command": command,
                "pid": os.getpid(), "parent_pid": os.getppid(),
                "host": socket.gethostname(), "started_at": started_at,
-               "stage": None, "updated_at": started_at, "stages": None,
+               "stage": None, "updated_at": started_at, "stages": None, "given": given,
                "tool": {"name": "modularcharacter", "version": tool_version}}
     try:
         with _locked(path):
