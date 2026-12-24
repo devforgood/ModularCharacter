@@ -32,6 +32,7 @@ from modularcharacter.adapters.blender.crossing import (  # noqa: E402
 from modularcharacter.adapters.blender.open_edges import (  # noqa: E402
     edge_offset,
     match_edges,
+    open_edges_at_folds,
     open_edges,
 )
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
@@ -179,6 +180,8 @@ def compare_open_edges(obj, known: dict, weld_tolerance: float) -> dict:
         "opened_by_cut": sum(1 for match in matched if match in cut),
         "not_in_part": sum(1 for match in matched if match < 0),
         "missing": len(reference) - sum(1 for match in matched if match >= 0),
+        # Open edges that end where more than two faces meet: a fold or a fin.
+        "at_folds": open_edges_at_folds(obj, points, weld_tolerance),
         # How far the matched edges really lie apart, against the tolerance they
         # were matched within: what the tolerance can be calibrated on.
         "tolerance": known["tolerance"],

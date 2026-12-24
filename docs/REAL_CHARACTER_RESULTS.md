@@ -227,13 +227,13 @@ Run on 2026-12-24 with Blender 4.5.18 (issue #8): the six real characters at han
 | 2 | 4 | 858 | 0.00000087 | 0.000180 | 4, one added to by the conversion | review: that crossing |
 | 3 | 1 | 222 | 0.00000083 | 0.000203 | — | review: a thigh tears 1 edge |
 | 4 | 1 | 2,374 | 0.00000083 | 0.0000165 | — | passed |
-| 5 (as one part) | 1 | 1,302 | 0.00000083 | 0.000175 | — | passed |
+| 5 (as one part) | 1 | 1,302 | 0.00000083 | 0.000175 | — | review: 8 open edges at folds |
 | 6 (X Bot) | 2 | 0 | — | 0.000181 | 1, added to by the conversion | review: that crossing |
 
 - **Open edges.** All 8,028 open edges lie where the asset has one before its pose was converted, in both formats; none was unmatched or missing. The offset is the rounding of a file, about 0.0000008 whatever the size of the character, so the tolerance is 20 to 450 times above it. It is a share of the height, and character 4 is 0.165 high in its units: a much smaller character would fall under the rounding, and its edges would then go to review, not pass. The tolerance stays; what it lacks is a case that should not match and is close.
 - **Crossings against the baseline.** 12 crossing pairs in two formats: in 23 of 24 comparisons the assembly has the figures of the baseline exactly. The one exception is the smallest crossing (27 to 30 face pairs at a head, area 0.0002): as FBX the baseline has 29 pairs and the assembly 27, with areas 2 and 8 % smaller. Nothing grew, so the tolerance was never used and stays at 0.01. A share is a weak measure for a crossing of a few faces, where one face is several percent; no crossing grew, so there is nothing yet to set an absolute floor from.
 - **What a conversion added.** Of the 12 pairs 10 are as before the conversion (8 with nothing added, 2 with 1 to 4 faces on a side and at most 1 % of the crossing area) and pass. Two are reviewed: character 2's smallest crossing, to which lowering the arms added 3 and 4 faces, 15 and 30 % of its area, and X Bot's two meshes, 210 and 30 faces. Whether these two are visible was not judged.
-- **Validation.** Two of six pass every check. Before open edges were compared by place none could: five of the six have open edges, all their own. The two tears are the bend test's (character 3 has the figures of Peasant Girl above, judged damaged there); they were not looked at again.
+- **Validation.** One of six passes every check. Before open edges were compared by place none could: five of the six have open edges, all their own. Character 5 has 30 edges where more than two faces meet, and 8 of its open edges end at one; such edges are held for review, and it is the only one of the six that has any. The two tears are the bend test's (character 3 has the figures of Peasant Girl above, judged damaged there); they were not looked at again.
 
 Not done: other tools' files, characters in other poses, a judgement by eye of the two crossings held for review.
 

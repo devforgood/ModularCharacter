@@ -13,10 +13,10 @@ from mathutils.kdtree import KDTree
 from modularcharacter.core.inspection.topology import weld_by_position
 
 
-def open_edge_vertices(obj, points: numpy.ndarray, weld_tolerance: float) -> numpy.ndarray:
-    """The open edges of a mesh object as pairs of vertex indices (n, 2), counted as
-    `validate` and the part records count them: after welding vertices at the same
-    place, an edge one polygon uses. `points` are the positions the welding goes by."""
+def _open_edges(obj, points: numpy.ndarray, weld_tolerance: float
+                ) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """The open edges as pairs of vertex indices (n, 2), and for each whether it ends
+    at an edge more than two polygons use."""
     mapping = weld_by_position([tuple(point) for point in points.tolist()], weld_tolerance)
     uses: dict[tuple[int, int], int] = {}
     first: dict[tuple[int, int], tuple[int, int]] = {}
@@ -34,8 +34,25 @@ def open_edge_vertices(obj, points: numpy.ndarray, weld_tolerance: float) -> num
             seen.add(edge)
             uses[edge] = uses.get(edge, 0) + 1
             first.setdefault(edge, (corners[position], corners[(position + 1) % len(corners)]))
-    found = [first[edge] for edge, count in uses.items() if count == 1]
-    return numpy.array(found, dtype=numpy.int64).reshape(-1, 2)
+    crowded = {end for edge, count in uses.items() if count > 2 for end in edge}
+    opened = [edge for edge, count in uses.items() if count == 1]
+    return (numpy.array([first[edge] for edge in opened], dtype=numpy.int64).reshape(-1, 2),
+            numpy.array([edge[0] in crowded or edge[1] in crowded for edge in opened],
+                        dtype=bool))
+
+
+def open_edge_vertices(obj, points: numpy.ndarray, weld_tolerance: float) -> numpy.ndarray:
+    """The open edges of a mesh object as pairs of vertex indices (n, 2), counted as
+    `validate` and the part records count them: after welding vertices at the same
+    place, an edge one polygon uses. `points` are the positions the welding goes by."""
+    return _open_edges(obj, points, weld_tolerance)[0]
+
+
+def open_edges_at_folds(obj, points: numpy.ndarray, weld_tolerance: float) -> int:
+    """How many open edges end at an edge that more than two polygons use. Such an
+    edge is the free side of a face folded onto others or of a fin, not the rim of
+    an opening like a sleeve."""
+    return int(_open_edges(obj, points, weld_tolerance)[1].sum())
 
 
 def open_edges(obj, points: numpy.ndarray, weld_tolerance: float) -> numpy.ndarray:

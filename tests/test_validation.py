@@ -219,6 +219,10 @@ def test_open_edges_elsewhere_than_the_asset_has_them_are_reviewed() -> None:
         assert verdict["results"]["seams"] == "needs_review"
         assert verdict["seam_origins"][0]["origin"] == "source_mesh"
         assert said in verdict["findings"]["seams"][0]
+    # The asset's own, but the free side of a face folded onto others.
+    folded = by_place(placed(at_folds=1), known)
+    assert folded["results"]["seams"] == "needs_review"
+    assert "1 end where more than two faces meet" in folded["findings"]["seams"][0]
     # As many edges as the asset has, in the right places, but not as many as the part had.
     changed = by_place(placed(), {"boundary_edge_count": 8, "cut_boundary_edge_count": 0})
     assert changed["seam_origins"][0]["origin"] == "changed_after_extraction"

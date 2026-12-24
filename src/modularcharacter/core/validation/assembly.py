@@ -297,8 +297,12 @@ def evaluate_assembly(
                 origin["origin"] = "none"
             if count and count == before and placed:
                 if (placed["count"] == count == placed["as_given"]
-                        and not placed["missing"]):
+                        and not placed["missing"] and not placed.get("at_folds")):
                     origin["origin"] = "asset_as_given"
+                elif placed.get("at_folds") and placed["as_given"] == count:
+                    text += (f" By place they are the asset's own, but {placed['at_folds']} "
+                             "end where more than two faces meet: the free side of a "
+                             "folded face or a fin, not the rim of an opening.")
                 else:
                     text += (f" By place: {placed['as_given']} where the asset as it was "
                              f"given has an open edge, {placed['opened_by_cut']} where "

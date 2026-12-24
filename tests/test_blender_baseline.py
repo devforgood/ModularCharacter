@@ -196,7 +196,7 @@ def test_edges_the_asset_was_given_with_open_are_not_sent_to_review(
             "max_offset") >= 0          # the file formats move an edge by far less
         assert placed == {
             "compared_with": "source", "count": count, "as_given": count,
-            "opened_by_cut": 0, "not_in_part": 0, "missing": 0}
+            "opened_by_cut": 0, "not_in_part": 0, "missing": 0, "at_folds": 0}
         assert record["open_edges"]["parts"][entry["mesh"]]["as_given"] == count
     assert plan["validation"]["seams"] == "passed"
     assert "seams" not in plan["validation"]["findings"]

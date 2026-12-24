@@ -153,6 +153,11 @@ def test_a_triangle_folded_onto_a_quad_survives_every_stage(
     run = Run(blender, assets / "humanoid_a_folded.fbx", tmp_path, CATCH_ALL,
               export_options=("--allow-unvalidated",))
     assert run.validation_code == 1
+    # Its one open edge is the asset's own, and still not passed: it is the free side
+    # of the folded triangle.
+    [seam] = run.plan["validation"]["seam_origins"]
+    assert seam["origin"] == "source_mesh" and seam["open_edges"]["as_given"] == 1
+    assert seam["open_edges"]["at_folds"] == 1
     assert run.measured["source"]["triangles"] == 13  # six quads and the folded triangle
     assert run.measured["source"]["non_manifold_edges"] == 2
     assert [path.suffix for path in run.part_files] == [".blend"]
