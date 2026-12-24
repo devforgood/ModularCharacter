@@ -177,6 +177,14 @@ def locate_folder(settings: Settings, folder: Any) -> Path:
     of the output roots of the settings."""
     if not isinstance(folder, str) or not folder.strip() or "\x00" in folder:
         raise Problem("bad_input", "No run folder was given.", 400)
+    # As written, before the file system is asked anything: a path in a workflow
+    # somebody else made may name another computer, and looking there would
+    # already send it this user's sign-in.
+    written = Path(os.path.normpath(Path(folder.strip()).expanduser()))
+    written = written.parent if written.name == REPORT_NAME else written
+    if not any(written.parent == root / RUNS_DIR for root in settings.output_roots):
+        raise Problem("forbidden", f"{written} is not a run under an output root of the "
+                      "settings.", 403)
     try:
         found = Path(folder.strip()).expanduser().resolve()
     except OSError as error:

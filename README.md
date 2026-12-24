@@ -55,7 +55,7 @@ The repository is organized around a local processing core, Blender execution ad
 | Extract | `extract` | Writes each mesh object, or each material region, as a part file with a part record | [Extraction](docs/EXTRACTION.md) |
 | Plan | `plan` | The compatibility gate: compares parts with a target skeleton by fingerprint and writes an assembly plan | [Compatibility Gate](docs/COMPATIBILITY.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md) |
 | Approve | `approve` | Records that a person reviewed a pose conversion or segmentation that needs review, for the files as they are; the gate accepts nothing else in its place | [Compatibility Gate](docs/COMPATIBILITY.md#approvals) |
-| Review | `reviews`, `decide` | For a screen or an agent: lists what waits for a person in a run as JSON, and records an answer by request ID — an approval exactly as `approve` does, a rejection or a request for changes as a record that lets nothing pass. A review panel for ComfyUI that calls them is written in `integrations/comfyui/` and has not yet been run in a real ComfyUI | [ComfyUI Extension](docs/COMFYUI_EXTENSION.md) |
+| Review | `reviews`, `decide` | For a screen or an agent: lists what waits for a person in a run as JSON, and records an answer by request ID — an approval exactly as `approve` does, a rejection or a request for changes as a record that lets nothing pass. A review panel for ComfyUI that calls them, and nodes that give `inspect`, `run` and `resume` from a ComfyUI workflow and stop at reviews, are written in `integrations/comfyui/` and have not yet been run in a real ComfyUI | [ComfyUI Extension](docs/COMFYUI_EXTENSION.md) |
 | Assemble | `assemble` | Puts accepted parts from one or several assets on one shared skeleton, as separate meshes | [Assembly](docs/ASSEMBLY.md) |
 | Validate | `validate` | Checks structure, weights and materials, poses the character and looks for parts cutting into each other | [Validation](docs/VALIDATION.md) |
 | Export | `export` | Writes FBX files for Unreal and a review GLB, with an export manifest | [Export](docs/EXPORT.md) |
@@ -240,7 +240,7 @@ Parts fall into six categories: `head`, `hair`, `body`, `clothing`, `accessory`,
 | `schemas/` | JSON Schema contracts for every report and record |
 | `config/` | Example pipeline settings, material profiles, ComfyUI workflows |
 | `tools/`, `unreal/` | Unreal Engine import verification and its project |
-| `integrations/comfyui/` | A ComfyUI custom node package with a review panel over `reviews`, `decide` and `resume`; not part of the Python package, and not yet tried in a real ComfyUI ([ComfyUI Extension](docs/COMFYUI_EXTENSION.md)) |
+| `integrations/comfyui/` | A ComfyUI custom node package with a review panel over `reviews`, `decide` and `resume` and nodes over `inspect`, `run` and `resume`; not part of the Python package, and not yet tried in a real ComfyUI ([ComfyUI Extension](docs/COMFYUI_EXTENSION.md)) |
 | `tests/` | Unit tests, and Blender tests that build their own assets |
 | `docs/` | One page per stage; start with [Architecture](docs/ARCHITECTURE.md) and [Pipeline](docs/PIPELINE.md) |
 

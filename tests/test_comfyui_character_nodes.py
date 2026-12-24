@@ -854,3 +854,37 @@ def test_with_comfyui_there_the_nodes_use_its_interruption_and_progress() -> Non
         nodes.HOST = kept
         importlib.reload(extension)
     assert nodes.HOST is kept
+
+
+def test_a_path_outside_the_roots_is_refused_before_the_file_system_is_asked(
+    out: Path, inputs: Path, monkeypatch,
+) -> None:
+    """A workflow somebody else made may name another computer; looking at such
+    a path would already send it this user's sign-in. Nothing is looked at."""
+    settings = known(out, inputs)
+    asked: list[str] = []
+    for name in ("resolve", "is_file", "is_dir", "exists", "stat"):
+        kept = getattr(Path, name)
+
+        def noting(self, *args, _kept=kept, **options):
+            asked.append(str(self))
+            return _kept(self, *args, **options)
+
+        monkeypatch.setattr(Path, name, noting)
+    elsewhere = ["//fileserver.example/share/hero.fbx", r"\\fileserver.example\share\hero.fbx",
+                 str(out.parent / "elsewhere" / "hero.fbx"), "../elsewhere/hero.fbx",
+                 str(inputs / ".." / "elsewhere" / "hero.fbx")]
+    for given in elsewhere:
+        with pytest.raises(service.Problem) as refusal:
+            pipeline.input_file(settings, given, pipeline.ASSET_EXTENSIONS, "asset file")
+        assert refusal.value.reason == "outside_input_roots", given
+        with pytest.raises(service.Problem) as refusal:
+            service.locate_folder(settings, given)
+        assert refusal.value.reason == "forbidden", given
+    with pytest.raises(nodes.ReviewGateClosed):
+        nodes.check_reference(elsewhere[0], None, settings, never)
+    assert not [path for path in asked if "elsewhere" in path or "fileserver" in path]
+    # A path under a root is looked at as before.
+    assert pipeline.input_file(settings, "hero.fbx", pipeline.ASSET_EXTENSIONS, "asset file")[
+        1] == inputs / "hero.fbx"
+    assert asked

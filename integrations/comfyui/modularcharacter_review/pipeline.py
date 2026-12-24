@@ -215,7 +215,14 @@ def input_file(settings: Settings, given: Any, extensions: Sequence[str], what: 
     `given` is an absolute path, or a path from an input root (the first root
     that has it). It is taken only when the file itself, not just the name it
     was given by, lies under an input root: `..`, a link or a junction that
-    leads elsewhere, and any other place are refused."""
+    leads elsewhere, and any other place are refused.
+
+    A path that is not under an input root as written (with `..` worked out,
+    no file looked at) is refused before anything is asked of the file system:
+    a path in a workflow somebody else made may name another computer
+    (`\\\\server\\share\\...`), and looking there would already send it this
+    user's sign-in. The roots are known by their own names with links followed
+    (as the settings load them), so a path through a link to a root is refused."""
     if not settings.input_roots:
         raise Problem("no_input_roots", "No input root is set (`input_roots` in the "
                       "settings); nothing is read.", 403)
@@ -226,8 +233,12 @@ def input_file(settings: Settings, given: Any, extensions: Sequence[str], what: 
         root / wanted for root in settings.input_roots]
     outside = None
     for candidate in candidates:
+        written = Path(os.path.normpath(candidate))
+        if not any(root in written.parents for root in settings.input_roots):
+            outside = outside or written
+            continue
         try:
-            found = candidate.resolve(strict=True)
+            found = written.resolve(strict=True)
         except (OSError, RuntimeError):
             continue
         for index, root in enumerate(settings.input_roots):
