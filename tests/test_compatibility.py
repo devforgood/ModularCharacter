@@ -12,10 +12,15 @@ from modularcharacter.core.compatibility.gate import (
     REASONS,
     build_plan,
     classify_skeleton,
+    difference_text,
     evaluate_part,
 )
 from modularcharacter.core.extraction.parts import build_part_record
-from modularcharacter.core.rigging.fingerprint import build_skeleton_profile, profile_rest_matrices
+from modularcharacter.core.rigging.fingerprint import (
+    build_skeleton_profile,
+    profile_rest_matrices,
+    structure_difference,
+)
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
@@ -109,6 +114,46 @@ def test_everything_else_is_rejected_with_a_reason(
     record: dict, expected_class: str, expected_codes: list[str]
 ) -> None:
     assert codes(record) == (expected_class, expected_codes, False)
+
+
+def test_a_rejection_names_the_bones_that_differ() -> None:
+    other = skeleton(tip="Head")
+    entry = evaluate_part(part(on=other), skeleton(), skeleton=other)
+    # The same verdict as without the profile; only more is said of it.
+    assert entry["reason_codes"] == ["skeleton_structure_mismatch", "bind_pose_mismatch"]
+    assert entry["skeleton_difference"] == {"missing": ["Tip"], "extra": ["Head"],
+                                            "reparented": []}
+    assert difference_text(entry) == "Deform bones: missing 1 (Tip); not in the target 1 (Head)."
+    unsaid = evaluate_part(part(on=other), skeleton())
+    assert unsaid["skeleton_difference"] is None and difference_text(unsaid) is None
+    assert unsaid["reason_codes"] == entry["reason_codes"]
+
+    far = skeleton(tip_x=0.1)
+    entry = evaluate_part(part(on=far), skeleton(), rest=profile_rest_matrices(far), skeleton=far)
+    assert entry["skeleton_difference"] is None
+    assert entry["bind_pose_match"]["bone"] == "Tip"
+    assert entry["bind_pose_match"]["target_height"] == 0.5
+    said = difference_text(entry)
+    assert said is not None and "0.1 scene units apart (20.00%" in said and "at Tip" in said
+    same = evaluate_part(part(), skeleton(), skeleton=skeleton())
+    assert same["accepted"] and same["skeleton_difference"] is None
+    assert difference_text(same) is None
+
+
+def test_a_bone_on_another_parent_is_told_and_long_lists_are_cut() -> None:
+    def bones(parent: str, *more: str) -> list[dict]:
+        return [{"name": name, "parent": on, "use_deform": True} for name, on in
+                [("Root", None), ("Spine", "Root"), ("Hand", parent), *((n, "Root") for n in more)]]
+
+    found = structure_difference(bones("Root", *(f"Extra{n}" for n in range(9))), bones("Spine"))
+    assert found["missing"] == [] and len(found["extra"]) == 9
+    assert found["reparented"] == [{"bone": "Hand", "parent": "Root", "target_parent": "Spine"}]
+    said = difference_text({"reason_codes": ["skeleton_structure_mismatch"],
+                            "skeleton_difference": found})
+    assert said is not None and "Extra5 and 3 more" in said and "Extra6" not in said
+    assert "Hand on Root, in the target on Spine" in said
+    assert structure_difference(bones("Root"), bones("Root")) == {
+        "missing": [], "extra": [], "reparented": []}
 
 
 def test_a_bind_pose_a_little_off_is_compared_by_its_rest_transforms() -> None:

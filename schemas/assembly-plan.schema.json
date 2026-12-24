@@ -23,7 +23,8 @@
         "1.4",
         "1.5",
         "1.6",
-        "1.7"
+        "1.7",
+        "1.8"
       ]
     },
     "assembly_id": {
@@ -271,6 +272,77 @@
               "axis_error": {
                 "type": "number",
                 "minimum": 0
+              },
+              "bone": {
+                "description": "Since 1.8. The bone whose origin is furthest from the target's, or null when all are where the target's are.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "target_height": {
+                "description": "Since 1.8. From the target's lowest to its highest bone origin, in scene units: what position_error is a share of.",
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "skeleton_difference": {
+            "description": "Since 1.8. With `skeleton_structure_mismatch`: the deform bones that differ from the target's, by name. A renamed bone is one missing and one extra. Null when the structure agrees, was not compared, or the part's skeleton profile is not in its workspace.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "missing",
+              "extra",
+              "reparented"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "missing": {
+                "description": "Deform bones of the target the part's skeleton does not have.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "extra": {
+                "description": "Deform bones of the part's skeleton the target does not have.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reparented": {
+                "description": "Deform bones both have under another nearest deform ancestor; null for none.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "bone",
+                    "parent",
+                    "target_parent"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "bone": {
+                      "type": "string"
+                    },
+                    "parent": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "target_parent": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
               }
             }
           }

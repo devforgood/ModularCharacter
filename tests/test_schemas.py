@@ -389,6 +389,11 @@ def test_a_run_report_may_say_that_the_run_was_cancelled_and_who_asked() -> None
                                                  "attachment_anchors": said}) == []
     assert errors("run-report.schema.json", {**RUN_REPORT, "attachment_anchors": {
         **anchors, "path": "somewhere"}})
+    # Since 1.9: the chosen parts, or null. An empty choice is no choice.
+    for parts, good in ((None, True), (["part-1"], True), ([], False), (["a", "a"], False)):
+        found = errors("run-report.schema.json", {**RUN_REPORT, "schema_version": "1.9",
+                                                  "chosen_parts": parts})
+        assert (found == []) is good
     assert errors("run-report.schema.json", {**earlier, "schema_version": "1.5",
                                              "status": "needs_review"}) == []
     assert errors("run-report.schema.json", {**RUN_REPORT, "status": "queued"})
@@ -402,4 +407,4 @@ def test_the_writer_of_run_reports_writes_the_newest_version() -> None:
     from modularcharacter import run_cli
 
     versions = load("run-report.schema.json")["properties"]["schema_version"]["enum"]
-    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.8"
+    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.9"

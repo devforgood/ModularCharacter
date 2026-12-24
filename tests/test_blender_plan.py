@@ -113,6 +113,11 @@ def test_other_rigs_are_incompatible(
     assert entry(plan, body)["compatibility_class"] == "incompatible"
     assert entry(plan, body)["reason_codes"] == expected
     assert entry(plan, body)["attachment_anchor"] is None
+    difference = entry(plan, body)["skeleton_difference"]
+    if "skeleton_structure_mismatch" in expected:
+        assert difference["missing"] and difference["extra"]
+    else:
+        assert difference is None and entry(plan, body)["bind_pose_match"]["bone"]
 
 
 def test_same_rig_through_another_format_matches_for_the_test_rig(

@@ -76,6 +76,15 @@ The [pose requirement](#pose-requirement) is not asked of an anchored part. It a
 
 Equal bind-pose fingerprints settle it. When they differ, the gate reads the part's skeleton profile from its workspace (`skeletons/`) and compares every deform bone with the target's: origins within 0.0001 of the skeleton's height, axes, each made unit length, within 0.001. A hash cannot be tolerant: the same rig read from another file comes back moved by a few millionths, and some of its hundreds of values cross a grid line. Each plan entry says which way it went in `bind_pose_match`, with the distances when the rest transforms were compared. Without the profile the fingerprints alone decide, as in `same-skeleton-v1`.
 
+### What a rejection says
+
+The verdict is the reason codes. For the two about the skeleton, `plan` and `run` also print where it differs, and the plan entry holds it in full (assembly plan 1.8):
+
+- `skeleton_structure_mismatch`: `skeleton_difference` names the target's deform bones the part's skeleton lacks (`missing`), the ones only the part has (`extra`), and those under another deform parent (`reparented`). A renamed bone is one missing and one extra. No distance is measured then: the bones are not the same ones.
+- `bind_pose_mismatch` alone: `bind_pose_match` has the largest distance (`position_error`, scene units), the bone it is at (`bone`), the target's height to compare it with (`target_height`) and `axis_error`.
+
+Both need the part's skeleton profile in its workspace; without it only the codes are given. None of it changes what is accepted.
+
 ## Pose requirement
 
 A part must come from an asset whose pose profile passed. This is the default and it stays the default.

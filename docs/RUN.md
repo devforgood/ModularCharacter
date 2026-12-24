@@ -8,6 +8,7 @@ python -m modularcharacter run <asset> --segment-shell-labels shell-labels.json
 python -m modularcharacter run <asset> --segment-words words.json
 python -m modularcharacter run <asset> --refine-material Jacket_MAT=worn_leather
 python -m modularcharacter run <asset> <helmet> --anchors anchors.json
+python -m modularcharacter run <asset> <asset> --part PART_ID --part PART_ID
 python -m modularcharacter resume <output_root>/runs/<run_id>
 python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 ```
@@ -16,6 +17,7 @@ python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 - `--segment-labels FILE`, `--segment-shell-labels FILE` or `--segment-words FILE` divides the one asset into a part per label before planning, for a character whose body and clothing are one mesh object ([below](#segmentation-in-a-run)).
 - `--refine-material NAME=PROFILE` (may be given several times) refines that material of the one asset with that profile before extraction ([below](#material-refinement-in-a-run)).
 - `--anchors FILE` says where the parts without skin weights belong ([below](#anchors-in-a-run)).
+- `--part PART_ID` (may be given several times) uses only these parts of the assets ([below](#choosing-parts)).
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
 - `resume` gives a run again from its report, with the inputs and options the report recorded ([below](#resume-the-same-run-from-its-report)).
@@ -67,6 +69,15 @@ A part without skin weights, such as a helmet, stops the run at `plan` until a p
 - The anchor file is part of the run ID: a run with anchors is another run than the one that stopped without them, and so is one with a changed file. What was extracted, and approvals of poses and segmentations, are kept.
 - A file changed while the run is going fails the run at `plan`.
 
+## Choosing parts
+
+Without `--part` every part of every asset is planned, and one rejected part stops the run. With it only the named parts go to `plan`, as with `plan --part`; the skeleton is still that of the first asset, also when none of its parts is chosen.
+
+- Part IDs are known once the assets are extracted. A run with several assets lists the parts of each, with category and source object, among the findings of `plan`; run again with `--part`, and nothing is extracted a second time.
+- An ID the assets do not have fails the run at `plan`, and the finding lists the parts there are.
+- The chosen parts belong to the run ID; the order they are given in does not. `resume` chooses the same ones.
+- Choosing does not make a part fit. When a part is rejected for its skeleton, the finding names the bones that differ or how far apart they rest, and the next step gives the `--part` options of the parts that are left ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). Parts of different skeletons cannot be combined yet.
+
 ## What it never does
 
 - **It does not relax the gate.** The pose requirement is on in a run even when the configuration sets `compatibility.require_pose_profile: false`.
@@ -86,7 +97,7 @@ On the one real character at hand (2026-12-23, SAM 2.1 small and Grounding DINO 
 
 ## Running again
 
-The run ID is derived from the hashes of the inputs, the name, the extraction mode, the label file, the profiles given for materials and the anchor file, so the same run again has the same ID and replaces its report.
+The run ID is derived from the hashes of the inputs, the name, the extraction mode, the label file, the profiles given for materials, the anchor file and the chosen parts, so the same run again has the same ID and replaces its report.
 
 A material refinement is kept the same way ([above](#material-refinement-in-a-run)). An asset is not extracted again when its workspace is still what the earlier extraction left: the same source hash, the same recorded settings, the same tool version, and every recorded file present with its recorded hash. The stage then says so. This matters for approvals: extracting again writes the same results under new dates, and an approval holds only for the files it was given for. Files that a person or a later command adds to the workspace (`approvals.json`, `segmentation/`, `review/`, the deformation profile) do not count as a change. Anything else that differs, a part edited by hand for one, causes a new extraction, and approvals of the old files then no longer apply.
 
@@ -162,7 +173,7 @@ Not guaranteed:
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.8; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.9; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`):
 
 | Field | Meaning |
 |---|---|
@@ -172,12 +183,13 @@ Not guaranteed:
 | `segmentation_labels` | Kind, file name and SHA-256 of the label file, or null |
 | `material_refinement` | The profile ID per named material, or null |
 | `attachment_anchors` | File name and SHA-256 of the anchor file, or null. The anchors are in the plan |
+| `chosen_parts` | The IDs given with `--part`, sorted, or null when every part was planned |
 | `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on |
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, the logs of the programs it started (`logs`: path and hash; [Development](DEVELOPMENT.md)), start time and seconds |
 | `next_steps` | What a person can do when the run stopped. For a cancelled run: who asked, and the command that gives it again |
 | `stop_request` | Null, or the request to stop this run found in its folder: `requested_by`, `requested_at`, `note`, and `honoured` (true: the run ended because of it; false: it came while the last stage worked and stopped nothing) |
-| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
+| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `parts` (each `--part`, as given; since 1.9), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
 
 **`invocation` holds paths of the machine the run was made on**, which can contain a user name or a project name. The report is a local file under the output root, like the workspaces; nothing that is exported with the character reads it, and the export manifest (`export.json`) has no such field. Look at it before sending a run folder to somebody else. Before 1.5 the report named the inputs by file name and hash only; absolute paths were, and are, also in the sentences of `next_steps` and in the path of an output a stage wrote outside the output root. The review page shows none of `invocation`.
 

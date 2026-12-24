@@ -135,6 +135,21 @@ def profile_rest_matrices(profile: Mapping[str, Any]) -> dict[str, list]:
             for bone in profile["bones"] if bone["use_deform"]}
 
 
+def structure_difference(found: Sequence[Bone], target: Sequence[Bone]) -> dict[str, list]:
+    """Where the deform bones of two skeletons differ, by name: the target's that are not
+    in `found` (`missing`), the ones only `found` has (`extra`), and those both have under
+    another deform parent (`reparented`). All empty when the structures are the same.
+
+    A renamed bone is one missing and one extra: names are all there is to go by."""
+    ours, theirs = deform_parents(found), deform_parents(target)
+    return {
+        "missing": sorted(set(theirs) - set(ours)),
+        "extra": sorted(set(ours) - set(theirs)),
+        "reparented": [{"bone": name, "parent": ours[name], "target_parent": theirs[name]}
+                       for name in sorted(set(ours) & set(theirs)) if ours[name] != theirs[name]],
+    }
+
+
 def bind_pose_difference(
     found: Mapping[str, Matrix], target: Mapping[str, Matrix]
 ) -> dict[str, Any] | None:

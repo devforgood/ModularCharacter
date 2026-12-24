@@ -81,10 +81,10 @@ def test_a_sound_asset_goes_from_file_to_export(
         assert hashlib.sha256((tmp_path / log["path"]).read_bytes()).hexdigest() == log["sha256"]
     # How it was given, so that `resume` can give it again. Paths of this machine:
     # they are in the report and in nothing that is exported with the character.
-    assert report["schema_version"] == "1.8"
+    assert report["schema_version"] == "1.9"
     assert report["invocation"] == {
         "inputs": [str(source.resolve())], "name": "Hero", "mode": None,
-        "segmentation": None, "refine_material": [], "anchors": None,
+        "segmentation": None, "refine_material": [], "anchors": None, "parts": [],
         "config": {"path": str((tmp_path / "pipeline.yaml").resolve()),
                    "sha256": hashlib.sha256(
                        (tmp_path / "pipeline.yaml").read_bytes()).hexdigest()},
@@ -410,13 +410,48 @@ def test_a_rig_the_gate_rejects_fails_and_a_missing_file_is_bad_input(
     code, report = run(tmp_path, blender, assets / "humanoid_a.fbx", assets / "fixture.fbx")
     assert code == 1 and report["status"] == "failed" and report["stopped_at"] == "plan"
     # Nothing here is a matter of review: no approval is offered, only what the parts lack.
-    category, anchor = report["next_steps"]
-    assert "category" in category and "--anchors FILE" in anchor
+    skeleton, category, anchor = report["next_steps"]
+    assert "cannot be combined" in skeleton and "category" in category and "--anchors FILE" in anchor
     assert not any("approve" in hint for hint in report["next_steps"])
     assert main(["run", str(tmp_path / "nothing.fbx"), "--output-root", str(tmp_path / "other"),
                  "--blender", blender]) == 2
     assert "not found" in capsys.readouterr().err
     assert not (tmp_path / "other" / "runs").exists()
+
+
+def test_a_run_uses_only_the_parts_chosen_and_says_which_there_are(
+    blender: str, assets: Path, tmp_path: Path, capsys
+) -> None:
+    sources = (assets / "humanoid_a.fbx", assets / "fixture.fbx")
+    code, report = run(tmp_path, blender, *sources)
+    assert code == 1 and report["chosen_parts"] is None
+    plan = read(tmp_path / report["plan"])
+    findings = report["stages"][3]["findings"]
+    for source in sources:
+        assert any(line.startswith(f"Parts of {source.name}: part-") for line in findings)
+    # The rejection says which bones differ, and the next step names the parts that fit.
+    [difference] = {json.dumps(entry["skeleton_difference"]) for entry in plan["parts"]
+                    if "skeleton_structure_mismatch" in entry["reason_codes"]}
+    assert json.loads(difference)["missing"]
+    assert any("Deform bones: missing" in line for line in findings)
+    own = [entry["part_id"] for entry in plan["parts"]
+           if entry["source_asset_id"] == report["workspaces"][0]]
+    assert own and all(f"--part {part}" in report["next_steps"][0] for part in own)
+
+    chosen = tuple(word for part in own for word in ("--part", part))
+    code, fewer = run(tmp_path, blender, *sources, more=chosen)
+    assert code == 0 and fewer["status"] == "completed"
+    assert fewer["run_id"] != report["run_id"] and fewer["chosen_parts"] == sorted(own)
+    assert [entry["part_id"] for entry in read(tmp_path / fewer["plan"])["parts"]] == sorted(own)
+    assert any("chosen with --part" in line for line in fewer["stages"][3]["findings"])
+    capsys.readouterr()
+    assert main(["resume", str(tmp_path / "runs" / fewer["run_id"])]) == 0
+
+    code, unknown = run(tmp_path, blender, *sources, more=("--part", "part-nowhere"))
+    assert code == 1 and unknown["status"] == "failed" and unknown["stopped_at"] == "plan"
+    [said] = unknown["stages"][3]["findings"]
+    assert "part-nowhere" in said and all(part in said for part in own)
+    assert "--part" in unknown["next_steps"][0]
 
 
 def test_a_mesh_of_body_and_clothing_is_divided_and_stops_for_its_review(

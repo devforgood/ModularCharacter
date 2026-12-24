@@ -45,7 +45,9 @@ from modularcharacter.core.approval.validation import (
     make_validation_approval, open_reviews, standing_validation_approvals,
     with_validation_approval, without_validation_approval,
 )
-from modularcharacter.core.compatibility.gate import approval_kind_warnings, build_plan
+from modularcharacter.core.compatibility.gate import (
+    approval_kind_warnings, build_plan, difference_text,
+)
 from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
 from modularcharacter.core.customization.character import (
@@ -717,16 +719,16 @@ def load_workspace_parts(workspace: Path) -> tuple[list[dict[str, Any]], dict[st
     return parts, states
 
 
-def part_rests(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
-    """By part ID, the rest transforms of the skeleton profile the part's asset
-    recorded for it; parts whose profile is not there are left out."""
+def part_skeletons(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
+    """By part ID, the skeleton profile the part's asset recorded for it; parts whose
+    profile is not there are left out."""
     folder = asset_folder(workspace)
     found = {}
     for part in parts:
         name = (part.get("rig") or {}).get("skeleton_profile_id")
         path = folder / SKELETONS_DIR / f"{name}.json"
         if name and path.is_file():
-            found[part["part_id"]] = profile_rest_matrices(read_json(path))
+            found[part["part_id"]] = read_json(path)
     return found
 
 
@@ -944,6 +946,16 @@ def assembly_stands(path: Path, planned: dict[str, Any], config: PipelineConfig
     return earlier
 
 
+class UnknownPartError(UsageError):
+    """A part was chosen that the given workspaces do not have."""
+
+
+def part_name(part: dict[str, Any]) -> str:
+    """A part as a person can tell it from the others: ID, category and source objects."""
+    said = [part.get("category") or "unknown", *(part.get("source_objects") or [])]
+    return f"{part['part_id']} ({', '.join(said)})"
+
+
 def plan(
     workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
     only: list[str] | None = None, anchor_file: Path | None = None,
@@ -960,26 +972,30 @@ def plan(
     parts: list[dict[str, Any]] = []
     states: dict[str, str] = {}
     approvals: dict[str, dict] = {}
-    rests: dict[str, dict] = {}
+    skeletons: dict[str, dict] = {}
     for workspace in workspaces:
         found, found_states = load_workspace_parts(workspace)
         parts += found
         states.update(found_states)
         approvals.update(approvals_for(workspace, found))
-        rests.update(part_rests(workspace, found))
+        skeletons.update(part_skeletons(workspace, found))
     if stray := sorted(set(anchors) - {part["part_id"] for part in parts}):
         raise UsageError("Anchors for parts that are not in the given workspaces: "
                          + ", ".join(stray))
     if only:
         unknown = sorted(set(only) - {part["part_id"] for part in parts})
         if unknown:
-            raise UsageError("No such part in the given workspaces: " + ", ".join(unknown))
+            raise UnknownPartError(
+                f"No such part in the given workspaces: {', '.join(unknown)}. They have "
+                + ", ".join(map(part_name, parts)) + ".")
         parts = [part for part in parts if part["part_id"] in only]
     try:
         result = build_plan(
             parts, profile,
             require_pose_profile=config.compatibility.require_pose_profile,
-            file_states=states, approvals=approvals, rests=rests, anchors=anchors,
+            file_states=states, approvals=approvals, anchors=anchors,
+            rests={name: profile_rest_matrices(found) for name, found in skeletons.items()},
+            skeletons=skeletons,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
@@ -2006,6 +2022,8 @@ def main(argv: list[str] | None = None) -> int:
                 if not entry["accepted"]:
                     print(f"  rejected {entry['part_id']} ({entry['compatibility_class']}): "
                           + ", ".join(entry["reason_codes"]))
+                    if told := difference_text(entry):
+                        print(f"    {told}")
                 if entry["attachment_anchor"] == BONE_ANCHOR:
                     print(f"  {entry['part_id']}: attached to {entry['anchor']['bone']} by the "
                           "anchor file")

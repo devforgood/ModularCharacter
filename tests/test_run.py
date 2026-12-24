@@ -28,7 +28,11 @@ def test_the_same_inputs_name_and_mode_are_the_same_run() -> None:
                 run_id(["a" * 64, "b" * 64], "Other", None),
                 run_id(["a" * 64, "b" * 64], "Hero", "materials"),
                 run_id(["a" * 64, "b" * 64], "Hero", None, anchors="c" * 64),
-                run_id(["a" * 64, "b" * 64], "Hero", None, anchors="d" * 64)}) == 6
+                run_id(["a" * 64, "b" * 64], "Hero", None, anchors="d" * 64),
+                run_id(["a" * 64, "b" * 64], "Hero", None, parts=["part-1"]),
+                run_id(["a" * 64, "b" * 64], "Hero", None, parts=["part-1", "part-2"])}) == 8
+    assert run_id(["a" * 64], None, None, parts=["part-1", "part-2"]) == run_id(
+        ["a" * 64], None, None, parts=["part-2", "part-1", "part-2"])
     # What was run before there were anchors keeps its ID.
     assert first == "run-" + hashlib.sha256(
         "|".join(["run-v1", "a" * 64, "b" * 64, "Hero", ""]).encode()).hexdigest()[:16]
@@ -116,12 +120,12 @@ def report_of(root: Path) -> tuple[dict, Path]:
 def test_the_report_says_how_the_run_was_given(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
-    assert report["schema_version"] == "1.8" and report["stopped_at"] == "extract"
+    assert report["schema_version"] == "1.9" and report["stopped_at"] == "extract"
     assert report["stop_request"] is None
     assert report["invocation"] == {
         "inputs": [str(given["source"].resolve())], "name": "Hero", "mode": "objects",
         "segmentation": {"kind": "shell-labels", "path": str(given["labels"].resolve())},
-        "refine_material": [], "anchors": None,
+        "refine_material": [], "anchors": None, "parts": [],
         "config": {"path": str(given["config"].resolve()), "sha256": sha(given["config"])},
         "output_root": str(given["root"].resolve()), "blender": None}
     # The names and hashes are where they were.
@@ -168,7 +172,7 @@ def test_a_first_run_that_was_killed_is_given_again_from_its_marker(given: dict,
     assert "given" not in held          # the paths are for `resume`, not for who looks
     # As the same run would have left its folder, killed before it wrote its first report.
     kept = {key: report[key] for key in ("inputs", "segmentation_labels", "attachment_anchors",
-                                         "invocation")}
+                                         "chosen_parts", "invocation")}
     path.unlink()
     left_marker(path.parent, os.getpid(), run_id=report["run_id"], given=kept)
     assert main(["resume", str(path.parent)]) == 1 and len(given["calls"]) == 1
@@ -337,6 +341,37 @@ def test_an_anchor_file_belongs_to_the_run_and_resume_wants_the_same_one(
     # Given to `run`, the changed file is another run.
     assert main(command) == 1
     assert len(list((given["root"] / "runs").iterdir())) == 2
+
+
+def test_chosen_parts_belong_to_the_run_and_resume_chooses_them_again(
+    given: dict, capsys
+) -> None:
+    assert main(given["command"]) == 1
+    everything, first = report_of(given["root"])
+    assert everything["chosen_parts"] is None
+    first.unlink()
+    assert main([*given["command"], "--part", "part-b", "--part", "part-a"]) == 1
+    report, path = report_of(given["root"])
+    assert report["run_id"] != everything["run_id"]
+    assert report["chosen_parts"] == ["part-a", "part-b"]
+    assert report["invocation"]["parts"] == ["part-b", "part-a"]
+    assert main(["resume", str(path.parent)]) == 1 and len(given["calls"]) == 3
+    again, same_path = report_of(given["root"])
+    assert same_path == path and again["chosen_parts"] == report["chosen_parts"]
+    # A record that lost the choice is not followed: it would plan every part.
+    for lost in ({"chosen_parts": None},
+                 {"invocation": {**again["invocation"], "parts": []}}):
+        path.write_text(json.dumps({**again, **lost}), encoding="utf-8")
+        assert main(["resume", str(path.parent)]) == 2
+        assert "the chosen parts do not match" in capsys.readouterr().err
+    assert len(given["calls"]) == 3
+    # A report from before there was a choice has neither, and is resumed.
+    first.parent.mkdir(exist_ok=True)
+    older = {key: value for key, value in everything.items() if key != "chosen_parts"}
+    older["invocation"] = {key: value for key, value in everything["invocation"].items()
+                           if key != "parts"}
+    first.write_text(json.dumps({**older, "schema_version": "1.8"}), encoding="utf-8")
+    assert main(["resume", str(first.parent)]) == 1 and len(given["calls"]) == 4
 
 
 @pytest.mark.parametrize("text, said", [

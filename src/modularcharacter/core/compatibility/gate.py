@@ -19,9 +19,10 @@ from modularcharacter.core.rigging.fingerprint import (
     FINGERPRINT_VERSION,
     profile_rest_matrices,
     same_bind_pose,
+    structure_difference,
 )
 
-PLAN_SCHEMA_VERSION = "1.7"
+PLAN_SCHEMA_VERSION = "1.8"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
@@ -129,12 +130,52 @@ def classify_skeleton(
         same, difference = same_bind_pose(rest, profile_rest_matrices(target))
         if match is not None and difference is not None:
             match.update(by="tolerance", position_error=difference["position_error"],
-                         axis_error=difference["axis_error"])
+                         axis_error=difference["axis_error"], bone=difference["worst_bone"],
+                         target_height=difference["height"])
         if not same:
             reasons.append("bind_pose_mismatch")
     else:
         reasons.append("bind_pose_mismatch")
     return ("incompatible", reasons) if reasons else ("exact", [])
+
+
+BONES_NAMED = 6
+
+
+def difference_text(entry: Mapping[str, Any]) -> str | None:
+    """A sentence on where a plan entry's skeleton differs from the target's, or None when
+    it does not or nothing was measured."""
+    def named(bones: Sequence[str]) -> str:
+        more = len(bones) - BONES_NAMED
+        return ", ".join(bones[:BONES_NAMED]) + (f" and {more} more" if more > 0 else "")
+
+    codes = entry.get("reason_codes") or []
+    if "skeleton_structure_mismatch" in codes:
+        difference = entry.get("skeleton_difference")
+        if not difference:
+            return None
+        told = []
+        if difference["missing"]:
+            told.append(f"missing {len(difference['missing'])} "
+                        f"({named(difference['missing'])})")
+        if difference["extra"]:
+            told.append(f"not in the target {len(difference['extra'])} "
+                        f"({named(difference['extra'])})")
+        if difference["reparented"]:
+            told.append(f"on another parent {len(difference['reparented'])} ("
+                        + named([f"{bone['bone']} on {bone['parent'] or 'nothing'}, in the target "
+                                 f"on {bone['target_parent'] or 'nothing'}"
+                                 for bone in difference["reparented"]]) + ")")
+        return "Deform bones: " + "; ".join(told) + "." if told else None
+    match = entry.get("bind_pose_match") or {}
+    if "bind_pose_mismatch" in codes and "position_error" in match:
+        height = match.get("target_height")
+        return (f"The same bones, resting up to {match['position_error']:.4g} scene units apart"
+                + (f" ({match['position_error'] / height:.2%} of the target's height)"
+                   if height else "")
+                + (f", furthest at {match['bone']}" if match.get("bone") else "")
+                + f"; their axes differ by up to {match['axis_error']:.4g}.")
+    return None
 
 
 def classify_anchor(anchor: Mapping[str, Any], target: Mapping[str, Any],
@@ -226,6 +267,7 @@ def evaluate_part(
     rest: Mapping[str, Any] | None = None,
     anchor: Mapping[str, Any] | None = None,
     skeleton_planned: bool = True,
+    skeleton: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build one entry of an assembly plan's `parts` list.
 
@@ -233,7 +275,8 @@ def evaluate_part(
     part file against its recorded hash, None when it did not. `approvals` are
     the standing approvals of reviews of this part's asset, by subject. `anchor` is
     what a person said about where this part is attached (core.assembly.anchors);
-    `skeleton_planned` whether a skinned part is planned with it.
+    `skeleton_planned` whether a skinned part is planned with it. `skeleton` is the part's
+    skeleton profile: it judges nothing, and says which bones differ when the structure does.
     """
     match: dict[str, Any] = {}
     rigid = (part.get("rig") or {}).get("status") in RIGID_STATUSES
@@ -246,6 +289,8 @@ def evaluate_part(
         compatibility_class, codes = classify_skeleton(part, target, rest, match)
         if anchor is not None:
             codes = codes + ["anchor_not_applicable"]
+    difference = (structure_difference(skeleton["bones"], target["bones"])
+                  if skeleton and "skeleton_structure_mismatch" in codes else None)
     used: list[Mapping[str, Any]] = []
     codes = codes + missing_requirements(
         part, target, require_pose_profile=require_pose_profile, file_state=file_state,
@@ -273,6 +318,8 @@ def evaluate_part(
         "reasons": [REASONS[code] for code in codes],
         # How the bind pose was found to agree, or how far apart it is.
         "bind_pose_match": match or None,
+        # Which deform bones differ, when names or hierarchy do.
+        "skeleton_difference": difference,
         # Reviews a person approved, without which this part would have been rejected.
         "approvals": [{**{key: approval.get(key) for key in (
             "approval_id", "subject", "reviewer", "approved_at", "accepted")},
@@ -317,11 +364,13 @@ def build_plan(
     approvals: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
     rests: Mapping[str, Mapping[str, Any]] | None = None,
     anchors: Mapping[str, Mapping[str, Any]] | None = None,
+    skeletons: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every part against the target and return an assembly plan.
 
-    `rests` has, by part ID, the rest transforms of the part's skeleton profile, and
-    `anchors` the anchors a person gave for rigid parts.
+    `rests` has, by part ID, the rest transforms of the part's skeleton profile,
+    `anchors` the anchors a person gave for rigid parts, and `skeletons` the profiles
+    themselves, which only tell a rejected part's bones from the target's.
 
     The plan is "planned" only when there is at least one part and every part
     was accepted. One rejected part rejects the plan: the caller asked for that
@@ -340,7 +389,8 @@ def build_plan(
                       file_state=states.get(part["part_id"]),
                       approvals=approvals.get(part["part_id"]),
                       rest=(rests or {}).get(part["part_id"]),
-                      anchor=anchors.get(part["part_id"]), skeleton_planned=skeleton_planned)
+                      anchor=anchors.get(part["part_id"]), skeleton_planned=skeleton_planned,
+                      skeleton=(skeletons or {}).get(part["part_id"]))
         for part in sorted(parts, key=lambda part: part["part_id"])
     ]
     accepted = sum(1 for entry in entries if entry["accepted"])
