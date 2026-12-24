@@ -848,6 +848,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     parser.add_argument("--output-root", type=Path, help="override output_root")
     parser.add_argument("--blender", type=Path, help="override blender.executable")
+    parser.add_argument("--json", action="store_true",
+                        help="print one JSON object that says how the run ended, for a "
+                             "program, in place of the sentences (docs/RUN.md)")
     return parser
 
 
@@ -884,9 +887,10 @@ LABEL_OPTIONS = {"labels": "segment_labels", "shell-labels": "segment_shell_labe
 
 
 def issue(argv: list[str] | None = None, *, must_be: str | None = None,
-          command: str = "run") -> tuple[dict, Path]:
-    """Run what a `run` command line asks for; the report and its path."""
-    args = build_parser().parse_args(argv)
+          command: str = "run", args: argparse.Namespace | None = None) -> tuple[dict, Path]:
+    """Run what a `run` command line asks for; the report and its path. `args` is
+    that command line already read."""
+    args = build_parser().parse_args(argv) if args is None else args
     config = load_config(args.config)
     if args.output_root:
         config.output_root = args.output_root
@@ -907,8 +911,58 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
                invocation=invocation_of(args, config), must_be=must_be, command=command)
 
 
-def told(action: Callable[[], tuple[dict, Path]]) -> int:
-    """Do a run and print what came of it, as `run` does. The exit code."""
+RESULT_VERSION = "1.0"
+
+
+def result_of(command: str, report: dict | None = None, path: Path | None = None, *,
+              reason: str | None = None, message: str | None = None,
+              sighting: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What `run --json` and `resume --json` print: one object that tells a program
+    how the command ended without its reading sentences or guessing from the exit
+    code, which is 1 both for a run that stopped and for one that was not started.
+
+    `status` is the report's (`completed`, `needs_review`, `failed`) when the run
+    ended by itself, `refused` when it was not started because the same run is
+    going (`reason` `running`, `running` what its marker says), and `error` when
+    it could not be started as given (`reason` `bad_input`, or `blender_not_found`).
+    Nothing here is decided: the fields are the report's, the marker's and the
+    error's sentence."""
+    return {
+        "result_version": RESULT_VERSION, "command": command,
+        "status": report["status"] if report else "refused" if reason == "running" else "error",
+        "reason": reason, "message": message,
+        "run_id": report["run_id"] if report else (sighting or {}).get("run_id"),
+        "report": str(path) if path else None,
+        "stopped_at": report["stopped_at"] if report else None,
+        "next_steps": list(report["next_steps"]) if report else [],
+        "resume_command": resume_command(path.parent) if path and report
+        and resumable(report) and report["status"] != "completed" else None,
+        "running": sighting,
+    }
+
+
+def told(action: Callable[[], tuple[dict, Path]], *, as_json: bool = False,
+         command: str = "run") -> int:
+    """Do a run and print what came of it, as `run` does. The exit code.
+
+    With `as_json` the one thing on standard output is the object `result_of`
+    describes; whatever a stage prints meanwhile goes to standard error."""
+    if as_json:
+        printed, code = sys.stdout, 2
+        try:
+            with contextlib.redirect_stdout(sys.stderr):
+                report, path = action()
+            result, code = result_of(command, report, path), (
+                0 if report["status"] == "completed" else 1)
+        except running.RunInProgress as error:
+            result, code = result_of(command, reason="running", message=str(error),
+                                     sighting=error.sighting), 1
+        except BlenderNotFoundError as error:
+            result = result_of(command, reason="blender_not_found", message=str(error))
+        except (ConfigError, cli.UsageError, FileNotFoundError) as error:
+            result = result_of(command, reason="bad_input", message=str(error))
+        print(json.dumps(result, indent=2, ensure_ascii=False), file=printed)
+        return code
     try:
         report, path = action()
     except running.RunInProgress as error:
@@ -934,7 +988,8 @@ def told(action: Callable[[], tuple[dict, Path]]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    return told(lambda: issue(argv))
+    args = build_parser().parse_args(argv)
+    return told(lambda: issue(args=args), as_json=args.json)
 
 
 # --- resume: the same run again, from its report -------------------------------------------
@@ -1034,5 +1089,7 @@ def resume_main(argv: list[str] | None = None) -> int:
                     "does not say how the run was given, or an input, the label file or the "
                     "configuration file is gone or changed. See docs/RUN.md.")
     parser.add_argument("run", type=Path, help="the run's folder, or its run-report.json")
+    parser.add_argument("--json", action="store_true",
+                        help="print one JSON object that says how it ended, as `run --json`")
     args = parser.parse_args(argv)
-    return told(lambda: resume(args.run))
+    return told(lambda: resume(args.run), as_json=args.json, command="resume")

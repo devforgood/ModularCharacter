@@ -257,3 +257,69 @@ def test_resume_refuses_what_would_not_be_the_same_run(given: dict, tmp_path: Pa
     assert main(["resume", str(tmp_path / "nowhere")]) == 2
     assert len(given["calls"]) == 1
     assert main(["resume", str(path)]) == 1 and len(given["calls"]) == 2
+
+
+# --- `--json`: how a run ended, for a program ----------------------------------------------
+
+def test_json_says_how_a_run_ended_and_tells_a_stop_from_a_refusal(given: dict, capsys) -> None:
+    def extract_and_print(sources, settings, state):
+        print("a stage talking")                        # must not end up in the JSON
+        raise run_cli.Stopped("needs_review", ["Stopped."], ["Look at it."])
+
+    kept = run_cli.extract_stage
+    run_cli.extract_stage = extract_and_print
+    try:
+        assert main([*given["command"], "--json"]) == 1
+    finally:
+        run_cli.extract_stage = kept
+    said = capsys.readouterr()
+    result = json.loads(said.out)
+    report, path = report_of(given["root"])
+    assert "a stage talking" in said.err
+    assert result == {
+        "result_version": "1.0", "command": "run", "status": "needs_review", "reason": None,
+        "message": None, "run_id": report["run_id"], "report": str(path),
+        "stopped_at": "extract", "next_steps": ["Look at it."],
+        "resume_command": run_cli.resume_command(path.parent), "running": None}
+    assert "json" not in report["invocation"]           # not part of how the run was given
+    # The same exit code, another answer: the run is going, and nothing was run.
+    marker = left_marker(path.parent, os.getpid(), run_id=report["run_id"])
+    for command in ([*given["command"], "--json"], ["resume", str(path.parent), "--json"]):
+        assert main(command) == 1
+        refused = json.loads(capsys.readouterr().out)
+        assert (refused["status"], refused["reason"]) == ("refused", "running")
+        assert refused["command"] == command[0] and refused["run_id"] == report["run_id"]
+        assert refused["running"]["pid"] == os.getpid() and refused["running"]["alive"] is True
+        assert refused["report"] is None and str(marker) in refused["message"]
+    marker.unlink()
+    assert len(given["calls"]) == 0
+    # `resume --json` of the run: the report's status again.
+    assert main(["resume", str(path), "--json"]) == 1
+    again = json.loads(capsys.readouterr().out)
+    assert (again["command"], again["status"], again["stopped_at"]) == (
+        "resume", "needs_review", "extract")
+    assert len(given["calls"]) == 1
+
+
+def test_json_says_why_a_run_could_not_be_given(given: dict, tmp_path: Path, capsys) -> None:
+    assert main(["resume", str(tmp_path / "nowhere"), "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert (result["status"], result["reason"]) == ("error", "bad_input")
+    assert "No run report" in result["message"] and result["run_id"] is None
+    assert main(["run", str(tmp_path / "missing.fbx"), "--output-root", str(given["root"]),
+                 "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["reason"] == "bad_input"
+    given["raise"] = BlenderNotFoundError("Blender not found.")
+    assert main([*given["command"], "--json"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert (result["status"], result["reason"], result["message"]) == (
+        "error", "blender_not_found", "Blender not found.")
+    assert not list((given["root"] / "runs").glob("*/run-report.json"))
+    # A completed run: exit 0, no command to go on with.
+    given["raise"] = None
+    completed = {"status": "completed", "run_id": "run-1", "stopped_at": None,
+                 "next_steps": [], "invocation": {}}
+    assert run_cli.told(lambda: (completed, tmp_path / "runs" / "run-1" / "run-report.json"),
+                        as_json=True) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "completed" and result["resume_command"] is None

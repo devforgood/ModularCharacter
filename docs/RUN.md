@@ -19,6 +19,8 @@ python -m modularcharacter resume <output_root>/runs/<run_id>
 
 Exit codes: `0` the run completed and the export was written, `1` it stopped (needs review, or failed) or was not started because the same run is going ([below](#while-a-run-is-going)), `2` bad input. The report is written when the run ended by itself: not for bad input, and not when the same run was going.
 
+`run --json` and `resume --json` print one JSON object in place of the sentences, for a program that has to tell these apart ([below](#for-a-program-run---json-and-resume---json)).
+
 ## Stages
 
 | Stage | What runs | Passes when |
@@ -147,6 +149,25 @@ Beside the report every run writes `runs/<run_id>/review.html`, and prints its p
 When the run stops at validation it draws into `runs/<run_id>/review/validation/`: the assembled character (`assembled.png`) and each review file `validate` wrote in its colours (`seams.png`, `intersections.png`, `pose_deformation.png`), from the front, the side and the back side by side, and a closer sheet on what a file marks red (`<check>_detail.png`). These are the pictures `approve --subject validation --reviewed` takes. They are drawn again on every such stop and the earlier ones removed; where Blender cannot render, the stop says so, the page has no pictures, and the review files remain.
 
 The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is written as a ComfyUI extension and has not yet been run in a real ComfyUI ([ComfyUI Extension](COMFYUI_EXTENSION.md#5-the-extension-the-first-slice-built-not-yet-run-in-comfyui)).
+
+## For a program: `run --json` and `resume --json`
+
+Exit code `1` means both "the run stopped" and "the run was not started because it is going", and the sentences are for people. With `--json`, `run` and `resume` print one JSON object on standard output and nothing else there; what a stage prints meanwhile goes to standard error. The exit codes stay as they are, and `--json` is not part of how the run was given: it is not in the report's `invocation`, and it does not change the run ID.
+
+| Field | Meaning |
+|---|---|
+| `result_version` | `1.0` |
+| `command` | `run` or `resume` |
+| `status` | The report's `completed`, `needs_review` or `failed` when the run ended by itself; `refused` when it was not started because the same run is going; `error` when it could not be started as given |
+| `reason` | Null with a report. `running` with `refused`. With `error`: `bad_input` (a missing or changed file, a report that cannot be given again, a bad configuration) or `blender_not_found` |
+| `message` | Null with a report; otherwise the sentence the command prints as `error: ...` without `--json` |
+| `run_id` | The run's ID; with `refused`, the one its marker names; null with `error` |
+| `report` | The path of `run-report.json`, or null when none was written by this command |
+| `stopped_at`, `next_steps` | From the report |
+| `resume_command` | The command that gives the run again, when it stopped and its report says how it was given |
+| `running` | With `refused`: what the marker says, as in `reviews` |
+
+A command line that cannot be read at all (an unknown option) still ends with exit code `2` and the usage on standard error, without JSON. An error nobody foresaw is a traceback, as before. A stage that failed is `status: failed` with a report; a Blender that is not found before any stage could use it is `error` with `blender_not_found` and no report, as without `--json`.
 
 ## For a program: `reviews` and `decide`
 
