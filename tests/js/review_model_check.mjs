@@ -225,7 +225,8 @@ assert.ok(model.resumeOutcome(texts, { state: "running", pid: 41, started_at: "t
 // A refusal keeps the pipeline's reason and its sentence.
 assert.deepEqual(
   model.problemOf(texts, { status: "refused", reason: "stale_request", message: "Changed." }),
-  { reason: "stale_request", message: texts.error.stale_request, detail: "Changed." });
+  { reason: "stale_request", rule: null, message: texts.error.stale_request,
+    detail: "Changed." });
 assert.equal(model.problemOf(texts, { reason: "something_new" }).message, texts.error.unknown);
 assert.equal(model.problemOf(texts, null).reason, "unknown");
 
@@ -233,5 +234,110 @@ assert.equal(model.shouldPoll({ state: "running" }, none), true);
 assert.equal(model.shouldPoll({ state: "approved" }, { state: "running" }), true);
 assert.equal(model.shouldPoll({ state: "approved" }, { state: "ended" }), false);
 assert.equal(model.shouldPoll(null, null), false);
+
+// A request that was refused says which rule refused, each with what to change.
+for (const rule of ["peer", "host", "origin", "site", "header", "content_type"]) {
+  const found = model.problemOf(texts, { reason: "forbidden", detail: rule, message: "No." });
+  assert.equal(found.message, texts.error[`forbidden_${rule}`], rule);
+  assert.notEqual(found.message, texts.error.forbidden);
+  assert.equal(found.rule, rule);
+  assert.equal(found.detail, "No.");
+}
+assert.ok(texts.error.forbidden_peer.includes("allow_remote"));
+assert.ok(texts.error.forbidden_host.includes("localhost"));
+// A rule this panel does not know, and a refusal without one, fall back on the general sentence.
+assert.equal(model.problemOf(texts, { reason: "forbidden", detail: "new_rule" }).message,
+  texts.error.forbidden);
+assert.equal(model.problemOf(texts, { reason: "forbidden" }).message, texts.error.forbidden);
+assert.equal(model.problemOf(texts, { reason: "forbidden" }).rule, null);
+// The detail of another reason is not a rule.
+assert.equal(model.problemOf(texts, { reason: "not_found", detail: "peer" }).message,
+  texts.error.not_found);
+// Every error the routes can answer with has a sentence of its own.
+for (const reason of ["forbidden", "not_found", "not_configured", "core_unavailable",
+                      "core_outdated", "bad_input", "running", "stale_request", "conflict",
+                      "not_approvable", "not_running", "interrupted", "cannot_check",
+                      "network", "forbidden_comfyui", "routes_missing", "server_error"]) {
+  assert.notEqual(model.problemOf(texts, { reason }).message, texts.error.unknown, reason);
+}
+// An answer that is not this package's JSON: who answered is told from the status.
+assert.equal(model.reasonOfStatus(403), "forbidden_comfyui");
+assert.equal(model.reasonOfStatus(404), "routes_missing");
+assert.equal(model.reasonOfStatus(405), "routes_missing");
+assert.equal(model.reasonOfStatus(500), "server_error");
+assert.equal(model.reasonOfStatus(502), "server_error");
+assert.equal(model.reasonOfStatus(418), "unknown");
+
+// The settings view.
+assert.equal(model.needsSetup({ configured: false }), true);
+assert.equal(model.needsSetup({ configured: true }), false);
+assert.equal(model.needsSetup(null), false);
+assert.equal(model.needsSetup({}), false);          // an answer that does not say
+assert.deepEqual(model.setupReasons({ roots: [{ runs: [
+  { state: "unreadable", reason: "core_unavailable" },
+  { state: "unreadable", reason: "core_unavailable" },
+  { state: "unreadable", reason: "bad_input" },
+  { state: "approved", reason: "core_unavailable" }] }] }), ["core_unavailable"]);
+assert.deepEqual(model.setupReasons(null), []);
+
+const checked = {
+  check_version: "1.0", checked_at: "2026-12-24T03:00:00+00:00", ok: false, configured: false,
+  counts: { ok: 1, warning: 1, problem: 1, not_checked: 1 },
+  checks: [
+    { id: "settings_file", status: "ok", message: "설정 파일을 읽었습니다", action: null,
+      detail: null },
+    { id: "python", status: "problem", message: "python을 실행하지 못했습니다",
+      action: "고치세요", detail: "exit code 3: first\nsecond" },
+    { id: "allow_remote", status: "warning", message: "켜져 있습니다", action: "끄세요",
+      detail: null },
+    { id: "later", status: "a_status_of_later", message: "", action: null, detail: null }],
+  settings: {
+    file: "C:/x/settings.json", file_found: false, example: "C:/x/settings.example.json",
+    variables: [], output_roots: ["C:/out", "relative"], input_roots: [], python: null,
+    pythonpath: null, blender: "C:/b/blender.exe", blender_from: "BLENDER_BIN", cwd: null,
+    run_timeout_seconds: 7200, allow_remote: true },
+  versions: { extension: "0.1.0", needs: { reviews_version: "1.2", result_version: "1.1" },
+              python: null, core: null, core_interfaces: null, blender: "4.2.1",
+              comfyui: null },
+  comfyui: { folder: null, listen: null, port: null } };
+const rows = model.checkRows(texts, checked);
+assert.deepEqual(rows.map((row) => [row.status, row.label]), [
+  ["ok", "정상"], ["problem", "문제"], ["warning", "주의"],
+  ["not_checked", "a_status_of_later"]]);
+assert.deepEqual(rows[1].detail, ["exit code 3: first", "second"]);
+assert.equal(rows[1].action, "고치세요");
+assert.equal(rows[0].action, null);
+assert.equal(rows[3].message, "later");
+assert.deepEqual(model.checkRows(texts, null), []);
+assert.equal(model.checkSummary(texts, checked), "문제 1 · 주의 1 · 확인 안 함 1");
+assert.equal(model.checkSummary(texts, {}), "문제 0 · 주의 0 · 확인 안 함 0");
+const steps = model.firstSteps(texts, checked);
+assert.equal(steps.length, 5);
+assert.ok(steps[0].includes("C:/x/settings.json") && steps[0].includes("settings.example.json"));
+assert.ok(steps[4].includes("다시 시작할 필요는 없습니다"));
+const shown = Object.fromEntries(model.settingsRows(texts, checked));
+assert.deepEqual(shown[texts.settings_view.file],
+  [`C:/x/settings.json ${texts.settings_view.file_missing}`]);
+assert.deepEqual(shown.output_roots, ["C:/out", "relative"]);
+assert.deepEqual(shown.input_roots, [texts.settings_view.none]);
+assert.deepEqual(shown.python, [texts.settings_view.none]);
+assert.deepEqual(shown.blender, [`C:/b/blender.exe (${texts.check.blender_from_BLENDER_BIN})`]);
+assert.deepEqual(shown.allow_remote, [texts.settings_view.on]);
+assert.deepEqual(shown[texts.settings_view.run_timeout_seconds], ["7200"]);
+assert.deepEqual(Object.fromEntries(model.settingsRows(texts, {
+  settings: { blender: null, allow_remote: false } })).blender,
+  [texts.settings_view.blender_none]);
+const versions = Object.fromEntries(model.versionRows(texts, checked));
+assert.equal(versions[texts.settings_view.v_extension], "0.1.0");
+assert.equal(versions[texts.settings_view.v_core], texts.settings_view.v_unknown);
+assert.equal(versions[texts.settings_view.v_interfaces], texts.settings_view.v_unknown);
+assert.equal(versions[texts.settings_view.v_needs], "reviews_version 1.2, result_version 1.1");
+assert.equal(versions[texts.settings_view.v_comfyui], texts.settings_view.v_unknown);
+assert.equal(texts.settings_view.listen in versions, false);
+const inComfy = Object.fromEntries(model.versionRows(texts, { ...checked,
+  versions: { ...checked.versions, comfyui: "0.3.75" },
+  comfyui: { folder: "C:/ComfyUI", listen: "0.0.0.0,::", port: 8188 } }));
+assert.equal(inComfy[texts.settings_view.v_comfyui], "0.3.75");
+assert.equal(inComfy[texts.settings_view.listen], "0.0.0.0,::, 8188");
 
 console.log("review_model: ok");

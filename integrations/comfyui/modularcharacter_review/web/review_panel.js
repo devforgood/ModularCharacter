@@ -62,6 +62,17 @@ const STYLE = `
 .mcr pre { max-height: 220px; overflow: auto; font-size: 11px; padding: 6px;
   background: rgba(0, 0, 0, .3); white-space: pre-wrap; word-break: break-all; }
 .mcr details summary { cursor: pointer; font-size: 12px; opacity: .8; }
+.mcr-s-ok { color: #6c6; }
+.mcr-s-warning { color: #db5; }
+.mcr-s-problem { color: #e77; }
+.mcr-s-not_checked { opacity: .6; }
+.mcr-check { border-left: 3px solid var(--border-color, #555); padding: 4px 8px; margin: 6px 0; }
+.mcr-check.mcr-c-ok { border-left-color: #6c6; }
+.mcr-check.mcr-c-warning { border-left-color: #db5; }
+.mcr-check.mcr-c-problem { border-left-color: #e77; }
+.mcr-table { display: grid; grid-template-columns: minmax(90px, auto) 1fr; gap: 2px 8px;
+  margin: 4px 0; }
+.mcr-table > .mcr-name { opacity: .8; }
 `;
 
 /** An element with properties and children. Strings become text nodes. */
@@ -99,7 +110,8 @@ async function ask(route, body) {
   try {
     answer = await response.json();
   } catch (error) {
-    answer = { reason: response.status === 403 ? "forbidden" : "unknown" };
+    // Not this package's JSON: ComfyUI itself answered, or nothing did.
+    answer = { reason: model.reasonOfStatus(response.status) };
   }
   return { ok: response.ok, status: response.status, answer };
 }
@@ -134,6 +146,11 @@ class ReviewPanel {
     this.stopMessage = null;
     this.busy = false;
     this.timer = null;
+    this.view = "runs";        // or "settings"
+    this.check = null;         // answer of GET /check
+    this.checkProblem = null;
+    this.checking = false;
+    this.openedSettings = false;   // the settings view was opened by itself once
   }
 
   t(key, values) { return model.text(this.texts, key, values); }
@@ -174,6 +191,38 @@ class ReviewPanel {
     this.runsProblem = ok ? null : model.problemOf(this.texts, answer);
     if (this.chosen) await this.loadDetail();
     this.busy = false;
+    // Not set up yet: the panel opens on the settings view, once. After that
+    // the person chooses the view.
+    if (model.needsSetup(this.runs) && !this.openedSettings) {
+      this.openedSettings = true;
+      await this.showSettings();
+      return;
+    }
+    this.render();
+  }
+
+  /** Open the settings view and run the setup check. */
+  async showSettings() {
+    this.view = "settings";
+    await this.loadCheck();
+  }
+
+  showRuns() {
+    this.view = "runs";
+    this.render();
+    this.refresh();
+  }
+
+  /** Ask the server to check the setup. It starts the pipeline's Python and
+   *  Blender for a moment, so it is asked for only here and by the button. */
+  async loadCheck() {
+    if (this.checking) return;
+    this.checking = true;
+    this.render();
+    const { ok, answer } = await ask(`${model.API}/check`);
+    this.check = ok ? answer : null;
+    this.checkProblem = ok ? null : model.problemOf(this.texts, answer);
+    this.checking = false;
     this.render();
   }
 
@@ -203,6 +252,7 @@ class ReviewPanel {
    *  drawing again takes the cursor out of a field somebody is typing in. */
   async poll() {
     if (!this.root || !this.chosen || this.busy || !this.detail) return;
+    if (this.view !== "runs") return;
     if (!model.shouldPoll(this.detail.listing, this.detail.job)) return;
     const before = JSON.stringify(this.detail);
     await this.loadDetail();
@@ -300,8 +350,8 @@ class ReviewPanel {
   render() {
     if (!this.root) return;
     const scroll = this.root.firstChild ? this.root.firstChild.scrollTop : 0;
-    const panel = h("div", { class: "mcr" },
-      this.header(), this.runList(), this.runDetail());
+    const panel = h("div", { class: "mcr" }, this.header(),
+      this.view === "settings" ? this.settingsView() : [this.runList(), this.runDetail()]);
     this.root.replaceChildren(panel);
     panel.scrollTop = scroll;
   }
@@ -328,8 +378,12 @@ class ReviewPanel {
     return h("div", {},
       h("div", { class: "mcr-row" },
         h("h2", { style: "flex: 1" }, this.t("panel.title")),
-        h("button", { disabled: this.busy, onclick: () => this.refresh() },
-          this.busy ? this.t("panel.loading") : this.t("panel.refresh"))),
+        this.view === "settings"
+          ? h("button", { onclick: () => this.showRuns() }, this.t("panel.open_runs"))
+          : h("button", { onclick: () => this.showSettings() }, this.t("panel.open_settings")),
+        this.view === "settings" ? null
+          : h("button", { disabled: this.busy, onclick: () => this.refresh() },
+            this.busy ? this.t("panel.loading") : this.t("panel.refresh"))),
       h("label", {}, this.t("panel.reviewer"),
         h("input", { type: "text", value: this.reviewer, maxLength: 200,
                      oninput: (event) => { this.reviewer = event.target.value; } })),
@@ -349,6 +403,11 @@ class ReviewPanel {
     if ((this.runs.problems || []).length) {
       parts.push(h("div", { class: "mcr-note" }, this.t("panel.settings_problems"),
         h("ul", {}, this.runs.problems.map((line) => h("li", {}, line)))));
+    }
+    // Runs that cannot be read because of the setup: said once, with what to do.
+    for (const reason of model.setupReasons(this.runs)) {
+      parts.push(h("div", { class: "mcr-error" },
+        model.problemOf(this.texts, { reason }).message));
     }
     for (const root of this.runs.roots || []) {
       parts.push(h("h3", {}, this.t("panel.output_root")),
@@ -376,6 +435,57 @@ class ReviewPanel {
           this.t("panel.more_runs", { count: root.more })));
       }
     }
+    return h("div", {}, parts);
+  }
+
+  /** The settings view: the setup check, the settings in effect, the versions.
+   *  Nothing is changed from here: the person edits the settings file. */
+  settingsView() {
+    const parts = [
+      h("h3", {}, this.t("settings_view.title")),
+      h("div", { class: "mcr-hint" }, this.t("settings_view.intro")),
+      h("div", { class: "mcr-row" },
+        h("button", { disabled: this.checking, onclick: () => this.loadCheck() },
+          this.t("settings_view.again"))),
+      h("div", { class: "mcr-hint" }, this.t("settings_view.reread")),
+    ];
+    if (this.checking) {
+      parts.push(h("div", { class: "mcr-note" }, this.t("settings_view.checking")));
+    }
+    if (this.checkProblem) {
+      parts.push(h("div", { class: "mcr-error" }, this.t("settings_view.cannot")),
+        this.problem(this.checkProblem));
+    }
+    const result = this.check;
+    if (!result) return h("div", {}, parts);
+    if (!result.configured) {
+      parts.push(h("div", { class: "mcr-card" },
+        h("h4", {}, this.t("settings_view.first_title")),
+        h("ol", {}, model.firstSteps(this.texts, result).map((step) => h("li", {}, step)))));
+    }
+    parts.push(h("h4", {}, this.t("settings_view.checks")),
+      h("div", { class: "mcr-hint" },
+        `${model.checkSummary(this.texts, result)} · `,
+        this.t("settings_view.checked_at", { at: result.checked_at })));
+    for (const row of model.checkRows(this.texts, result)) {
+      parts.push(h("div", { class: `mcr-check mcr-c-${row.status}` },
+        h("div", {},
+          h("span", { class: `mcr-badge mcr-s-${row.status}` }, row.label), " ", row.message),
+        row.action ? h("div", { class: "mcr-hint" },
+          `${this.t("settings_view.action")}: ${row.action}`) : null,
+        row.detail.length ? h("div", { class: "mcr-path" },
+          `${this.t("settings_view.detail")}: `,
+          row.detail.map((line) => h("div", {}, line))) : null));
+    }
+    const table = (rows) => h("div", { class: "mcr-table" }, rows.map(([name, lines]) => [
+      h("div", { class: "mcr-name" }, name),
+      h("div", { class: "mcr-path" },
+        [].concat(lines).map((line) => h("div", {}, line)))]));
+    parts.push(h("h4", {}, this.t("settings_view.settings")),
+      table(model.settingsRows(this.texts, result)),
+      h("h4", {}, this.t("settings_view.versions")),
+      table(model.versionRows(this.texts, result)),
+      h("div", { class: "mcr-hint" }, this.t("settings_view.v_frontend")));
     return h("div", {}, parts);
   }
 

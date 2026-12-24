@@ -222,17 +222,140 @@ export function resumeOutcome(texts, job) {
   return found === key ? text(texts, "resume.exit_other", { code: job.exit_code }) : found;
 }
 
+/** The reason to show for an answer that is not this package's JSON: ComfyUI
+ *  itself answered (or nothing of this package is there to answer). */
+export function reasonOfStatus(status) {
+  if (status === 403) return "forbidden_comfyui";
+  if (status === 404 || status === 405) return "routes_missing";
+  if (status >= 500) return "server_error";
+  return "unknown";
+}
+
 /** What to show for an answer that is not a success: the sentence for its
- *  reason, and the pipeline's own message as detail. */
+ *  reason, and the pipeline's own message as detail. A refusal (`forbidden`)
+ *  names the rule that refused in `detail`, and each rule has a sentence of
+ *  its own that says what to change. */
 export function problemOf(texts, answer) {
   const reason = answer && answer.reason ? answer.reason : "unknown";
-  const key = `error.${reason}`;
-  const found = text(texts, key);
+  const keys = [`error.${reason}`];
+  if (reason === "forbidden" && answer.detail) keys.unshift(`error.forbidden_${answer.detail}`);
+  const key = keys.find((candidate) => text(texts, candidate) !== candidate);
   return {
     reason,
-    message: found === key ? text(texts, "error.unknown") : found,
+    rule: reason === "forbidden" && answer.detail ? String(answer.detail) : null,
+    message: key ? text(texts, key) : text(texts, "error.unknown"),
     detail: answer && answer.message ? String(answer.message) : null,
   };
+}
+
+// --- the settings view ----------------------------------------------------------------------
+
+export const CHECK_STATUSES = ["ok", "warning", "problem", "not_checked"];
+
+/** Whether the panel opens on the settings view: the routes answered and said
+ *  that the settings do not yet name an output root and a Python. */
+export function needsSetup(runs) {
+  return Boolean(runs && runs.configured === false);
+}
+
+/** The reasons, each once, for which runs of the list could not be read, when
+ *  they are of the setup and not of the run: one sentence above the list is
+ *  then worth more than the same word on every row. */
+export function setupReasons(runs) {
+  const found = new Set();
+  for (const root of (runs && runs.roots) || []) {
+    for (const run of root.runs || []) {
+      if (run.state === "unreadable"
+          && ["core_unavailable", "not_configured", "core_outdated"].includes(run.reason)) {
+        found.add(run.reason);
+      }
+    }
+  }
+  return [...found];
+}
+
+export function checkStatusLabel(texts, status) {
+  const key = `check_status.${status}`;
+  const found = text(texts, key);
+  return found === key ? String(status) : found;
+}
+
+/** The checks as the view draws them. The sentences are the server's (Korean,
+ *  from the same texts file); nothing is judged here. */
+export function checkRows(texts, result) {
+  return ((result && result.checks) || []).map((check) => ({
+    id: check.id,
+    status: CHECK_STATUSES.includes(check.status) ? check.status : "not_checked",
+    label: checkStatusLabel(texts, check.status),
+    message: String(check.message || check.id),
+    action: check.action ? String(check.action) : null,
+    detail: check.detail ? String(check.detail).split("\n") : [],
+  }));
+}
+
+export function checkSummary(texts, result) {
+  const counts = (result && result.counts) || {};
+  return text(texts, "settings_view.summary", {
+    problems: counts.problem || 0, warnings: counts.warning || 0,
+    not_checked: counts.not_checked || 0 });
+}
+
+/** The steps of a first setup, shown while the settings are not yet usable. */
+export function firstSteps(texts, result) {
+  const file = result && result.settings ? result.settings.file : null;
+  return [1, 2, 3, 4, 5].map((step) => text(texts, `settings_view.first_${step}`, { file }));
+}
+
+/** The settings in effect as rows of a name and lines. Paths are as they were
+ *  written; of the environment only the names of this package's documented
+ *  variables are shown, as the server gives them. */
+export function settingsRows(texts, result) {
+  const found = (result && result.settings) || {};
+  const none = text(texts, "settings_view.none");
+  const list = (values) => ((values || []).length ? values.map(String) : [none]);
+  const one = (value) => [value === null || value === undefined || value === ""
+    ? none : String(value)];
+  const where = found.blender_from
+    ? ` (${text(texts, `check.blender_from_${found.blender_from}`)})` : "";
+  return [
+    [text(texts, "settings_view.file"), [found.file
+      ? `${found.file}${found.file_found ? "" : ` ${text(texts, "settings_view.file_missing")}`}`
+      : none]],
+    [text(texts, "settings_view.variables"), list(found.variables)],
+    ["output_roots", list(found.output_roots)],
+    ["input_roots", list(found.input_roots)],
+    ["python", one(found.python)],
+    ["pythonpath", one(found.pythonpath)],
+    ["blender", [found.blender ? `${found.blender}${where}`
+      : text(texts, "settings_view.blender_none")]],
+    ["cwd", one(found.cwd)],
+    [text(texts, "settings_view.run_timeout_seconds"), one(found.run_timeout_seconds)],
+    ["allow_remote", [text(texts, found.allow_remote
+      ? "settings_view.on" : "settings_view.off")]],
+  ];
+}
+
+/** The versions found, as rows. What could not be learned says so. */
+export function versionRows(texts, result) {
+  const found = (result && result.versions) || {};
+  const comfy = (result && result.comfyui) || {};
+  const unknown = text(texts, "settings_view.v_unknown");
+  const pairs = (values) => (values && typeof values === "object"
+    ? Object.entries(values).map(([name, value]) => `${name} ${value}`).join(", ") : unknown);
+  const rows = [
+    [text(texts, "settings_view.v_extension"), found.extension || unknown],
+    [text(texts, "settings_view.v_core"), found.core || unknown],
+    [text(texts, "settings_view.v_interfaces"), pairs(found.core_interfaces)],
+    [text(texts, "settings_view.v_needs"), pairs(found.needs)],
+    [text(texts, "settings_view.v_python"), found.python || unknown],
+    [text(texts, "settings_view.v_blender"), found.blender || unknown],
+    [text(texts, "settings_view.v_comfyui"), found.comfyui || unknown],
+  ];
+  if (comfy.listen) {
+    rows.push([text(texts, "settings_view.listen"),
+      `${comfy.listen}${comfy.port ? `, ${comfy.port}` : ""}`]);
+  }
+  return rows;
 }
 
 /** Whether the listing should be asked for again by itself: while something

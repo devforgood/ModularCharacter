@@ -123,7 +123,8 @@ def test_core_and_the_extension_do_not_import_each_other() -> None:
 def test_every_sentence_the_code_names_is_in_the_texts_file() -> None:
     found = texts.texts()
     literal = re.compile(r"""(?:this\.t|model\.text\(texts,|text\(texts,|text)\(?\s*["']"""
-                         r"""((?:panel|state_help|request|decision|form|resume|error|node|monitor|stop|held)"""
+                         r"""((?:panel|state_help|request|decision|form|resume|error|node|monitor|stop|held"""
+                         r"""|settings_view|check_status)"""
                          r"""\.\w+)["']""")
     named = set()
     for name in ("review_panel.js", "review_model.js"):
@@ -144,8 +145,16 @@ def test_every_sentence_the_code_names_is_in_the_texts_file() -> None:
     assert len(set(found["state"].values())) == len(found["state"])     # no two alike
     for reason in ("stale_request", "conflict", "not_approvable", "running", "bad_input",
                    "forbidden", "not_found", "not_configured", "core_unavailable",
-                   "not_running", "interrupted", "cannot_check"):
+                   "not_running", "interrupted", "cannot_check", "core_outdated",
+                   "forbidden_comfyui", "routes_missing", "server_error", "network"):
         assert reason in found["error"]
+    # Every rule that can refuse a request has a sentence that says what to change.
+    for rule in routes.RULES:
+        assert len(found["error"][f"forbidden_{rule}"]) > 40, rule
+    assert len({found["error"][f"forbidden_{rule}"] for rule in routes.RULES}) == len(
+        routes.RULES)
+    for step in range(1, 6):
+        assert f"first_{step}" in found["settings_view"]
     # The stages and their statuses, as Core and its marker name them.
     from modularcharacter import run_cli
     assert set(found["stage"]) == set(run_cli.STAGES)
@@ -363,7 +372,7 @@ def test_the_routes_list_runs_and_the_requests_of_one(root: Path) -> None:
         ("post", "/modularcharacter/review/decision"),
         ("post", "/modularcharacter/review/resume"),
         ("get", "/modularcharacter/review/resume"),
-        ("post", "/modularcharacter/review/stop")]
+        ("post", "/modularcharacter/review/stop"), ("get", "/modularcharacter/review/check")]
     reply = served.runs(call())
     assert reply.status == 200
     assert reply.body["roots"][0]["runs"][0]["run_id"] == run.name
@@ -1003,8 +1012,9 @@ def test_registered_on_a_server_the_routes_answer_as_the_functions_do(root: Path
                      "POST /modularcharacter/review/decision",
                      "POST /modularcharacter/review/resume",
                      "GET /modularcharacter/review/resume",
-                     "POST /modularcharacter/review/stop"]
-    assert len(table.added) == 7
+                     "POST /modularcharacter/review/stop",
+                     "GET /modularcharacter/review/check"]
+    assert len(table.added) == 8
     headers = {"Host": HOST, "X-ModularCharacter-Review": "1"}
     local, where = ("127.0.0.1", 50000), {"root": "0", "run": run.name}
 

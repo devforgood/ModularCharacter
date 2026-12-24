@@ -58,15 +58,19 @@ Runner = Callable[[Sequence[str], Settings], tuple[int, str, str]]
 
 class Problem(Exception):
     """Something that keeps a request from being answered: `reason` is one word
-    for a program, `status` the HTTP status the route gives it."""
+    for a program, `status` the HTTP status the route gives it. `detail` is a
+    second word where one reason has several causes a person must tell apart
+    (which rule refused a request)."""
 
-    def __init__(self, reason: str, message: str, status: int) -> None:
+    def __init__(self, reason: str, message: str, status: int,
+                 detail: str | None = None) -> None:
         super().__init__(message)
-        self.reason, self.status = reason, status
+        self.reason, self.status, self.detail = reason, status, detail
 
     def body(self) -> dict[str, Any]:
-        return {"status": "error" if self.status != 409 else "refused",
+        body = {"status": "error" if self.status != 409 else "refused",
                 "reason": self.reason, "message": str(self)}
+        return body if self.detail is None else {**body, "detail": self.detail}
 
 
 def now() -> str:

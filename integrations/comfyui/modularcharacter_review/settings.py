@@ -44,6 +44,9 @@ SETTINGS_NAME = "settings.json"
 PREFIX = "MODULARCHARACTER_REVIEW_"
 TRUE = ("1", "true", "yes", "on")
 RUN_TIMEOUT_SECONDS = 7200
+# Every key the file may hold; each has a variable `PREFIX + <KEY in upper case>`.
+KEYS = ("output_roots", "input_roots", "python", "pythonpath", "blender", "cwd",
+        "run_timeout_seconds", "allow_remote")
 
 
 @dataclass(frozen=True)
@@ -62,10 +65,20 @@ class Settings:
     problems: tuple[str, ...] = field(default=())
 
 
+def expanded(written: str) -> Path:
+    """A path as it was written, with `~` put for the home folder where that
+    can be known. Where it cannot (no home, an unknown user), the path stays
+    as written and is then simply not absolute."""
+    try:
+        return Path(written).expanduser()
+    except RuntimeError:
+        return Path(written)
+
+
 def settings_path(environ: Mapping[str, str] | None = None) -> Path:
     environ = os.environ if environ is None else environ
     given = environ.get(PREFIX + "SETTINGS")
-    return Path(given).expanduser() if given else PACKAGE_DIR / SETTINGS_NAME
+    return expanded(given) if given else PACKAGE_DIR / SETTINGS_NAME
 
 
 def _text(value: Any, name: str, problems: list[str]) -> str | None:
@@ -91,7 +104,7 @@ def _roots(data: dict[str, Any], environ: Mapping[str, str], name: str, called: 
         roots = []
     found: list[Path] = []
     for root in roots:
-        folder = Path(root).expanduser()
+        folder = expanded(root)
         if not folder.is_absolute():
             problems.append(f"The {called} {root} is not an absolute path; left out.")
         elif not folder.is_dir():
@@ -101,21 +114,44 @@ def _roots(data: dict[str, Any], environ: Mapping[str, str], name: str, called: 
     return found
 
 
+def read_file(environ: Mapping[str, str] | None = None
+              ) -> tuple[Path, dict[str, Any] | None, str | None]:
+    """The settings file as it is: its path, what it holds, and why it could
+    not be read. No file gives neither content nor reason."""
+    environ = os.environ if environ is None else environ
+    path = settings_path(environ)
+    if not path.is_file():
+        return path, None, None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError) as error:
+        return path, None, str(error)
+    return path, data, None
+
+
+def given_roots(data: Mapping[str, Any], environ: Mapping[str, str], name: str) -> list[Any]:
+    """One list of roots as it was written, before anything is left out: from
+    the variable when there is one, from the file otherwise."""
+    roots: Any = data.get(name) or []
+    if PREFIX + name.upper() in environ:
+        roots = [part for part in environ[PREFIX + name.upper()].split(os.pathsep) if part]
+    if isinstance(roots, str):
+        roots = [roots]
+    return roots if isinstance(roots, list) else []
+
+
 def load(environ: Mapping[str, str] | None = None) -> Settings:
     """The settings as the file and the environment give them now. Never raises:
     what cannot be read is named in `problems` and left out."""
     environ = os.environ if environ is None else environ
-    path, problems, data = settings_path(environ), [], {}
-    source = None
-    if path.is_file():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
-            if not isinstance(data, dict):
-                raise ValueError("not a JSON object")
-            source = str(path)
-        except (OSError, ValueError) as error:
-            problems.append(f"{path} cannot be read: {error}")
-            data = {}
+    problems: list[str] = []
+    path, read, unreadable = read_file(environ)
+    data = read or {}
+    source = str(path) if read is not None else None
+    if unreadable is not None:
+        problems.append(f"{path} cannot be read: {unreadable}")
     found = _roots(data, environ, "output_roots", "output root", problems)
     inputs = _roots(data, environ, "input_roots", "input root", problems)
     seconds = data.get("run_timeout_seconds", RUN_TIMEOUT_SECONDS)

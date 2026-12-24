@@ -71,7 +71,11 @@ globalThis.__api = {
     asked.push({ route, options });
     const name = `${options.method || "GET"} ${route.split("?")[0]}`;
     const [status, body] = answers[name](route, options);
-    return { ok: status < 400, status, json: async () => body };
+    // A body of `undefined` stands for an answer that is not JSON (ComfyUI's own 404 page).
+    return { ok: status < 400, status, json: async () => {
+      if (body === undefined) throw new SyntaxError("not JSON");
+      return body;
+    } };
   },
   apiURL: (route) => `/api${route}`,
 };
@@ -415,6 +419,129 @@ try {
   await buttons(element, texts.panel.refresh)[0].fire("click");
   await settle();
   assert.ok(element.textContent.includes(texts.error.forbidden));
+
+  // With the rule that refused, it says what to change for that rule.
+  answers["GET /modularcharacter/review/runs"] = () => [403, {
+    status: "error", reason: "forbidden", detail: "host",
+    message: "Only requests addressed to this computer." }];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.error.forbidden_host));
+  assert.ok(!element.textContent.includes(texts.error.forbidden_peer));
+  assert.ok(element.textContent.includes("Only requests addressed to this computer."));
+
+  // An answer that is not this package's: ComfyUI's own refusal, and no route at all.
+  answers["GET /modularcharacter/review/runs"] = () => [403, undefined];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.error.forbidden_comfyui));
+  answers["GET /modularcharacter/review/runs"] = () => [404, undefined];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.error.routes_missing));
+
+  // Runs the pipeline could not be asked about: said once above the list.
+  answers["GET /modularcharacter/review/runs"] = () => [200, {
+    configured: true, settings: "settings.json", problems: [], allow_remote: false,
+    roots: [{ index: 0, path: "C:/out", more: 0, problem: null, runs: ["run-1", "run-2"].map(
+      (run_id) => ({ run_id, state: "unreadable", reason: "core_unavailable",
+                     problem: "ModularCharacter could not be started", requests: 0,
+                     waiting: 0, stale: null, modified: "2026-12-24" })) }] }];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.equal(element.all((found) => found.className === "mcr-error"
+    && found.textContent === texts.error.core_unavailable).length, 1);
+
+  // The settings view: asked for by its button, drawn from what the check answers.
+  const check = {
+    check_version: "1.0", checked_at: "2026-12-24T03:00:00+00:00", ok: false,
+    configured: true, counts: { ok: 1, warning: 0, problem: 1, not_checked: 1 },
+    checks: [
+      { id: "settings_file", status: "ok", message: "설정 파일을 읽었습니다: C:/x/settings.json",
+        action: null, detail: null },
+      { id: "core", status: "problem", message: "ModularCharacter를 실행하지 못했습니다",
+        action: "pip install -e . <b>하세요</b>", detail: "exit code 1: No module named x" },
+      { id: "models", status: "not_checked", message: "모델은 확인하지 않습니다", action: null,
+        detail: null }],
+    settings: { file: "C:/x/settings.json", file_found: true,
+                example: "C:/x/settings.example.json", variables: [],
+                output_roots: ["C:/out"], input_roots: ["C:/characters"],
+                python: "C:/venv/python.exe", pythonpath: null,
+                blender: "C:/b/blender.exe", blender_from: "settings", cwd: null,
+                run_timeout_seconds: 7200, allow_remote: false },
+    versions: { extension: "0.1.0", needs: { reviews_version: "1.2", result_version: "1.1" },
+                python: "3.11.4", core: null, core_interfaces: null, blender: "4.2.1",
+                comfyui: "0.3.75" },
+    comfyui: { folder: "C:/ComfyUI", listen: "127.0.0.1", port: 8188 } };
+  let checks = 0;
+  answers["GET /modularcharacter/review/check"] = () => { checks += 1; return [200, check]; };
+  assert.equal(checks, 0);                 // not asked for before anybody opens the view
+  await buttons(element, texts.panel.open_settings)[0].fire("click");
+  await settle();
+  assert.equal(checks, 1);
+  const sent = asked[asked.length - 1];
+  assert.equal(sent.route, "/modularcharacter/review/check");
+  assert.equal(sent.options.method, undefined);          // a GET, with nothing in it
+  assert.equal(sent.options.body, undefined);
+  assert.equal(sent.options.headers["X-ModularCharacter-Review"], "1");
+  let view = element.textContent;
+  for (const expected of [texts.settings_view.title, texts.settings_view.intro,
+                          texts.settings_view.reread, check.checks[0].message,
+                          check.checks[1].message, "pip install -e . <b>하세요</b>",
+                          "exit code 1: No module named x", texts.check_status.problem,
+                          texts.check_status.not_checked, "C:/out", "C:/characters",
+                          "C:/venv/python.exe", `C:/b/blender.exe (${texts.check.blender_from_settings})`,
+                          "0.1.0", "3.11.4", "4.2.1", "0.3.75", "127.0.0.1, 8188",
+                          texts.settings_view.v_unknown, texts.settings_view.v_frontend,
+                          model.checkSummary(texts, check)]) {
+    assert.ok(view.includes(expected), expected);
+  }
+  assert.equal(element.all((found) => found.tag === "b").length, 0);     // text, never markup
+  // Set up already: the steps of a first setup are not shown, and the runs are not either.
+  assert.ok(!view.includes(texts.settings_view.first_title));
+  assert.equal(element.all((found) => found.className.includes("mcr-run")).length, 0);
+  // Nothing can be changed from here: the view has no field and two buttons.
+  assert.equal(element.all((found) => found.tag === "textarea").length, 0);
+  assert.equal(element.all((found) => found.tag === "input").length, 1);  // the reviewer's name
+  // "Check again" asks again.
+  await buttons(element, texts.settings_view.again)[0].fire("click");
+  await settle();
+  assert.equal(checks, 2);
+  // A check that is refused says why.
+  answers["GET /modularcharacter/review/check"] = () => [403, {
+    status: "error", reason: "forbidden", detail: "peer", message: "Not from here." }];
+  await buttons(element, texts.settings_view.again)[0].fire("click");
+  await settle();
+  view = element.textContent;
+  assert.ok(view.includes(texts.settings_view.cannot));
+  assert.ok(view.includes(texts.error.forbidden_peer));
+  assert.ok(!view.includes(check.checks[0].message));
+  // Back to the runs.
+  await buttons(element, texts.panel.open_runs)[0].fire("click");
+  await settle();
+  assert.equal(element.all((found) => found.className.includes("mcr-run")).length, 2);
+  assert.ok(!element.textContent.includes(texts.settings_view.intro));
+
+  // Not set up yet: the panel opens on the settings view by itself, with the steps.
+  answers["GET /modularcharacter/review/runs"] = () => [200, {
+    configured: false, settings: null, problems: [], allow_remote: false, roots: [] }];
+  const unset = { ...check, configured: false,
+    settings: { ...check.settings, file_found: false, output_roots: [], python: null } };
+  answers["GET /modularcharacter/review/check"] = () => { checks += 1; return [200, unset]; };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.equal(checks, 3);
+  view = element.textContent;
+  assert.ok(view.includes(texts.settings_view.first_title));
+  for (const step of model.firstSteps(texts, unset)) assert.ok(view.includes(step), step);
+  assert.ok(view.includes(`C:/x/settings.json ${texts.settings_view.file_missing}`));
+  assert.equal(element.all((found) => found.tag === "li").length, 5);
+  // Only once by itself: back at the runs it stays there and says where to look.
+  await buttons(element, texts.panel.open_runs)[0].fire("click");
+  await settle();
+  assert.equal(checks, 3);
+  assert.ok(element.textContent.includes(texts.panel.not_configured));
+  assert.ok(!element.textContent.includes(texts.settings_view.first_title));
 } finally {
   cleanup();
 }
