@@ -1,35 +1,91 @@
-"""The one node of this package: a gate that passes a run on only when every
-review request of it is approved.
+"""The nodes of this package. Each is a thin layer over the adapter
+(`service.py`, `pipeline.py`) and holds no rule of its own.
 
-It approves nothing and starts nothing. It asks Core through the adapter, as the
-panel does, and fails the workflow with a sentence that says what is open. A run
-folder outside the output roots of the settings is refused like any other.
+- Review Gate passes a run on only when every review request of it is approved.
+- Load Character makes a reference to an asset file under an input root.
+- Asset Info shows what Core's `inspect` says of it.
+- Prepare Character (run) gives Core's `run` and waits for it. A run that stops
+  for review is not an error: the reference says so, and the gate stops the
+  workflow.
+- Continue Run gives an approved run again (`resume`) and waits for it.
+- Export Info shows what a completed run exported. It exports nothing.
+
+No node approves anything, and there is none that could. Between nodes go
+references (`pipeline.py`), never meshes. A file is read only under an input
+root of the settings and written only under an output root; a node passes no
+text of its own to Core as arguments.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 from typing import Any
 
-from . import service
+from . import pipeline, service
 from .settings import Settings, load
 from .texts import text
+
+# The custom ComfyUI types of the two references. Any Python object may travel
+# under a custom type name; these are plain dicts (docs/COMFYUI_EXTENSION.md).
+SOURCE_TYPE, RUN_TYPE = "MODULARCHARACTER_SOURCE", "MODULARCHARACTER_RUN"
+CATEGORY = "ModularCharacter"
+# What ComfyUI offers a long call (interruption, progress); `__init__.py` puts
+# ComfyUI's in place of this stand-in when ComfyUI is there.
+HOST: pipeline.Host = pipeline.Host()
+NO_MODE, NO_LABELS = "config", "none"
+LOG = logging.getLogger(__name__)
 
 
 class ReviewGateClosed(Exception):
     """The run may not be passed on."""
 
 
-def check_run(run_folder: Any, settings: Settings | None = None,
-              runner: service.Runner = service.run_core) -> str:
-    """The folder of the run when it may be passed on; `ReviewGateClosed` when
-    not, or when that cannot be found out. Not finding out never passes."""
+class NodeError(Exception):
+    """A node could not do what it was asked; the message is for the person."""
+
+
+def problem_text(problem: service.Problem) -> str:
+    known = text("node_error", problem.reason)
+    if known == f"node_error.{problem.reason}":
+        known = text("node_error", "unknown", reason=problem.reason)
+    return f"{known}\n{problem}"
+
+
+def as_json(value: Any) -> str:
+    return json.dumps(value, indent=2, ensure_ascii=False)
+
+
+def shown(sentence: str, *result: Any) -> dict[str, Any]:
+    """What a node function returns: its outputs, and a sentence for the page."""
+    return {"ui": {"text": [sentence]}, "result": result}
+
+
+# --- the gate ------------------------------------------------------------------------------
+
+def check_reference(run_folder: Any = None, run: Any = None, settings: Settings | None = None,
+                    runner: service.Runner = service.run_core) -> tuple[str, dict[str, Any]]:
+    """The folder of the run and a reference to it as it is now, when it may be
+    passed on; `ReviewGateClosed` when not, or when that cannot be found out.
+    Not finding out never passes. The run is named by a reference, by its
+    folder, or by both when they are the same run."""
     settings = load() if settings is None else settings
     try:
-        run_dir, listing, open_requests = service.gate(settings, run_folder, runner)
+        if run is not None:
+            reference, listing = pipeline.refresh(settings, run, runner)
+        else:
+            reference, listing = pipeline.reference_of_folder(settings, run_folder, runner)
+        run_dir = service.locate(settings, reference["output_root"], reference["run_id"])
+        if run is not None and isinstance(run_folder, str) and run_folder.strip() \
+                and service.locate_folder(settings, run_folder) != run_dir:
+            raise service.Problem("bad_input", text("node", "gate_two_runs"), 400)
     except service.Problem as problem:
         raise ReviewGateClosed(text("node", "problem", reason=problem.reason,
                                     message=str(problem))) from problem
+    open_requests = [request for request in listing["requests"]
+                     if request.get("state") != "approved"]
     if service.gate_passes(listing, open_requests):
-        return str(run_dir)
+        return str(run_dir), reference
     lines = [text("node", "closed", run_id=listing.get("run_id"),
                   state=text("state", str(listing.get("state"))))]
     if open_requests:
@@ -42,18 +98,27 @@ def check_run(run_folder: Any, settings: Settings | None = None,
     raise ReviewGateClosed("\n".join(lines))
 
 
-class ModularCharacterReviewGate:
-    """ComfyUI node: `run_folder` in, the same folder out, or an error."""
+def check_run(run_folder: Any, settings: Settings | None = None,
+              runner: service.Runner = service.run_core) -> str:
+    """The folder of a run given by its folder, when it may be passed on."""
+    return check_reference(run_folder, None, settings, runner)[0]
 
-    CATEGORY = "ModularCharacter"
+
+class ModularCharacterReviewGate:
+    """ComfyUI node: a run in (its folder as text, or a run reference), the same
+    run out, or an error."""
+
+    CATEGORY = CATEGORY
     FUNCTION = "check"
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("run_folder",)
+    RETURN_TYPES = ("STRING", RUN_TYPE)
+    RETURN_NAMES = ("run_folder", "run")
     OUTPUT_NODE = True
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:
-        return {"required": {"run_folder": ("STRING", {"default": "", "multiline": False})}}
+        return {"required": {},
+                "optional": {"run_folder": ("STRING", {"default": "", "multiline": False}),
+                             "run": (RUN_TYPE, {"forceInput": True})}}
 
     @classmethod
     def IS_CHANGED(cls, **_: Any) -> float:
@@ -61,9 +126,275 @@ class ModularCharacterReviewGate:
         # node is asked every time and never answered from ComfyUI's cache.
         return float("NaN")
 
-    def check(self, run_folder: str) -> tuple[str]:
-        return (check_run(run_folder),)
+    def check(self, run_folder: str = "", run: Any = None) -> tuple[str, dict[str, Any]]:
+        return check_reference(run_folder, run)
 
 
-NODE_CLASS_MAPPINGS = {"ModularCharacterReviewGate": ModularCharacterReviewGate}
-NODE_DISPLAY_NAME_MAPPINGS = {"ModularCharacterReviewGate": text("node", "display_name")}
+# --- the nodes that start pipeline work ----------------------------------------------------
+
+def _stopped(stop: pipeline.Interrupted) -> NodeError:
+    """An interrupted execution: say what was left, then let ComfyUI's own
+    interruption be raised if there is one."""
+    lines = [text("node_error", "interrupted")]
+    if stop.run_dir is not None:
+        left = (stop.run_dir / service.MARKER_NAME).is_file()
+        lines.append(text("node", "interrupted_left" if left else "interrupted_clean",
+                          run_id=stop.run_dir.name))
+    LOG.warning("ModularCharacter: %s", " ".join(lines))
+    HOST.raise_interrupted()
+    return NodeError("\n".join(lines))
+
+
+def load_character(path: Any, settings: Settings | None = None) -> dict[str, Any]:
+    try:
+        return pipeline.source_reference(load() if settings is None else settings, path)
+    except service.Problem as problem:
+        raise NodeError(problem_text(problem)) from problem
+
+
+def fingerprint(settings: Settings, *files: tuple[Any, tuple[str, ...], str]) -> str:
+    """One value for `IS_CHANGED` from the content of the files a node's own
+    fields name: their hashes, or why one cannot be read. Never NaN: the same
+    files give the same value, a changed file another."""
+    parts = []
+    for given, extensions, what in files:
+        if not isinstance(given, str) or not given.strip():
+            parts.append("-")
+            continue
+        try:
+            index, path = pipeline.input_file(settings, given, extensions, what)
+            parts.append(f"{index}:{pipeline.sha256_of(path)}")
+        except (service.Problem, OSError) as problem:
+            parts.append(f"unreadable:{getattr(problem, 'reason', 'os')}")
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+class ModularCharacterLoadCharacter:
+    """ComfyUI node: the path of an asset file in, a source reference out.
+    Reads the file to hash it and changes nothing."""
+
+    CATEGORY = CATEGORY
+    FUNCTION = "load"
+    RETURN_TYPES = (SOURCE_TYPE, "STRING")
+    RETURN_NAMES = ("source", "sha256")
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {"required": {"path": ("STRING", {"default": "", "multiline": False})}}
+
+    @classmethod
+    def IS_CHANGED(cls, path: Any = "", **_: Any) -> str:
+        return fingerprint(load(), (path, pipeline.ASSET_EXTENSIONS, "asset file"))
+
+    def load(self, path: str) -> dict[str, Any]:
+        reference = load_character(path)
+        return shown(text("node", "load_ui", **reference), reference, reference["sha256"])
+
+
+def asset_info(source: Any, output_root: Any = 0, settings: Settings | None = None,
+               long: pipeline.Long = pipeline.run_long) -> dict[str, Any]:
+    try:
+        return pipeline.asset_info(load() if settings is None else settings, source,
+                                   output_root, HOST, long)
+    except pipeline.Interrupted as stop:
+        raise _stopped(stop) from stop
+    except service.Problem as problem:
+        raise NodeError(problem_text(problem)) from problem
+
+
+class ModularCharacterAssetInfo:
+    """ComfyUI node: what Core's `inspect` says of a source."""
+
+    CATEGORY = CATEGORY
+    FUNCTION = "inspect"
+    RETURN_TYPES = ("STRING", "STRING", "STRING", SOURCE_TYPE)
+    RETURN_NAMES = ("summary", "report_json", "workspace", "source")
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {"required": {"source": (SOURCE_TYPE, {"forceInput": True}),
+                             "output_root": ("INT", {"default": 0, "min": 0, "max": 63})}}
+
+    def inspect(self, source: Any, output_root: int = 0) -> dict[str, Any]:
+        info = asset_info(source, output_root)
+        summary = info["summary"]
+        sentence = text("node", "info_ui", asset_id=info["asset_id"],
+                        warnings=len(summary["warnings"]), **summary["scene"],
+                        how=text("node", "info_inspected" if info["inspected"]
+                                 else "info_read"))
+        return shown("\n".join([sentence, *summary["warnings"]]),
+                     as_json({**summary, "report": info["report_path"],
+                              "report_sha256": info["report_sha256"],
+                              "inspected_now": info["inspected"]}),
+                     as_json(info["report"]), info["workspace"], source)
+
+
+def prepare(source: Any, output_root: Any = 0, name: Any = "", mode: Any = NO_MODE,
+            segmentation: Any = NO_LABELS, segmentation_file: Any = "", config_file: Any = "",
+            settings: Settings | None = None, long: pipeline.Long = pipeline.run_long,
+            runner: service.Runner = service.run_core) -> dict[str, Any]:
+    """Core's `run` for a source, waited for: the run reference."""
+    try:
+        reference, _ = pipeline.start_run(
+            load() if settings is None else settings, source, output_root, name=name,
+            mode=None if mode == NO_MODE else mode,
+            labels_kind=None if segmentation == NO_LABELS else segmentation,
+            labels_file=segmentation_file, config_file=config_file, host=HOST, long=long,
+            runner=runner)
+    except pipeline.Interrupted as stop:
+        raise _stopped(stop) from stop
+    except service.Problem as problem:
+        raise NodeError(problem_text(problem)) from problem
+    return reference
+
+
+def run_sentence(key: str, reference: dict[str, Any]) -> str:
+    lines = [text("node", key, run_id=reference["run_id"],
+                  state=text("state", str(reference["state"])))]
+    if reference["state"] != "completed":
+        lines.append(text("node", "run_review"))
+    return "\n".join(lines)
+
+
+def run_folder_of(reference: dict[str, Any], settings: Settings | None = None) -> str:
+    settings = load() if settings is None else settings
+    return str(service.locate(settings, reference["output_root"], reference["run_id"]))
+
+
+class ModularCharacterPrepareCharacter:
+    """ComfyUI node: gives Core's `run` for a source and waits. Stops where `run`
+    stops; approves nothing; exports only what `run` exports."""
+
+    CATEGORY = CATEGORY
+    FUNCTION = "run"
+    RETURN_TYPES = (RUN_TYPE, "STRING", "STRING")
+    RETURN_NAMES = ("run", "state", "run_folder")
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        line = {"default": "", "multiline": False}
+        return {"required": {
+            "source": (SOURCE_TYPE, {"forceInput": True}),
+            "output_root": ("INT", {"default": 0, "min": 0, "max": 63}),
+            "name": ("STRING", dict(line)),
+            "mode": ([NO_MODE, *pipeline.MODES], {}),
+            "segmentation": ([NO_LABELS, *pipeline.LABEL_KINDS], {}),
+            "segmentation_file": ("STRING", dict(line)),
+            "config_file": ("STRING", dict(line))}}
+
+    @classmethod
+    def IS_CHANGED(cls, segmentation_file: Any = "", config_file: Any = "", **_: Any) -> str:
+        # The source comes over a link and is not given here; its own node answers
+        # for it. This answers for the two files this node names itself.
+        return fingerprint(load(), (segmentation_file, pipeline.LABEL_EXTENSIONS, "label file"),
+                           (config_file, pipeline.CONFIG_EXTENSIONS, "configuration file"))
+
+    def run(self, source: Any, output_root: int = 0, name: str = "", mode: str = NO_MODE,
+            segmentation: str = NO_LABELS, segmentation_file: str = "",
+            config_file: str = "") -> dict[str, Any]:
+        reference = prepare(source, output_root, name, mode, segmentation, segmentation_file,
+                            config_file)
+        return shown(run_sentence("run_ui", reference), reference, reference["state"],
+                     run_folder_of(reference))
+
+
+def go_on(run: Any, settings: Settings | None = None, long: pipeline.Long = pipeline.run_long,
+          runner: service.Runner = service.run_core) -> tuple[dict[str, Any], bool]:
+    """Core's `resume` for an approved run, waited for: the new reference, and
+    whether anything was started."""
+    try:
+        reference, _, started = pipeline.continue_run(
+            load() if settings is None else settings, run, HOST, long, runner)
+    except pipeline.Interrupted as stop:
+        raise _stopped(stop) from stop
+    except service.Problem as problem:
+        raise NodeError(problem_text(problem)) from problem
+    return reference, started
+
+
+class ModularCharacterContinueRun:
+    """ComfyUI node: gives an approved run again (`resume`) and waits. A completed
+    run is passed on; any other state is an error. Approves nothing."""
+
+    CATEGORY = CATEGORY
+    FUNCTION = "go_on"
+    RETURN_TYPES = (RUN_TYPE, "STRING", "STRING")
+    RETURN_NAMES = ("run", "state", "run_folder")
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {"required": {"run": (RUN_TYPE, {"forceInput": True})}}
+
+    @classmethod
+    def IS_CHANGED(cls, **_: Any) -> float:
+        # The run comes over a link, which is not given here, and its state is in
+        # files that change while the link stays the same: asked every time.
+        return float("NaN")
+
+    def go_on(self, run: Any) -> dict[str, Any]:
+        reference, started = go_on(run)
+        return shown(run_sentence("continue_started" if started else "continue_nothing",
+                                  reference),
+                     reference, reference["state"], run_folder_of(reference))
+
+
+def export_info(run: Any, settings: Settings | None = None,
+                runner: service.Runner = service.run_core) -> dict[str, Any]:
+    try:
+        return pipeline.export_info(load() if settings is None else settings, run, runner)
+    except service.Problem as problem:
+        raise NodeError(problem_text(problem)) from problem
+
+
+class ModularCharacterExportInfo:
+    """ComfyUI node: where a completed run's export is and what its manifest
+    says. Reads; exports nothing."""
+
+    CATEGORY = CATEGORY
+    FUNCTION = "show"
+    RETURN_TYPES = ("STRING", "STRING", "BOOLEAN", RUN_TYPE)
+    RETURN_NAMES = ("export_folder", "summary", "validated", "run")
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {"required": {"run": (RUN_TYPE, {"forceInput": True})}}
+
+    @classmethod
+    def IS_CHANGED(cls, **_: Any) -> float:
+        return float("NaN")          # as Continue Run: a link in, files that change
+
+    def show(self, run: Any) -> dict[str, Any]:
+        info = export_info(run)
+        summary = info["summary"]
+        lines = [text("node", "export_ui", name=summary["name"], parts=len(summary["parts"]),
+                      validated=text("node", "yes" if info["validated"] else "no"),
+                      warnings=len(summary["warnings"]), folder=info["folder"])]
+        if not info["validated"]:
+            lines.append(text("node", "export_not_validated"))
+        if summary["missing_files"]:
+            lines.append(text("node", "export_missing",
+                              files=", ".join(summary["missing_files"])))
+        return shown("\n".join([*lines, *summary["warnings"]]), info["folder"],
+                     as_json(summary), info["validated"], info["reference"])
+
+
+NODE_CLASS_MAPPINGS = {
+    "ModularCharacterReviewGate": ModularCharacterReviewGate,
+    "ModularCharacterLoadCharacter": ModularCharacterLoadCharacter,
+    "ModularCharacterAssetInfo": ModularCharacterAssetInfo,
+    "ModularCharacterPrepareCharacter": ModularCharacterPrepareCharacter,
+    "ModularCharacterContinueRun": ModularCharacterContinueRun,
+    "ModularCharacterExportInfo": ModularCharacterExportInfo,
+}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "ModularCharacterReviewGate": text("node", "display_name"),
+    "ModularCharacterLoadCharacter": text("node", "display_load"),
+    "ModularCharacterAssetInfo": text("node", "display_info"),
+    "ModularCharacterPrepareCharacter": text("node", "display_run"),
+    "ModularCharacterContinueRun": text("node", "display_continue"),
+    "ModularCharacterExportInfo": text("node", "display_export"),
+}

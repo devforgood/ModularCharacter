@@ -83,10 +83,26 @@ export function requestTitle(texts, request) {
   return request.check ? `${subject}: ${request.check}` : subject;
 }
 
-/** The sentence for how a resume ended, from its exit code. */
+/** The sentence for how a resume ended: from what `resume --json` said when it
+ *  said something (`job.result`), which tells a run that stopped again from one
+ *  that was refused because it is going; from the exit code otherwise. */
 export function resumeOutcome(texts, job) {
   if (!job || job.state === "none") return null;
   if (job.state === "running") return text(texts, "resume.running", job);
+  const result = job.result;
+  if (result && result.status === "completed") return text(texts, "resume.exit_0");
+  if (result && result.status === "needs_review") {
+    return text(texts, "resume.stopped", { stage: result.stopped_at });
+  }
+  if (result && result.status === "failed") {
+    return text(texts, "resume.failed", { stage: result.stopped_at });
+  }
+  if (result && result.status === "refused") {
+    return `${text(texts, "resume.refused")} ${result.message || ""}`.trim();
+  }
+  if (result && result.status === "error") {
+    return `${text(texts, "resume.exit_2")} ${result.message || ""}`.trim();
+  }
   const key = `resume.exit_${job.exit_code}`;
   const found = text(texts, key);
   return found === key ? text(texts, "resume.exit_other", { code: job.exit_code }) : found;

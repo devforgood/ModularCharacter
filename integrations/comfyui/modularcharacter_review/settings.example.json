@@ -1,8 +1,10 @@
 {
   "output_roots": ["C:/work/modularcharacter-output"],
+  "input_roots": ["C:/work/characters"],
   "python": "C:/Projects/ModularCharacter/.venv/Scripts/python.exe",
   "pythonpath": null,
   "blender": null,
   "cwd": null,
+  "run_timeout_seconds": 7200,
   "allow_remote": false
 }

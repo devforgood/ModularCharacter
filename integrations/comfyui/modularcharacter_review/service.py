@@ -100,7 +100,8 @@ def _quiet() -> dict[str, Any]:
 
 def run_core(arguments: Sequence[str], settings: Settings) -> tuple[int, str, str]:
     """Run one Core command to its end. For `reviews` and `decide`, which take
-    moments; `resume` goes through `ResumeJobs`."""
+    moments; `resume` goes through `ResumeJobs`, and the nodes' long commands through
+    `pipeline.run_long`."""
     command = core_command(settings, arguments)
     try:
         done = subprocess.run(
@@ -368,7 +369,25 @@ def decide(settings: Settings, run_dir: Path, request_id: Any, decision: Any, re
 # --- going on ------------------------------------------------------------------------------
 
 def resume_command(settings: Settings, run_dir: Path) -> list[str]:
-    return core_command(settings, ["resume", str(run_dir)])
+    """`resume --json`: Core then prints, last of all, one object that says how
+    it ended, which tells a run that stopped again from one that was refused."""
+    return core_command(settings, ["resume", str(run_dir), "--json"])
+
+
+def result_in(lines: list[str]) -> tuple[dict[str, Any] | None, list[str]]:
+    """The object `resume --json` printed at the end of its output, and the
+    lines before it. None when there is none: another command, an older
+    pipeline, or output cut off before it."""
+    for start in range(len(lines) - 1, -1, -1):
+        if lines[start] != "{":
+            continue
+        try:
+            result = json.loads("\n".join(lines[start:]))
+        except ValueError:
+            continue
+        if isinstance(result, dict) and "result_version" in result:
+            return result, lines[:start]
+    return None, lines
 
 
 class ResumeJobs:
@@ -408,7 +427,7 @@ class ResumeJobs:
                               502) from error
             job = {"pid": process.pid, "started_at": now(), "ended_at": None,
                    "exit_code": None, "output": collections.deque(maxlen=OUTPUT_LINES),
-                   "thread": None}
+                   "result": None, "thread": None}
             job["thread"] = threading.Thread(target=self._follow, args=(process, job),
                                              name=f"resume-{run_dir.name}", daemon=True)
             self._jobs[run_dir] = job
@@ -423,21 +442,25 @@ class ResumeJobs:
         finally:
             code = process.wait()
             with self._lock:
+                job["result"], kept = result_in(list(job["output"]))
+                job["output"] = collections.deque(kept, maxlen=OUTPUT_LINES)
                 job["ended_at"], job["exit_code"] = now(), code
 
     def status(self, run_dir: Path) -> dict[str, Any]:
         """`state` is `none` (nothing was started here), `running` or `ended`.
         The exit code is `resume`'s: 0 the run completed, 1 it stopped again or
-        was refused because the run is going, 2 it could not be given again."""
+        was refused because the run is going, 2 it could not be given again.
+        `result` is what `resume --json` said of it (its `status` and `reason`
+        tell the two meanings of 1 apart), or None when it said nothing."""
         with self._lock:
             job = self._jobs.get(run_dir)
             if job is None:
                 return {"state": "none", "pid": None, "started_at": None, "ended_at": None,
-                        "exit_code": None, "output": []}
+                        "exit_code": None, "output": [], "result": None}
             return {"state": "running" if job["exit_code"] is None else "ended",
                     "pid": job["pid"], "started_at": job["started_at"],
                     "ended_at": job["ended_at"], "exit_code": job["exit_code"],
-                    "output": list(job["output"])}
+                    "output": list(job["output"]), "result": job["result"]}
 
     def wait(self, run_dir: Path, seconds: float = 60) -> dict[str, Any]:
         """Wait for the process started for a run to end (for tests)."""

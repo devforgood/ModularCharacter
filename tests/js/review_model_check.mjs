@@ -85,6 +85,19 @@ assert.equal(model.resumeOutcome(texts, { state: "ended", exit_code: 0 }),
 assert.equal(model.resumeOutcome(texts, { state: "ended", exit_code: 2 }),
   texts.resume.exit_2);
 assert.ok(model.resumeOutcome(texts, { state: "ended", exit_code: -9 }).includes("-9"));
+// What `resume --json` said comes before the exit code: 1 is two things.
+const ended = (result) => model.resumeOutcome(texts, { state: "ended", exit_code: 1, result });
+assert.equal(ended(null), texts.resume.exit_1);
+assert.ok(ended({ status: "needs_review", stopped_at: "validate" }).includes("validate"));
+assert.notEqual(ended({ status: "needs_review", stopped_at: "validate" }), texts.resume.exit_1);
+assert.ok(ended({ status: "failed", stopped_at: "assemble" }).includes("assemble"));
+assert.ok(ended({ status: "refused", reason: "running", message: "This run is going." })
+  .startsWith(texts.resume.refused));
+assert.ok(ended({ status: "refused", message: "This run is going." }).includes("is going"));
+assert.ok(ended({ status: "error", message: "Input x is no longer there" })
+  .includes("no longer there"));
+assert.equal(model.resumeOutcome(texts, { state: "ended", exit_code: 0,
+  result: { status: "completed" } }), texts.resume.exit_0);
 assert.ok(model.resumeOutcome(texts, { state: "running", pid: 41, started_at: "t" })
   .includes("41"));
 

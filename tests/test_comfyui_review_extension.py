@@ -98,8 +98,8 @@ def records(root: Path) -> list[str]:
 def test_the_package_imports_without_comfyui_and_adds_no_route() -> None:
     assert "server" not in sys.modules and "aiohttp" not in sys.modules
     assert extension.ROUTES_ADDED == []
-    assert extension.NODE_CLASS_MAPPINGS == {
-        "ModularCharacterReviewGate": nodes.ModularCharacterReviewGate}
+    assert extension.NODE_CLASS_MAPPINGS[
+        "ModularCharacterReviewGate"] is nodes.ModularCharacterReviewGate
     assert set(extension.NODE_DISPLAY_NAME_MAPPINGS) == set(extension.NODE_CLASS_MAPPINGS)
     assert set(extension.__all__) == {"NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS",
                                       "WEB_DIRECTORY"}
@@ -186,8 +186,8 @@ def test_settings_come_from_a_file_and_the_environment_and_open_nothing_by_defau
 
 def test_the_example_settings_are_what_load_reads() -> None:
     example = json.loads((PACKAGE / "settings.example.json").read_text(encoding="utf-8"))
-    assert set(example) == {"output_roots", "python", "pythonpath", "blender", "cwd",
-                            "allow_remote"}
+    assert set(example) == {"output_roots", "input_roots", "python", "pythonpath", "blender",
+                            "cwd", "run_timeout_seconds", "allow_remote"}
     assert example["allow_remote"] is False
 
 
@@ -626,7 +626,7 @@ def test_resume_is_started_followed_and_one_at_a_time(root: Path) -> None:
     run = gate_run(root)
     settings = settings_of(root)
     assert service.resume_command(settings, run) == [
-        sys.executable, "-m", "modularcharacter", "resume", str(run)]
+        sys.executable, "-m", "modularcharacter", "resume", str(run), "--json"]
     gate = run / "go"
     jobs = service.ResumeJobs(stand_in(
         "import sys, time, pathlib\n"
@@ -638,7 +638,8 @@ def test_resume_is_started_followed_and_one_at_a_time(root: Path) -> None:
         "print('stopped at validate', file=sys.stderr)\n"
         "sys.exit(1)\n"))
     assert jobs.status(run) == {"state": "none", "pid": None, "started_at": None,
-                                "ended_at": None, "exit_code": None, "output": []}
+                                "ended_at": None, "exit_code": None, "output": [],
+                                "result": None}
     served = routes_of(root, jobs=jobs)
     where = {"root": 0, "run": run.name}
     reply = served.resume(call(body=where))
@@ -695,7 +696,10 @@ def test_resume_of_a_real_report_is_core_s_own_command_and_refusal(root: Path) -
     jobs.start(settings_of(root), run)
     ended = jobs.wait(run)
     assert ended["state"] == "ended" and ended["exit_code"] == 2
-    assert any("does not say how its run was given" in line for line in ended["output"])
+    # What `resume --json` printed is read as its result and is not among the lines.
+    assert ended["result"]["status"] == "error" and ended["result"]["reason"] == "bad_input"
+    assert "does not say how its run was given" in ended["result"]["message"]
+    assert not any(line.startswith("{") for line in ended["output"])
 
 
 # --- the gate node -------------------------------------------------------------------------
@@ -779,9 +783,10 @@ def test_the_gate_stays_closed_when_it_cannot_find_out(root: Path, tmp_path_fact
 
 def test_the_node_is_a_node_as_comfyui_reads_one_and_decides_nothing() -> None:
     node = nodes.ModularCharacterReviewGate
-    assert node.INPUT_TYPES() == {"required": {"run_folder": ("STRING", {
-        "default": "", "multiline": False})}}
-    assert node.RETURN_TYPES == ("STRING",) and node.FUNCTION == "check"
+    assert node.INPUT_TYPES() == {"required": {}, "optional": {
+        "run_folder": ("STRING", {"default": "", "multiline": False}),
+        "run": (nodes.RUN_TYPE, {"forceInput": True})}}
+    assert node.RETURN_TYPES == ("STRING", nodes.RUN_TYPE) and node.FUNCTION == "check"
     assert callable(getattr(node, node.FUNCTION)) and node.CATEGORY == "ModularCharacter"
     first, second = node.IS_CHANGED(run_folder="x"), node.IS_CHANGED(run_folder="x")
     assert first != second                      # asked every time, never cached

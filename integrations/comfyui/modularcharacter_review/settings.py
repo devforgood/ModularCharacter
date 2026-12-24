@@ -1,4 +1,5 @@
-"""The settings of the review extension: where runs are, and how Core is called.
+"""The settings of the extension: where runs are, where inputs may lie, and how
+Core is called.
 
 Read from a JSON file and from environment variables, on every request, so that
 a change needs no restart. Standard library only; nothing here imports ComfyUI
@@ -9,21 +10,25 @@ The file is `settings.json` in this package's folder, or the file
 
     {
       "output_roots": ["C:/work/out"],
+      "input_roots": ["C:/work/characters"],
       "python": "C:/Projects/ModularCharacter/.venv/Scripts/python.exe",
       "pythonpath": null,
       "blender": null,
       "cwd": null,
+      "run_timeout_seconds": 7200,
       "allow_remote": false
     }
 
 Environment variables, when set, take the place of the file's value:
-`MODULARCHARACTER_REVIEW_OUTPUT_ROOTS` (several separated as `PATH` is),
+`MODULARCHARACTER_REVIEW_OUTPUT_ROOTS` and `MODULARCHARACTER_REVIEW_INPUT_ROOTS`
+(several separated as `PATH` is), `MODULARCHARACTER_REVIEW_RUN_TIMEOUT_SECONDS`,
 `MODULARCHARACTER_REVIEW_PYTHON`, `MODULARCHARACTER_REVIEW_PYTHONPATH`,
 `MODULARCHARACTER_REVIEW_BLENDER`, `MODULARCHARACTER_REVIEW_CWD`,
 `MODULARCHARACTER_REVIEW_ALLOW_REMOTE` (`1` or `true`).
 
 Nothing has a default that reaches anything: without output roots no run is
-listed, and without `python` Core is not called.
+listed and nothing is written, without input roots no node reads a file, and
+without `python` Core is not called.
 """
 from __future__ import annotations
 
@@ -38,6 +43,7 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 SETTINGS_NAME = "settings.json"
 PREFIX = "MODULARCHARACTER_REVIEW_"
 TRUE = ("1", "true", "yes", "on")
+RUN_TIMEOUT_SECONDS = 7200
 
 
 @dataclass(frozen=True)
@@ -45,10 +51,12 @@ class Settings:
     """`problems` says what of the file or the variables could not be used; a
     setting that could not be read counts as not given."""
     output_roots: tuple[Path, ...] = ()
+    input_roots: tuple[Path, ...] = ()
     python: str | None = None
     pythonpath: str | None = None
     blender: str | None = None
     cwd: str | None = None
+    run_timeout_seconds: int = RUN_TIMEOUT_SECONDS
     allow_remote: bool = False
     source: str | None = None
     problems: tuple[str, ...] = field(default=())
@@ -69,6 +77,30 @@ def _text(value: Any, name: str, problems: list[str]) -> str | None:
     return value
 
 
+def _roots(data: dict[str, Any], environ: Mapping[str, str], name: str, called: str,
+           problems: list[str]) -> list[Path]:
+    """The folders of one list of roots: absolute, existing, with every link
+    followed, each once. What is not such a folder is left out and named."""
+    roots: Any = data.get(name) or []
+    if PREFIX + name.upper() in environ:
+        roots = [part for part in environ[PREFIX + name.upper()].split(os.pathsep) if part]
+    if isinstance(roots, str):
+        roots = [roots]
+    if not isinstance(roots, list) or not all(isinstance(root, str) for root in roots):
+        problems.append(f"`{name}` must be a list of folders.")
+        roots = []
+    found: list[Path] = []
+    for root in roots:
+        folder = Path(root).expanduser()
+        if not folder.is_absolute():
+            problems.append(f"The {called} {root} is not an absolute path; left out.")
+        elif not folder.is_dir():
+            problems.append(f"The {called} {root} is not a folder; left out.")
+        elif folder.resolve() not in found:
+            found.append(folder.resolve())
+    return found
+
+
 def load(environ: Mapping[str, str] | None = None) -> Settings:
     """The settings as the file and the environment give them now. Never raises:
     what cannot be read is named in `problems` and left out."""
@@ -84,23 +116,16 @@ def load(environ: Mapping[str, str] | None = None) -> Settings:
         except (OSError, ValueError) as error:
             problems.append(f"{path} cannot be read: {error}")
             data = {}
-    roots: Any = data.get("output_roots") or []
-    if PREFIX + "OUTPUT_ROOTS" in environ:
-        roots = [part for part in environ[PREFIX + "OUTPUT_ROOTS"].split(os.pathsep) if part]
-    if isinstance(roots, str):
-        roots = [roots]
-    if not isinstance(roots, list) or not all(isinstance(root, str) for root in roots):
-        problems.append("`output_roots` must be a list of folders.")
-        roots = []
-    found = []
-    for root in roots:
-        folder = Path(root).expanduser()
-        if not folder.is_absolute():
-            problems.append(f"The output root {root} is not an absolute path; left out.")
-        elif not folder.is_dir():
-            problems.append(f"The output root {root} is not a folder; left out.")
-        elif folder.resolve() not in found:
-            found.append(folder.resolve())
+    found = _roots(data, environ, "output_roots", "output root", problems)
+    inputs = _roots(data, environ, "input_roots", "input root", problems)
+    seconds = data.get("run_timeout_seconds", RUN_TIMEOUT_SECONDS)
+    if PREFIX + "RUN_TIMEOUT_SECONDS" in environ:
+        given = environ[PREFIX + "RUN_TIMEOUT_SECONDS"].strip()
+        seconds = int(given) if given.isdigit() else given
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds <= 0:
+        problems.append("`run_timeout_seconds` must be a whole number above 0; taken as "
+                        f"{RUN_TIMEOUT_SECONDS}.")
+        seconds = RUN_TIMEOUT_SECONDS
     values = {name: _text(environ.get(PREFIX + name.upper(), data.get(name)), name, problems)
               for name in ("python", "pythonpath", "blender", "cwd")}
     # Remote access is opened by exactly `true` in the file or a clear yes in the
@@ -111,5 +136,6 @@ def load(environ: Mapping[str, str] | None = None) -> Settings:
         allow = False
     if PREFIX + "ALLOW_REMOTE" in environ:
         allow = environ[PREFIX + "ALLOW_REMOTE"].strip().lower() in TRUE
-    return Settings(output_roots=tuple(found), allow_remote=allow, source=source,
+    return Settings(output_roots=tuple(found), input_roots=tuple(inputs),
+                    run_timeout_seconds=seconds, allow_remote=allow, source=source,
                     problems=tuple(problems), **values)
