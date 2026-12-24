@@ -97,7 +97,7 @@ def check_reviewed(subject: str, files: Mapping[str, str],
     twice = sorted({name for name in names if names.count(name) > 1})
     if twice:
         raise ApprovalError("Pictures named more than once: " + ", ".join(twice) + ".")
-    if subject != "segmentation":
+    if subject == "pose":
         return      # a pose is drawn of the model files, which the profile does not hold
     stale = [picture["name"] for picture in reviewed
              if picture.get("of") and picture["of"] not in set(files.values())]

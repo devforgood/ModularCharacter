@@ -69,7 +69,7 @@ def test_a_sound_asset_goes_from_file_to_export(
     assert report["inputs"] == [{"file_name": "humanoid_a.fbx",
                                  "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}]
     assert report["policy"] == {"require_pose_profile": True, "require_validated": True,
-                                "approvals_used": []}
+                                "approvals_used": [], "validation_approvals": []}
     assert report["next_steps"] == []
     # Every file a stage names is there and is the file it hashed.
     for entry in report["stages"]:
@@ -114,9 +114,72 @@ def test_parts_that_cross_stop_at_validation_and_nothing_is_exported(
     assert any(finding.startswith("intersections:") for finding in stopped["findings"])
     assert any(output["path"].endswith("review/intersections.blend")
                for output in stopped["outputs"])
-    assert "cannot be approved" in report["next_steps"][0]
-    assert not (tmp_path / report["plan"]).parent.joinpath("export").exists()
+    assert "--subject validation --check <check>" in report["next_steps"][1]
+    assert "(intersections;" in report["next_steps"][1]
+    folder = (tmp_path / report["plan"]).parent
+    assert not folder.joinpath("export").exists()
     assert len(report["workspaces"]) == 2
+    assert "categories did not pass and cannot be approved" in report["next_steps"][2]
+
+BAND = ("extraction:\n  category_rules:\n"
+        "    - {match: body, category: body, applies_to: object}\n"
+        "    - {match: band, category: clothing, applies_to: object}\n"
+        "pose:\n  accept_converted: true\n")
+
+
+def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    # Lowering the arms brought the band into a face of the body it did not cross.
+    source = assets / "humanoid_t_band.fbx"
+    code, report = run(tmp_path, blender, source, config=BAND)
+    assert code == 1 and report["stopped_at"] == "plan"        # the converted pose first
+    assert main(["approve", str(tmp_path / report["workspaces"][0]), "--subject", "pose",
+                 "--reviewer", "Kim", "--kind", "development"]) == 0
+    code, report = run(tmp_path, blender, source, config=BAND)
+    assert code == 1 and report["stopped_at"] == "validate"
+    assert "(intersections, pose_deformation;" in report["next_steps"][1]
+    assert len(report["next_steps"]) == 3
+    folder = (tmp_path / report["plan"]).parent
+    assembled = read(folder / "assembly-plan.json")["output"]["sha256"]
+
+    # A person lets the crossing pass; the same run then goes on to the export.
+    assert main(["approve", str(folder), "--subject", "validation", "--check", "intersections",
+                 "--reviewer", "Kim", "--kind", "development"]) == 0
+    # One of two checks is not enough, and a tear is not approved unseen.
+    code, again = run(tmp_path, blender, source, config=BAND)
+    assert code == 1 and "(pose_deformation;" in again["next_steps"][1]
+    tear = ["approve", str(folder), "--subject", "validation", "--check", "pose_deformation",
+            "--reviewer", "Kim", "--kind", "development"]
+    assert main(tear) == 2
+    picture = tmp_path / "torn.png"
+    picture.write_bytes(b"what the reviewer looked at")
+    assert main([*tear, "--reviewed", str(picture)]) == 0
+    approvals = read(folder / "validation-approvals.json")["approvals"]
+    code, again = run(tmp_path, blender, source, config=BAND)
+    assert code == 0 and again["status"] == "completed"
+    assert again["policy"]["validation_approvals"] == [
+        approval["approval_id"] for approval in approvals]
+    assert [approval["check"] for approval in approvals] == ["intersections", "pose_deformation"]
+    assert approvals[1]["reviewed"][0]["name"] == "torn.png"
+    assert statuses(again)["validate"] == "passed" and statuses(again)["export"] == "passed"
+    assert any("accepted on a person's approval: intersections" in finding
+               and "pose_deformation" in finding for finding in again["stages"][5]["findings"])
+    manifest = read(folder / "export" / "export.json")
+    assert manifest["validated"] is False
+    assert [entry["check"] for entry in manifest["validation_approvals"]] == [
+        "intersections", "pose_deformation"]
+    assert any("development approvals" in warning and "Not a production export" in warning
+               for warning in manifest["warnings"])
+    # The assembly the approval is of was kept, not made anew.
+    assert read(folder / "assembly-plan.json")["output"]["sha256"] == assembled
+    assert any("not assembled again" in finding for finding in again["stages"][4]["findings"])
+    # Without the approval the same run stops where it did.
+    assert main(["approve", str(folder), "--subject", "validation", "--check", "intersections",
+                 "--withdraw"]) == 0
+    code, third = run(tmp_path, blender, source, config=BAND)
+    assert code == 1 and third["stopped_at"] == "validate"
+    assert third["policy"]["validation_approvals"] == []
 
 
 def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(

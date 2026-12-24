@@ -74,7 +74,7 @@ def test_parts_that_need_review_are_not_planned(job: dict) -> None:
         ["segmentation_needs_review"]] * 2
 
 
-def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict) -> None:
+def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict, capsys) -> None:
     extracted_before = read(job["workspace"] / "manifest.json")["stages"]["extraction"]
     # The person who looked lowers the threshold; nothing else stood in the way.
     assert segment(job, "--confidence-threshold", "0") == 0
@@ -131,6 +131,44 @@ def test_parts_take_the_pose_of_their_job_and_are_assembled(job: dict) -> None:
                             "opened_by_cut": 8, "not_in_part": 0, "missing": 0}
     assert all("8 where cutting the part opened one" in text
                for text in checked["findings"]["seams"])
+
+    # A person can let that check pass, and only then is the plan exported.
+    rooted = ["--output-root", str(job["root"]), "--blender", job["blender"]]
+    capsys.readouterr()
+    assert main(["export", str(path), *rooted]) == 2
+    assert "seams need review and no approval of them stands" in capsys.readouterr().err
+    assert main(["approve", str(path.parent), "--subject", "validation", "--check", "seams",
+                 "--reviewer", "Kim", "--note", "the cut between the halves"]) == 0
+    record = read(path.parent / "validation-approvals.json")
+    assert [error.message for error in Draft202012Validator(json.loads(
+        (Path(__file__).resolve().parents[1] / "schemas" / "validation-approvals.schema.json"
+         ).read_text(encoding="utf-8"))).iter_errors(record)] == []
+    [approval] = record["approvals"]
+    assert approval["accepted"] == checked["findings"]["seams"]
+    assert sorted(approval["files"]) == sorted([assembled["output"]["path"], "seam-baseline.json"])
+    assert main(["export", str(path), *rooted]) == 0
+    exported = read(path)
+    assert exported["status"] == "assembled"            # the checks did not validate it
+    assert exported["validation"]["seams"] == "needs_review"
+    assert exported["export"]["validated"] is False
+    assert exported["export"]["validation_approvals"] == [approval["approval_id"]]
+    manifest = read(path.parent / exported["export"]["manifest"])
+    assert manifest["validated"] is False and manifest["validation_approvals"] == [{
+        "approval_id": approval["approval_id"], "check": "seams", "reviewer": "Kim",
+        "approved_at": approval["approved_at"], "kind": "human",
+        "accepted": checked["findings"]["seams"]}]
+    assert any("a person approved" in warning for warning in manifest["warnings"])
+    assert not any("Not a production export" in warning for warning in manifest["warnings"])
+    # Validating again says the same, so the approval still stands; withdrawn, it does not.
+    main(["validate", str(path), *rooted])
+    assert main(["export", str(path), *rooted]) == 0
+    assert main(["approve", str(path), "--subject", "validation", "--check", "seams",
+                 "--withdraw"]) == 0
+    assert main(["export", str(path), *rooted]) == 2
+    # Nothing but a check that needs review can be approved.
+    assert main(["approve", str(path), "--subject", "validation", "--check", "intersections",
+                 "--reviewer", "Kim"]) == 2
+    assert "nothing to approve" in capsys.readouterr().err
 
     # A part file changed after the fact is not taken.
     part_file = job["workspace"] / found["parts"][0]["file"]["path"]

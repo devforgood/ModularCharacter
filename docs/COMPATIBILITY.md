@@ -119,7 +119,7 @@ python -m modularcharacter approve <workspace> --subject pose --reviewer "test s
 - An approval changes no result. The pose profile and the segmentation report still say `needs_review`. The plan records the approvals it rests on (`policy.approvals_used`, and `approvals` on each part accepted through one), carries a warning, and gets a different `assembly_id` than a plan the checks alone would have made. Assembly plan schema 1.2 adds these fields, 1.3 the `kind` of each approval.
 - One approval per subject and asset. A new one replaces the old; replaced and withdrawn approvals stay in `superseded`.
 - This is not the experimental override. `--allow-unknown-pose` skips the pose checks for every part and marks the plan as a diagnostic; an approval is a person's decision about one reviewed result, and the default policy stays as it is ([issue #4](https://github.com/devforgood/ModularCharacter/issues/4)). `pose.accept_converted` is the other way to accept a conversion: a setting for a whole run, recorded in the profile, where an approval is per asset and names its reviewer.
-- Validation is not covered. An assembled plan that `validate` sends to review cannot be approved this way; `export` still needs `--allow-unvalidated` for it.
+- What `validate` sends to review is approved per check, with `--subject validation`, and recorded beside the plan, not in the asset's folder: [Validation](VALIDATION.md#approving-a-check-that-needs-review).
 
 ## Determinism
 

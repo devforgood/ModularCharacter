@@ -39,6 +39,11 @@ from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
 )
+from modularcharacter.core.approval.validation import (
+    CHECKS as APPROVABLE_CHECKS, VALIDATION_APPROVALS_NAME, check_validation,
+    make_validation_approval, open_reviews, standing_validation_approvals,
+    with_validation_approval, without_validation_approval,
+)
 from modularcharacter.core.compatibility.gate import approval_kind_warnings, build_plan
 from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
@@ -794,6 +799,66 @@ def approve(workspace: Path, subject: str, reviewer: str | None, note: str | Non
     return approval, path
 
 
+def reviewed_files(directory: Path, plan: dict[str, Any]) -> dict[str, str | None]:
+    """The files an approval of a validation check is about, by their path from the
+    plan's folder, with the hash each has now (None when it is gone): the assembled
+    file, and the record of where the parts' open edges were."""
+    names = [plan["output"]["path"]]
+    if (plan.get("assembly") or {}).get("seam_baseline"):
+        names.append(plan["assembly"]["seam_baseline"]["path"])
+    return {name: sha256_file(directory / name) if (directory / name).is_file() else None
+            for name in names}
+
+
+def validation_approvals(plan_path: Path, plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The approvals of validation checks that still apply to a plan, by check."""
+    path = plan_path.parent / VALIDATION_APPROVALS_NAME
+    try:
+        document = read_json(path) if path.is_file() else None
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return standing_validation_approvals(
+        document, plan["assembly_id"], reviewed_files(plan_path.parent, plan),
+        plan.get("validation") or {})
+
+
+def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: str | None,
+                       withdraw: bool, kind: str = "human",
+                       reviewed: Sequence[Path] = ()) -> tuple[dict[str, Any] | None, Path]:
+    """Record the approval of one check that validation sent to review, or withdraw
+    it. `plan_path` is the plan or its folder."""
+    plan_path = plan_path.expanduser().resolve()
+    if plan_path.is_dir():
+        plan_path = plan_path / "assembly-plan.json"
+    if not plan_path.is_file():
+        raise UsageError(f"Plan not found: {plan_path}")
+    plan = read_json(plan_path)
+    if not isinstance(plan, dict) or "assembly_id" not in plan:
+        raise UsageError(f"Not an assembly plan: {plan_path}")
+    path = plan_path.parent / VALIDATION_APPROVALS_NAME
+    document = read_json(path) if path.is_file() else None
+    try:
+        if withdraw:
+            write_json(path, without_validation_approval(document or {}, check))
+            return None, path
+        if plan.get("status") != "assembled" or "result" not in plan.get("validation", {}):
+            raise ApprovalError("Only an assembled plan that `validate` sent to review has "
+                                "anything to approve.")
+        accepted = check_validation(plan["validation"], check)
+        files = reviewed_files(plan_path.parent, plan)
+        if files[plan["output"]["path"]] != plan["output"]["sha256"]:
+            raise ApprovalError("The assembled file is missing or not the one the plan "
+                                "describes; assemble and validate again.")
+        approval = make_validation_approval(
+            check, reviewer or "", note, accepted,
+            {name: digest for name, digest in files.items() if digest}, now(), __version__,
+            kind=kind, reviewed=reviewed_pictures(reviewed))
+        write_json(path, with_validation_approval(document, plan["assembly_id"], approval))
+    except ApprovalError as error:
+        raise UsageError(str(error)) from error
+    return approval, path
+
+
 def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
     """The standing approvals that apply to each of a workspace's parts, by part ID.
 
@@ -836,11 +901,37 @@ def load_anchors(path: Path, profile: dict[str, Any]) -> tuple[dict[str, dict], 
     return anchors, {"file_name": path.name, "sha256": sha256_file(path)}
 
 
+def assembly_stands(path: Path, planned: dict[str, Any], config: PipelineConfig
+                    ) -> dict[str, Any] | None:
+    """The plan at `path` when it was assembled from exactly what `planned` plans and
+    its assembled file is still the one it describes; None otherwise."""
+    try:
+        earlier = read_json(path) if path.is_file() else None
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (not isinstance(earlier, dict) or earlier.get("status") not in ("assembled", "validated")
+            or any(earlier.get(key) != planned.get(key) for key in (
+                "schema_version", "assembly_id", "parts", "policy", "tool",
+                "target_skeleton_fingerprint", "target_bind_pose_fingerprint"))):
+        return None
+    made = earlier.get("output") or {}
+    file = path.parent / str(made.get("path"))
+    if (made.get("format") != config.assembly.export_format or not file.is_file()
+            or sha256_file(file) != made.get("sha256")):
+        return None
+    return earlier
+
+
 def plan(
     workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
     only: list[str] | None = None, anchor_file: Path | None = None,
+    keep_assembled: bool = False,
 ) -> tuple[dict[str, Any], Path]:
-    """Run the compatibility gate over the parts of some workspaces; write the plan."""
+    """Run the compatibility gate over the parts of some workspaces; write the plan.
+
+    With `keep_assembled`, a plan that was already assembled from the same parts with
+    the same decisions, and whose assembled file is unchanged, is left as it is and
+    returned: what was decided about that assembly then still holds."""
     profile = load_target_profile(target)
     anchors, anchor_source = (load_anchors(anchor_file, profile) if anchor_file is not None
                               else ({}, None))
@@ -876,6 +967,8 @@ def plan(
     if output is None:
         output = config.output_root / ASSEMBLIES_DIR / result["assembly_id"] / PLAN_NAME
     output = output.expanduser().resolve()
+    if keep_assembled and (standing := assembly_stands(output, result, config)):
+        return standing, output
     write_json(output, result)
     return result, output
 
@@ -1377,8 +1470,9 @@ def export(
     """Export an assembled character as FBX files and a review GLB, with a manifest.
 
     Files are written to a staging directory, checked, and only then moved to
-    `export/` beside the plan. A plan that is not validated is refused unless
-    export.require_validated is off, and the manifest says which it was.
+    `export/` beside the plan. A plan that is not validated is refused unless a
+    person approved every check that validation sent to review, or
+    export.require_validated is off; the manifest says which it was.
     """
     plan_path = plan_path.expanduser().resolve()
     if not plan_path.is_file():
@@ -1388,7 +1482,25 @@ def export(
     if status not in ("assembled", "validated"):
         raise UsageError(f"Only an assembled plan can be exported: {plan_path}")
     validated = status == "validated"
-    if not validated and config.export.require_validated:
+    # A validation that needs review counts when a person approved every check that
+    # does; the plan stays "assembled" and the export names the approvals.
+    reviews: list[dict[str, Any]] = []
+    if not validated and result["validation"].get("result") == "needs_review":
+        standing = validation_approvals(plan_path, result)
+        waiting, closed = open_reviews(result["validation"], standing)
+        if not waiting and not closed:
+            reviews = [standing[check] for check in sorted(standing)]
+        elif config.export.require_validated:
+            raise UsageError(
+                f"Plan {result['assembly_id']} is not validated: "
+                + "; ".join(
+                    ([", ".join(waiting) + " need review and no approval of them stands "
+                      "(`approve <plan> --subject validation --check <check>`)"]
+                     if waiting else [])
+                    + ([", ".join(closed) + " did not pass and cannot be approved"]
+                       if closed else []))
+                + ". Or pass --allow-unvalidated to export it marked as not validated.")
+    if not validated and not reviews and config.export.require_validated:
         raise UsageError(
             f"Plan {result['assembly_id']} is not validated (validation "
             f"{result['validation'].get('result', 'not run')}). Run `validate`, or pass "
@@ -1523,7 +1635,17 @@ def export(
         "textures": [{**texture, "sha256": sha256_file(target / texture["file"])}
                      for texture in textures],
         "customization": customization,
+        # Checks validation sent to review that a person approved; without them the
+        # plan would not have been exported.
+        "validation_approvals": [
+            {**{key: approval.get(key) for key in
+                ("approval_id", "check", "reviewer", "approved_at", "kind")},
+             "accepted": list(approval.get("accepted") or [])}
+            for approval in reviews],
         "warnings": [] if validated else [
+            "Validation sent " + ", ".join(approval["check"] for approval in reviews)
+            + " to review, and a person approved: the plan is not validated by the "
+            "checks alone."] if reviews else [
             "Exported from a plan that is not validated. Not a production export."],
     }
     manifest["warnings"] += sorted({
@@ -1535,7 +1657,8 @@ def export(
     manifest["warnings"] += [
         warning + (" Not a production export." if "development" in warning else "")
         for warning in approval_kind_warnings(
-            approval["kind"] for approval in manifest["approvals_used"])]
+            [approval["kind"] for approval in manifest["approvals_used"]]
+            + [approval["kind"] for approval in manifest["validation_approvals"]])]
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
             "A deformation profile needs review: a parameter has more than one shape key "
@@ -1545,6 +1668,7 @@ def export(
         "manifest": f"{EXPORT_DIR}/{EXPORT_MANIFEST_NAME}",
         "sha256": sha256_file(target / EXPORT_MANIFEST_NAME),
         "validated": validated,
+        "validation_approvals": [approval["approval_id"] for approval in reviews],
     }
     write_json(plan_path, result)
     return manifest, target
@@ -1715,9 +1839,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     approver = commands.add_parser(
         "approve", help="record a person's approval of a result that needs review")
-    approver.add_argument("workspace", type=Path, help="job workspace of the asset")
-    approver.add_argument("--subject", required=True, choices=SUBJECTS,
-                          help="what was reviewed: the pose profile or the segmentation")
+    approver.add_argument("workspace", type=Path,
+                          help="job workspace of the asset; for --subject validation the "
+                               "assembly plan or its folder")
+    approver.add_argument("--subject", required=True, choices=(*SUBJECTS, "validation"),
+                          help="what was reviewed: the pose profile, the segmentation, or "
+                               "a check that validation sent to review")
+    approver.add_argument("--check", choices=APPROVABLE_CHECKS,
+                          help="with --subject validation: the check that was reviewed")
     approver.add_argument("--reviewer", help="who reviewed it")
     approver.add_argument(
         "--kind", choices=KINDS, default="human",
@@ -1847,13 +1976,21 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "approve":
             if not args.withdraw and not (args.reviewer or "").strip():
                 raise UsageError("Say who reviewed it with --reviewer.")
-            approval, path = approve(args.workspace, args.subject, args.reviewer, args.note,
-                                     args.withdraw, args.kind, args.reviewed)
+            if (args.subject == "validation") != bool(args.check):
+                raise UsageError("--check goes with --subject validation, and that needs it.")
+            if args.subject == "validation":
+                approval, path = approve_validation(
+                    args.workspace, args.check, args.reviewer, args.note, args.withdraw,
+                    args.kind, args.reviewed)
+            else:
+                approval, path = approve(args.workspace, args.subject, args.reviewer,
+                                         args.note, args.withdraw, args.kind, args.reviewed)
+            subject = f"validation check {args.check}" if args.check else args.subject
             if approval is None:
-                print(f"Approval of the {args.subject} withdrawn.")
+                print(f"Approval of the {subject} withdrawn.")
             else:
                 print(f"Approval {approval['approval_id']} ({approval['kind']}): "
-                      f"{args.subject} approved by {approval['reviewer']}.")
+                      f"{subject} approved by {approval['reviewer']}.")
                 if approval["kind"] == "development":
                     print("  A development approval is no sign-off; what rests on it is "
                           "not a production result.")

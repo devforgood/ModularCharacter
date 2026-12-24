@@ -175,7 +175,7 @@ def test_anchored_parts_are_assembled_validated_and_exported(
     directory = dressed.parent / "export"
     manifest = read(directory / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.5" and manifest["validated"] is True
+    assert manifest["schema_version"] == "1.6" and manifest["validated"] is True
     exported = {part["part_id"]: part for part in manifest["parts"]}
     assert exported[setup.part("humanoid_a")]["anchor"] is None
     assert exported[helmet]["anchor"]["bone"] == HEAD

@@ -32,11 +32,12 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, run_blender_script, script_path,
 )
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
+from modularcharacter.core.approval.validation import open_reviews
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -433,13 +434,17 @@ def files_to_review(subjects: list[str], assets: set[str], state: dict) -> list[
 
 def plan_stage(config: PipelineConfig, state: dict) -> dict:
     workspaces = state.get("plan_from") or state["workspaces"]
-    result, path = cli.plan(workspaces, state["workspaces"][0], config, None)
+    # An assembly of the same parts under the same decisions is kept: approvals of
+    # what validation sent to review are of that file.
+    result, path = cli.plan(workspaces, state["workspaces"][0], config, None,
+                            keep_assembled=True)
     state["plan"] = path
+    state["assembled_before"] = result["status"] in ("assembled", "validated")
     state["approvals_used"] = result["policy"].get("approvals_used", [])
     summary = result["summary"]
     findings = [f"Plan {result['assembly_id']}: {summary['accepted']} of "
                 f"{summary['part_count']} parts accepted."]
-    if result["status"] == "planned":
+    if result["status"] == "planned" or state["assembled_before"]:
         if state["approvals_used"]:
             findings.append("Parts were accepted on a person's approval of a reviewed result: "
                             + ", ".join(state["approvals_used"]) + ".")
@@ -483,9 +488,16 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
 
 
 def assemble_stage(config: PipelineConfig, state: dict) -> dict:
-    result, output = cli.assemble(state["plan"], config, [])
+    if state.get("assembled_before"):
+        result = cli.read_json(state["plan"])
+        output = state["plan"].parent / result["output"]["path"]
+    else:
+        result, output = cli.assemble(state["plan"], config, [])
     findings = [f"{len(result['parts'])} parts on one skeleton; categories "
                 f"{result['validation']['categories']}."]
+    if state.get("assembled_before"):
+        findings.append("Assembled before from the same parts with the same decisions and "
+                        "unchanged since, not assembled again.")
     findings += result["validation"]["category_findings"]
     return {"findings": findings, "outputs": [state["plan"], output]}
 
@@ -502,10 +514,30 @@ def validate_stage(config: PipelineConfig, state: dict) -> dict:
                  for text in texts]
     if checks["result"] == "failed":
         raise Stopped("failed", findings, outputs=outputs)
-    raise Stopped("needs_review", findings, [
-        "Look at the findings" + (" and the review files" if len(outputs) > 1 else "")
-        + ". A validation result cannot be approved; `export --allow-unvalidated` writes a "
-        "diagnostic export that is marked as not validated."], outputs)
+    # A person can let a reviewed check pass; the run goes on when every one that
+    # needs review has an approval that still stands.
+    standing = cli.validation_approvals(state["plan"], result)
+    waiting, closed = open_reviews(checks, standing)
+    if not waiting and not closed:
+        state["validation_approvals"] = [standing[check]["approval_id"]
+                                         for check in sorted(standing)]
+        return {"findings": findings + [
+            "Reviewed checks were accepted on a person's approval: " + ", ".join(
+                f"{check} ({standing[check]['approval_id']})" for check in sorted(standing))
+            + "."], "outputs": outputs}
+    steps = ["Look at the findings" + (" and the review files" if len(outputs) > 1 else "")
+             + "."]
+    if waiting:
+        steps.append(
+            "If a check may pass, record it with `approve "
+            f"{state['plan'].parent} --subject validation --check <check> --reviewer <name>` "
+            f"({', '.join(waiting)}; pose_deformation needs --reviewed with the pictures "
+            "looked at) and run again with the same inputs.")
+    if closed:
+        steps.append(", ".join(closed) + " did not pass and cannot be approved.")
+    steps.append("`export --allow-unvalidated` writes a diagnostic export that is marked "
+                 "as not validated.")
+    raise Stopped("needs_review", findings, steps, outputs)
 
 
 def export_stage(config: PipelineConfig, state: dict) -> dict:
@@ -606,7 +638,8 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                                 for material, profile in sorted(materials.items())]
         if materials else None,
         "policy": {"require_pose_profile": True, "require_validated": True,
-                   "approvals_used": state.get("approvals_used", [])},
+                   "approvals_used": state.get("approvals_used", []),
+                   "validation_approvals": state.get("validation_approvals", [])},
         "workspaces": [workspace.name for workspace in state.get("workspaces", [])],
         "plan": described([state["plan"]], root)[0]["path"] if state.get("plan") else None,
         "stages": stages,

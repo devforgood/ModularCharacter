@@ -76,7 +76,7 @@ FBX carries a texture only where Blender's exporter recognizes the connection: b
 
 ## Validation requirement
 
-Only a plan with status `validated` is exported ([Validation](VALIDATION.md)). A plan whose validation needs review, failed or was never run is refused.
+A plan with status `validated` is exported ([Validation](VALIDATION.md)). So is one whose validation needs review when a person approved every check that does ([approvals](VALIDATION.md#approving-a-check-that-needs-review)): the manifest then says `validated: false`, lists those approvals with what each accepted (`validation_approvals`, manifest schema 1.6) and warns that the checks alone did not validate the plan. A plan whose validation failed or was never run, or needs a review nobody approved, is refused.
 
 `--allow-unvalidated` (or `export.require_validated: false`) exports such a plan anyway. The command prints `NOT VALIDATED`, the manifest records `validated: false` with the validation result and a warning, and the plan records the same. Use it to look at a result in a viewer or an engine while its review is open, not to ship it.
 

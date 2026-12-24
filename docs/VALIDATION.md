@@ -143,6 +143,23 @@ A crossing that is no larger than its baseline is then `before_conversion`, and 
 
 Measured on the one real character at hand (a single mesh in T-pose, converted to A-pose, divided into body and clothing): before the conversion 854 face pairs (328 faces of the body, 434 of the clothing), after it 587 (244 and 282); the conversion added no crossing triangle to either part and the reach did not grow, so the crossing is `before_conversion`. On a generated asset whose band comes down with the arm, the conversion adds one triangle of the body to the crossing and it stays `derived_copy`. This compares triangles, not depth inside them: a conversion that pushes the same triangles deeper is seen only through their reach.
 
+## Approving a check that needs review
+
+Three checks ask a person to look, and a person can let each of them pass: `seams`, `intersections` and `pose_deformation`.
+
+```powershell
+python -m modularcharacter approve <plan or its folder> --subject validation --check seams --reviewer "<name>" --note "<what was looked at>"
+python -m modularcharacter approve <plan> --subject validation --check pose_deformation --reviewer "<name>" --reviewed <picture> [<picture> ...]
+python -m modularcharacter approve <plan> --subject validation --check seams --withdraw
+```
+
+- The record goes to `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json), 1.0): who, what kind of approval (`--kind`, as for [approvals of a pose or a segmentation](COMPATIBILITY.md#approvals)), when, the note, the check, the sentences validation had written about it (`accepted`), and the SHA-256 of the assembled file and of `seam-baseline.json`.
+- **It holds for that assembly and that finding only.** It applies while both files have those hashes, the check still needs review, and validation says of it word for word what was accepted. Validating again changes nothing when the result is the same. Assembling again makes another file, and the approval no longer applies; `run` therefore keeps an assembly it made before from the same parts under the same decisions ([Run](RUN.md)).
+- **Only "needs review" of these three can be approved.** A check that failed or was not run cannot, and neither can any other check: `categories` (two bodies, say) and `pose_profiles` (a plan made with `--allow-unknown-pose`) keep a plan from being exported whatever was approved. Exit code `2`, nothing written.
+- **A tear is not approved unseen.** `--check pose_deformation` needs `--reviewed` with the pictures that were looked at; their names and hashes are recorded. Of five torn meshes of real characters looked at, four were damaged ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)). The other two checks take pictures and do not require them. Nothing draws these pictures yet: the review files `validate` writes are `.blend` files to open and look at.
+- **The plan does not change.** The check still says `needs_review`, the plan stays `assembled` and is not `validated`. `export` takes it when every check that is not `passed` is one of the three and has an approval that applies; the export manifest then has `validated: false`, lists the approvals under `validation_approvals` with what each accepted, and carries a warning. An export that rests on a `development` approval is marked as no production export.
+- One approval per check and assembly. A new one replaces the old; replaced and withdrawn approvals stay in `superseded`. Nothing approves by itself, and the reviewer's name is free text that nothing verifies.
+
 ## Mesh attribute round-trip regression checks
 
 The Blender round-trip test suite also fingerprints mesh attributes independently

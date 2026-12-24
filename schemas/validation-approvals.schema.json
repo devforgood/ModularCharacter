@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/validation-approvals.schema.json",
+  "title": "Validation approvals",
+  "description": "Approvals of checks that validation sent to review in one assembly (validation-approvals.json beside the plan). Nothing in the pipeline writes an approval by itself. A record of what somebody said they reviewed: neither the name nor the kind is verified. The plan keeps saying needs_review; an export says which approvals it rested on.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "assembly_id",
+    "approvals",
+    "superseded"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "1.0"
+      ]
+    },
+    "assembly_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "approvals": {
+      "type": "array",
+      "description": "At most one per check.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "approval_id",
+          "subject",
+          "check",
+          "kind",
+          "reviewer",
+          "note",
+          "approved_at",
+          "tool",
+          "accepted",
+          "files",
+          "reviewed"
+        ],
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "pattern": "^approval-[0-9a-f]{16}$"
+          },
+          "subject": {
+            "const": "validation"
+          },
+          "check": {
+            "enum": [
+              "seams",
+              "intersections",
+              "pose_deformation"
+            ],
+            "description": "The check that was reviewed. A check that failed, and any other check, cannot be approved."
+          },
+          "kind": {
+            "enum": [
+              "human",
+              "delegated",
+              "development"
+            ],
+            "description": "Who stands behind it, as given. A development approval is no sign-off."
+          },
+          "reviewer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Who reviewed, as they named themselves. Not verified."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_at": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "object",
+            "required": [
+              "name",
+              "version"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "accepted": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "What validation said of the check when it was approved. The approval applies only while validation says exactly this."
+          },
+          "files": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "The files the decision was about, by their path from the plan's folder: the assembled file and, when there is one, seam-baseline.json. The approval applies only while each has this SHA-256."
+          },
+          "reviewed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "sha256",
+                "of"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "of": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "SHA-256 of the file the picture was drawn of, when that is known."
+                }
+              }
+            },
+            "description": "The pictures that were looked at. Required for pose_deformation."
+          }
+        }
+      }
+    },
+    "superseded": {
+      "type": "array",
+      "description": "Approvals replaced or withdrawn, kept on record.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "approval_id",
+          "subject",
+          "check",
+          "kind",
+          "reviewer",
+          "note",
+          "approved_at",
+          "tool",
+          "accepted",
+          "files",
+          "reviewed"
+        ],
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "pattern": "^approval-[0-9a-f]{16}$"
+          },
+          "subject": {
+            "const": "validation"
+          },
+          "check": {
+            "enum": [
+              "seams",
+              "intersections",
+              "pose_deformation"
+            ],
+            "description": "The check that was reviewed. A check that failed, and any other check, cannot be approved."
+          },
+          "kind": {
+            "enum": [
+              "human",
+              "delegated",
+              "development"
+            ],
+            "description": "Who stands behind it, as given. A development approval is no sign-off."
+          },
+          "reviewer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Who reviewed, as they named themselves. Not verified."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_at": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "object",
+            "required": [
+              "name",
+              "version"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "accepted": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "What validation said of the check when it was approved. The approval applies only while validation says exactly this."
+          },
+          "files": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "description": "The files the decision was about, by their path from the plan's folder: the assembled file and, when there is one, seam-baseline.json. The approval applies only while each has this SHA-256."
+          },
+          "reviewed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "sha256",
+                "of"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "of": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "SHA-256 of the file the picture was drawn of, when that is known."
+                }
+              }
+            },
+            "description": "The pictures that were looked at. Required for pose_deformation."
+          }
+        }
+      }
+    }
+  }
+}

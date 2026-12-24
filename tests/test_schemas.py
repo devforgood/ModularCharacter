@@ -28,6 +28,7 @@ def test_expected_schemas_exist() -> None:
         "attachment-anchors.schema.json",
         "assembly-plan.schema.json",
         "export-manifest.schema.json",
+        "validation-approvals.schema.json",
         "character.schema.json",
         "customization-preset.schema.json",
         "customization-result.schema.json",

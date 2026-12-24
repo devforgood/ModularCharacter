@@ -28,7 +28,8 @@
         "1.2",
         "1.3",
         "1.4",
-        "1.5"
+        "1.5",
+        "1.6"
       ]
     },
     "assembly_id": {
@@ -544,6 +545,55 @@
         }
       },
       "additionalProperties": false
+    },
+    "validation_approvals": {
+      "description": "Since 1.6. Approvals by a person of checks that validation sent to review, without which the plan would not have been exported; `accepted` is what validation said of the check. Empty when the checks alone validated the plan, and when it was exported as not validated. `validated` stays false for a plan that rests on these.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "approval_id",
+          "check",
+          "reviewer",
+          "kind",
+          "accepted"
+        ],
+        "properties": {
+          "approval_id": {
+            "type": "string"
+          },
+          "check": {
+            "enum": [
+              "seams",
+              "intersections",
+              "pose_deformation"
+            ]
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "human",
+              "delegated",
+              "development"
+            ]
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "allOf": [
