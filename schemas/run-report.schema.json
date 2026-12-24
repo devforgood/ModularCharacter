@@ -28,11 +28,12 @@
         "1.3",
         "1.4",
         "1.5",
-        "1.6"
+        "1.6",
+        "1.7"
       ]
     },
     "run_id": {
-      "description": "Derived from the hashes of the inputs, the name and the extraction mode: the same run again has the same ID and replaces the report.",
+      "description": "Derived from the hashes of the inputs, the name, the extraction mode and, when given, the label file, the material profiles and the anchor file: the same run again has the same ID and replaces the report.",
       "type": "string",
       "pattern": "^run-[0-9a-f]{16}$"
     },
@@ -122,6 +123,27 @@
             "words"
           ]
         },
+        "file_name": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "attachment_anchors": {
+      "description": "Since 1.7. The anchor file (`attachment-anchors.schema.json`) that says where the parts without skin weights belong, or null when none was given. The plan holds the anchors themselves.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "file_name",
+        "sha256"
+      ],
+      "properties": {
         "file_name": {
           "type": "string"
         },
@@ -296,7 +318,7 @@
       }
     },
     "invocation": {
-      "description": "Since 1.5. How the run was given on the command line, so that `modularcharacter resume` can give it again: where the files are and which options were set. Null when the run was started by a program that did not say. These are absolute paths on the machine the run was made on; the report is a local file and nothing exported with the character contains them. The hashes the paths must still have are in `inputs`, `segmentation_labels` and `config.sha256`.",
+      "description": "Since 1.5. How the run was given on the command line, so that `modularcharacter resume` can give it again: where the files are and which options were set. Null when the run was started by a program that did not say. These are absolute paths on the machine the run was made on; the report is a local file and nothing exported with the character contains them. The hashes the paths must still have are in `inputs`, `segmentation_labels`, `attachment_anchors` and `config.sha256`.",
       "type": [
         "object",
         "null"
@@ -363,6 +385,13 @@
             }
           },
           "additionalProperties": false
+        },
+        "anchors": {
+          "description": "Since 1.7. Absolute path of the anchor file given with `--anchors`, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "refine_material": {
           "description": "Every `--refine-material NAME=PROFILE` as given.",

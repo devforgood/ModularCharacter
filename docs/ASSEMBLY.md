@@ -46,6 +46,7 @@ python -m modularcharacter plan data\output\asset-<hero> data\output\asset-<helm
 - `bone` is a deform bone of the target skeleton. Another bone could be missing from an export.
 - `transform` is a row-major 4x4 that takes the part's own coordinates (`geometry.bounds_local` in its record, before the object's transform) to `space`, in scene units. It may move, turn and scale. One that mirrors, shears or flattens is refused.
 - `space: bone` is the bone's frame at rest: origin at the bone's head, Y along the bone, X the bone's own X, all axes of unit length whatever the armature is scaled by. `space: scene` is the scene with the skeleton at rest. For a part that already lies in its place in its own file, that is `transform.matrix_world` of its part record, copied.
+- `run --anchors FILE` takes the same file ([Run](RUN.md#anchors-in-a-run)).
 - `note` is optional. Every other entry is required and nothing is filled in. An unknown entry, a second anchor for a part, or an anchor for a part that is not in the given workspaces is bad input (exit code `2`).
 - An anchor for a skinned part is rejected (`anchor_not_applicable`): its weights place it.
 - At least one skinned part must be planned, because the shared skeleton comes from one.
@@ -108,9 +109,8 @@ Category findings do not stop the assembly. A character without hair or with lay
 - **`assembled` means the file was built, not that it looks right.** Run [`validate`](VALIDATION.md) for structure, weight, pose and intersection checks.
 - **An anchor is taken at its word.** That the part ends up there and follows its bone is checked. That it is the right bone and place is not; look at the result.
 - **One bone per rigid part.** A part hung between two bones, or one that should swing, is not covered.
-- **`run` takes no anchors.** It stops at the gate and says so; use the single commands.
 - **A character with an unskinned accessory in its own file is only partly rigged**, so its pose needs review and its skinned parts are still rejected by the default policy ([Pose Classification](POSE_CLASSIFICATION.md)). An anchor changes nothing about that.
 - **Materials are not merged.** Two parts with a material of the same name keep both; Blender renames the second (`Skin.001`).
 - **Under the default policy only parts of assets with a passed pose profile reach this stage**: fully rigged humanoids already in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)). A plan made with the experimental `--allow-unknown-pose` override can also be assembled; the run prints `EXPERIMENTAL`, records `validation.pose_profiles: not_run`, and is a diagnostic result, not a production assembly.
 - **Fingerprints must survive the part file format.** A part file is exported and imported again before its armature is compared with the target. The comparison allows the small numeric change a file round trip causes; a real rig whose bone orientation an exporter changes beyond that fails with "bind pose differs" rather than proceeding (KI-20).
-- Tested on generated fixtures only, with Blender 4.5.18; anchors with Blender 5.3 only, and with no real prop. Import into Unreal is not tested.
+- Tested on generated fixtures only, with Blender 4.5.18 and 5.3; anchors with no real prop. Import into Unreal is not tested.

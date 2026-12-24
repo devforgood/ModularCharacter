@@ -328,3 +328,60 @@ def test_anchor_files_that_cannot_be_used(
     document["target_skeleton_profile_id"] = "skeleton-of-someone-else"
     other.write_text(json.dumps(document), encoding="utf-8")
     assert "it is for skeleton skeleton-of-someone-else" in refused(other)
+
+
+def test_run_takes_anchors_and_stops_without_them(
+    setup: Setup, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(RULES, encoding="utf-8")
+    command = ["run", str(setup.assets["humanoid_a"]), str(setup.assets["helmet.blend"]),
+               "--name", "Hero", "--output-root", str(tmp_path / "out"),
+               "--blender", setup.blender, "--config", str(config)]
+
+    def report() -> tuple[dict, Path]:
+        path = max((tmp_path / "out" / "runs").glob("*/run-report.json"),
+                   key=lambda found: found.stat().st_mtime)
+        assert errors("run-report.schema.json", read(path)) == []
+        return read(path), path.parent
+
+    assert main(command) == 1
+    bare, _ = report()
+    assert bare["status"] == "failed" and bare["stopped_at"] == "plan"
+    assert bare["attachment_anchors"] is None
+    # What the anchor file has to name is in the step it asks for.
+    helmet, skeleton = setup.part("helmet.blend"), setup.skeleton()["skeleton_profile_id"]
+    [step] = bare["next_steps"]
+    assert helmet in step and skeleton in step and "--anchors FILE" in step
+
+    good = {"part_id": helmet, "bone": HEAD, "space": "bone", "transform": ON_HEAD}
+    # For a part that is not there, or a bone that is not: known at the plan, not guessed around.
+    stray = setup.anchors("run-stray", {**good, "part_id": "part-nobody"})
+    assert main([*command, "--anchors", str(stray)]) == 1
+    failed, _ = report()
+    assert failed["stopped_at"] == "plan" and "part-nobody" in failed["stages"][3]["findings"][0]
+    nowhere = setup.anchors("run-nowhere", {**good, "bone": "NoSuchBone"})
+    assert main([*command, "--anchors", str(nowhere)]) == 1
+    failed, _ = report()
+    assert failed["stopped_at"] == "plan"
+    assert any("anchor_bone_unknown" in step for step in failed["next_steps"])
+
+    anchors = setup.anchors("run", good)
+    assert main([*command, "--anchors", str(anchors)]) == 0
+    done, folder = report()
+    assert done["status"] == "completed" and done["run_id"] != bare["run_id"]
+    assert done["attachment_anchors"] == {
+        "file_name": "run.json", "sha256": hashlib.sha256(anchors.read_bytes()).hexdigest()}
+    plan = read(tmp_path / "out" / done["plan"])
+    assert plan["anchor_source"] == done["attachment_anchors"]
+    exported = (tmp_path / "out" / done["plan"]).parent / "export" / "SK_Hero_Accessory01.fbx"
+    mesh = setup.measured(exported, HEAD)["meshes"]["SK_Hero_Accessory01"]
+    assert set(mesh["weights"]) == {HEAD}
+    assert farthest(mesh["points"], placed_corners(setup, ON_HEAD, HEAD)) < 1e-4
+
+    # Again from its report: the same anchors, the assembly kept.
+    capsys.readouterr()
+    assert main(["resume", str(folder)]) == 0
+    again, same = report()
+    assert same == folder and again["attachment_anchors"] == done["attachment_anchors"]
+    assert any("not assembled again" in text for text in again["stages"][4]["findings"])

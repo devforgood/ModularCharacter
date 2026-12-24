@@ -47,7 +47,7 @@ from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.6"
+SCHEMA_VERSION = "1.7"
 STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -67,10 +67,11 @@ class Stopped(Exception):
 
 def run_id(hashes: list[str], name: str | None, mode: str | None,
            labels: tuple[str, str] | None = None,
-           materials: dict[str, str] | None = None) -> str:
+           materials: dict[str, str] | None = None, anchors: str | None = None) -> str:
     key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ()),
                     *(f"material:{material}={profile}"
-                      for material, profile in sorted((materials or {}).items()))])
+                      for material, profile in sorted((materials or {}).items())),
+                    *((f"anchors:{anchors}",) if anchors else ())])
     return "run-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -491,8 +492,12 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
     workspaces = state.get("plan_from") or state["workspaces"]
     # An assembly of the same parts under the same decisions is kept: approvals of
     # what validation sent to review are of that file.
+    anchors = state.get("anchors")
+    if anchors and (not anchors[0].is_file() or sha256_file(anchors[0]) != anchors[1]):
+        raise cli.UsageError(f"Anchor file {anchors[0].name} was changed or removed while the "
+                             "run was going; it is not the file this run was given")
     result, path = cli.plan(workspaces, state["workspaces"][0], config, None,
-                            keep_assembled=True)
+                            anchor_file=anchors[0] if anchors else None, keep_assembled=True)
     state["plan"] = path
     state["assembled_before"] = result["status"] in ("assembled", "validated")
     state["approvals_used"] = result["policy"].get("approvals_used", [])
@@ -535,10 +540,18 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
             "(extraction.category_rules); a mesh that holds body and clothing in one object "
             "is first divided with `segment --separate`, which this command does not run.")
     if codes & {"not_rigged", "rigid_attachment_unsupported"}:
+        rigid = [entry["part_id"] for entry in rejected
+                 if {"not_rigged", "rigid_attachment_unsupported"} & set(entry["reason_codes"])]
         hints.append(
-            "A part has no skin weights, and nothing says where it belongs. Give it an anchor "
-            "and go on with `plan --anchors`, `assemble`, `validate` and `export` "
-            "(docs/ASSEMBLY.md); this command takes no anchors.")
+            f"No skin weights, and nothing says where it belongs: {', '.join(rigid)}. Name a "
+            f"bone of skeleton {result['target_skeleton_profile_id']} and a place on it for each "
+            "in an anchor file (docs/ASSEMBLY.md), and run again with `--anchors FILE` and the "
+            "same inputs.")
+    if misplaced := codes & {"anchor_bone_unknown", "anchor_bone_not_deform",
+                             "anchor_not_applicable", "anchor_without_skeleton"}:
+        hints.append(
+            f"The anchor file does not fit these parts ({', '.join(sorted(misplaced))}). Correct "
+            "it (docs/ASSEMBLY.md) and run again with it.")
     raise Stopped("failed", findings, hints, [path])
 
 
@@ -617,13 +630,14 @@ def export_stage(config: PipelineConfig, state: dict) -> dict:
 
 def run(sources: list[Path], config: PipelineConfig, name: str | None,
         labels: tuple[str, Path] | None = None,
-        materials: dict[str, str] | None = None, *,
+        materials: dict[str, str] | None = None, *, anchors: Path | None = None,
         invocation: dict[str, Any] | None = None, must_be: str | None = None,
         command: str = "run") -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
     `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
     `materials` asks for material refinement: a profile ID per material name.
+    `anchors` is an anchor file for the parts without skin weights (`plan --anchors`).
     `invocation` is what the command line gave, for the report (`invocation_of`).
     `must_be` is the ID this run has to have (`resume`); with another, nothing is run.
 
@@ -651,6 +665,10 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                 load_profile(profile)
             except MaterialProfileError as error:
                 raise cli.UsageError(str(error)) from error
+    placed = None
+    if anchors is not None:
+        anchors = anchors.expanduser().resolve()
+        placed = readable_anchors(anchors)
     # Never relaxed here, whatever the configuration says.
     config.compatibility.require_pose_profile = True
     config.export.require_validated = True
@@ -659,7 +677,8 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     given = {"kind": labels[0], "file_name": labels[1].name,
              "sha256": sha256_file(labels[1])} if labels else None
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
-                      (given["kind"], given["sha256"]) if given else None, materials)
+                      (given["kind"], given["sha256"]) if given else None, materials,
+                      placed["sha256"] if placed else None)
     if must_be is not None and identity != must_be:
         raise cli.UsageError(f"These inputs and options are run {identity}, not {must_be}.")
     path = root / "runs" / identity / REPORT_NAME
@@ -675,19 +694,32 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                   f"{before['started_at']}) ended at stage {before['stage'] or '(none)'} "
                   "without finishing; its marker was replaced.", file=sys.stderr)
         return carry_out(sources, config, name, labels, materials, inputs, given, identity,
-                         path, invocation, marker)
+                         path, invocation, marker, anchors, placed)
     finally:
         marker.release()       # however the run ends: a stop, an error, Ctrl-C
+
+
+def readable_anchors(path: Path) -> dict[str, Any]:
+    """Name and hash of an anchor file, refused before any work when it cannot be used
+    for any skeleton. Whether it is for this run's skeleton and parts shows at `plan`."""
+    own: dict[str, Any] = {"skeleton_profile_id": "the skeleton of the first input"}
+    if path.is_file():
+        with contextlib.suppress(json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+            own["skeleton_profile_id"] = (cli.read_json(path).get("target_skeleton_profile_id")
+                                          or own["skeleton_profile_id"])
+    return cli.load_anchors(path, own)[1]
 
 
 def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
               labels: tuple[str, Path] | None, materials: dict[str, str] | None,
               inputs: list[dict], given: dict | None, identity: str, path: Path,
-              invocation: dict[str, Any] | None, marker: running.Marker) -> tuple[dict, Path]:
+              invocation: dict[str, Any] | None, marker: running.Marker,
+              anchors: Path | None = None, placed: dict | None = None) -> tuple[dict, Path]:
     """The stages of a run whose marker is held, and its report."""
     root = Path(config.output_root).resolve()
     state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent,
-                             "materials": materials}
+                             "materials": materials,
+                             "anchors": (anchors, placed["sha256"]) if placed else None}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
         ("materials", (lambda: materials_stage(sources, config, state)) if materials else None),
         ("extract", lambda: extract_stage(sources, config, state)),
@@ -758,6 +790,7 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
         "material_refinement": [{"material": material, "profile_id": profile}
                                 for material, profile in sorted(materials.items())]
         if materials else None,
+        "attachment_anchors": placed,
         "policy": {"require_pose_profile": True, "require_validated": True,
                    "approvals_used": state.get("approvals_used", []),
                    "validation_approvals": state.get("validation_approvals", [])},
@@ -875,6 +908,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="refine this material of the one input with this profile before "
                              "extraction (`material refine --material NAME=PROFILE`, numbers "
                              "only); may be given several times")
+    parser.add_argument("--anchors", type=Path, metavar="FILE",
+                        help="where the parts without skin weights belong: a bone and a place "
+                             "on it for each (`plan --anchors FILE`, docs/ASSEMBLY.md)")
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     parser.add_argument("--output-root", type=Path, help="override output_root")
     parser.add_argument("--blender", type=Path, help="override blender.executable")
@@ -887,7 +923,7 @@ def build_parser() -> argparse.ArgumentParser:
 def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str, Any]:
     """What the command line gave, so that the same run can be given again from its
     report (`resume`): where the files are and which options were set. The hashes
-    of the inputs and of the label file are in the report already.
+    of the inputs, the label file and the anchor file are in the report already.
 
     These are paths on this machine, in a report that stays on this machine.
     Nothing that is exported with the character reads them."""
@@ -902,6 +938,7 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
         "mode": args.mode,
         "segmentation": {"kind": kind, "path": absolute(labels)} if labels else None,
         "refine_material": list(args.refine_material),
+        "anchors": absolute(args.anchors) if args.anchors else None,
         "config": {"path": absolute(args.config), "sha256": sha256_file(args.config)}
         if args.config else None,
         "output_root": str(Path(config.output_root).resolve()),
@@ -937,7 +974,7 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
             raise cli.UsageError(f"--refine-material takes NAME=PROFILE, not {item!r}.")
         if materials.setdefault(material, profile) != profile:
             raise cli.UsageError(f"Material {material!r} was given two profiles.")
-    return run(args.inputs, config, args.name, labels, materials or None,
+    return run(args.inputs, config, args.name, labels, materials or None, anchors=args.anchors,
                invocation=invocation_of(args, config), must_be=must_be, command=command)
 
 
@@ -1054,8 +1091,8 @@ def _same_file(path: str, recorded: str, what: str) -> None:
 
 def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
     """The arguments of the `run` command a report was written by, after checking
-    that they still mean the same run: every input, the label file and the
-    configuration file are there and have the hash recorded. Raises
+    that they still mean the same run: every input, the label file, the anchor file
+    and the configuration file are there and have the hash recorded. Raises
     `cli.UsageError` otherwise. Nothing is judged here but that."""
     if not resumable(report):
         raise cli.UsageError(
@@ -1089,6 +1126,12 @@ def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
             _same_file(labels["path"], described_labels["sha256"], "Label file")
             arguments.append(f"--segment-{labels['kind']}={labels['path']}")
         arguments += [f"--refine-material={item}" for item in given.get("refine_material") or []]
+        anchors, described_anchors = given.get("anchors"), report.get("attachment_anchors")
+        if (anchors is None) != (described_anchors is None):
+            raise ValueError("the anchor file and its path do not match")
+        if anchors is not None:
+            _same_file(anchors, described_anchors["sha256"], "Anchor file")
+            arguments.append(f"--anchors={anchors}")
         if given.get("config") is not None:
             _same_file(given["config"]["path"], given["config"]["sha256"], "Configuration file")
             arguments.append(f"--config={given['config']['path']}")

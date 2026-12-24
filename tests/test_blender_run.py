@@ -75,10 +75,10 @@ def test_a_sound_asset_goes_from_file_to_export(
     assert report["next_steps"] == []
     # How it was given, so that `resume` can give it again. Paths of this machine:
     # they are in the report and in nothing that is exported with the character.
-    assert report["schema_version"] == "1.6"
+    assert report["schema_version"] == "1.7"
     assert report["invocation"] == {
         "inputs": [str(source.resolve())], "name": "Hero", "mode": None,
-        "segmentation": None, "refine_material": [],
+        "segmentation": None, "refine_material": [], "anchors": None,
         "config": {"path": str((tmp_path / "pipeline.yaml").resolve()),
                    "sha256": hashlib.sha256(
                        (tmp_path / "pipeline.yaml").read_bytes()).hexdigest()},
@@ -405,7 +405,7 @@ def test_a_rig_the_gate_rejects_fails_and_a_missing_file_is_bad_input(
     assert code == 1 and report["status"] == "failed" and report["stopped_at"] == "plan"
     # Nothing here is a matter of review: no approval is offered, only what the parts lack.
     category, anchor = report["next_steps"]
-    assert "category" in category and "plan --anchors" in anchor
+    assert "category" in category and "--anchors FILE" in anchor
     assert not any("approve" in hint for hint in report["next_steps"])
     assert main(["run", str(tmp_path / "nothing.fbx"), "--output-root", str(tmp_path / "other"),
                  "--blender", blender]) == 2

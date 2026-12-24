@@ -11,7 +11,8 @@ from jsonschema import Draft202012Validator
 
 from modularcharacter import __version__, run_cli
 from modularcharacter.adapters.blender.runner import BlenderNotFoundError
-from modularcharacter.cli import main
+from modularcharacter.cli import UsageError, main
+from modularcharacter.config import PipelineConfig
 from modularcharacter.core import running
 from modularcharacter.run_cli import run_id, unchanged
 from test_running import gone_pid, left_marker
@@ -24,7 +25,12 @@ def test_the_same_inputs_name_and_mode_are_the_same_run() -> None:
     assert first == run_id(["a" * 64, "b" * 64], "Hero", None) and first.startswith("run-")
     assert len({first, run_id(["b" * 64, "a" * 64], "Hero", None),     # the first gives the rig
                 run_id(["a" * 64, "b" * 64], "Other", None),
-                run_id(["a" * 64, "b" * 64], "Hero", "materials")}) == 4
+                run_id(["a" * 64, "b" * 64], "Hero", "materials"),
+                run_id(["a" * 64, "b" * 64], "Hero", None, anchors="c" * 64),
+                run_id(["a" * 64, "b" * 64], "Hero", None, anchors="d" * 64)}) == 6
+    # What was run before there were anchors keeps its ID.
+    assert first == "run-" + hashlib.sha256(
+        "|".join(["run-v1", "a" * 64, "b" * 64, "Hero", ""]).encode()).hexdigest()[:16]
 
 
 def test_a_missing_input_is_bad_input_and_leaves_nothing(tmp_path: Path, capsys) -> None:
@@ -109,12 +115,12 @@ def report_of(root: Path) -> tuple[dict, Path]:
 def test_the_report_says_how_the_run_was_given(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
-    assert report["schema_version"] == "1.6" and report["stopped_at"] == "extract"
+    assert report["schema_version"] == "1.7" and report["stopped_at"] == "extract"
     assert report["stop_request"] is None
     assert report["invocation"] == {
         "inputs": [str(given["source"].resolve())], "name": "Hero", "mode": "objects",
         "segmentation": {"kind": "shell-labels", "path": str(given["labels"].resolve())},
-        "refine_material": [],
+        "refine_material": [], "anchors": None,
         "config": {"path": str(given["config"].resolve()), "sha256": sha(given["config"])},
         "output_root": str(given["root"].resolve()), "blender": None}
     # The names and hashes are where they were.
@@ -261,6 +267,65 @@ def test_resume_refuses_what_would_not_be_the_same_run(given: dict, tmp_path: Pa
 
 
 # --- `--json`: how a run ended, for a program ----------------------------------------------
+
+ANCHORS = {"schema_version": "1.0", "target_skeleton_profile_id": "skeleton-a", "anchors": [
+    {"part_id": "part-helmet", "bone": "Head", "space": "bone",
+     "transform": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]}]}
+
+
+def test_an_anchor_file_belongs_to_the_run_and_resume_wants_the_same_one(
+    given: dict, tmp_path: Path, capsys
+) -> None:
+    anchors = tmp_path / "anchors.json"
+    anchors.write_text(json.dumps(ANCHORS), encoding="utf-8")
+    command = [*given["command"], "--anchors", str(anchors)]
+    assert main(command) == 1
+    report, path = report_of(given["root"])
+    assert report["attachment_anchors"] == {"file_name": "anchors.json", "sha256": sha(anchors)}
+    assert report["invocation"]["anchors"] == str(anchors.resolve())
+    assert main(["resume", str(path.parent)]) == 1 and len(given["calls"]) == 2
+    again, same_path = report_of(given["root"])
+    assert same_path == path and again["attachment_anchors"] == report["attachment_anchors"]
+
+    # A record that lost one of the two is not followed: it would run without anchors.
+    kept = path.read_bytes()
+    path.write_text(json.dumps({**again, "invocation": {**again["invocation"], "anchors": None}}),
+                    encoding="utf-8")
+    assert main(["resume", str(path.parent)]) == 2
+    assert "the anchor file and its path do not match" in capsys.readouterr().err
+    path.write_bytes(kept)
+    anchors.write_text(json.dumps(ANCHORS) + " ", encoding="utf-8")
+    assert main(["resume", str(path.parent)]) == 2
+    assert "Anchor file" in capsys.readouterr().err and len(given["calls"]) == 2
+    # Given to `run`, the changed file is another run.
+    assert main(command) == 1
+    assert len(list((given["root"] / "runs").iterdir())) == 2
+
+
+@pytest.mark.parametrize("text, said", [
+    (None, "not found"), ("{", "cannot be used"), ("[]", "not a JSON object"),
+    (json.dumps({**ANCHORS, "anchors": []}), "lists no anchors"),
+    (json.dumps({key: value for key, value in ANCHORS.items()
+                 if key != "target_skeleton_profile_id"}), "it is for skeleton None"),
+])
+def test_an_anchor_file_that_cannot_be_used_is_bad_input_and_runs_nothing(
+    given: dict, tmp_path: Path, capsys, text, said
+) -> None:
+    anchors = tmp_path / "anchors.json"
+    if text is not None:
+        anchors.write_text(text, encoding="utf-8")
+    assert main([*given["command"], "--anchors", str(anchors)]) == 2
+    assert said in capsys.readouterr().err
+    assert given["calls"] == [] and not (given["root"] / "runs").exists()
+
+
+def test_an_anchor_file_changed_while_the_run_goes_is_not_used(tmp_path: Path) -> None:
+    anchors = tmp_path / "anchors.json"
+    anchors.write_text(json.dumps(ANCHORS), encoding="utf-8")
+    state = {"workspaces": [tmp_path], "anchors": (anchors, "0" * 64)}
+    with pytest.raises(UsageError, match="changed or removed"):
+        run_cli.plan_stage(PipelineConfig(), state)
+
 
 def test_json_says_how_a_run_ended_and_tells_a_stop_from_a_refusal(given: dict, capsys) -> None:
     def extract_and_print(sources, settings, state):
