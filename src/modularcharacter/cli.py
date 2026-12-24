@@ -1966,6 +1966,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] in (["reviews"], ["decide"]):
         from modularcharacter.review_cli import main as review_main
         return review_main(effective_argv)
+    if effective_argv[:1] == ["versions"]:
+        from modularcharacter.review_cli import versions_main
+        return versions_main(effective_argv[1:])
     if effective_argv[:1] == ["run"]:
         from modularcharacter.run_cli import main as run_main
         return run_main(effective_argv[1:])

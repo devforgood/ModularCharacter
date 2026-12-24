@@ -403,5 +403,39 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
 
+VERSIONS_VERSION = "1.0"
+# The commands a program can give and read the answer of, which `versions` names.
+PROGRAM_COMMANDS = ("decide", "inspect", "resume", "reviews", "run", "stop", "versions")
+
+
+def versions() -> dict[str, Any]:
+    """Which pipeline this is and which version each thing it prints for a
+    program has: for a program that has to know, before it relies on a field,
+    whether this pipeline is new enough. Reads no file and needs no Blender."""
+    return {
+        "versions_version": VERSIONS_VERSION,
+        "tool": {"name": "modularcharacter", "version": __version__},
+        "python": ".".join(str(part) for part in sys.version_info[:3]),
+        "interfaces": {
+            "reviews_version": REVIEWS_VERSION,
+            "result_version": run_cli.RESULT_VERSION,
+            "run_report_version": run_cli.SCHEMA_VERSION,
+            "marker_version": running.MARKER_VERSION,
+            "stop_version": running.STOP_VERSION,
+        },
+        "commands": list(PROGRAM_COMMANDS),
+    }
+
+
+def versions_main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="modularcharacter versions",
+        description="Print, as one JSON object, the version of the pipeline and of what "
+                    "its commands print for a program.")
+    parser.parse_args(argv)
+    print(json.dumps(versions(), indent=2))
+    return 0
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

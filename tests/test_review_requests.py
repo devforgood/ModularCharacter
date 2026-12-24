@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -729,3 +730,32 @@ def test_a_cancelled_run_is_said_so_and_its_requests_can_still_be_answered(
     assert main(["reviews", str(run)]) == 1
     listing = said(capsys)
     assert listing["state"] == "cancelled" and listing["requests"][0]["state"] == "approved"
+
+
+def test_versions_names_the_pipeline_and_what_its_commands_print(capsys) -> None:
+    """`versions` is how a program learns, before it relies on a field, whether
+    this pipeline is new enough: the numbers are the ones the commands print."""
+    from modularcharacter import __version__, run_cli
+    from modularcharacter.core import running
+    from modularcharacter.core.review.requests import REVIEWS_VERSION
+
+    assert main(["versions"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == {
+        "versions_version": "1.0",
+        "tool": {"name": "modularcharacter", "version": __version__},
+        "python": ".".join(str(part) for part in sys.version_info[:3]),
+        "interfaces": {"reviews_version": REVIEWS_VERSION,
+                       "result_version": run_cli.RESULT_VERSION,
+                       "run_report_version": run_cli.SCHEMA_VERSION,
+                       "marker_version": running.MARKER_VERSION,
+                       "stop_version": running.STOP_VERSION},
+        "commands": ["decide", "inspect", "resume", "reviews", "run", "stop", "versions"]}
+    assert printed["interfaces"]["reviews_version"] == "1.2"
+    assert printed["interfaces"]["result_version"] == "1.1"
+    with pytest.raises(SystemExit) as refused:      # it takes no arguments
+        main(["versions", "something"])
+    assert refused.value.code == 2
+    with pytest.raises(SystemExit) as shown:        # and the plain version is as before
+        main(["--version"])
+    assert shown.value.code == 0 and capsys.readouterr().out.strip() == __version__

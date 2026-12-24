@@ -215,6 +215,25 @@ python -m modularcharacter decide <output_root>/runs/<run_id> <request ID> --dec
 - While the run is going, `reviews` reports the state `running` with what the marker says (`running`: process, host, stage) and lists no request, and `decide` is refused (exit code `1`, `running`): the files a decision would be about may be about to change. A marker whose process is gone gives the state `interrupted`; the requests are then listed from the files as they are and can be answered, and an approval holds for those files only, as always. While the run is going, `running.stop_request` says whether somebody asked it to stop.
 - A run that was asked to stop and did has the state `cancelled`. Its requests, if its plan has any, are listed and can be answered as always: a decision is about files and bound to their hashes, not to how the run ended. `resume_command` names the command that gives it again.
 
+## For a program: `versions`
+
+```powershell
+python -m modularcharacter versions
+python -m modularcharacter --version
+```
+
+`versions` prints one JSON object and exits `0`. It reads no file and needs no Blender. A program asks it before it relies on a field of another command, to know whether this pipeline is new enough; the ComfyUI extension's setup check does ([ComfyUI Extension](COMFYUI_EXTENSION.md#8-the-setup-check-the-settings-view-and-refusals-that-say-why-built-not-yet-run-in-comfyui)).
+
+| Field | Meaning |
+|---|---|
+| `versions_version` | The version of this object, `1.0` |
+| `tool` | `name` (`modularcharacter`) and `version`, the package's version: what `--version` prints as plain text |
+| `python` | The version of the Python that ran the command |
+| `interfaces` | The version of what each thing for a program says of itself: `reviews_version` (`reviews`), `result_version` (`run --json`, `resume --json`), `run_report_version` (`schema_version` of `run-report.json`), `marker_version` (`running.json`), `stop_version` (`stop-request.json`) |
+| `commands` | The commands a program can give and read the answer of: `decide`, `inspect`, `resume`, `reviews`, `run`, `stop`, `versions` |
+
+A pipeline from before this command answers `versions` with exit code `2` and the usage on standard error; `--version` works there too.
+
 ## Limits
 
 - **A person still finishes the labels.** A character whose body and clothing are one mesh object gets no category from extraction and, without labels or words, fails at the gate (`category_unknown`); the report says so. With words the local models label the shells they are sure of, less than half the surface of the real character tried, and the rest is named by hand.
