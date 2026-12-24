@@ -15,10 +15,14 @@ or findings changed has another ID, and a decision for the earlier one is
 refused.
 
 Neither command runs a stage, and neither needs Blender. After an approval the
-run is given again with the same inputs, as before. Both print one JSON object.
-Exit 0: done. Exit 1: `reviews` found something waiting or not approvable;
-`decide` was refused (`stale_request`, `conflict`, `not_approvable`). Exit 2:
-the request cannot be read as given.
+run is given again with the same inputs, as before (`resume` does it from the
+report). While the run is going (`running.json` in its folder, of a process
+that lives) `reviews` says so and lists no request, and `decide` is refused:
+the files a decision would be about may be about to change. Both print one
+JSON object. Exit 0: done. Exit 1: `reviews` found something waiting or not
+approvable, or the run going or interrupted; `decide` was refused
+(`stale_request`, `conflict`, `not_approvable`, `running`). Exit 2: the request
+cannot be read as given.
 """
 from __future__ import annotations
 
@@ -29,7 +33,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from modularcharacter import __version__, cli
+from modularcharacter import __version__, cli, run_cli
+from modularcharacter.core import running
 from modularcharacter.core.approval.records import (
     ApprovalError, standing_approvals, without_approval,
 )
@@ -194,6 +199,19 @@ def list_reviews(run: Path) -> dict[str, Any]:
     report tells which plan and which assets, the plan and the workspaces tell
     the rest. When the plan is no longer the one the report describes, the report
     is stale and no request is given."""
+    run = run.expanduser().resolve()
+    seen = running.look(run if run.is_dir() else run.parent)
+    if seen is not None and not (run / REPORT_NAME if run.is_dir() else run).is_file():
+        # The first run of these inputs has not ended: there is a marker and no report.
+        going = seen["alive"] is not False
+        return {
+            "reviews_version": REVIEWS_VERSION, "run_id": seen["run_id"], "report": None,
+            "run_status": None, "stopped_at": None,
+            "state": "running" if going else "interrupted", "stale": None, "running": seen,
+            "resume_command": None,
+            "next_steps": [running.refusal(seen) if going else INTERRUPTED + " It left no "
+                           "report: give the `run` command again."],
+            "requests": []}
     report, run_dir = report_of(run)
     root = run_dir.parent.parent
     plan_path, recorded = plan_as_reported(report, root)
@@ -201,7 +219,20 @@ def list_reviews(run: Path) -> dict[str, Any]:
         "reviews_version": REVIEWS_VERSION, "run_id": report["run_id"],
         "report": str(run_dir / REPORT_NAME), "run_status": report.get("status"),
         "stopped_at": report.get("stopped_at"), "state": None, "stale": None,
+        "running": seen,
+        "resume_command": run_cli.resume_command(run_dir) if run_cli.resumable(report)
+        else None,
         "next_steps": list(report.get("next_steps") or []), "requests": []}
+    if seen is not None and seen["alive"] is not False:
+        # Nothing is read of files a run may be writing, and nothing is asked.
+        listing["state"] = "running"
+        listing["next_steps"] = [running.refusal(seen)]
+        return listing
+    if seen is not None:
+        listing["next_steps"].insert(0, INTERRUPTED + " The report is of the run before it. "
+                                     + (f"Run again: {listing['resume_command']}"
+                                        if listing["resume_command"] else
+                                        "Run again with the same inputs."))
     if plan_path is not None:
         if not plan_path.is_file() or sha256_file(plan_path) != recorded:
             listing["stale"] = (f"The plan {plan_path} is missing or not the one this report "
@@ -212,9 +243,14 @@ def list_reviews(run: Path) -> dict[str, Any]:
                 *(gate_request(root, run_dir, report, subject, asset)
                   for subject, asset in gate_reviews(plan)),
                 *validation_requests(plan_path, plan, run_dir)]
-    listing["state"] = "stale" if listing["stale"] else run_state(
-        str(report.get("status")), listing["requests"])
+    listing["state"] = ("interrupted" if seen is not None else
+                        "stale" if listing["stale"] else
+                        run_state(str(report.get("status")), listing["requests"]))
     return listing
+
+
+INTERRUPTED = ("A run of these inputs ended without finishing (its process is gone and its "
+               "marker is still there): it was killed, or it crashed.")
 
 
 def withdraw_standing(request: dict[str, Any]) -> str | None:
@@ -250,6 +286,10 @@ def decide(run: Path, identity: str, answer: str, reviewer: str | None,
     if not (reviewer or "").strip():
         raise cli.UsageError("Say who reviewed it with --reviewer.")
     listing = list_reviews(run)
+    if listing["state"] == "running":
+        raise Refused("running", "Nothing is decided while the run is going: the files a "
+                                 "decision would be about may be about to change. "
+                                 + listing["next_steps"][0])
     if listing["stale"]:
         raise Refused("stale_request", listing["stale"])
     request = next((entry for entry in listing["requests"]
@@ -294,7 +334,9 @@ def decide(run: Path, identity: str, answer: str, reviewer: str | None,
     after = list_reviews(run)
     return {"status": "recorded", "request_id": identity, "decision": ANSWERS[answer],
             "record": record, "written_to": str(path), "run_state": after["state"],
-            "next": "Run again with the same inputs." if after["state"] == "approved" else None}
+            "next": None if after["state"] != "approved" else
+            "Run again with the same inputs" + (f": {after['resume_command']}"
+                                                if after["resume_command"] else ".")}
 
 
 def build_parser() -> argparse.ArgumentParser:

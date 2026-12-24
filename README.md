@@ -47,7 +47,7 @@ The repository is organized around a local processing core, Blender execution ad
 
 | Stage | Command | What it does | Details |
 | --- | --- | --- | --- |
-| Run | `run` | Extraction to export in one command, with one report; stops where a person is needed and takes no shortcut | [Run](docs/RUN.md) |
+| Run | `run`, `resume` | Extraction to export in one command, with one report; stops where a person is needed and takes no shortcut. `resume` gives a run again from its report, as the same command and nothing more. While a run works a marker in its folder says so, and the same run is not started twice | [Run](docs/RUN.md) |
 | Inspect | `inspect` | Reads an asset in headless Blender and reports objects, topology, materials, rig, shape keys | [Asset Inspector](docs/ASSET_INSPECTOR.md) |
 | Pose | `pose` | Finds arms and legs of a rigged humanoid without bone names, labels the rest pose, converts T-pose to A-pose in a copy | [Classification](docs/POSE_CLASSIFICATION.md), [Conversion](docs/POSE_CONVERSION.md) |
 | Segment | `segment` | For a single mesh holding body and clothes: labels faces, cuts along the boundary, writes one part per label | [Segmentation](docs/SEGMENTATION.md) (Korean) |

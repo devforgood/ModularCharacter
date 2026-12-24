@@ -361,7 +361,9 @@ def test_reviews_lists_the_pose_that_waits_at_the_gate(tmp_path: Path, capsys) -
     assert main(["reviews", str(run)]) == 1
     listing = said(capsys)
     assert listing["state"] == "review_required" and listing["stopped_at"] == "plan"
-    assert listing["reviews_version"] == "1.0" and listing["stale"] is None
+    assert listing["reviews_version"] == "1.1" and listing["stale"] is None
+    # Nothing says a run is going, and this report does not say how it was given.
+    assert listing["running"] is None and listing["resume_command"] is None
     assert listing["next_steps"] == ["Review the pose."]
     [request] = listing["requests"]
     assert request["subject"] == "pose" and request["scope_id"] == ASSET
@@ -390,7 +392,8 @@ def test_an_approval_by_request_is_the_record_approve_writes(tmp_path: Path, cap
                  str(run / "review" / "pose_converted.png")]) == 0
     done = said(capsys)
     assert done["status"] == "recorded" and done["decision"] == "approved"
-    assert done["run_state"] == "approved" and "Run again" in done["next"]
+    assert done["run_state"] == "approved"
+    assert done["next"] == "Run again with the same inputs."
     document = json.loads((tmp_path / ASSET / "approvals.json").read_text(encoding="utf-8"))
     assert errors("approvals.schema.json", document) == []
     [approval] = document["approvals"]
@@ -559,3 +562,102 @@ def test_approve_does_not_write_over_another_writer_either(tmp_path: Path, capsy
     assert main(["approve", str(folder), "--subject", "pose", "--reviewer", "Kim"]) == 0
     assert sorted(entry.name for entry in folder.iterdir()) == [
         "approvals.json", "manifest.json", "pose-profile.json", "review"]
+
+
+# --- a run that is going, and one that can be given again ----------------------------------
+
+def test_while_the_run_is_going_nothing_is_listed_and_nothing_decided(
+    tmp_path: Path, capsys
+) -> None:
+    import os
+
+    from test_running import gone_pid, left_marker
+    run = gate_run(tmp_path)
+    main(["reviews", str(run)])
+    identity = said(capsys)["requests"][0]["request_id"]
+    marker = left_marker(run, os.getpid(), run_id=run.name, stage="validate")
+    assert main(["reviews", str(run)]) == 1
+    listing = said(capsys)
+    assert listing["state"] == "running" and listing["requests"] == []
+    assert listing["running"]["stage"] == "validate" and listing["running"]["alive"] is True
+    assert listing["running"]["pid"] == os.getpid() and str(marker) in listing["next_steps"][0]
+    assert main(["decide", str(run), identity, "--decision", "approve", "--reviewer", "Kim",
+                 "--comment", "arms checked"]) == 1
+    refused = said(capsys)
+    assert refused["status"] == "refused" and refused["reason"] == "running"
+    assert main(["decide", str(run), identity, "--decision", "reject", "--reviewer", "Kim",
+                 "--comment", "no"]) == 1
+    assert said(capsys)["reason"] == "running"
+    assert not (tmp_path / ASSET / "approvals.json").exists()
+    assert not (tmp_path / ASSET / "review-decisions.json").exists()
+    # A marker that cannot be checked counts as a run that is going.
+    left_marker(run, os.getpid(), host="another-machine")
+    assert main(["reviews", str(run)]) == 1
+    listing = said(capsys)
+    assert listing["state"] == "running" and listing["running"]["alive"] is None
+    assert "another host" in listing["next_steps"][0]
+    assert main(["decide", str(run), identity, "--decision", "approve", "--reviewer", "Kim",
+                 "--comment", "arms checked"]) == 1
+    assert said(capsys)["reason"] == "running"
+
+    # One whose process is gone is an interrupted run: said so, and what the files
+    # say can still be answered. `reviews` leaves the marker where it is.
+    left_marker(run, gone_pid(), run_id=run.name, stage="validate")
+    assert main(["reviews", str(run)]) == 1
+    listing = said(capsys)
+    assert listing["state"] == "interrupted" and listing["running"]["alive"] is False
+    assert "ended without finishing" in listing["next_steps"][0]
+    assert [request["request_id"] for request in listing["requests"]] == [identity]
+    assert marker.is_file()
+    assert main(["decide", str(run), identity, "--decision", "approve", "--reviewer", "Kim",
+                 "--comment", "arms checked", "--reviewed",
+                 str(run / "review" / "pose_converted.png")]) == 0
+    done = said(capsys)
+    assert done["run_state"] == "interrupted" and done["next"] is None
+    marker.unlink()
+    assert main(["reviews", str(run)]) == 0
+    assert said(capsys)["state"] == "approved"
+
+
+def test_a_first_run_that_has_not_ended_has_a_marker_and_no_report(
+    tmp_path: Path, capsys
+) -> None:
+    import os
+
+    from test_running import gone_pid, left_marker
+    run = tmp_path / "runs" / "run-0123456789abcdef"
+    left_marker(run, os.getpid(), stage="extract")
+    for given in (run, run / "run-report.json"):
+        assert main(["reviews", str(given)]) == 1
+        listing = said(capsys)
+        assert listing["state"] == "running" and listing["report"] is None
+        assert listing["run_id"] == run.name and listing["running"]["stage"] == "extract"
+        assert listing["requests"] == [] and listing["resume_command"] is None
+    assert main(["decide", str(run), "review-" + "0" * 16, "--decision", "approve",
+                 "--reviewer", "Kim"]) == 1
+    assert said(capsys)["reason"] == "running"
+    left_marker(run, gone_pid(), stage="extract")
+    assert main(["reviews", str(run)]) == 1
+    listing = said(capsys)
+    assert listing["state"] == "interrupted" and "left no report" in listing["next_steps"][0]
+
+
+def test_a_report_that_says_how_it_was_given_names_the_command_to_go_on(
+    tmp_path: Path, capsys
+) -> None:
+    run = gate_run(tmp_path)
+    report = json.loads((run / "run-report.json").read_text(encoding="utf-8"))
+    write(run / "run-report.json", {**report, "invocation": {
+        "inputs": [str(tmp_path / "hero.fbx")], "name": None, "mode": None,
+        "segmentation": None, "refine_material": [], "config": None,
+        "output_root": str(tmp_path), "blender": None}})
+    command = f'modularcharacter resume "{run}"'
+    assert main(["reviews", str(run)]) == 1
+    listing = said(capsys)
+    assert listing["resume_command"] == command
+    assert main(["decide", str(run), listing["requests"][0]["request_id"], "--decision",
+                 "approve", "--reviewer", "Kim", "--comment", "arms checked", "--reviewed",
+                 str(run / "review" / "pose_converted.png")]) == 0
+    done = said(capsys)
+    assert done["run_state"] == "approved"
+    assert done["next"] == f"Run again with the same inputs: {command}"

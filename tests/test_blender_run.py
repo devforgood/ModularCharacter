@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from jsonschema import Draft202012Validator
 
 from modularcharacter.cli import main
 import test_blender_segmentation as segmentation
+from test_running import gone_pid, left_marker
 
 pytestmark = pytest.mark.blender
 # The one-mesh character of the segmentation tests, and their stand-in for the model.
@@ -71,6 +73,22 @@ def test_a_sound_asset_goes_from_file_to_export(
     assert report["policy"] == {"require_pose_profile": True, "require_validated": True,
                                 "approvals_used": [], "validation_approvals": []}
     assert report["next_steps"] == []
+    # How it was given, so that `resume` can give it again. Paths of this machine:
+    # they are in the report and in nothing that is exported with the character.
+    assert report["schema_version"] == "1.5"
+    assert report["invocation"] == {
+        "inputs": [str(source.resolve())], "name": "Hero", "mode": None,
+        "segmentation": None, "refine_material": [],
+        "config": {"path": str((tmp_path / "pipeline.yaml").resolve()),
+                   "sha256": hashlib.sha256(
+                       (tmp_path / "pipeline.yaml").read_bytes()).hexdigest()},
+        "output_root": str(tmp_path.resolve()), "blender": os.path.abspath(blender)}
+    exported = (tmp_path / report["plan"]).parent.joinpath("export", "export.json").read_text(
+        encoding="utf-8")
+    place = source.resolve().parent
+    for spelled in (str(place), place.as_posix(), json.dumps(str(place))[1:-1]):
+        assert spelled not in exported
+    assert not (tmp_path / "runs" / report["run_id"] / "running.json").exists()
     # Every file a stage names is there and is the file it hashed.
     for entry in report["stages"]:
         if entry["status"] == "skipped":
@@ -237,10 +255,18 @@ def test_a_program_lists_what_waits_in_a_run_and_records_the_decisions(
         assert Path(picture["path"] if isinstance(picture, dict) else picture).is_file()
     code, answer = decide(run_dir, pose, "approve")
     assert code == 0 and answer["decision"] == "approved"
-    assert answer["next"] == "Run again with the same inputs."
+    assert listing["resume_command"] == f'modularcharacter resume "{run_dir}"'
+    assert answer["next"] == f"Run again with the same inputs: {listing['resume_command']}"
 
-    code, report = run(tmp_path, blender, source, config=BAND)
-    assert code == 1 and report["stopped_at"] == "validate"
+    # `resume` gives the run again from its report, and stops where `run` would.
+    capsys.readouterr()
+    assert main(["resume", str(run_dir)]) == 1
+    assert "stopped at validate" in capsys.readouterr().out
+    resumed = read(run_dir / "run-report.json")
+    assert resumed["run_id"] == report["run_id"] and resumed["stopped_at"] == "validate"
+    assert resumed["invocation"] == report["invocation"]
+    assert "not extracted again" in resumed["stages"][1]["findings"][0]
+    report = resumed
     code, listing = waiting(run_dir)
     assert code == 1 and listing["state"] == "review_required"
     by_check = {entry["check"]: entry for entry in listing["requests"]}
@@ -280,8 +306,22 @@ def test_a_program_lists_what_waits_in_a_run_and_records_the_decisions(
     assert decide(run_dir, tear, "approve", "--reviewed", str(picture))[0] == 0
     code, answer = decide(run_dir, crossing, "approve", "--comment", "Looked again.")
     assert code == 0 and answer["run_state"] == "approved"
-    code, done = run(tmp_path, blender, source, config=BAND)
-    assert code == 0 and done["status"] == "completed"
+    # With an input that changed it would be another run, and `resume` refuses.
+    kept = source.read_bytes()
+    changed = tmp_path / "changed.fbx"
+    report_path = run_dir / "run-report.json"
+    recorded = report_path.read_text(encoding="utf-8")
+    changed.write_bytes(kept + b" ")
+    report_path.write_text(json.dumps({**read(report_path), "invocation": {
+        **read(report_path)["invocation"], "inputs": [str(changed)]}}), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["resume", str(run_dir)]) == 2
+    assert "not the file this run was given" in capsys.readouterr().err
+    report_path.write_text(recorded, encoding="utf-8")
+    # From the report as it is, it goes on to the export: nothing but `run` again.
+    assert main(["resume", str(run_dir)]) == 0
+    done = read(report_path)
+    assert done["status"] == "completed" and statuses(done)["export"] == "passed"
     assert len(done["policy"]["validation_approvals"]) == 2
     code, listing = waiting(run_dir)
     assert code == 0 and listing["state"] == "completed"
@@ -291,6 +331,40 @@ def test_a_program_lists_what_waits_in_a_run_and_records_the_decisions(
     # A request that is not there is refused, and writes nothing.
     code, answer = decide(run_dir, {"request_id": "review-0000000000000000"}, "approve")
     assert code == 1 and answer["reason"] == "stale_request"
+
+
+def test_a_run_that_is_going_is_not_started_a_second_time(
+    blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = assets / "humanoid_a.fbx"
+    code, report = run(tmp_path, blender, source)
+    assert code == 0
+    run_dir = tmp_path / "runs" / report["run_id"]
+    before = (run_dir / "run-report.json").read_bytes()
+    plan = (tmp_path / report["plan"]).read_bytes()
+    # As if another process were at it: a marker of a process that lives.
+    marker = left_marker(run_dir, os.getpid(), run_id=report["run_id"], stage="assemble")
+    capsys.readouterr()
+    settings = ["--output-root", str(tmp_path), "--blender", blender,
+                "--config", str(tmp_path / "pipeline.yaml")]
+    for command in (["run", str(source), *settings], ["resume", str(run_dir)]):
+        assert main(command) == 1
+        said = capsys.readouterr()
+        assert "This run is going" in said.err and str(marker) in said.err
+    assert (run_dir / "run-report.json").read_bytes() == before
+    assert (tmp_path / report["plan"]).read_bytes() == plan and marker.is_file()
+    assert main(["reviews", str(run_dir)]) == 1
+    listing = json.loads(capsys.readouterr().out)
+    assert listing["state"] == "running" and listing["running"]["stage"] == "assemble"
+    # A marker whose process is gone was left by an interrupted run, and is replaced.
+    left_marker(run_dir, gone_pid(), run_id=report["run_id"], stage="assemble")
+    assert main(["reviews", str(run_dir)]) == 1
+    assert json.loads(capsys.readouterr().out)["state"] == "interrupted"
+    assert main(["resume", str(run_dir)]) == 0
+    assert "without finishing" in capsys.readouterr().err
+    assert not marker.exists()
+    assert main(["reviews", str(run_dir)]) == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "completed"
 
 
 def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(

@@ -34,7 +34,8 @@ from modularcharacter.core.approval.validation import (
 REVIEW_DECISIONS_SCHEMA_VERSION = "1.0"
 REVIEW_DECISIONS_NAME = "review-decisions.json"
 # The format of what `reviews` prints.
-REVIEWS_VERSION = "1.0"
+# 1.1: `running` and `resume_command`; the states `running` and `interrupted`.
+REVIEWS_VERSION = "1.1"
 # The answers that are not an approval.
 DECISIONS = ("rejected", "changes_requested")
 # What a decision is asked as, and the state it leaves the request in.
