@@ -146,11 +146,11 @@ Beside the report every run writes `runs/<run_id>/review.html`, and prints its p
 
 When the run stops at validation it draws into `runs/<run_id>/review/validation/`: the assembled character (`assembled.png`) and each review file `validate` wrote in its colours (`seams.png`, `intersections.png`, `pose_deformation.png`), from the front, the side and the back side by side, and a closer sheet on what a file marks red (`<check>_detail.png`). These are the pictures `approve --subject validation --reviewed` takes. They are drawn again on every such stop and the earlier ones removed; where Blender cannot render, the stop says so, the page has no pictures, and the review files remain.
 
-The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is planned and does not exist ([Roadmap](ROADMAP.md#order-of-work)).
+The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is written as a ComfyUI extension and has not yet been run in a real ComfyUI ([ComfyUI Extension](COMFYUI_EXTENSION.md#5-the-extension-the-first-slice-built-not-yet-run-in-comfyui)).
 
 ## For a program: `reviews` and `decide`
 
-What the page shows a person, two commands give a program, such as the planned ComfyUI extension or an agent ([ComfyUI Extension](COMFYUI_EXTENSION.md#3-the-interface-in-core-built)):
+What the page shows a person, two commands give a program, such as the ComfyUI review extension or an agent ([ComfyUI Extension](COMFYUI_EXTENSION.md#3-the-interface-in-core-built)):
 
 ```powershell
 python -m modularcharacter reviews <output_root>/runs/<run_id>
