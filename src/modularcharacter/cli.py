@@ -2080,7 +2080,11 @@ def main(argv: list[str] | None = None) -> int:
             for approval in manifest["approvals_used"]:
                 print(f"Rests on an approval: {approval['subject']} approved by "
                       f"{approval['reviewer']} ({approval['approval_id']}, {approval['kind']}).")
-            if any(approval["kind"] == "development" for approval in manifest["approvals_used"]):
+            for approval in manifest["validation_approvals"]:
+                print(f"Rests on an approval: {approval['check']} of validation approved by "
+                      f"{approval['reviewer']} ({approval['approval_id']}, {approval['kind']}).")
+            if any(approval["kind"] == "development" for approval in
+                   (*manifest["approvals_used"], *manifest["validation_approvals"])):
                 print("DEVELOPMENT APPROVAL: nobody signed off. Not a production export.")
             print(f"Exported {manifest['name']}: {len(manifest['parts'])} part files, "
                   f"{manifest['combined']['file']}, {manifest['review']['file']}.")

@@ -121,3 +121,25 @@ def test_what_stands_between_a_plan_and_its_export() -> None:
     assert open_reviews(validation(structure="failed"), everything) == ([], ["structure"])
     assert open_reviews(validation(categories="needs_review", pose_profiles="not_run"),
                         everything) == ([], ["categories", "pose_profiles"])
+
+
+@pytest.mark.parametrize("kind, development", [("development", True), ("human", False)])
+def test_export_says_which_approvals_of_validation_it_rests_on(
+        kind: str, development: bool, tmp_path: Path, monkeypatch, capsys) -> None:
+    """An export let through by an approval of a check names it, and says so when the
+    approval is a development stand-in, as it does for a pose or a segmentation."""
+    from modularcharacter import cli
+
+    manifest = {
+        "validated": False, "name": "Hero", "parts": [], "customization": None,
+        "combined": {"file": "SK_Hero.fbx"}, "review": {"file": "Hero_review.glb"},
+        "approvals_used": [],
+        "validation_approvals": [{"approval_id": "approval-1", "check": "intersections",
+                                  "reviewer": "Kim", "kind": kind, "accepted": []}],
+    }
+    monkeypatch.setattr(cli, "export", lambda *args: (manifest, tmp_path / "export"))
+    assert cli.main(["export", str(tmp_path / "assembly-plan.json")]) == 0
+    printed = capsys.readouterr().out
+    assert ("Rests on an approval: intersections of validation approved by Kim "
+            f"(approval-1, {kind}).") in printed
+    assert ("DEVELOPMENT APPROVAL" in printed) is development
