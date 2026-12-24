@@ -4,6 +4,31 @@ Selected policy: **Hybrid Skeleton**, **Same-Skeleton First**, and **Rigged + Un
 
 Status: [x] implemented, [~] partially implemented, [ ] not started.
 
+## Order of work
+
+Set with the project owner on 2026-12-24. The phases below stay the full checklist; this is the order the open items are taken in.
+
+**Stage 1 — make what exists hold**
+1. Close the issues whose work is on main, after checking each: #22 (atomic writes) first, then #21, #23, #26, #29, #31, #32.
+2. Take one real character from `inspect` to `export`. It stops at `validate` on open edges its source already had; seams need the kind of measured baseline intersections got in issue #27, not a looser limit. This includes checking on the real character that separated parts kept their attributes.
+3. Calibrate the deformation and validation limits on what real characters measure ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8)).
+4. Segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13)), ended by two things: reference labels for a mesh with clothes and body in one surface, and one run of the mask propagation experiment ([issue #33](https://github.com/devforgood/ModularCharacter/issues/33)).
+5. Fewer false suspicions of texture contamination ([issue #35](https://github.com/devforgood/ModularCharacter/issues/35)), and limits that tell a good repaint from a bad one with the measures of [issue #30](https://github.com/devforgood/ModularCharacter/issues/30). Neither is a stage of `run`, so they come after the path to an export.
+
+**Stage 2 — the pipeline as a whole**
+- Combine parts of different real characters.
+- Animation in Unreal Engine 5.9: the bones an AnimSequence drives ([issue #36](https://github.com/devforgood/ModularCharacter/issues/36)), and the Unreal side of issue #24 run in an engine.
+- Running a failed stage again, and recovery from a run that broke off.
+
+**Stage 3 — the wider goal**
+- Weight transfer between different skeletons ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34)).
+- Pose and rig for unrigged models.
+- Fitting of garments.
+- Part swapping at runtime in Unreal.
+- A look at Mutable.
+
+**On hold** until the stages above call for them: face repair (issues #14 to #18), numeric customization (Phase 9), material refinement (issue #11).
+
 ## Phase 0 — Foundation
 - [x] Repository, package structure, documentation, CI, and initial schemas.
 - [x] Blender headless inspector and generated fixture tests.
