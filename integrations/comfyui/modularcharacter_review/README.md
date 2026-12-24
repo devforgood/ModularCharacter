@@ -1,5 +1,7 @@
 # ModularCharacter for ComfyUI: review panel and character preparation nodes
 
+**한국어 사용 안내(설치, 설정, 점검, 검토, 업데이트, 제거, 문제 해결): [`docs/COMFYUI_EXTENSION_GUIDE.ko.md`](../../../docs/COMFYUI_EXTENSION_GUIDE.ko.md)**
+
 A sidebar panel that lists the runs of the ModularCharacter pipeline, shows how far each is stage by stage and what it asks of a person with its pictures, records approvals, rejections and requests for changes through the pipeline's own commands, gives a run again after the last approval, and can ask a run that is going to stop before its next stage.
 
 Eight nodes, category `ModularCharacter`:
@@ -21,13 +23,16 @@ It does not contain the pipeline: it calls `python -m modularcharacter inspect |
 
 **Not yet run inside a real ComfyUI.** The Python side is tested without ComfyUI; neither the panel's script nor the nodes have been loaded by a ComfyUI.
 
+It has no Python dependencies and installs nothing: no `requirements.txt`, no `install.py`. It does not upgrade or replace anything in ComfyUI's Python environment (PyTorch, CUDA). It is not offered through ComfyUI-Manager or the registry.
+
 The references, the nodes, install, settings, routes, who may call them, and the checklist for a first try in ComfyUI: [`docs/COMFYUI_EXTENSION.md`](../../../docs/COMFYUI_EXTENSION.md) in the repository.
 
 Short form:
 
 1. Copy or link this folder into `ComfyUI/custom_nodes/`.
 2. Copy `settings.example.json` to `settings.json` in this folder and set `output_roots`, `input_roots`, `python` and, for the nodes, `blender`.
-3. Restart ComfyUI and open it as `http://127.0.0.1:8188` or `http://localhost:8188`.
+3. Check the settings before ComfyUI is started: `python check.py` in this folder (any Python 3.10 or newer). It says in Korean what is missing and what to do, and exits `0` when nothing is.
+4. Restart ComfyUI and open it as `http://127.0.0.1:8188` or `http://localhost:8188`. The panel's "설정 점검" shows the same check, the settings in effect and the versions. Settings are read on every request: after editing `settings.json` no restart is needed.
 
 The workflow: Load Character → Asset Info → Prepare Character (run) → Review Gate → Continue Run → Export Info. It stops at the gate until a person has reviewed in the panel; queue it again afterwards. View Report and Validation Result can be connected to any `run` output.
 

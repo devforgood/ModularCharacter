@@ -32,7 +32,7 @@ CI (`.github/workflows/python-ci.yml`) runs these steps in the `quality` job on 
 
 When to run which tests while working (affected tests per step, the full Blender suite once before a push) is set out in the [test rules](TESTING.md), written in Korean.
 
-`tests/test_comfyui_review_extension.py` tests the ComfyUI review extension (`integrations/comfyui/modularcharacter_review/`) without ComfyUI and without Blender: its Python against run folders built by hand, and, where Node.js is installed (the two tests are skipped otherwise), its panel script against a stand-in page (`tests/js/`). `tests/test_comfyui_character_nodes.py` does the same for the nodes that give `inspect`, `run` and `resume`, and `tests/test_blender_comfyui_nodes.py` takes them through real runs with Blender. None of it runs a real ComfyUI; see [ComfyUI Extension](COMFYUI_EXTENSION.md#tests-and-what-kind-they-are).
+`tests/test_comfyui_review_extension.py` tests the ComfyUI review extension (`integrations/comfyui/modularcharacter_review/`) without ComfyUI and without Blender: its Python against run folders built by hand, and, where Node.js is installed (the two tests are skipped otherwise), its panel script against a stand-in page (`tests/js/`). `tests/test_comfyui_character_nodes.py` does the same for the nodes that give `inspect`, `run` and `resume`, `tests/test_comfyui_setup_check.py` tests the extension's setup check, its route and `check.py` with stand-in programs in place of `python` and `blender` (Blender is never started), and `tests/test_blender_comfyui_nodes.py` takes the nodes through real runs with Blender. None of it runs a real ComfyUI; see [ComfyUI Extension](COMFYUI_EXTENSION.md#tests-and-what-kind-they-are).
 
 ## Blender tests
 

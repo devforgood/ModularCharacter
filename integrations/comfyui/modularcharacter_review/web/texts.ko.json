@@ -312,7 +312,7 @@
     "blender_from_BLENDER_BIN": "환경 변수 BLENDER_BIN",
     "blender_from_PATH": "PATH",
     "blender_missing": "Blender를 찾지 못했습니다(설정의 blender, 환경 변수 BLENDER_BIN, PATH의 순서로 찾습니다).",
-    "blender_missing_do": "settings.json의 blender에 Blender 실행 파일을 전체 경로로 적으세요(예: C:/Program Files/Blender Foundation/Blender 4.2/blender.exe). 검토 화면에서 보고 결정하는 데에는 Blender가 필요 없지만, 노드(자산 정보, 캐릭터 준비, 이어서 실행)와 '이어서 실행' 단추에는 필요합니다.",
+    "blender_missing_do": "settings.json의 blender에 Blender 실행 파일을 전체 경로로 적으세요(예: C:/Program Files/Blender Foundation/Blender 4.5/blender.exe). 검토 화면에서 보고 결정하는 데에는 Blender가 필요 없지만, 노드(자산 정보, 캐릭터 준비, 이어서 실행)와 '이어서 실행' 단추에는 필요합니다.",
     "blender_not_file": "{where}에 적힌 Blender 파일이 없습니다: {path}",
     "blender_ok": "Blender {version}: {path} ({where})",
     "blender_no_answer": "Blender 실행 파일이 있습니다: {path} ({where}). 버전은 {seconds}초 안에 답하지 않아 확인하지 않았습니다.",
