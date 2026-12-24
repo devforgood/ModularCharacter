@@ -827,7 +827,12 @@ def test_a_run_killed_in_any_stage_is_taken_to_its_end_by_resume(
                         at, run_dir = marker["pid"], path.parent
                 time.sleep(0.02)
             assert at is not None, f"the run did not come to {stage}"
-            time.sleep(0.5)                      # Blender has been started
+            # Until Blender has been started, and not much longer: a stage can be over in
+            # a second. Linux says when; elsewhere half a second has to do.
+            children, seen = Path(f"/proc/{at}/task/{at}/children"), time.monotonic()
+            while time.monotonic() - seen < 0.5 and not (
+                    children.is_file() and children.read_text().strip()):
+                time.sleep(0.01)
             os.kill(at, signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
             process.wait(30)
         finally:

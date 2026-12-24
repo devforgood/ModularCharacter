@@ -39,6 +39,19 @@ def blender() -> str:
     pytest.skip(message)
 
 
+def pytest_terminal_summary(terminalreporter) -> None:
+    """On GitHub, name every failure in an annotation: those can be read without
+    signing in, the log cannot."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    for outcome in ("failed", "error"):
+        for report in terminalreporter.stats.get(outcome, []):
+            said = str(report.longrepr)[-1500:]
+            for sign, code in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+                said = said.replace(sign, code)
+            terminalreporter.write_line(f"::error title={report.nodeid.replace('::', ' ')}::{said}")
+
+
 @pytest.fixture(scope="session")
 def assets(blender: str, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The generated test asset in every supported format; see make_fixture.py."""
