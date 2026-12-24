@@ -1,0 +1,497 @@
+// The review panel: a sidebar tab that shows the runs of the ModularCharacter
+// pipeline and what each asks of a person, and sends the answers to the routes
+// of this package. Plain ES modules, no build step.
+//
+// Everything shown comes from the pipeline through those routes; the panel
+// keeps nothing but the reviewer's name (in this browser) and what is being
+// typed. Text from files is put on the page as text, never as markup.
+
+import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
+import * as model from "./review_model.js";
+
+const REVIEWER_KEY = "modularcharacter.review.reviewer";
+const POLL_MS = 3000;
+const STYLE_ID = "modularcharacter-review-style";
+
+const STYLE = `
+.mcr { box-sizing: border-box; height: 100%; overflow-y: auto; padding: 10px;
+  color: var(--fg-color, #ddd); font-size: 13px; line-height: 1.45; }
+.mcr * { box-sizing: border-box; }
+.mcr h2 { font-size: 15px; margin: 0 0 8px; }
+.mcr h3 { font-size: 13px; margin: 12px 0 4px; }
+.mcr h4 { font-size: 12px; margin: 10px 0 2px; opacity: .8; }
+.mcr button { cursor: pointer; padding: 4px 10px; border-radius: 4px;
+  border: 1px solid var(--border-color, #555); background: var(--comfy-input-bg, #333);
+  color: inherit; font: inherit; }
+.mcr button:disabled { cursor: default; opacity: .45; }
+.mcr input[type=text], .mcr textarea { width: 100%; padding: 4px 6px; border-radius: 4px;
+  border: 1px solid var(--border-color, #555); background: var(--comfy-input-bg, #222);
+  color: inherit; font: inherit; }
+.mcr textarea { min-height: 54px; resize: vertical; }
+.mcr-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mcr-hint { font-size: 11px; opacity: .7; margin: 2px 0 8px; }
+.mcr-path { font-family: monospace; font-size: 11px; word-break: break-all;
+  user-select: all; }
+.mcr-badge { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px;
+  border: 1px solid currentColor; white-space: nowrap; }
+.mcr-s-approved, .mcr-s-completed { color: #6c6; }
+.mcr-s-review_required, .mcr-s-interrupted, .mcr-s-changes_requested { color: #db5; }
+.mcr-s-failed, .mcr-s-rejected, .mcr-s-stale, .mcr-s-unreadable { color: #e77; }
+.mcr-s-running { color: #7bd; }
+.mcr-run { display: flex; justify-content: space-between; gap: 6px; width: 100%;
+  text-align: left; margin: 2px 0; }
+.mcr-run.mcr-chosen { outline: 2px solid var(--p-primary-color, #7bd); }
+.mcr-card { border: 1px solid var(--border-color, #555); border-radius: 6px;
+  padding: 8px; margin: 8px 0; }
+.mcr-note { border-left: 3px solid #db5; padding: 4px 8px; margin: 6px 0; }
+.mcr-error { border-left: 3px solid #e77; padding: 4px 8px; margin: 6px 0; }
+.mcr-ok { border-left: 3px solid #6c6; padding: 4px 8px; margin: 6px 0; }
+.mcr ul { margin: 2px 0; padding-left: 18px; }
+.mcr-pictures { display: flex; flex-direction: column; gap: 8px; }
+.mcr-picture img { display: block; max-width: 100%; border-radius: 4px;
+  background: #111; cursor: zoom-in; }
+.mcr pre { max-height: 220px; overflow: auto; font-size: 11px; padding: 6px;
+  background: rgba(0, 0, 0, .3); white-space: pre-wrap; word-break: break-all; }
+.mcr details summary { cursor: pointer; font-size: 12px; opacity: .8; }
+`;
+
+/** An element with properties and children. Strings become text nodes. */
+function h(tag, properties = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(properties)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name === "class") element.className = value;
+    else if (name.startsWith("on")) element.addEventListener(name.slice(2), value);
+    else if (name in element) element[name] = value;
+    else element.setAttribute(name, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    element.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return element;
+}
+
+/** Ask one of this package's routes. Always resolves: `ok`, `status`, `answer`. */
+async function ask(route, body) {
+  const options = { headers: { [model.HEADER]: "1" }, cache: "no-store" };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  let response;
+  try {
+    response = await api.fetchApi(route, options);
+  } catch (error) {
+    return { ok: false, status: 0, answer: { reason: "network", message: String(error) } };
+  }
+  let answer;
+  try {
+    answer = await response.json();
+  } catch (error) {
+    answer = { reason: response.status === 403 ? "forbidden" : "unknown" };
+  }
+  return { ok: response.ok, status: response.status, answer };
+}
+
+function pictureUrl(root, run, requestId, name) {
+  const route = model.pictureRoute(root, run, requestId, name);
+  return typeof api.apiURL === "function" ? api.apiURL(route) : route;
+}
+
+async function loadTexts() {
+  try {
+    const response = await fetch(new URL("./texts.ko.json", import.meta.url));
+    return await response.json();
+  } catch (error) {
+    console.error("[modularcharacter.review] the texts could not be loaded", error);
+    return {};
+  }
+}
+
+class ReviewPanel {
+  constructor(texts) {
+    this.texts = texts;
+    this.root = null;          // the element ComfyUI gave
+    this.runs = null;          // answer of GET /runs
+    this.runsProblem = null;
+    this.chosen = null;        // { root, run }
+    this.detail = null;        // { listing, job }
+    this.detailProblem = null;
+    this.forms = new Map();    // request ID -> { comment, reviewed: Set of names }
+    this.messages = new Map(); // request ID -> { kind, lines }
+    this.resumeMessage = null;
+    this.busy = false;
+    this.timer = null;
+  }
+
+  t(key, values) { return model.text(this.texts, key, values); }
+
+  get reviewer() {
+    try { return localStorage.getItem(REVIEWER_KEY) || ""; } catch (error) { return ""; }
+  }
+
+  set reviewer(name) {
+    try { localStorage.setItem(REVIEWER_KEY, name); } catch (error) { /* not remembered */ }
+  }
+
+  mount(element) {
+    if (!document.getElementById(STYLE_ID)) {
+      document.head.append(h("style", { id: STYLE_ID }, STYLE));
+    }
+    this.unmount();            // the tab may be drawn again without having been closed
+    this.root = element;
+    this.render();
+    this.refresh();
+    this.timer = setInterval(() => this.poll(), POLL_MS);
+    return () => this.unmount();
+  }
+
+  unmount() {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    this.root = null;
+  }
+
+  // --- asking ---------------------------------------------------------------------------
+
+  async refresh() {
+    this.busy = true;
+    this.render();
+    const { ok, answer } = await ask(`${model.API}/runs`);
+    this.runs = ok ? answer : null;
+    this.runsProblem = ok ? null : model.problemOf(this.texts, answer);
+    if (this.chosen) await this.loadDetail();
+    this.busy = false;
+    this.render();
+  }
+
+  async loadDetail() {
+    if (!this.chosen) return;
+    const chosen = this.chosen;
+    const { ok, answer } = await ask(`${model.API}/reviews?${model.query(chosen)}`);
+    if (this.chosen !== chosen) return;       // another run was chosen meanwhile
+    this.detail = ok ? answer : null;
+    this.detailProblem = ok ? null : model.problemOf(this.texts, answer);
+  }
+
+  async choose(root, run) {
+    this.chosen = { root, run };
+    this.detail = null;
+    this.detailProblem = null;
+    this.resumeMessage = null;
+    this.messages.clear();
+    this.forms.clear();
+    this.render();
+    await this.loadDetail();
+    this.render();
+  }
+
+  /** Ask again while something is going, and draw again only when it differs:
+   *  drawing again takes the cursor out of a field somebody is typing in. */
+  async poll() {
+    if (!this.root || !this.chosen || this.busy || !this.detail) return;
+    if (!model.shouldPoll(this.detail.listing, this.detail.job)) return;
+    const before = JSON.stringify(this.detail);
+    await this.loadDetail();
+    if (JSON.stringify(this.detail) === before) return;
+    if (!model.shouldPoll(this.detail && this.detail.listing, this.detail && this.detail.job)) {
+      await this.refresh();              // it ended: the list of runs changed too
+      return;
+    }
+    this.render();
+  }
+
+  form(request) {
+    if (!this.forms.has(request.request_id)) {
+      this.forms.set(request.request_id, { comment: "", reviewed: new Set() });
+    }
+    return this.forms.get(request.request_id);
+  }
+
+  async decide(request, decision) {
+    const form = this.form(request);
+    const filled = { reviewer: this.reviewer, comment: form.comment,
+                     reviewed: [...form.reviewed] };
+    const lacking = model.formProblem(request, decision, filled);
+    if (lacking) {
+      this.messages.set(request.request_id, { kind: "error", lines: [this.t(lacking)] });
+      this.render();
+      return;
+    }
+    this.busy = true;
+    this.messages.set(request.request_id, { kind: "note", lines: [this.t("request.sending")] });
+    this.render();
+    const { ok, answer } = await ask(`${model.API}/decision`, model.decisionBody(
+      this.chosen.root, this.chosen.run, request, decision, filled));
+    if (ok && answer.status === "recorded") {
+      this.forms.delete(request.request_id);
+      this.messages.set(request.request_id, { kind: "ok", lines: [
+        this.t("request.recorded", { decision: this.t(`decision.${answer.decision}`) }),
+        this.t("request.written_to", { path: answer.written_to })] });
+    } else {
+      const problem = model.problemOf(this.texts, answer);
+      this.messages.set(request.request_id, { kind: "error", lines: [
+        problem.message,
+        problem.detail ? `${this.t("error.detail")}: ${problem.detail}` : null] });
+    }
+    await this.refresh();
+  }
+
+  async resume() {
+    this.busy = true;
+    this.resumeMessage = null;
+    this.render();
+    const { ok, answer } = await ask(`${model.API}/resume`, this.chosen);
+    if (ok) {
+      this.resumeMessage = { kind: "ok", lines: [this.t("resume.started")] };
+    } else {
+      const problem = model.problemOf(this.texts, answer);
+      this.resumeMessage = { kind: "error", lines: [
+        problem.message,
+        problem.detail ? `${this.t("error.detail")}: ${problem.detail}` : null] };
+    }
+    await this.loadDetail();
+    this.busy = false;
+    this.render();
+  }
+
+  // --- drawing --------------------------------------------------------------------------
+
+  render() {
+    if (!this.root) return;
+    const scroll = this.root.firstChild ? this.root.firstChild.scrollTop : 0;
+    const panel = h("div", { class: "mcr" },
+      this.header(), this.runList(), this.runDetail());
+    this.root.replaceChildren(panel);
+    panel.scrollTop = scroll;
+  }
+
+  badge(state) {
+    return h("span", { class: `mcr-badge mcr-s-${state || "unknown"}` },
+      model.stateLabel(this.texts, state));
+  }
+
+  message(found) {
+    if (!found) return null;
+    return h("div", { class: `mcr-${found.kind}` },
+      found.lines.filter(Boolean).map((line) => h("div", {}, line)));
+  }
+
+  problem(found) {
+    if (!found) return null;
+    return h("div", { class: "mcr-error" }, h("div", {}, found.message),
+      found.detail ? h("div", { class: "mcr-hint" },
+        `${this.t("error.detail")}: ${found.detail}`) : null);
+  }
+
+  header() {
+    return h("div", {},
+      h("div", { class: "mcr-row" },
+        h("h2", { style: "flex: 1" }, this.t("panel.title")),
+        h("button", { disabled: this.busy, onclick: () => this.refresh() },
+          this.busy ? this.t("panel.loading") : this.t("panel.refresh"))),
+      h("label", {}, this.t("panel.reviewer"),
+        h("input", { type: "text", value: this.reviewer, maxLength: 200,
+                     oninput: (event) => { this.reviewer = event.target.value; } })),
+      h("div", { class: "mcr-hint" }, this.t("panel.reviewer_hint")));
+  }
+
+  runList() {
+    if (this.runsProblem) return this.problem(this.runsProblem);
+    if (!this.runs) return h("div", { class: "mcr-hint" }, this.t("panel.loading"));
+    const parts = [];
+    if (!this.runs.configured) {
+      parts.push(h("div", { class: "mcr-note" }, this.t("panel.not_configured")));
+    }
+    if (this.runs.allow_remote) {
+      parts.push(h("div", { class: "mcr-error" }, this.t("panel.allow_remote_on")));
+    }
+    if ((this.runs.problems || []).length) {
+      parts.push(h("div", { class: "mcr-note" }, this.t("panel.settings_problems"),
+        h("ul", {}, this.runs.problems.map((line) => h("li", {}, line)))));
+    }
+    for (const root of this.runs.roots || []) {
+      parts.push(h("h3", {}, this.t("panel.output_root")),
+        h("div", { class: "mcr-path" }, root.path));
+      if (root.problem) parts.push(h("div", { class: "mcr-error" }, root.problem));
+      if (!root.runs.length) {
+        parts.push(h("div", { class: "mcr-hint" }, this.t("panel.no_runs")));
+      }
+      for (const run of root.runs) {
+        const chosen = this.chosen && this.chosen.root === root.index
+          && this.chosen.run === run.run_id;
+        parts.push(h("button", {
+          class: `mcr-run${chosen ? " mcr-chosen" : ""}`,
+          title: run.problem || run.modified || "",
+          onclick: () => this.choose(root.index, run.run_id) },
+          h("span", { class: "mcr-path" }, run.run_id),
+          h("span", { class: "mcr-row" },
+            run.waiting ? h("span", {}, this.t("panel.waiting", { count: run.waiting })) : null,
+            this.badge(run.state))));
+      }
+      if (root.more) {
+        parts.push(h("div", { class: "mcr-hint" },
+          this.t("panel.more_runs", { count: root.more })));
+      }
+    }
+    return h("div", {}, parts);
+  }
+
+  runDetail() {
+    if (!this.chosen) return h("div", { class: "mcr-hint" }, this.t("panel.choose_run"));
+    if (this.detailProblem) return this.problem(this.detailProblem);
+    if (!this.detail) return h("div", { class: "mcr-hint" }, this.t("panel.loading"));
+    const { listing, job } = this.detail;
+    const help = this.t(`state_help.${listing.state}`);
+    const parts = [
+      h("h3", {}, `${this.t("panel.run")} `, h("span", { class: "mcr-path" }, listing.run_id),
+        " ", this.badge(listing.state)),
+      help !== `state_help.${listing.state}` ? h("div", { class: "mcr-hint" }, help) : null,
+      listing.stopped_at
+        ? h("div", {}, `${this.t("panel.stopped_at")}: ${listing.stopped_at}`) : null,
+      listing.report ? h("div", { class: "mcr-hint" }, `${this.t("panel.report")}: `,
+        h("span", { class: "mcr-path" }, listing.report)) : null,
+      listing.stale ? h("div", { class: "mcr-error" }, this.t("panel.stale"),
+        h("div", { class: "mcr-hint" }, listing.stale)) : null,
+      listing.running ? h("div", { class: "mcr-note" },
+        this.t("panel.running_info", listing.running),
+        listing.running.problem
+          ? h("div", { class: "mcr-hint" }, listing.running.problem) : null) : null,
+    ];
+    if ((listing.next_steps || []).length) {
+      parts.push(h("h4", {}, this.t("panel.next_steps")),
+        h("ul", {}, listing.next_steps.map((step) => h("li", {}, step))));
+    }
+    parts.push(this.resumeArea(listing, job));
+    if (listing.state !== "running") {
+      parts.push(h("h4", {}, this.t("panel.requests", { count: listing.requests.length })));
+      if (!listing.requests.length) {
+        parts.push(h("div", { class: "mcr-hint" }, this.t("panel.no_requests")));
+      }
+      // An answer about a request that is no longer listed (its files changed)
+      // has no card to stand in; it is shown here.
+      const listed = new Set(listing.requests.map((request) => request.request_id));
+      for (const [identity, found] of this.messages) {
+        if (!listed.has(identity)) parts.push(this.message(found));
+      }
+      for (const request of listing.requests) parts.push(this.requestCard(listing, request));
+    }
+    return h("div", {}, parts);
+  }
+
+  resumeArea(listing, job) {
+    const offered = model.canResume(listing, job);
+    const wanted = listing.state === "approved" || listing.state === "interrupted";
+    const outcome = model.resumeOutcome(this.texts, job);
+    if (!wanted && !outcome && !this.resumeMessage) return null;
+    return h("div", { class: "mcr-card" },
+      wanted ? h("div", { class: "mcr-row" },
+        h("button", { disabled: !offered || this.busy, onclick: () => this.resume() },
+          this.t("resume.button"))) : null,
+      wanted ? h("div", { class: "mcr-hint" },
+        listing.resume_command ? this.t("resume.help") : this.t("resume.no_command")) : null,
+      this.message(this.resumeMessage),
+      outcome ? h("div", {
+        class: job.state === "running" ? "mcr-note"
+          : job.exit_code === 0 ? "mcr-ok" : "mcr-error" }, outcome) : null,
+      job && job.output && job.output.length
+        ? h("details", { open: job.state === "running" || job.exit_code !== 0 },
+          h("summary", {}, this.t("resume.output")),
+          h("pre", {}, job.output.join("\n"))) : null);
+  }
+
+  requestCard(listing, request) {
+    const form = this.form(request);
+    const open = model.canDecide(listing, request);
+    const parts = [
+      h("div", { class: "mcr-row" },
+        h("strong", { style: "flex: 1" }, model.requestTitle(this.texts, request)),
+        this.badge(request.state)),
+      h("div", { class: "mcr-hint" },
+        `${request.scope_id} · ${this.t("request.result")}: ${request.result} · `,
+        h("span", { class: "mcr-path" }, request.request_id)),
+      request.approvable ? null : h("div", { class: "mcr-error" },
+        this.t("request.not_approvable"),
+        request.refusal ? h("div", { class: "mcr-hint" }, request.refusal) : null),
+      h("h4", {}, this.t("request.findings")),
+      request.findings.length
+        ? h("ul", {}, request.findings.map((finding) => h("li", {}, finding)))
+        : h("div", { class: "mcr-hint" }, this.t("request.no_findings")),
+      h("h4", {}, this.t("request.pictures")),
+      request.pictures_required
+        ? h("div", { class: "mcr-note" }, this.t("request.pictures_required")) : null,
+      request.pictures.length
+        ? h("div", { class: "mcr-pictures" },
+          request.pictures.map((picture) => this.picture(request, picture, form, open)))
+        : h("div", { class: "mcr-hint" }, this.t("request.no_pictures")),
+    ];
+    if (request.review_files.length) {
+      parts.push(h("h4", {}, this.t("request.review_files")),
+        request.review_files.map((path) => h("div", { class: "mcr-path" }, path)));
+    }
+    parts.push(h("details", {},
+      h("summary", {}, this.t("request.files")),
+      Object.entries(request.files).map(([name, digest]) =>
+        h("div", { class: "mcr-path" }, `${name}  ${digest}`))));
+    parts.push(h("h4", {}, this.t("request.history")),
+      request.history.length
+        ? h("ul", {}, request.history.map((event) => h("li", {},
+          `${event.at || ""} · ${event.reviewer || ""} (${event.kind || ""}) · `,
+          h("strong", {}, this.t(`decision.${event.decision}`)),
+          event.standing === true ? ` · ${this.t("request.standing")}` : null,
+          event.standing === false ? ` · ${this.t("request.not_standing")}` : null,
+          event.comment ? h("div", {}, event.comment) : null)))
+        : h("div", { class: "mcr-hint" }, this.t("request.no_history")));
+    if (open) {
+      const act = (decision, label) => h("button", {
+        disabled: this.busy, onclick: () => this.decide(request, decision) }, this.t(label));
+      parts.push(
+        h("h4", {}, this.t("request.comment")),
+        h("textarea", { value: form.comment, maxLength: 4000,
+                        placeholder: this.t("request.comment_hint"),
+                        oninput: (event) => { form.comment = event.target.value; } }),
+        h("div", { class: "mcr-row", style: "margin-top: 6px" },
+          act("approve", "request.approve"), act("reject", "request.reject"),
+          act("request-changes", "request.request_changes")));
+    }
+    parts.push(this.message(this.messages.get(request.request_id)));
+    return h("div", { class: "mcr-card" }, parts);
+  }
+
+  picture(request, picture, form, open) {
+    const url = pictureUrl(this.chosen.root, this.chosen.run, request.request_id,
+                           picture.name);
+    return h("div", { class: "mcr-picture" },
+      h("img", { src: url, alt: picture.name, loading: "lazy",
+                 title: this.t("request.open_picture"),
+                 onclick: () => window.open(url, "_blank", "noopener") }),
+      h("label", { class: "mcr-row" },
+        open ? h("input", {
+          type: "checkbox", checked: form.reviewed.has(picture.name),
+          onchange: (event) => {
+            if (event.target.checked) form.reviewed.add(picture.name);
+            else form.reviewed.delete(picture.name);
+          } }) : null,
+        open ? this.t("request.looked_at") : null,
+        h("span", { class: "mcr-path" }, picture.name)));
+  }
+}
+
+app.registerExtension({
+  name: "modularcharacter.review",
+  async setup() {
+    const texts = await loadTexts();
+    const panel = new ReviewPanel(texts);
+    app.extensionManager.registerSidebarTab({
+      id: "modularcharacter-review",
+      icon: "pi pi-check-square",
+      title: model.text(texts, "panel.title"),
+      tooltip: model.text(texts, "panel.tooltip"),
+      type: "custom",
+      render: (element) => panel.mount(element),
+    });
+  },
+});

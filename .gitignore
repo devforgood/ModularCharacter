@@ -55,3 +55,6 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# The review extension's local settings (paths of this machine)
+/integrations/comfyui/modularcharacter_review/settings.json
