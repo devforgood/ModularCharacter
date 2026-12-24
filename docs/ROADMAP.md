@@ -22,7 +22,7 @@ Set with the project owner on 2026-12-24. The phases below stay the full checkli
 5. Fewer false suspicions of texture contamination ([issue #35](https://github.com/devforgood/ModularCharacter/issues/35)), and limits that tell a good repaint from a bad one with the measures of [issue #30](https://github.com/devforgood/ModularCharacter/issues/30). Neither is a stage of `run`, so they come after the path to an export.
 
 **Stage 2 — the pipeline as a whole**
-- Combine parts of different real characters.
+- Combine parts of different real characters. Measured on 2026-12-24 on six ([results](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton)): the gate rejects all 30 pairs (`bind_pose_mismatch`, 26 of them `skeleton_structure_mismatch` too), so nothing was combined, and the stages after it were run only on one character from two assets, on development approvals. Open (KI-29): a way to another skeleton (issue #34), a common size, a measure of fit, a baseline between assets, duplicates and incomplete bodies, a choice of parts in `run`; Unreal unverified.
 - Animation in Unreal Engine 5.9: the bones an AnimSequence drives ([issue #36](https://github.com/devforgood/ModularCharacter/issues/36)), and the Unreal side of issue #24 run in an engine.
 - Running a failed stage again, and recovery from a run that broke off.
 

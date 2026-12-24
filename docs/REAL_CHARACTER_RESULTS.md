@@ -237,6 +237,113 @@ Run on 2026-12-24 with Blender 4.5.18 (issue #8): the six real characters at han
 
 Not done: other tools' files, characters in other poses, a judgement by eye of the two crossings held for review.
 
+## Parts of different characters on one skeleton
+
+Run on 2026-12-24 with Blender 4.5.18, for the first item of the roadmap's Stage 2: the six characters of the section above, numbered as there, and a copy of character 6 (X Bot) saved as GLB. The question was what the pipeline as it is does when parts of different real characters are asked for on one skeleton. **Answer: nothing is combined. The gate rejects every pair of different characters, so no part of one real character was put on the skeleton of another, and what such a combination looks like or measures was not found out.** What follows is where each combination stopped, what the skeletons differ by, and, from the same character taken through two files, what the stages after the gate do with parts of two assets.
+
+How it was run: each file through `extract` with `pose.accept_converted: true`, as in the calibration above, so every pose profile passed by that setting and no person looked at a conversion; all six rest in T-pose and were converted to A-pose. Parts were chosen by hand with `plan <workspace> <workspace> --target <workspace> --part <part ID>`, then `assemble`, `validate` and `export` on that plan, each as far as it went. Categories came from name rules written for this run by the AI model that ran it, from object names, bounds and texture names; no person confirmed them. Wherever a review stood in the way, a development approval was entered (`--kind development --reviewer scratch-check`) to see how far the path goes. **Those are no sign-off: nobody looked, and every figure below that rests on one says so.** No threshold or gate was loosened. Unreal Engine was not run: what it does with any of these files is unverified.
+
+### The skeletons
+
+| Characters | Deform bones | Same bones and hierarchy | Height, lowest to highest joint |
+|---|---|---|---|
+| 1 and 2 | 67 | with each other | 3.687 and 1.777 |
+| 5 and 6 | 65 | with each other | 1.759 and 1.820 |
+| 3 | 69 | with none: two ribbon bones the others lack | 2.011 |
+| 4 | 69 | with none: two sleeve bones the others lack | 0.162 |
+
+Every part of each character was planned against the skeleton of every other, with the default policy: 30 ordered pairs of different characters, all `rejected`.
+
+| Pairs | Reason codes | What the plan records |
+|---|---|---|
+| 1 with 2, both ways | `bind_pose_mismatch` | bone origins up to 1.9415 scene units apart (0.53 of the height of character 1, 1.09 of character 2), unit axes up to 0.299 apart |
+| 5 with 6, both ways | `bind_pose_mismatch` | origins up to 0.0710 apart (0.039 and 0.040 of the height), axes up to 0.301 |
+| the other 26 | `skeleton_structure_mismatch`, `bind_pose_mismatch` | no distance: with other bones nothing is compared |
+| 6 with its GLB copy, both ways | none, `planned` | fingerprints differ, origins 0.000008 apart, axes 0: the same bind pose within tolerance |
+
+- The tolerance is 0.0001 of the height for origins and 0.001 for axes. The closest pair of different characters is 390 times over the first and 300 times over the second.
+- **Size is not normalized.** The six stand 0.162 to 3.687 scene units high, every part record has `unit_scale` 1.0, and `unit_scale_mismatch` was never given. Character 1 is twice the size of character 2 and that shows only inside `bind_pose_mismatch`.
+- Not a figure of the pipeline, computed from the skeleton profiles for this page: with one skeleton scaled to the height of the other and stood on the same ground, the farthest joint is 0.039 of the height away for 1 and 2 and 0.053 for 5 and 6 (0.027 to 0.095 over all pairs, on the bones they share). The distance from a joint to its parent, as a share of the height, differs by factors of 0.61 to 1.26 between 1 and 2 and of 0.65 to 1.87 between 5 and 6. The characters differ in proportion, not only in size; a scale factor would not make them one skeleton.
+
+### Combinations of different characters
+
+| | Asked for | `plan` | Stopped by |
+|---|---|---|---|
+| a | body, eyes, eyelashes and hair of 1 with the outfit of 2, on the skeleton of 1 | `rejected`, 4 of 5 accepted | the outfit: `bind_pose_mismatch` (1.9415, 0.299) |
+| a, the other way | body, eyes and eyelashes of 2 with top, bottom and shoes of 1, on the skeleton of 2 | `rejected`, 3 of 6 | the three garments: `bind_pose_mismatch` |
+| b | body of 6 with the clothing cut out of 5 by shell labels, on the skeleton of 6 | `rejected`, 1 of 2 | the clothing: `bind_pose_mismatch`, `segmentation_needs_review`; with a development approval of the segmentation, `bind_pose_mismatch` (0.0710, 0.301) alone |
+| b, the other way | body cut out of 5 with the joints mesh of 6, on the skeleton of 5 | `rejected`, 0 of 2, then 1 of 2 | the joints: `bind_pose_mismatch`; the body: `segmentation_needs_review` until the development approval |
+| c | top, bottom and shoes of 1 with the one mesh of 3, on the skeleton of 1 | `rejected`, 3 of 4 | the mesh of 3: `skeleton_structure_mismatch`, `bind_pose_mismatch` |
+| `run` with the files of 1 and 2 | all 11 parts on the skeleton of 1 | `failed` at `plan`, 7 of 11 | the four parts of 2: `bind_pose_mismatch` |
+
+- On each of these plans `assemble`, `validate` and `export` were tried and refused before Blender started (exit code 2: "only a planned assembly can be assembled", "Only an assembled plan can be validated", "Only an assembled plan can be exported"). So there are no intersections, seams, pose deformation, bone influences or skeleton notes for a combination of different characters.
+- As a diagnostic apart from the results: combination a planned with `--allow-unknown-pose` is rejected the same way. The override lifts the pose requirement, not the skeleton comparison, and nothing lifts that.
+- What a person is told: `plan` prints the reason code. The distances are in the plan file only, in scene units, and for a structure mismatch the plan does not say which bones differ. `run` ends `failed` and names no next step.
+
+### The same character from two assets
+
+Since no pair of characters passes the gate, the stages after it were run on parts of two assets that are one character. These show how those stages treat parts of different assets. They say nothing about fit.
+
+| | Parts | Gate | `validate` | `export` |
+|---|---|---|---|---|
+| 6, one asset | body and joints from the FBX | `planned` | `needs_review`: `intersections`, 9,429 face pairs, as when extracted, but the pose conversion added to it | refused |
+| 6, two files | body from the FBX, joints from the GLB copy | `planned`; the joints by tolerance, 0.000008 | `needs_review`: `intersections`, 9,431 face pairs, no baseline | refused; written with a development approval of `intersections` |
+| 6, `run` with both files | both bodies and both joints meshes | `planned`, 4 of 4 | `needs_review`: `categories` (2 bodies), `intersections` on all six pairs | not run; `categories` cannot be approved |
+| 5, one asset | body and clothing cut by shell labels | `planned` on a development approval of the segmentation | `needs_review`: `seams` only (8 open edges at folds); `intersections` passed, 587 face pairs as before the conversion | refused |
+| 5, two assets | that body, and the clothing cut the same way out of a copy with other material numbers (`run --refine-material`, an asset of its own) | `rejected` until the copy's segmentation had a development approval of its own, then `planned` | `needs_review`: `seams` as above, and `intersections`: the same 587 face pairs, no baseline | refused; written with development approvals of `intersections` and `seams` |
+| 5, the same surface twice | the whole character as one part, and the clothing cut out of it | `planned` | `needs_review`: `intersections`, 12,226 face pairs, no baseline; `seams` on both | refused |
+
+The figures of the two rows that reached an export, both on development approvals only:
+
+| | 6, two files | 5, two assets |
+|---|---|---|
+| Crossing | 5,210 faces of the joints, 20.2 % of their area, reaching 0.0368 (2.04 % of the height); 3,572 faces of the body, 10.8 %, reaching 0.0494 (2.73 %) | 244 faces of the body, 31.8 %, reaching 0.0502 (2.86 %); 282 faces of the clothing, 4.1 %, reaching 0.0351 (2.00 %) |
+| Open edges | none | 426 and 876, all where the asset has them (largest offset 0.00000083, tolerance 0.000175); 8 of the clothing's at folds |
+| Bend test | passed; worst edge 6.28 at a shoulder, largest change 0.0099 of the height | passed; worst edge 3.02 at the upper spine, largest change 0.0190 |
+| Compound poses, not judged | crossing 9,381 to 9,584 face pairs (9,431 at rest); no mesh torn | crossing 593 to 733 (587 at rest); the body counts as torn in the crouch, 0.0301 against 0.03 |
+| Bones on a vertex, weights under 1/255 | 3 at most; 24 | 4 at most; 4 and 56 |
+| Skeleton | one root, armature scale 0.01, no note | the same |
+| Other checks | `structure`, `weight_integrity`, `materials`, `categories`, `pose_profiles` passed | the same |
+| Export | `validated: false`, 1 development approval; the files were read back | `validated: false`, 4 development approvals (two segmentations, `intersections`, `seams`); three textures written once for both parts |
+
+- **Between assets every crossing is reviewed.** Character 5's body and clothing cross in 587 face pairs. From one asset that is the crossing the asset had before its pose was converted, and passes. With the clothing from the copy it is the same 587 pairs with the same areas and reach, and needs review, because a baseline is of one asset. For character 6 the two-file crossing has the figures of the one-asset crossing to within 2 faces.
+- **Approvals are per asset and per assembled file.** The two-asset row of character 5 needed four: a segmentation approval in each asset's folder, and two of validation checks that hold for that one assembled file. Another combination of the same two parts with a third would need its own.
+- **The same thing twice is not noticed as such.** Two bodies are a category finding, which cannot be approved. Two joints meshes, both `accessory`, are not a finding. The whole character with its own clothing again passes `categories` (one `body`, one `clothing`). The only trace is in `intersections`: coincident surfaces cross in 18 to 58 % of their area, and the mesh that is there twice reaches 0 to 0.000003 from its copy; nothing reads that as a duplicate.
+- A workspace given twice to `plan`, and labels given to a `run` of two files, are refused as bad input (exit code 2).
+
+### On generated assets: equal names, and a garment that is too large
+
+The real pairs could not show what happens to equal names with different content, so the repository's generated humanoid with textures was copied once: the box 1.3 times larger and named as an outfit, material and images of the same names in other colours. Both passed the gate natively (A-pose, one skeleton).
+
+- Materials and images are kept apart: `Skin` and `Skin.001`, `T_Skin_Color.png` and `T_Skin_Color_02.png`, `T_SkinGloss.png` and `T_SkinGloss_02.png`, four files with four hashes, each material with its own. The name a material gets depends on what else is in the assembly: the outfit's part file holds `Skin.001`. On character 5 the clothing's material is `maria_M1.001` even in the one-asset assembly.
+- **Validation passed, every check, and the export is `validated: true`.** The outfit encloses the body without touching it, so nothing crosses, and nothing else measures how a garment sits on a body. A garment 30 % too large is not a finding.
+
+### Pictures
+
+`tools/render_views.py` drew the assembled files and the combined FBX files from the front, the side and the back. The AI model that ran the measurement looked at four sheets: character 5 assembled from one asset and from two, the export of the latter, and the export of character 6 from two files. The two assemblies of character 5 and the export look alike: the whole character, textured, body and clothing in place. Character 6 shows whole, with its joints between the surface pieces. The pictures are unlit, so the other material numbers of the copy do not show. Two parts of character 2 were drawn to see what its object names hold (below). This is an observation by a model, not a person's sign-off; the sheets of the other assemblies were drawn and not looked at.
+
+### What the pipeline lacks for this to be usable
+
+1. **A way to bring a part to another skeleton.** 30 of 30 ordered pairs are rejected, and the closest pair is still 0.027 of the height apart after scaling. This is weight transfer between skeletons ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34)) and Phase 8; `compatible` and `convertible` are never produced.
+2. **A common size.** Heights of 0.162 to 3.687 under one `unit_scale`; the gate cannot tell "twice as large" from "another character".
+3. **A message a person can act on.** The reason code is printed without the distance, the bones that differ are not named, and `run` gives no next step for a skeleton mismatch.
+4. **A measure of fit.** Crossing faces are the only signal, a garment that is too large gives none, and between assets every crossing goes to review whatever its size: nothing tells the 587 pairs a sound character has from a garment made for another body.
+5. **Slots and duplicates.** Only more than one `body`, `head` or `hair` is found. Two garments for one place, the same mesh twice, and a part planned together with the mesh it was cut from are not.
+6. **Reviews that scale.** Approvals of crossings and open edges are of one assembled file. Bodies times outfits is the number of reviews.
+7. **A choice of parts in `run`.** With several files it plans every part of every file, and segmentation or material refinement take one file; every combination here was planned by hand.
+8. **Categories that do not rest on names.** Character 2's object names do not say what they hold: the object named as its body is the outfit, the one named as eyelashes is the body, and the one named as clothes is the eyelashes (bounds, vertex counts and texture names; the first two also seen in pictures). A rule on material names matches nothing when parts are extracted by object: the first extraction left its four parts `unknown`.
+9. **A body that is whole.** Character 2's body part is a head, a neck and two forearms with hands: there is no torso and there are no legs under its outfit (seen in a picture of the part). On another character's body its outfit might do; its body under another character's clothes would show holes wherever they cover less. Nothing in a part record or a check says what of a body is there.
+10. **Material names that stay.** `Skin.001` or `maria_M1.001` depending on the order of assembly; what name Unreal Engine gives the same garment in two characters is unverified.
+
+### Not done
+
+- Import into Unreal Engine of any file written here.
+- Any combination of different characters beyond `plan`. Nothing was assembled against the gate.
+- A person's review of any conversion, segmentation, crossing or open edge. Every approval was a development stand-in.
+- Characters that rest in A-pose as given, rigs from other tools than the one all six come from, rigid parts with anchors.
+
+One defect was found and fixed on the way: `export` printed neither the approvals of validation checks it rested on nor `DEVELOPMENT APPROVAL` when the only development approval was one of those; the manifest had both.
+
 ## Not checked
 
 - Import into Unreal Engine, and animation.
