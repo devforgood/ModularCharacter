@@ -9,6 +9,10 @@
 export const API = "/modularcharacter/review";
 export const HEADER = "X-ModularCharacter-Review";
 export const DECISIONS = ["approve", "reject", "request-changes"];
+// Every state the pipeline gives a run, in the order a run can pass through them.
+// There is no `queued`: the pipeline has no queue.
+export const STATES = ["running", "review_required", "approved", "rejected",
+  "changes_requested", "failed", "cancelled", "interrupted", "stale", "completed"];
 
 /** A sentence of the texts file with its values put in; the key when it is missing. */
 export function text(texts, key, values = {}) {
@@ -45,13 +49,120 @@ export function canDecide(listing, request) {
     && listing.state !== "running" && !listing.stale);
 }
 
-/** Whether "continue the run" is offered: everything asked is approved (or the
- *  run was interrupted), the report says how the run was given, and no resume
- *  started from here is still going. */
+/** The states in which "continue the run" has a meaning: everything asked is
+ *  approved, or the run ended before its end without failing (it was
+ *  interrupted, or a person asked it to stop). */
+export const RESUMABLE = ["approved", "interrupted", "cancelled"];
+
+/** Whether "continue the run" is offered: one of those states, the report says
+ *  how the run was given, and no resume started from here is still going. */
 export function canResume(listing, job) {
   return Boolean(listing && listing.resume_command
-    && (listing.state === "approved" || listing.state === "interrupted")
+    && RESUMABLE.includes(listing.state)
     && !(job && job.state === "running"));
+}
+
+/** Whether "stop before the next stage" is offered: the run is going, the
+ *  pipeline can see its process on this computer (it refuses otherwise), and
+ *  nobody has asked yet. */
+export function canStop(listing) {
+  const going = listing && listing.running;
+  return Boolean(listing && listing.state === "running" && going
+    && going.alive === true && !going.stop_request);
+}
+
+/** The body of POST /stop: the run, and who asks. */
+export function stopBody(root, run, reviewer) {
+  return { root, run, reviewer: String(reviewer || "").trim() };
+}
+
+/** The sentence under a state: what it means and what the person can do. */
+export function stateHelp(texts, state) {
+  const key = `state_help.${state}`;
+  const found = text(texts, key);
+  return found === key ? null : found;
+}
+
+export function stageLabel(texts, stage) {
+  const key = `stage.${stage}`;
+  const found = text(texts, key);
+  return found === key ? String(stage) : `${found} (${stage})`;
+}
+
+export function stageStatusLabel(texts, status) {
+  const key = `stage_status.${status}`;
+  const found = text(texts, key);
+  return found === key ? String(status) : found;
+}
+
+function stageRows(stages, current) {
+  return (stages || []).map((stage) => ({
+    stage: stage.stage, status: stage.status,
+    seconds: typeof stage.seconds === "number" ? stage.seconds : null,
+    current: stage.stage === current && stage.status === "running",
+    findings: stage.findings || [],
+  }));
+}
+
+/** What the monitor shows of a run, from what the pipeline recorded and from
+ *  nothing else.
+ *
+ *  `source` says where the rows are from: `marker` (the run that is going says
+ *  where each stage stands; marker 1.2), `report` (the last report),
+ *  `previous_report` (the run is going, its marker lists no stages, and the
+ *  report on disk is of the run before: not this run's progress), or null.
+ *  `now` is what the marker says while the run is going: the stage, when that
+ *  stage began, and whether the process can be seen. There is no progress
+ *  within a stage, and no percentage: nothing records one. */
+export function monitor(listing) {
+  if (!listing) return { source: null, rows: [], now: null, stop: null };
+  const going = listing.running;
+  const live = listing.state === "running" && going;
+  const now = live ? {
+    stage: going.stage || null, since: going.updated_at || null,
+    started_at: going.started_at || null, pid: going.pid, alive: going.alive,
+    problem: going.problem || null,
+  } : null;
+  const asked = live ? going.stop_request : listing.stop_request;
+  const stop = asked ? {
+    who: asked.requested_by, at: asked.requested_at,
+    kind: live ? "asked" : asked.honoured ? "honoured" : "late",
+  } : null;
+  if (live && Array.isArray(going.stages)) {
+    return { source: "marker", rows: stageRows(going.stages, going.stage), now, stop };
+  }
+  if (Array.isArray(listing.stages)) {
+    return { source: live ? "previous_report" : "report",
+             rows: stageRows(listing.stages, null), now, stop };
+  }
+  return { source: null, rows: [], now, stop };
+}
+
+/** The last lines of a process this ComfyUI started for the run, and who
+ *  started it: the panel's "continue" (`job`), or a node (`node`). Null when
+ *  neither did: a run started in a terminal has no output here. */
+export function outputOf(job, node) {
+  for (const [by, found] of [["panel", job], ["node", node]]) {
+    if (found && found.state && found.state !== "none" && (found.output || []).length) {
+      return { by, pid: found.pid, running: found.state === "running", lines: found.output };
+    }
+  }
+  return null;
+}
+
+/** Whether this ComfyUI started a process for the run, as far as it remembers
+ *  (its memory is gone when it restarts). */
+export function startedHere(job, node) {
+  return [job, node].some((found) => Boolean(found && found.state && found.state !== "none"));
+}
+
+/** What to show first of a request that was rejected or sent back: who said
+ *  no, when, and their comment. Null for a request in any other state. */
+export function heldBack(request) {
+  const held = request && request.held_back;
+  if (!held || !["rejected", "changes_requested"].includes(request.state)) return null;
+  return { decision: held.decision, who: held.reviewer, at: held.at,
+           comment: held.comment || null };
 }
 
 /** What a decision form still lacks, as a key of the texts, or null. */
@@ -96,6 +207,9 @@ export function resumeOutcome(texts, job) {
   }
   if (result && result.status === "failed") {
     return text(texts, "resume.failed", { stage: result.stopped_at });
+  }
+  if (result && result.status === "cancelled") {
+    return text(texts, "resume.cancelled", { stage: result.stopped_at });
   }
   if (result && result.status === "refused") {
     return `${text(texts, "resume.refused")} ${result.message || ""}`.trim();

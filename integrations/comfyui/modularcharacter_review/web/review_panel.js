@@ -38,7 +38,15 @@ const STYLE = `
 .mcr-s-approved, .mcr-s-completed { color: #6c6; }
 .mcr-s-review_required, .mcr-s-interrupted, .mcr-s-changes_requested { color: #db5; }
 .mcr-s-failed, .mcr-s-rejected, .mcr-s-stale, .mcr-s-unreadable { color: #e77; }
-.mcr-s-running { color: #7bd; }
+.mcr-s-running, .mcr-s-pending, .mcr-s-cancelled { color: #7bd; }
+.mcr-s-passed { color: #6c6; }
+.mcr-s-needs_review { color: #db5; }
+.mcr-s-not_run, .mcr-s-skipped { opacity: .6; }
+.mcr-stage { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
+.mcr-stage.mcr-current { font-weight: bold; }
+.mcr-held { border: 1px solid #e77; border-radius: 4px; padding: 6px 8px; margin: 6px 0; }
+.mcr-held.mcr-changes { border-color: #db5; }
+.mcr-held-comment { font-size: 14px; font-weight: bold; margin: 4px 0; white-space: pre-wrap; }
 .mcr-run { display: flex; justify-content: space-between; gap: 6px; width: 100%;
   text-align: left; margin: 2px 0; }
 .mcr-run.mcr-chosen { outline: 2px solid var(--p-primary-color, #7bd); }
@@ -123,6 +131,7 @@ class ReviewPanel {
     this.forms = new Map();    // request ID -> { comment, reviewed: Set of names }
     this.messages = new Map(); // request ID -> { kind, lines }
     this.resumeMessage = null;
+    this.stopMessage = null;
     this.busy = false;
     this.timer = null;
   }
@@ -182,6 +191,7 @@ class ReviewPanel {
     this.detail = null;
     this.detailProblem = null;
     this.resumeMessage = null;
+    this.stopMessage = null;
     this.messages.clear();
     this.forms.clear();
     this.render();
@@ -250,6 +260,33 @@ class ReviewPanel {
     } else {
       const problem = model.problemOf(this.texts, answer);
       this.resumeMessage = { kind: "error", lines: [
+        problem.message,
+        problem.detail ? `${this.t("error.detail")}: ${problem.detail}` : null] };
+    }
+    await this.loadDetail();
+    this.busy = false;
+    this.render();
+  }
+
+  /** Ask the run to stop before its next stage. Nothing is ended here: the
+   *  pipeline's own run reads the request and ends itself. */
+  async stop() {
+    if (!this.reviewer.trim()) {
+      this.stopMessage = { kind: "error", lines: [this.t("form.reviewer_needed")] };
+      this.render();
+      return;
+    }
+    this.busy = true;
+    this.stopMessage = null;
+    this.render();
+    const { ok, answer } = await ask(`${model.API}/stop`,
+      model.stopBody(this.chosen.root, this.chosen.run, this.reviewer));
+    if (ok) {
+      this.stopMessage = { kind: "ok", lines: [this.t(
+        answer.status === "already_requested" ? "stop.already_requested" : "stop.requested")] };
+    } else {
+      const problem = model.problemOf(this.texts, answer);
+      this.stopMessage = { kind: "error", lines: [
         problem.message,
         problem.detail ? `${this.t("error.detail")}: ${problem.detail}` : null] };
     }
@@ -330,6 +367,8 @@ class ReviewPanel {
           h("span", { class: "mcr-path" }, run.run_id),
           h("span", { class: "mcr-row" },
             run.waiting ? h("span", {}, this.t("panel.waiting", { count: run.waiting })) : null,
+            run.stage ? h("span", {}, this.t("panel.list_stage", { stage: run.stage })) : null,
+            run.stop_asked ? h("span", {}, this.t("panel.list_stop_asked")) : null,
             this.badge(run.state))));
       }
       if (root.more) {
@@ -344,22 +383,23 @@ class ReviewPanel {
     if (!this.chosen) return h("div", { class: "mcr-hint" }, this.t("panel.choose_run"));
     if (this.detailProblem) return this.problem(this.detailProblem);
     if (!this.detail) return h("div", { class: "mcr-hint" }, this.t("panel.loading"));
-    const { listing, job } = this.detail;
-    const help = this.t(`state_help.${listing.state}`);
+    const { listing, job, node } = this.detail;
+    const help = model.stateHelp(this.texts, listing.state);
     const parts = [
       h("h3", {}, `${this.t("panel.run")} `, h("span", { class: "mcr-path" }, listing.run_id),
         " ", this.badge(listing.state)),
-      help !== `state_help.${listing.state}` ? h("div", { class: "mcr-hint" }, help) : null,
+      help ? h("div", { class: "mcr-hint" }, help) : null,
       listing.stopped_at
         ? h("div", {}, `${this.t("panel.stopped_at")}: ${listing.stopped_at}`) : null,
       listing.report ? h("div", { class: "mcr-hint" }, `${this.t("panel.report")}: `,
         h("span", { class: "mcr-path" }, listing.report)) : null,
       listing.stale ? h("div", { class: "mcr-error" }, this.t("panel.stale"),
         h("div", { class: "mcr-hint" }, listing.stale)) : null,
-      listing.running ? h("div", { class: "mcr-note" },
+      listing.running && listing.state !== "running" ? h("div", { class: "mcr-note" },
         this.t("panel.running_info", listing.running),
         listing.running.problem
           ? h("div", { class: "mcr-hint" }, listing.running.problem) : null) : null,
+      this.monitorArea(listing, job, node),
     ];
     if ((listing.next_steps || []).length) {
       parts.push(h("h4", {}, this.t("panel.next_steps")),
@@ -382,9 +422,63 @@ class ReviewPanel {
     return h("div", {}, parts);
   }
 
+  /** The processing monitor: where the run stands, stage by stage, from what
+   *  the pipeline recorded; the stop button while it goes; the last output of
+   *  a process a node started. */
+  monitorArea(listing, job, node) {
+    const found = model.monitor(listing);
+    const parts = [h("h4", {}, this.t("monitor.title"))];
+    if (found.now) {
+      parts.push(h("div", { class: "mcr-note" },
+        this.t("monitor.now", found.now),
+        found.now.alive === true ? null
+          : h("div", { class: "mcr-hint" }, found.now.problem || this.t("monitor.now_unknown"))));
+    }
+    if (found.stop) {
+      parts.push(h("div", { class: "mcr-note" }, this.t(`monitor.stop_${found.stop.kind}`,
+        found.stop)));
+    }
+    if (listing.state === "running") {
+      const offered = model.canStop(listing);
+      parts.push(
+        h("div", { class: "mcr-row" },
+          h("button", { disabled: !offered || this.busy, onclick: () => this.stop() },
+            this.t("stop.button"))),
+        h("div", { class: "mcr-hint" },
+          offered || found.stop ? this.t("stop.help") : this.t("stop.not_offered")));
+    }
+    parts.push(this.message(this.stopMessage));
+    parts.push(h("div", { class: "mcr-hint" },
+      found.source === null ? this.t("monitor.no_stages")
+        : this.t(`monitor.from_${found.source}`, { finished_at: listing.finished_at })));
+    for (const row of found.rows) {
+      parts.push(h("div", { class: `mcr-stage${row.current ? " mcr-current" : ""}` },
+        h("span", { style: "flex: 1" }, model.stageLabel(this.texts, row.stage)),
+        row.seconds === null ? null
+          : h("span", { class: "mcr-hint" }, this.t("monitor.seconds", row)),
+        h("span", { class: `mcr-badge mcr-s-${row.status}` },
+          model.stageStatusLabel(this.texts, row.status))));
+      if (row.findings.length) {
+        parts.push(h("details", {},
+          h("summary", {}, this.t("request.findings")),
+          h("ul", {}, row.findings.map((finding) => h("li", {}, finding)))));
+      }
+    }
+    // The panel's own "continue" shows its output below; a node's is shown here.
+    const output = model.outputOf(null, node);
+    if (output) {
+      parts.push(h("details", { open: output.running },
+        h("summary", {}, this.t("monitor.output_node", output)),
+        h("pre", {}, output.lines.join("\n"))));
+    } else if (listing.state === "running" && !model.startedHere(job, node)) {
+      parts.push(h("div", { class: "mcr-hint" }, this.t("monitor.output_none")));
+    }
+    return h("div", { class: "mcr-card" }, parts);
+  }
+
   resumeArea(listing, job) {
     const offered = model.canResume(listing, job);
-    const wanted = listing.state === "approved" || listing.state === "interrupted";
+    const wanted = model.RESUMABLE.includes(listing.state);
     const outcome = model.resumeOutcome(this.texts, job);
     if (!wanted && !outcome && !this.resumeMessage) return null;
     return h("div", { class: "mcr-card" },
@@ -406,10 +500,19 @@ class ReviewPanel {
   requestCard(listing, request) {
     const form = this.form(request);
     const open = model.canDecide(listing, request);
+    const held = model.heldBack(request);
     const parts = [
       h("div", { class: "mcr-row" },
         h("strong", { style: "flex: 1" }, model.requestTitle(this.texts, request)),
         this.badge(request.state)),
+      // A "no" comes first: who said it, their comment, and what can be done.
+      held ? h("div", {
+        class: `mcr-held${held.decision === "changes_requested" ? " mcr-changes" : ""}` },
+        h("div", {}, this.t(`held.${held.decision}`, held)),
+        h("div", { class: "mcr-held-comment" }, held.comment || this.t("held.no_comment")),
+        h("div", { class: "mcr-hint" }, this.t("held.what_now")),
+        h("ul", {}, ["held.step_record", "held.step_change", "held.step_approve"]
+          .map((key) => h("li", {}, this.t(key))))) : null,
       h("div", { class: "mcr-hint" },
         `${request.scope_id} · ${this.t("request.result")}: ${request.result} · `,
         h("span", { class: "mcr-path" }, request.request_id)),

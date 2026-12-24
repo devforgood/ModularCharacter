@@ -14,7 +14,8 @@ Who may call (`guard`), decided by the project and not to be loosened here:
   when the browser sends it, must be `same-origin` (or `none`);
 - every route but the picture needs the header `X-ModularCharacter-Review`,
   which a page cannot add to a request to another origin without a preflight
-  nothing here answers; a decision and a resume also need a JSON content type.
+  nothing here answers; a decision, a resume and a stop also need a JSON
+  content type.
 
 `allow_remote` in the settings lifts the first point only. ComfyUI has no user
 identity: whoever reaches a route is whoever can reach the port, and the
@@ -127,9 +128,10 @@ class ReviewRoutes:
     def __init__(self, settings: Callable[[], Settings] = load,
                  runner: service.Runner = service.run_core,
                  jobs: service.ResumeJobs = service.JOBS,
-                 pictures: service.Pictures = service.PICTURES) -> None:
-        self._settings, self._runner, self._jobs, self._pictures = (
-            settings, runner, jobs, pictures)
+                 pictures: service.Pictures = service.PICTURES,
+                 tails: service.Tails = service.TAILS) -> None:
+        self._settings, self._runner, self._jobs, self._pictures, self._tails = (
+            settings, runner, jobs, pictures, tails)
 
     def table(self) -> list[tuple[str, str, Callable[[Call], Reply]]]:
         """Method, path and handler of every route."""
@@ -138,7 +140,8 @@ class ReviewRoutes:
                 ("get", PREFIX + "/picture", self.picture),
                 ("post", PREFIX + "/decision", self.decision),
                 ("post", PREFIX + "/resume", self.resume),
-                ("get", PREFIX + "/resume", self.resume_status)]
+                ("get", PREFIX + "/resume", self.resume_status),
+                ("post", PREFIX + "/stop", self.stop)]
 
     def _answer(self, call: Call, action: Callable[[Settings], Reply], *,
                 header: bool = True, write: bool = False) -> Reply:
@@ -159,7 +162,8 @@ class ReviewRoutes:
             return Reply(200, {
                 "root": int(call.query["root"]), "run": run_dir.name,
                 "listing": service.reviews(settings, run_dir, self._runner, self._pictures),
-                "job": self._jobs.status(run_dir)})
+                "job": self._jobs.status(run_dir),
+                "node": self._tails.status(run_dir)})
         return self._answer(call, action)
 
     def picture(self, call: Call) -> Reply:
@@ -189,6 +193,17 @@ class ReviewRoutes:
             run_dir = service.locate(settings, body.get("root"), body.get("run"))
             return Reply(202, {"status": "started",
                                "job": self._jobs.start(settings, run_dir)})
+        return self._answer(call, action, write=True)
+
+    def stop(self, call: Call) -> Reply:
+        """Ask a run that is going to stop before its next stage. Guarded as a
+        decision is: it changes what a run does."""
+        def action(settings: Settings) -> Reply:
+            body = body_of(call)
+            run_dir = service.locate(settings, body.get("root"), body.get("run"))
+            status, answer = service.stop(settings, run_dir, body.get("reviewer"),
+                                          self._runner)
+            return Reply(status, answer)
         return self._answer(call, action, write=True)
 
     def resume_status(self, call: Call) -> Reply:

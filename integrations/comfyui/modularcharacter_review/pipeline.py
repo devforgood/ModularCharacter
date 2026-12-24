@@ -166,6 +166,9 @@ def run_long(command: Sequence[str], settings: Settings, seconds: int, host: Hos
                       502) from error
     out: list[str] = []
     err: collections.deque[str] = collections.deque(maxlen=ERROR_LINES)
+    attach = getattr(watch, "attach", None)
+    if attach is not None:
+        attach(err)              # so that the panel can show the lines while it goes
     readers = [threading.Thread(target=lambda: out.extend(process.stdout or ()), daemon=True),
                threading.Thread(target=lambda: err.extend(process.stderr or ()), daemon=True)]
     for reader in readers:
@@ -476,8 +479,19 @@ class Watch:
     for this run's; with a pipeline whose markers lack `parent_pid` there is
     then no progress and no run named after an interruption."""
 
-    def __init__(self, host: Host, root: Path, run_dir: Path | None = None) -> None:
+    def __init__(self, host: Host, root: Path, run_dir: Path | None = None,
+                 tails: service.Tails | None = None) -> None:
         self.host, self.root, self.run_dir = host, root, run_dir
+        self.tails = service.TAILS if tails is None else tails
+        self.lines: Any = None
+
+    def attach(self, lines: Any) -> None:
+        """The lines the process prints, as `run_long` keeps them."""
+        self.lines = lines
+
+    def done(self) -> None:
+        if self.lines is not None:
+            self.tails.ended(self.lines)
 
     def _ours(self, folder: Path, pid: int) -> dict[str, Any] | None:
         marker = _marker_of(folder) or {}
@@ -493,6 +507,8 @@ class Watch:
             if not folders:
                 return
             self.run_dir = folders[0]
+        if self.lines is not None:
+            self.tails.follow(self.run_dir, self.lines, pid)
         marker = self._ours(self.run_dir, pid) or {}
         if marker.get("stage") in STAGES:
             self.host.progress(STAGES.index(marker["stage"]), len(STAGES))
@@ -509,12 +525,15 @@ def _carried_out(settings: Settings, index: int, arguments: Sequence[str], secon
                  ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Give Core a `run` or `resume` with `--json`, wait for it, and read what it
     says. A run that stopped for review or completed comes back as a reference;
-    everything else is a `Problem` that says which it was."""
+    everything else is a `Problem` that says which it was: one that failed, one
+    that a person asked to stop (`run_cancelled`), one that is going already."""
     try:
         code, out, err = long(service.core_command(settings, arguments), settings, seconds,
                               host, watch)
     except Interrupted as stop:
         raise Interrupted(str(stop), watch.run_dir) from stop
+    finally:
+        watch.done()
     result = service.answer_of(code, out, err)
     status, message = result.get("status"), str(result.get("message") or "")
     if status == "refused":
@@ -523,10 +542,17 @@ def _carried_out(settings: Settings, index: int, arguments: Sequence[str], secon
         reason = result.get("reason")
         raise Problem("blender_not_found" if reason == "blender_not_found" else "bad_input",
                       message, 503 if reason == "blender_not_found" else 400)
-    if status not in ("completed", "needs_review", "failed"):
+    if status not in ("completed", "needs_review", "failed", "cancelled"):
         raise Problem("core_unavailable", "ModularCharacter did not say how the run ended "
                       "(`--json` needs a pipeline that has it).", 502)
     reference, listing = run_reference(settings, index, result.get("run_id"), runner)
+    if status == "cancelled":
+        # A problem and not a reference, as a failed run is: ComfyUI would answer
+        # a reference from its cache, and the run would not be given again.
+        asked = listing.get("stop_request") or {}
+        raise Problem("run_cancelled", f"Run {reference['run_id']} was asked to stop by "
+                      f"{asked.get('requested_by')} ({asked.get('requested_at')}) and ended "
+                      f"before stage {result.get('stopped_at')}. Nothing failed.", 409)
     if status == "failed":
         run_dir = service.locate(settings, index, reference["run_id"])
         raise Problem("run_failed", f"Run {reference['run_id']} failed at stage "
@@ -670,3 +696,71 @@ def export_info(settings: Settings, reference: Any, runner: service.Runner = ser
         "missing_files": sorted(name for name in files if not (folder / name).is_file())}
     return {"reference": current, "folder": str(folder), "summary": summary,
             "validated": summary["validated"], "manifest": manifest}
+
+
+# --- reading a run: its report, and what its validation says --------------------------------
+
+def _listed(settings: Settings, reference: Any, runner: service.Runner
+            ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A run as Core lists it now, for the nodes that only show. They need what
+    `reviews` gives since 1.2 (the report's stages, the plan's validation)."""
+    current, listing = refresh(settings, reference, runner)
+    if "stages" not in listing or "validation" not in listing:
+        raise Problem("core_outdated", "This ModularCharacter does not list a run's stages "
+                      f"and validation (reviews {listing.get('reviews_version')}; 1.2 does).",
+                      502)
+    return current, listing
+
+
+def report_view(settings: Settings, reference: Any, runner: service.Runner = service.run_core
+                ) -> dict[str, Any]:
+    """What the report of a run says, as Core's `reviews` gives it: where the run
+    stands, every stage with its status, seconds and findings, and the next
+    steps. Reads through Core; starts nothing and writes nothing.
+
+    While the run is going the stages are those of the report on disk, which is
+    of the run before; `running` then says so."""
+    current, listing = _listed(settings, reference, runner)
+    going = listing.get("running") if listing["state"] in ("running", "interrupted") else None
+    view = {"run_id": current["run_id"], "state": listing["state"],
+            "run_status": listing.get("run_status"), "stopped_at": listing.get("stopped_at"),
+            "report": listing.get("report"), "finished_at": listing.get("finished_at"),
+            "stale": listing.get("stale"), "stages": listing.get("stages"),
+            "next_steps": list(listing.get("next_steps") or []),
+            "stop_request": listing.get("stop_request"),
+            "running": {key: going.get(key) for key in (
+                "pid", "stage", "started_at", "updated_at", "alive", "stages", "stop_request")}
+            if going else None}
+    return {"reference": current, "view": view}
+
+
+def validation_view(settings: Settings, reference: Any,
+                    runner: service.Runner = service.run_core) -> dict[str, Any]:
+    """What validation said of a run's assembly, check by check, as Core's
+    `reviews` gives it: the status of every check, and for one that did not pass
+    its findings, whether a person can approve it, the approval that stands, the
+    last "no", and the names of the pictures drawn for it. Reads through Core;
+    judges nothing. `result` is None when there is no validation to show (the
+    run did not come that far, is going, or its report is stale)."""
+    current, listing = _listed(settings, reference, runner)
+    validation = listing.get("validation")
+    requests = {request.get("check"): request for request in listing["requests"]
+                if request.get("subject") == "validation"}
+    checks = []
+    for check, result in sorted(((validation or {}).get("checks") or {}).items()):
+        request = requests.get(check) or {}
+        approval = request.get("approval")
+        checks.append({
+            "check": check, "result": result, "state": request.get("state"),
+            "findings": list(request.get("findings") or []),
+            "approvable": request.get("approvable"), "refusal": request.get("refusal"),
+            "pictures_required": bool(request.get("pictures_required")),
+            "approval": {key: approval.get(key) for key in (
+                "approval_id", "reviewer", "kind", "approved_at", "note")} if approval else None,
+            "held_back": request.get("held_back"),
+            "pictures": [picture.get("name") for picture in request.get("pictures") or []],
+            "request_id": request.get("request_id")})
+    view = {"run_id": current["run_id"], "state": listing["state"],
+            "stale": listing.get("stale"),
+            "result": (validation or {}).get("result"), "checks": checks}
+    return {"reference": current, "view": view}

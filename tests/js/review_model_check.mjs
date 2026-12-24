@@ -46,10 +46,128 @@ assert.equal(model.canResume({ ...waiting, state: "approved" }, { state: "ended"
 assert.equal(model.canResume({ ...waiting, state: "approved" }, { state: "running" }), false);
 assert.equal(model.canResume({ ...waiting, state: "approved", resume_command: null }, none),
   false);
+// A run that a person asked to stop is given again the same way.
+assert.equal(model.canResume({ ...waiting, state: "cancelled" }, none), true);
+assert.equal(model.canResume({ ...waiting, state: "cancelled", resume_command: null }, none),
+  false);
 for (const state of ["review_required", "rejected", "changes_requested", "failed", "running",
                      "stale", "completed"]) {
   assert.equal(model.canResume({ ...waiting, state }, none), false, state);
 }
+
+// Every state the pipeline gives has its own label and a sentence on what to do.
+assert.deepEqual([...model.STATES].sort(), ["approved", "cancelled", "changes_requested",
+  "completed", "failed", "interrupted", "rejected", "review_required", "running", "stale"]);
+const labels = model.STATES.map((state) => model.stateLabel(texts, state));
+assert.equal(new Set(labels).size, model.STATES.length);
+for (const state of model.STATES) {
+  assert.ok(!model.stateLabel(texts, state).includes(texts.state.unknown), state);
+  assert.ok(model.stateHelp(texts, state).length > 20, state);
+}
+assert.equal(model.stateLabel(texts, "cancelled"), "취소됨");
+assert.notEqual(model.stateLabel(texts, "cancelled"), model.stateLabel(texts, "interrupted"));
+assert.equal(model.stateHelp(texts, "queued"), null);
+assert.ok(model.stateHelp(texts, "approved").includes(texts.resume.button));
+assert.ok(model.stateHelp(texts, "running").includes(texts.stop.button));
+
+// "Stop before the next stage": only for a run the pipeline can see going here,
+// and only once.
+const going = { state: "running", running: { pid: 7, alive: true, stage: "plan",
+  updated_at: "t1", started_at: "t0", stop_request: null, stages: null } };
+assert.equal(model.canStop(going), true);
+assert.equal(model.canStop({ ...going, running: { ...going.running, alive: null } }), false);
+assert.equal(model.canStop({ ...going, running: { ...going.running, alive: false } }), false);
+assert.equal(model.canStop({ ...going, running: { ...going.running,
+  stop_request: { requested_by: "Kim", requested_at: "t2" } } }), false);
+assert.equal(model.canStop({ state: "interrupted", running: going.running }), false);
+assert.equal(model.canStop({ state: "running", running: null }), false);
+assert.equal(model.canStop(null), false);
+for (const state of model.STATES.filter((state) => state !== "running")) {
+  assert.equal(model.canStop({ ...going, state }), false, state);
+}
+assert.deepEqual(model.stopBody(0, "run-1", " Kim "), { root: 0, run: "run-1", reviewer: "Kim" });
+
+// The monitor: only what the pipeline recorded.
+assert.deepEqual(model.monitor(null), { source: null, rows: [], now: null, stop: null });
+const reported = [
+  { stage: "extract", status: "passed", seconds: 12.5, findings: ["2 parts."] },
+  { stage: "plan", status: "needs_review", seconds: 0.4, findings: [] },
+  { stage: "assemble", status: "not_run", seconds: null }];
+let seen = model.monitor({ state: "review_required", running: null, stages: reported,
+                           stop_request: null });
+assert.equal(seen.source, "report");
+assert.equal(seen.now, null);
+assert.deepEqual(seen.rows.map((row) => [row.stage, row.status, row.seconds, row.current]),
+  [["extract", "passed", 12.5, false], ["plan", "needs_review", 0.4, false],
+   ["assemble", "not_run", null, false]]);
+assert.deepEqual(seen.rows[0].findings, ["2 parts."]);
+// While it goes, the marker's own stages (marker 1.2), with the current one marked.
+const marked = [{ stage: "extract", status: "passed", seconds: 3 },
+                { stage: "plan", status: "running", seconds: null },
+                { stage: "assemble", status: "pending", seconds: null }];
+seen = model.monitor({ ...going, running: { ...going.running, stages: marked },
+                       stages: reported });
+assert.equal(seen.source, "marker");
+assert.deepEqual(seen.now, { stage: "plan", since: "t1", started_at: "t0", pid: 7,
+                             alive: true, problem: null });
+assert.deepEqual(seen.rows.map((row) => [row.stage, row.status, row.current]),
+  [["extract", "passed", false], ["plan", "running", true], ["assemble", "pending", false]]);
+// A marker without stages (an older pipeline): the report on disk is of the run
+// before, and is called that; a first run has nothing to show.
+seen = model.monitor({ ...going, stages: reported });
+assert.equal(seen.source, "previous_report");
+assert.equal(seen.rows.length, 3);
+assert.equal(seen.rows.some((row) => row.current), false);
+seen = model.monitor({ ...going, stages: null });
+assert.equal(seen.source, null);
+assert.equal(seen.now.stage, "plan");
+// A marker of an interrupted run is not a run that is going.
+seen = model.monitor({ state: "interrupted", running: going.running, stages: reported });
+assert.equal(seen.source, "report");
+assert.equal(seen.now, null);
+// A request to stop: asked while it goes; honoured or too late in the report.
+const asked = { requested_by: "Kim", requested_at: "t2" };
+assert.deepEqual(model.monitor({ ...going, running: { ...going.running, stop_request: asked } })
+  .stop, { who: "Kim", at: "t2", kind: "asked" });
+assert.equal(model.monitor({ state: "cancelled", running: null, stages: reported,
+  stop_request: { ...asked, honoured: true } }).stop.kind, "honoured");
+assert.equal(model.monitor({ state: "completed", running: null, stages: reported,
+  stop_request: { ...asked, honoured: false } }).stop.kind, "late");
+for (const kind of ["asked", "honoured", "late"]) {
+  assert.ok(model.text(texts, `monitor.stop_${kind}`, { who: "Kim", at: "t2" }).includes("Kim"));
+}
+for (const source of ["marker", "report", "previous_report"]) {
+  assert.notEqual(model.text(texts, `monitor.from_${source}`), `monitor.from_${source}`);
+}
+assert.equal(model.stageLabel(texts, "plan"), `${texts.stage.plan} (plan)`);
+assert.equal(model.stageLabel(texts, "rig"), "rig");
+assert.equal(model.stageStatusLabel(texts, "pending"), texts.stage_status.pending);
+assert.equal(model.stageStatusLabel(texts, "odd"), "odd");
+
+// Output only of a process this ComfyUI started.
+const job = { state: "ended", pid: 5, output: ["a", "b"] };
+const node = { state: "running", pid: 6, output: ["c"] };
+assert.equal(model.outputOf(none, { state: "none", output: [] }), null);
+assert.deepEqual(model.outputOf(job, node), { by: "panel", pid: 5, running: false,
+                                              lines: ["a", "b"] });
+assert.deepEqual(model.outputOf(none, node), { by: "node", pid: 6, running: true,
+                                               lines: ["c"] });
+assert.equal(model.outputOf(null, undefined), null);
+assert.equal(model.startedHere(none, { state: "none" }), false);
+assert.equal(model.startedHere(none, node), true);
+assert.equal(model.startedHere(null, null), false);
+
+// A "no" is shown first, with its comment; nothing else is.
+const no = { decision: "rejected", reviewer: "Lee", at: "t3", kind: "human",
+             comment: "the hem is open" };
+assert.deepEqual(model.heldBack({ ...open, state: "rejected", held_back: no }),
+  { decision: "rejected", who: "Lee", at: "t3", comment: "the hem is open" });
+assert.equal(model.heldBack({ ...open, state: "changes_requested",
+  held_back: { ...no, decision: "changes_requested" } }).decision, "changes_requested");
+assert.equal(model.heldBack({ ...open, state: "approved", held_back: no }), null);
+assert.equal(model.heldBack({ ...open, state: "review_required", held_back: null }), null);
+assert.equal(model.heldBack({ ...open, state: "rejected" }), null);   // an older pipeline
+assert.ok(model.text(texts, "held.rejected", { who: "Lee", at: "t3" }).includes("Lee"));
 
 // What a form lacks.
 const form = { reviewer: "Kim", comment: "", reviewed: [] };
@@ -91,6 +209,9 @@ assert.equal(ended(null), texts.resume.exit_1);
 assert.ok(ended({ status: "needs_review", stopped_at: "validate" }).includes("validate"));
 assert.notEqual(ended({ status: "needs_review", stopped_at: "validate" }), texts.resume.exit_1);
 assert.ok(ended({ status: "failed", stopped_at: "assemble" }).includes("assemble"));
+assert.equal(ended({ status: "cancelled", stopped_at: "plan" }),
+  model.text(texts, "resume.cancelled", { stage: "plan" }));
+assert.notEqual(ended({ status: "cancelled", stopped_at: "plan" }), texts.resume.exit_1);
 assert.ok(ended({ status: "refused", reason: "running", message: "This run is going." })
   .startsWith(texts.resume.refused));
 assert.ok(ended({ status: "refused", message: "This run is going." }).includes("is going"));

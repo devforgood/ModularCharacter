@@ -65,7 +65,7 @@ def settings_of(root: Path, **changes) -> Settings:
 def routes_of(root: Path, runner=in_process, jobs=None, **changes) -> ReviewRoutes:
     settings = settings_of(root, **changes)
     return ReviewRoutes(lambda: settings, runner, jobs or service.ResumeJobs(),
-                        service.Pictures())
+                        service.Pictures(), service.Tails())
 
 
 def call(query: dict | None = None, body: dict | None = None, *, peer: str = "127.0.0.1",
@@ -123,7 +123,7 @@ def test_core_and_the_extension_do_not_import_each_other() -> None:
 def test_every_sentence_the_code_names_is_in_the_texts_file() -> None:
     found = texts.texts()
     literal = re.compile(r"""(?:this\.t|model\.text\(texts,|text\(texts,|text)\(?\s*["']"""
-                         r"""((?:panel|state_help|request|decision|form|resume|error|node)"""
+                         r"""((?:panel|state_help|request|decision|form|resume|error|node|monitor|stop|held)"""
                          r"""\.\w+)["']""")
     named = set()
     for name in ("review_panel.js", "review_model.js"):
@@ -136,12 +136,28 @@ def test_every_sentence_the_code_names_is_in_the_texts_file() -> None:
                                        str))
     assert missing == []
     # Every state and refusal Core can give has words.
+    # and every state says what it means and what the person can do.
     for state in ("completed", "failed", "review_required", "approved", "rejected",
-                  "changes_requested", "running", "interrupted", "stale"):
-        assert state in found["state"]
+                  "changes_requested", "running", "interrupted", "stale", "cancelled"):
+        assert state in found["state"] and len(found["state_help"][state]) > 20, state
+    assert "queued" not in found["state"]            # nothing could make it true
+    assert len(set(found["state"].values())) == len(found["state"])     # no two alike
     for reason in ("stale_request", "conflict", "not_approvable", "running", "bad_input",
-                   "forbidden", "not_found", "not_configured", "core_unavailable"):
+                   "forbidden", "not_found", "not_configured", "core_unavailable",
+                   "not_running", "interrupted", "cannot_check"):
         assert reason in found["error"]
+    # The stages and their statuses, as Core and its marker name them.
+    from modularcharacter import run_cli
+    assert set(found["stage"]) == set(run_cli.STAGES)
+    for status in ("passed", "needs_review", "failed", "not_run", "skipped", "running",
+                   "pending"):
+        assert status in found["stage_status"]
+    for kind in ("asked", "honoured", "late"):
+        assert f"stop_{kind}" in found["monitor"]
+    for source in ("marker", "report", "previous_report"):
+        assert f"from_{source}" in found["monitor"]
+    for key in ("rejected", "changes_requested", "step_record", "step_change", "step_approve"):
+        assert key in found["held"]
     assert texts.text("node", "no_such_key") == "node.no_such_key"
 
 
@@ -220,6 +236,10 @@ def test_runs_are_listed_with_the_state_core_gives_them(root: Path, tmp_path_fac
     [first] = service.list_runs(settings_of(root), in_process, service.Pictures())["roots"]
     assert [(run["run_id"], run["state"]) for run in first["runs"]] == [
         (going.name, "running"), (gate.name, "review_required")]
+    # For the list: the stage a going run is at, and nothing of the kind for the others.
+    assert [(run["stage"], run["stop_asked"]) for run in first["runs"]] == [
+        ("extract", False), (None, False)]
+    assert first["runs"][0]["stage_since"] and first["runs"][1]["stage_since"] is None
     [first] = service.list_runs(settings_of(root), in_process, service.Pictures(),
                                 limit=1)["roots"]
     assert first["more"] == 1 and [run["run_id"] for run in first["runs"]] == [going.name]
@@ -342,7 +362,8 @@ def test_the_routes_list_runs_and_the_requests_of_one(root: Path) -> None:
         ("get", "/modularcharacter/review/picture"),
         ("post", "/modularcharacter/review/decision"),
         ("post", "/modularcharacter/review/resume"),
-        ("get", "/modularcharacter/review/resume")]
+        ("get", "/modularcharacter/review/resume"),
+        ("post", "/modularcharacter/review/stop")]
     reply = served.runs(call())
     assert reply.status == 200
     assert reply.body["roots"][0]["runs"][0]["run_id"] == run.name
@@ -351,7 +372,11 @@ def test_the_routes_list_runs_and_the_requests_of_one(root: Path) -> None:
     listing = reply.body["listing"]
     assert listing["state"] == "review_required" and listing["run_id"] == run.name
     assert sorted(by_check(listing)) == ["pose_deformation", "seams"]
-    assert reply.body["job"]["state"] == "none"
+    assert reply.body["job"]["state"] == "none" and reply.body["node"]["state"] == "none"
+    # For the monitor: the stages of the report, and every check of the validation.
+    assert [(stage["stage"], stage["status"]) for stage in listing["stages"]] == [
+        ("assemble", "passed"), ("validate", "needs_review")]
+    assert listing["validation"]["checks"]["structure"] == "passed"
     json.dumps(reply.body)                       # all of it can be sent as JSON
     missing = served.reviews(call({"root": 0, "run": "run-0000000000000000"}))
     assert missing.status == 404 and missing.body["reason"] == "not_found"
@@ -702,6 +727,107 @@ def test_resume_of_a_real_report_is_core_s_own_command_and_refusal(root: Path) -
     assert not any(line.startswith("{") for line in ended["output"])
 
 
+# --- asking a run to stop ------------------------------------------------------------------
+
+def test_a_going_run_is_asked_to_stop_through_core_and_no_process_is_ended(root: Path) -> None:
+    run = gate_run(root)
+    served = routes_of(root)
+    where = {"root": 0, "run": run.name}
+    # This process stands in for the run: it must still be here afterwards.
+    marker = left_marker(run, os.getpid(), run_id=run.name, stage="validate")
+    before = marker.read_bytes()
+    reply = served.stop(call(body={**where, "reviewer": " 김검토 "}))
+    assert reply.status == 200 and reply.body["status"] == "requested"
+    assert reply.body["stop_request"]["requested_by"] == "김검토"
+    assert reply.body["running"]["stage"] == "validate"
+    written = json.loads((run / "stop-request.json").read_text(encoding="utf-8"))
+    assert written["requested_by"] == "김검토" and written["marker"]["pid"] == os.getpid()
+    assert marker.read_bytes() == before                   # Core's marker is not touched
+    # The listing says who asked, and the list of runs that somebody did.
+    going = served.reviews(call(where)).body["listing"]
+    assert going["state"] == "running" and going["running"]["stop_request"][
+        "requested_by"] == "김검토"
+    [line] = served.runs(call()).body["roots"][0]["runs"]
+    assert (line["state"], line["stage"], line["stop_asked"]) == ("running", "validate", True)
+    # Asked again by somebody else, the first request stands.
+    again = served.stop(call(body={**where, "reviewer": "Lee"}))
+    assert again.status == 200 and again.body["status"] == "already_requested"
+    assert again.body["stop_request"]["requested_by"] == "김검토"
+    (run / "stop-request.json").unlink()
+
+    # Badly formed: nobody named, a name that is no text, a run that is no run.
+    for body in ({**where}, {**where, "reviewer": "  "}, {**where, "reviewer": 7},
+                 {**where, "reviewer": "x" * 201}, {"root": 0, "run": "../..", "reviewer": "K"}):
+        reply = served.stop(call(body=body))
+        assert reply.status == 400 and reply.body["reason"] == "bad_input", body
+    assert served.stop(call(body={"root": 0, "run": "run-0000000000000000",
+                                  "reviewer": "Kim"})).status == 404
+    assert served.stop(call(text="not json")).status == 400
+    assert not (run / "stop-request.json").exists()
+
+    # A run that is not going is refused by Core, and nothing is left behind.
+    left_marker(run, gone_pid(), run_id=run.name)
+    reply = served.stop(call(body={**where, "reviewer": "Kim"}))
+    assert reply.status == 409 and reply.body["status"] == "refused"
+    assert reply.body["reason"] == "interrupted"
+    left_marker(run, os.getpid(), host="another-machine")
+    assert served.stop(call(body={**where, "reviewer": "Kim"})).body["reason"] == "cannot_check"
+    marker.unlink()
+    reply = served.stop(call(body={**where, "reviewer": "Kim"}))
+    assert reply.status == 409 and reply.body["reason"] == "not_running"
+    assert sorted(entry.name for entry in run.iterdir()) == ["review", "run-report.json"]
+    assert records(root) == []                             # and nothing was decided
+
+
+def test_stop_is_core_s_own_command_through_a_real_process(root: Path) -> None:
+    """`python -m modularcharacter stop` as a process, for a marker that names
+    this test's process: the command line, the encoding and the exit codes."""
+    run = gate_run(root)
+    settings = settings_of(root)
+    status, answer = service.stop(settings, run, "Kim")
+    assert status == 409 and answer["reason"] == "not_running"
+    left_marker(run, os.getpid(), run_id=run.name)
+    status, answer = service.stop(settings, run, "김검토")
+    assert status == 200 and answer["status"] == "requested"
+    assert answer["stop_request"]["requested_by"] == "김검토"
+    assert json.loads((run / "stop-request.json").read_text(encoding="utf-8"))[
+        "requested_by"] == "김검토"
+    # A pipeline that has no `stop` prints no JSON: said so, not guessed at.
+    with pytest.raises(service.Problem) as old:
+        service.stop(settings, run, "Kim", lambda *_: (2, "", "invalid choice: 'stop'"))
+    assert old.value.reason == "core_unavailable"
+
+
+def test_the_lines_of_a_process_a_node_started_are_kept_for_the_panel(root: Path) -> None:
+    import collections
+
+    run = gate_run(root)
+    tails = service.Tails()
+    assert tails.status(run) == {"state": "none", "pid": None, "started_at": None,
+                                 "ended_at": None, "output": []}
+    lines = collections.deque(["extract: passed\n", "plan\r\n"], maxlen=3)
+    tails.follow(run, lines, 4242)
+    tails.follow(run, lines, 4242)                         # said again: the same process
+    found = tails.status(run)
+    assert (found["state"], found["pid"], found["output"]) == (
+        "running", 4242, ["extract: passed", "plan"])
+    lines.extend(["assemble\n", "validate\n"])              # the node keeps the last only
+    assert tails.status(run)["output"] == ["plan", "assemble", "validate"]
+    tails.ended(lines)
+    ended = tails.status(run)
+    assert ended["state"] == "ended" and ended["ended_at"] and ended["output"][-1] == "validate"
+    json.dumps(ended)
+    # The route gives them beside the panel's own job.
+    settings = settings_of(root)
+    served = ReviewRoutes(lambda: settings, in_process, service.ResumeJobs(),
+                          service.Pictures(), tails)
+    body = served.reviews(call({"root": 0, "run": run.name})).body
+    assert body["node"] == ended and body["job"]["state"] == "none"
+    # A later process for the same run takes its place.
+    tails.follow(run, collections.deque(["again\n"]), 4243)
+    assert tails.status(run)["state"] == "running" and tails.status(run)["pid"] == 4243
+
+
 # --- the gate node -------------------------------------------------------------------------
 
 def test_the_gate_passes_a_run_only_when_everything_asked_is_approved(root: Path) -> None:
@@ -876,8 +1002,9 @@ def test_registered_on_a_server_the_routes_answer_as_the_functions_do(root: Path
                      "GET /modularcharacter/review/picture",
                      "POST /modularcharacter/review/decision",
                      "POST /modularcharacter/review/resume",
-                     "GET /modularcharacter/review/resume"]
-    assert len(table.added) == 6
+                     "GET /modularcharacter/review/resume",
+                     "POST /modularcharacter/review/stop"]
+    assert len(table.added) == 7
     headers = {"Host": HOST, "X-ModularCharacter-Review": "1"}
     local, where = ("127.0.0.1", 50000), {"root": "0", "run": run.name}
 
@@ -908,6 +1035,25 @@ def test_registered_on_a_server_the_routes_answer_as_the_functions_do(root: Path
         content_type="application/json"))
     assert answer["status"] == 200 and answer["json"]["run_state"] == "approved"
     assert records(root) == [str(Path(ASSET) / "approvals.json")]
+    # The stop route is guarded as the decision route is.
+    left_marker(run, os.getpid(), run_id=run.name)
+    stop = json.dumps({"root": 0, "run": run.name, "reviewer": "Kim"})
+    for peer, sent_headers, kind in [
+        (("192.168.0.7", 50000), headers, "application/json"),
+        (local, {**headers, "Origin": "http://evil.example"}, "application/json"),
+        (local, {**headers, "Sec-Fetch-Site": "cross-site"}, "application/json"),
+        (local, {"Host": HOST}, "application/json"),
+        (local, {**headers, "Host": "review.example:8188"}, "application/json"),
+        (local, headers, "text/plain"),
+    ]:
+        answer = ask("post", "stop", FakeRequest("POST", peer, sent_headers, body=stop,
+                                                 content_type=kind))
+        assert answer["status"] == 403 and answer["json"]["reason"] == "forbidden"
+    assert not (run / "stop-request.json").exists()
+    answer = ask("post", "stop", FakeRequest("POST", local, headers, body=stop,
+                                             content_type="application/json"))
+    assert answer["status"] == 200 and answer["json"]["status"] == "requested"
+    assert (run / "stop-request.json").is_file()
 
 
 # --- the panel's own logic, when Node is at hand -------------------------------------------

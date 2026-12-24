@@ -22,7 +22,9 @@
     "next_steps": "다음에 할 일 (파이프라인이 적은 문장)",
     "running_info": "프로세스 {pid}, 단계 {stage}, 시작 {started_at}",
     "stale": "보고서가 가리키는 계획이 바뀌었습니다. 같은 입력으로 다시 실행해야 합니다.",
-    "report": "보고서"
+    "report": "보고서",
+    "list_stage": "단계 {stage}",
+    "list_stop_asked": "중지 요청됨"
   },
   "state": {
     "completed": "완료",
@@ -35,16 +37,21 @@
     "interrupted": "중단됨",
     "stale": "낡음",
     "unreadable": "읽을 수 없음",
-    "unknown": "알 수 없음"
+    "unknown": "알 수 없음",
+    "cancelled": "취소됨"
   },
   "state_help": {
-    "approved": "모든 요청이 승인되었습니다. 실행은 아직 이어지지 않았습니다. 아래 단추로 이어서 실행합니다.",
-    "running": "실행 중에는 요청을 보여 주지 않고, 결정도 받지 않습니다. 결정의 대상이 될 파일이 바뀔 수 있기 때문입니다.",
-    "interrupted": "실행이 끝나지 못하고 멈췄습니다(강제 종료 또는 오류). 아래 요청은 지금 파일 기준입니다. 이어서 실행할 수 있습니다.",
-    "failed": "사람이 승인할 수 없는 결과가 있습니다. 승인으로는 넘어갈 수 없습니다.",
-    "rejected": "거절된 요청이 있습니다. 거절은 기록일 뿐, 파이프라인이 그에 따라 무엇을 하지는 않습니다.",
-    "changes_requested": "수정이 요청된 것이 있습니다. 기록일 뿐, 파이프라인이 그에 따라 무엇을 하지는 않습니다.",
-    "completed": "실행이 끝났습니다."
+    "running": "실행 중입니다. 실행 중에는 요청을 보여 주지 않고 결정도 받지 않습니다(결정의 대상이 될 파일이 바뀔 수 있습니다). 끝나기를 기다리거나, 아래 '다음 단계 전에 중지'로 멈추게 할 수 있습니다.",
+    "review_required": "사람의 검토를 기다리고 있습니다. 아래 요청의 내용과 그림을 보고 승인, 거절, 수정 요청 가운데 하나를 기록하세요.",
+    "approved": "모든 요청이 승인되었습니다. 실행은 아직 이어지지 않았습니다. 아래 '이어서 실행' 단추로 이어 가세요.",
+    "rejected": "거절된 요청이 있습니다. 거절은 기록일 뿐, 파이프라인은 그에 따라 아무것도 하지 않았습니다. 입력이나 라벨, 설정을 고쳐 새로 실행하거나, 같은 파일을 다시 보고 승인할 수 있습니다.",
+    "changes_requested": "수정이 요청된 것이 있습니다. 기록일 뿐, 파이프라인은 그에 따라 아무것도 하지 않았습니다. 요청된 대로 입력이나 라벨, 설정을 고쳐 새로 실행하거나, 같은 파일을 다시 보고 승인할 수 있습니다.",
+    "failed": "실패했거나, 사람이 승인할 수 없는 결과가 있습니다. 승인으로는 넘어갈 수 없습니다. 아래 단계의 설명을 보고 입력이나 환경을 고친 뒤 다시 실행하세요.",
+    "cancelled": "사람의 요청으로 다음 단계를 시작하기 전에 멈췄습니다. 실패한 것은 없고, 끝난 단계가 쓴 것은 그대로 있습니다. 아래 '이어서 실행'으로 같은 실행을 다시 줄 수 있습니다.",
+    "interrupted": "실행이 끝나지 못하고 멈췄습니다(강제 종료, 오류, 또는 ComfyUI의 중단). 왜 멈췄는지는 기록에 없습니다. 아래 요청은 지금 파일 기준입니다. '이어서 실행'으로 다시 줄 수 있습니다.",
+    "stale": "보고서가 가리키는 계획이 바뀌었거나 없어져 이 보고서로는 아무것도 결정할 수 없습니다. 같은 입력으로 다시 실행하세요.",
+    "completed": "실행이 끝났고 내보내기가 기록되었습니다. 더 할 일은 없습니다.",
+    "unreadable": "파이프라인이 이 실행을 읽지 못했습니다. 아래 설명을 보세요."
   },
   "request": {
     "subject_pose": "자세",
@@ -97,13 +104,14 @@
     "output": "마지막 출력",
     "stopped": "실행이 {stage} 단계에서 다시 멈췄습니다. 검토할 것이 있으면 위 목록에 보입니다.",
     "failed": "실행이 {stage} 단계에서 실패했습니다. 승인으로는 넘어갈 수 없습니다. 아래 출력을 보세요.",
-    "refused": "같은 실행이 이미 진행 중이어서 시작하지 않았습니다."
+    "refused": "같은 실행이 이미 진행 중이어서 시작하지 않았습니다.",
+    "cancelled": "요청에 따라 {stage} 단계 전에 멈췄습니다. 실패한 것은 없습니다."
   },
   "error": {
     "stale_request": "이 요청은 더 이상 지금의 것이 아닙니다(파일이나 내용이 바뀌었습니다). 아무것도 기록하지 않았습니다. 목록을 새로 고쳤습니다.",
     "conflict": "다른 곳에서 같은 기록을 방금 바꿨습니다. 아무것도 기록하지 않았습니다. 목록을 새로 고친 뒤 다시 결정해 주세요.",
     "not_approvable": "이 결과는 통과하지 못했고, 누구도 승인할 수 없습니다.",
-    "running": "실행 중에는 결정할 수 없습니다. 실행이 끝난 뒤 다시 해 주세요.",
+    "running": "실행 중에는 할 수 없습니다. 실행이 끝난 뒤 다시 해 주세요.",
     "bad_input": "요청을 받아들일 수 없습니다.",
     "forbidden": "이 요청은 거부되었습니다. 이 화면은 기본적으로 이 컴퓨터에서, localhost 주소로 연 ComfyUI에서만 동작합니다.",
     "not_found": "찾을 수 없습니다.",
@@ -111,7 +119,10 @@
     "core_unavailable": "ModularCharacter를 실행하지 못했거나 답을 읽지 못했습니다. settings.json의 python을 확인해 주세요.",
     "network": "ComfyUI 서버에 닿지 못했습니다.",
     "unknown": "알 수 없는 오류입니다.",
-    "detail": "파이프라인의 설명"
+    "detail": "파이프라인의 설명",
+    "not_running": "진행 중인 실행이 없어 중지할 것이 없습니다. 아무것도 기록하지 않았습니다.",
+    "interrupted": "이 실행의 프로세스는 이미 없습니다(중단됨). 중지할 것이 없습니다.",
+    "cannot_check": "이 실행이 진행 중인지 이 컴퓨터에서 확인할 수 없어 중지를 요청하지 않았습니다."
   },
   "node": {
     "display_name": "ModularCharacter 검토 관문 (Review Gate)",
@@ -139,7 +150,37 @@
     "yes": "예",
     "no": "아니오",
     "interrupted_left": "실행 {run_id}에는 표시 파일(running.json)이 남아 '중단됨'으로 보입니다. 다시 실행하면 파이프라인이 그 표시를 바꾸고 이어 갑니다.",
-    "interrupted_clean": "실행 {run_id}의 표시 파일은 남지 않았습니다."
+    "interrupted_clean": "실행 {run_id}의 표시 파일은 남지 않았습니다.",
+    "display_report": "ModularCharacter 보고서 보기 (View Report)",
+    "display_validation": "ModularCharacter 검증 결과 (Validation Result)",
+    "report_head": "실행 {run_id}: {state}",
+    "report_running": "지금 실행 중: 프로세스 {pid}, 단계 {stage} (이 단계 시작 {since})",
+    "report_stop_asked": "{who} 님이 중지를 요청했습니다 ({at}). 지금 단계가 끝나면 멈춥니다.",
+    "report_now": "지금 실행의 단계 (실행 표시 파일 기준):",
+    "report_none": "아직 보고서가 없습니다.",
+    "report_stages": "보고서의 단계 (끝난 시각 {finished_at}):",
+    "report_of_before": "이전 실행의 보고서 (끝난 시각 {finished_at}). 지금 실행의 것이 아닙니다:",
+    "report_stopped": "멈춘 단계: {stage} ({status})",
+    "report_stage": "- {stage} [{status}]",
+    "report_seconds": "{seconds}초",
+    "report_stop_honoured": "{who} 님의 중지 요청({at})으로 멈췄습니다.",
+    "report_stop_late": "{who} 님이 중지를 요청했지만({at}) 마지막 단계 중이어서 멈춘 것은 없습니다.",
+    "report_stale": "보고서가 가리키는 계획이 바뀌었습니다:",
+    "report_next": "다음에 할 일 (파이프라인이 적은 문장):",
+    "report_file": "보고서 파일: {path}",
+    "validation_head": "실행 {run_id}의 검증 결과 (실행 상태: {state})",
+    "validation_none": "이 실행의 계획은 아직 검증되지 않았습니다. 보여 줄 검증 결과가 없습니다.",
+    "validation_running": "실행 중이어서 검증 결과를 읽지 않았습니다. 실행이 끝난 뒤 다시 실행하세요.",
+    "validation_stale": "보고서가 가리키는 계획이 바뀌어 검증 결과를 보여 줄 수 없습니다. 같은 입력으로 다시 실행하세요.",
+    "validation_result": "전체 판정: {result}",
+    "validation_check": "- {check} [{result}]",
+    "validation_approved": "유효한 승인이 있습니다: {who}, {at} ({kind})",
+    "validation_not_approvable": "사람이 승인할 수 없는 결과입니다.",
+    "validation_held": "{decision}: {who}, {at} — {comment}",
+    "validation_waiting": "승인이 없습니다. 검토를 기다립니다.",
+    "validation_pictures": "검토 그림: {names}",
+    "validation_no_pictures": "검토 그림이 없습니다 (Blender가 그리지 못했을 수 있습니다).",
+    "validation_how": "이 노드는 읽기만 합니다. 검토와 승인은 ComfyUI 옆 막대의 'ModularCharacter 검토'에서 합니다."
   },
   "node_error": {
     "no_input_roots": "입력 폴더가 설정되어 있지 않아 아무 파일도 읽지 않습니다. 확장 폴더 settings.json의 input_roots에 캐릭터 파일을 두는 폴더를 적어 주세요.",
@@ -162,6 +203,60 @@
     "not_completed": "이 실행은 완료되지 않아 보여 줄 내보내기가 없습니다. 검토가 남아 있으면 ComfyUI 옆 막대의 'ModularCharacter 검토'에서 검토한 뒤 다시 실행하세요.",
     "export_changed": "내보내기 파일이 실행 보고서에 기록된 것과 다릅니다. 같은 실행을 다시 주어야 합니다.",
     "interrupted": "실행이 중단되어 ModularCharacter 프로세스와 그것이 시작한 Blender를 끝냈습니다.",
-    "unknown": "노드가 일을 마치지 못했습니다 ({reason})."
+    "unknown": "노드가 일을 마치지 못했습니다 ({reason}).",
+    "run_cancelled": "실행이 사람의 요청으로 다음 단계 전에 멈췄습니다(취소됨). 실패한 것은 없습니다. 다시 실행하면 같은 실행을 이어 갑니다.",
+    "core_outdated": "설정된 ModularCharacter가 이 노드에 필요한 정보(단계와 검증 결과)를 주지 않습니다. 파이프라인을 새 버전으로 바꿔 주세요."
+  },
+  "stage": {
+    "materials": "재질 정제",
+    "extract": "추출",
+    "segment": "분할",
+    "plan": "계획(호환성 게이트)",
+    "assemble": "조립",
+    "validate": "검증",
+    "export": "내보내기"
+  },
+  "stage_status": {
+    "passed": "통과",
+    "needs_review": "검토 필요",
+    "failed": "실패",
+    "not_run": "실행 안 됨",
+    "skipped": "건너뜀",
+    "running": "진행 중",
+    "pending": "대기",
+    "completed": "완료",
+    "cancelled": "취소됨"
+  },
+  "monitor": {
+    "title": "진행 상황",
+    "now": "지금 단계: {stage} · 이 단계 시작 {since} · 실행 시작 {started_at} · 프로세스 {pid}",
+    "now_unknown": "실행 중이라는 표시가 있지만 프로세스가 살아 있는지 여기서는 알 수 없습니다.",
+    "from_marker": "아래는 실행 표시 파일(running.json)이 말하는 지금 실행의 단계입니다. 단계가 시작될 때만 갱신됩니다. 단계 안의 진행률은 없습니다.",
+    "from_report": "아래는 마지막 실행 보고서의 단계입니다 (끝난 시각 {finished_at}).",
+    "from_previous_report": "이 실행 표시에는 단계 목록이 없습니다(이전 버전의 파이프라인). 아래는 이전 실행의 보고서이며, 지금 실행의 진행이 아닙니다.",
+    "no_stages": "보여 줄 단계 기록이 없습니다. 첫 실행이 아직 끝나지 않았거나, 설정된 파이프라인이 단계 목록을 주지 않습니다.",
+    "seconds": "{seconds}초",
+    "stop_asked": "{who} 님이 중지를 요청했습니다 ({at}). 지금 단계가 끝나면 다음 단계를 시작하지 않고 멈춥니다.",
+    "stop_honoured": "{who} 님의 중지 요청({at})으로 멈춘 실행입니다.",
+    "stop_late": "{who} 님이 중지를 요청했지만({at}) 마지막 단계가 진행 중이어서 멈춘 것은 없습니다.",
+    "output_panel": "이 화면에서 시작한 '이어서 실행'의 마지막 출력",
+    "output_node": "노드가 시작한 프로세스의 마지막 출력 (프로세스 {pid})",
+    "output_none": "이 ComfyUI가 시작한 프로세스가 아니어서 보여 줄 출력이 없습니다."
+  },
+  "stop": {
+    "button": "다음 단계 전에 중지",
+    "help": "지금 단계는 끝까지 진행하고, 다음 단계를 시작하지 않고 멈춥니다. Blender를 강제로 끝내지 않습니다. 멈춘 실행은 '취소됨'으로 기록되고 '이어서 실행'으로 다시 줄 수 있습니다. ComfyUI의 중단 단추는 이와 달리 프로세스를 바로 끝내며, 그 실행은 '중단됨'으로 남습니다.",
+    "requested": "중지를 요청했습니다. 지금 단계가 끝나면 멈춥니다.",
+    "already_requested": "이미 중지가 요청되어 있습니다. 지금 단계가 끝나면 멈춥니다.",
+    "not_offered": "이 실행은 여기서 중지를 요청할 수 없습니다. 프로세스가 이 컴퓨터에서 살아 있는지 확인되지 않습니다."
+  },
+  "held": {
+    "rejected": "거절됨 · {who} · {at}",
+    "changes_requested": "수정 요청됨 · {who} · {at}",
+    "no_comment": "(의견 없음)",
+    "what_now": "할 수 있는 일",
+    "step_record": "이 결정은 기록입니다. 파이프라인은 그에 따라 아무것도 다시 실행하거나 고치거나 지우지 않았습니다.",
+    "step_change": "입력 파일, 라벨, 설정을 고친 뒤 run을 다시 주세요. 입력이나 라벨이 바뀌면 다른 ID의 새 실행이 되고, 검토도 새로 합니다.",
+    "step_approve": "같은 파일을 다시 보고 통과시켜도 되겠다면, 파일이 바뀌지 않은 동안에는 이 요청을 승인할 수 있습니다."
   }
 }

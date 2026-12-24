@@ -17,8 +17,10 @@ their texts, and interrupts them is not shown by any of this.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib
+import io
 import json
 import os
 import re
@@ -93,7 +95,8 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
     assert set(extension.NODE_CLASS_MAPPINGS) == {
         "ModularCharacterReviewGate", "ModularCharacterLoadCharacter",
         "ModularCharacterAssetInfo", "ModularCharacterPrepareCharacter",
-        "ModularCharacterContinueRun", "ModularCharacterExportInfo"}
+        "ModularCharacterContinueRun", "ModularCharacterExportInfo",
+        "ModularCharacterViewReport", "ModularCharacterValidationResult"}
     assert set(extension.NODE_DISPLAY_NAME_MAPPINGS) == set(extension.NODE_CLASS_MAPPINGS)
     for name, node in extension.NODE_CLASS_MAPPINGS.items():
         assert node.CATEGORY == "ModularCharacter" and callable(getattr(node, node.FUNCTION))
@@ -117,11 +120,18 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
         for word in ('"decide"', "decide(", "ResumeJobs", "allow-unvalidated", '"approve"',
                      "--allow", "shell=True", "shlex"):
             assert word not in source, (name, word)
-    # Only the three nodes whose answer lies in files behind a link ask every time.
+    # Only the nodes whose answer lies in files behind a link ask every time.
     always = {name for name, node in extension.NODE_CLASS_MAPPINGS.items()
               if hasattr(node, "IS_CHANGED") and node.IS_CHANGED() != node.IS_CHANGED()}
     assert always == {"ModularCharacterReviewGate", "ModularCharacterContinueRun",
-                      "ModularCharacterExportInfo"}
+                      "ModularCharacterExportInfo", "ModularCharacterViewReport",
+                      "ModularCharacterValidationResult"}
+    # The two that only show take a run and give text; they have no field to type in.
+    for node in (nodes.ModularCharacterViewReport, nodes.ModularCharacterValidationResult):
+        assert node.INPUT_TYPES() == {"required": {"run": (nodes.RUN_TYPE,
+                                                           {"forceInput": True})}}
+        assert node.RETURN_TYPES == ("STRING", "STRING", nodes.RUN_TYPE)
+        assert node.OUTPUT_NODE is True and node.FUNCTION == "show"
 
 
 def test_what_the_adapter_names_of_core_is_what_core_has() -> None:
@@ -143,6 +153,7 @@ def test_every_reason_a_node_can_fail_for_has_a_korean_sentence() -> None:
         reasons |= set(re.findall(r'Problem\(\s*"(\w+)"',
                                   (PACKAGE / name).read_text(encoding="utf-8")))
     reasons |= {"interrupted", "blender_not_found", "unknown"}
+    assert {"run_cancelled", "core_outdated"} <= reasons
     assert len(reasons) > 15
     known_texts = texts.texts()["node_error"]
     assert sorted(reasons - set(known_texts)) == []
@@ -793,6 +804,12 @@ def test_an_interrupted_execution_ends_the_process_and_what_it_started(
     assert "중단됨" in said and (run_dir / "running.json").is_file()
     listing = service.reviews(settings, run_dir, in_process)
     assert listing["state"] == "interrupted" and listing["running"]["alive"] is False
+    # What the process printed meanwhile was kept for the panel, and is marked as ended.
+    kept = service.TAILS.status(run_dir)
+    assert kept["state"] == "ended" and kept["output"] == ["working"] and kept["pid"] > 0
+    # A process that is gone is not asked to stop: Core refuses, and says why.
+    status, answer = service.stop(settings, run_dir, "Kim", in_process)
+    assert status == 409 and answer["reason"] == "interrupted"
 
     # ComfyUI's own exception for an interruption, when the host has one, is what is raised.
     class HostStopped(BaseException):
@@ -888,3 +905,303 @@ def test_a_path_outside_the_roots_is_refused_before_the_file_system_is_asked(
     assert pipeline.input_file(settings, "hero.fbx", pipeline.ASSET_EXTENSIONS, "asset file")[
         1] == inputs / "hero.fbx"
     assert asked
+
+
+# --- a run a person asked to stop ----------------------------------------------------------
+
+def test_a_run_that_was_asked_to_stop_is_an_error_of_its_own_and_is_given_again(
+    out: Path, inputs: Path, monkeypatch,
+) -> None:
+    """Core's `run` in this process with a stand-in first stage: the first time
+    somebody asks the run to stop while the stage works (through the route), the
+    second time nobody does and the stage stops the run for review."""
+    settings = known(out, inputs)
+
+    def nested(arguments, given):
+        # Core's `stop` from inside the stage, which runs inside `in_process`: that
+        # one holds a lock for the whole run, so this is the same without the lock.
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(list(arguments))
+        return code, printed.getvalue(), ""
+
+    served = routes_of(out, nested)
+    seen: dict = {"calls": 0, "replies": []}
+
+    def extract(sources, config, state):
+        seen["calls"] += 1
+        if seen["calls"] == 1:
+            seen["replies"].append(served.stop(call(body={
+                "root": 0, "run": state["run_dir"].name, "reviewer": "김검토"})))
+            return {"findings": ["Extracted by the test."], "outputs": []}
+        raise run_cli.Stopped("needs_review", ["Stopped by the test."])
+
+    monkeypatch.setattr(run_cli, "extract_stage", extract)
+    source = nodes.load_character("hero.fbx", settings)
+    said = refused(lambda: nodes.prepare(source, 0, settings=settings, long=core_long(),
+                                         runner=in_process), "취소됨")
+    [reply] = seen["replies"]
+    assert reply.status == 200 and reply.body["status"] == "requested"
+    assert "김검토" in said and "before stage plan" in said and "Nothing failed" in said
+    [report_path] = (out / "runs").glob("*/run-report.json")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert (report["status"], report["stopped_at"]) == ("cancelled", "plan")
+    assert report["stop_request"]["requested_by"] == "김검토" and report["stop_request"]["honoured"]
+    assert sorted(entry.name for entry in report_path.parent.iterdir()) == [
+        "review.html", "run-report.json"]
+    # The gate does not pass it, Continue Run does not take it, the panel offers to go on.
+    reference, listing = pipeline.reference_of_folder(settings, str(report_path.parent),
+                                                      in_process)
+    assert reference["state"] == "cancelled" and listing["resume_command"]
+    with pytest.raises(nodes.ReviewGateClosed) as closed:
+        nodes.check_reference(run=reference, settings=settings, runner=in_process)
+    assert "취소됨" in str(closed.value)
+    refused(lambda: nodes.go_on(reference, settings, never, in_process), "승인된 상태가 아니어서")
+    # It was an error, so ComfyUI has nothing cached: queued again, the run is given
+    # again, nobody asks it to stop, and it goes on to where it stops by itself.
+    again = nodes.prepare(source, 0, settings=settings, long=core_long(), runner=in_process)
+    assert again["run_id"] == report["run_id"] and again["state"] == "review_required"
+    assert seen["calls"] == 2
+    assert json.loads(report_path.read_text(encoding="utf-8"))["stop_request"] is None
+
+
+# --- the nodes that only show --------------------------------------------------------------
+
+def tree(root: Path) -> dict[str, str]:
+    """Every file under a folder with its hash: to see that nothing was written."""
+    return {str(path.relative_to(root)): sha(path) for path in sorted(root.rglob("*"))
+            if path.is_file()}
+
+
+def test_view_report_shows_stages_findings_and_next_steps_and_writes_nothing(
+    out: Path, inputs: Path,
+) -> None:
+    settings = known(out, inputs)
+    run = gate_run(out)
+    report = json.loads((run / "run-report.json").read_text(encoding="utf-8"))
+    write(run / "run-report.json", {**report, "finished_at": "2026-12-24T02:00:00+00:00",
+          "stages": [{"stage": "materials", "status": "skipped", "findings": [],
+                      "outputs": [], "started_at": None, "seconds": None},
+                     {"stage": "extract", "status": "passed", "seconds": 12.5,
+                      "started_at": "2026-12-24T01:59:00+00:00", "outputs": [],
+                      "findings": ["hero.fbx: asset a, 2 parts, pose a_pose (needs_review)."]},
+                     {**report["stages"][0], "seconds": 0.4,
+                      "findings": ["part-1: pose_not_validated"]},
+                     {"stage": "assemble", "status": "not_run", "findings": [], "outputs": [],
+                      "started_at": None, "seconds": None}]})
+    reference, _ = pipeline.reference_of_folder(settings, str(run), in_process)
+    before = tree(out)
+    said, found = nodes.view_report(reference, settings, in_process)
+    assert tree(out) == before                      # read only
+    assert said.splitlines()[0] == f"실행 {run.name}: 검토 필요"
+    assert texts.text("state_help", "review_required") in said
+    for line in ("- materials [건너뜀]", "- extract [통과] 12.5초",
+                 "    hero.fbx: asset a, 2 parts, pose a_pose (needs_review).",
+                 "- plan [검토 필요] 0.4초", "    part-1: pose_not_validated",
+                 "- assemble [실행 안 됨]", "멈춘 단계: plan (검토 필요)", "- Review the pose.",
+                 "보고서의 단계 (끝난 시각 2026-12-24T02:00:00+00:00):",
+                 f"보고서 파일: {run / 'run-report.json'}"):
+        assert line in said.splitlines(), line
+    view = found["view"]
+    assert view["state"] == "review_required" and view["stopped_at"] == "plan"
+    assert [stage["stage"] for stage in view["stages"]] == [
+        "materials", "extract", "plan", "assemble"]
+    assert view["running"] is None and view["stop_request"] is None
+    assert view["next_steps"] == ["Review the pose."]
+    assert "outputs" not in view["stages"][1]       # what `reviews` gives, not the files
+    assert found["reference"]["state"] == "review_required"
+    json.dumps(found)
+
+    # While the run is going: what the marker says, and the report is called the earlier one.
+    marker = run / "running.json"
+    marker.write_text(json.dumps({
+        "marker_version": "1.2", "run_id": run.name, "command": "resume", "pid": os.getpid(),
+        "parent_pid": os.getppid(), "host": __import__("socket").gethostname(),
+        "started_at": "2026-12-24T03:00:00+00:00", "stage": "plan",
+        "updated_at": "2026-12-24T03:00:09+00:00",
+        "stages": [{"stage": "extract", "status": "passed", "seconds": 8.0},
+                   {"stage": "plan", "status": "running", "seconds": None},
+                   {"stage": "assemble", "status": "pending", "seconds": None}]}),
+        encoding="utf-8")
+    assert served_stop(out, run) == 200
+    said, found = nodes.view_report(reference, settings, in_process)
+    lines = said.splitlines()
+    assert lines[0] == f"실행 {run.name}: 실행 중"
+    assert f"지금 실행 중: 프로세스 {os.getpid()}, 단계 plan " \
+           "(이 단계 시작 2026-12-24T03:00:09+00:00)" in lines
+    assert any(line.startswith("Kim 님이 중지를 요청했습니다") for line in lines)
+    assert "- extract [통과] 8.0초" in lines and "- plan [진행 중]" in lines
+    assert "- assemble [대기]" in lines
+    assert any(line.startswith("이전 실행의 보고서") for line in lines)
+    assert found["view"]["running"]["stage"] == "plan"
+    (run / "stop-request.json").unlink()
+    marker.unlink()
+
+    # A run that was asked to stop, and one whose request came too late.
+    asked = {"requested_by": "Kim", "requested_at": "2026-12-24T03:01:00+00:00", "note": None}
+    current = json.loads((run / "run-report.json").read_text(encoding="utf-8"))
+    write(run / "run-report.json", {**current, "status": "cancelled", "stopped_at": "assemble",
+                                    "stop_request": {**asked, "honoured": True}})
+    said, _ = nodes.view_report(reference, settings, in_process)
+    assert said.splitlines()[0].endswith("취소됨") and "멈춘 단계: assemble (취소됨)" in said
+    assert "Kim 님의 중지 요청(2026-12-24T03:01:00+00:00)으로 멈췄습니다." in said
+    write(run / "run-report.json", {**current, "stop_request": {**asked, "honoured": False}})
+    assert "멈춘 것은 없습니다" in nodes.view_report(reference, settings, in_process)[0]
+
+    # A first run that has not ended has no report yet.
+    first = out / "runs" / "run-aaaaaaaaaaaaaaaa"
+    first.mkdir()
+    (first / "running.json").write_text(marker_text := json.dumps({
+        "marker_version": "1.0", "run_id": first.name, "command": "run", "pid": os.getpid(),
+        "host": __import__("socket").gethostname(), "started_at": "t", "stage": "extract",
+        "updated_at": "t"}), encoding="utf-8")
+    assert marker_text
+    going = {**reference, "run_id": first.name}
+    said, found = nodes.view_report(going, settings, in_process)
+    assert "아직 보고서가 없습니다." in said and found["view"]["stages"] is None
+
+    # What cannot be read is an error with its reason; a pipeline that does not list
+    # stages is said to be too old, not shown as an empty report.
+    refused(lambda: nodes.view_report({**reference, "run_id": "../.."}, settings, in_process),
+            "받아들일 수 없습니다")
+    refused(lambda: nodes.view_report("text", settings, in_process), "참조가 아니거나")
+    old = lambda arguments, given: (1, json.dumps({     # noqa: E731
+        "reviews_version": "1.1", "run_id": run.name, "state": "review_required",
+        "requests": []}), "")
+    refused(lambda: nodes.view_report(reference, settings, old), "새 버전으로 바꿔 주세요")
+    refused(lambda: nodes.validation_result(reference, settings, old), "새 버전으로 바꿔 주세요")
+
+
+def served_stop(out: Path, run: Path) -> int:
+    return routes_of(out).stop(call(body={"root": 0, "run": run.name,
+                                          "reviewer": "Kim"})).status
+
+
+def test_validation_result_shows_every_check_and_the_approval_that_covers_it(
+    out: Path, inputs: Path,
+) -> None:
+    settings = known(out, inputs)
+    run = validation_run(out)
+    reference, listing = pipeline.reference_of_folder(settings, str(run), in_process)
+    before = tree(out)
+    said, found = nodes.validation_result(reference, settings, in_process)
+    assert tree(out) == before                      # read only
+    lines = said.splitlines()
+    assert lines[0] == f"실행 {run.name}의 검증 결과 (실행 상태: 검토 필요)"
+    assert lines[1] == "전체 판정: 검토 필요"
+    for line in ("- structure [통과]", "- categories [통과]", "- intersections [통과]",
+                 "- seams [검토 필요]", "    part-a has 8 open boundary edges.",
+                 "    검토 그림: assembled.png, seams.png, seams_detail.png",
+                 "- pose_deformation [검토 필요]", "    A thigh tears part-a.",
+                 "    승인이 없습니다. 검토를 기다립니다."):
+        assert line in lines, line
+    assert lines[-1].startswith("이 노드는 읽기만 합니다")
+    view = found["view"]
+    assert view["result"] == "needs_review"
+    checks = {check["check"]: check for check in view["checks"]}
+    assert sorted(checks) == ["categories", "intersections", "pose_deformation", "seams",
+                              "structure"]
+    assert checks["structure"] == {
+        "check": "structure", "result": "passed", "state": None, "findings": [],
+        "approvable": None, "refusal": None, "pictures_required": False, "approval": None,
+        "held_back": None, "pictures": [], "request_id": None}
+    seams, tear = checks["seams"], checks["pose_deformation"]
+    assert seams["pictures"] == ["assembled.png", "seams.png", "seams_detail.png"]
+    assert seams["state"] == "review_required" and seams["approvable"] is True
+    assert seams["request_id"] == by_check(listing)["seams"]["request_id"]
+    assert tear["pictures_required"] is True and seams["approval"] is None
+    json.dumps(found)
+
+    # An approval that stands covers its check; a "no" is shown with its comment.
+    served, where = routes_of(out), {"root": 0, "run": run.name}
+    assert served.decision(call(body={
+        **where, "request_id": seams["request_id"], "decision": "approve", "reviewer": "Kim",
+        "comment": "as the asset was", "reviewed": []})).status == 200
+    assert served.decision(call(body={
+        **where, "request_id": tear["request_id"], "decision": "reject", "reviewer": "Lee",
+        "comment": "the thigh is torn", "reviewed": []})).status == 200
+    said, found = nodes.validation_result(reference, settings, in_process)
+    checks = {check["check"]: check for check in found["view"]["checks"]}
+    approval = checks["seams"]["approval"]
+    assert approval["reviewer"] == "Kim" and approval["kind"] == "human"
+    assert approval["note"] == "as the asset was" and approval["approval_id"]
+    assert f"    유효한 승인이 있습니다: Kim, {approval['approved_at']} (human)" in said
+    held = checks["pose_deformation"]["held_back"]
+    assert held["decision"] == "rejected" and held["comment"] == "the thigh is torn"
+    assert f"    거절: Lee, {held['at']} — the thigh is torn" in said
+    assert found["view"]["state"] == "rejected" and found["reference"]["state"] == "rejected"
+    # The approval is withdrawn: the node says so the next time, the input unchanged.
+    assert served.decision(call(body={
+        **where, "request_id": seams["request_id"], "decision": "request-changes",
+        "reviewer": "Lee", "comment": "close the hem", "reviewed": []})).status == 200
+    said, found = nodes.validation_result(reference, settings, in_process)
+    assert "유효한 승인이 있습니다" not in said and "수정 요청: Lee" in said
+    # While the run is going nothing of the plan is read.
+    marker = run / "running.json"
+    marker.write_text(json.dumps({
+        "marker_version": "1.2", "run_id": run.name, "command": "resume", "pid": os.getpid(),
+        "host": __import__("socket").gethostname(), "started_at": "t", "stage": "validate",
+        "updated_at": "t"}), encoding="utf-8")
+    said, found = nodes.validation_result(reference, settings, in_process)
+    assert "실행 중이어서 검증 결과를 읽지 않았습니다" in said
+    assert found["view"]["result"] is None and found["view"]["checks"] == []
+    marker.unlink()
+    # A plan that changed since the report: stale, and nothing of it is shown.
+    plan = out / "assemblies" / ASSEMBLY / "assembly-plan.json"
+    plan.write_text(plan.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    said, found = nodes.validation_result(reference, settings, in_process)
+    assert "계획이 바뀌어" in said and found["view"]["result"] is None
+
+
+def test_validation_result_of_what_cannot_be_approved_and_of_a_run_not_yet_validated(
+    out: Path, inputs: Path, tmp_path_factory, monkeypatch,
+) -> None:
+    second = tmp_path_factory.mktemp("second").resolve()
+    settings = settings_of(out, input_roots=(inputs,), output_roots=(out, second))
+    failed = validation_run(out, structure="failed", result="failed")
+    reference, _ = pipeline.reference_of_folder(settings, str(failed), in_process)
+    said, found = nodes.validation_result(reference, settings, in_process)
+    assert "전체 판정: 실패" in said and "- structure [실패]" in said
+    assert "    사람이 승인할 수 없는 결과입니다. structure is not a check a person can approve." \
+        in said
+    structure = next(check for check in found["view"]["checks"]
+                     if check["check"] == "structure")
+    assert structure["approvable"] is False and structure["approval"] is None
+    # A run that stopped at the gate has no validation to show; that is not an error.
+    gate = gate_run(second)
+    other, _ = pipeline.reference_of_folder(settings, str(gate), in_process)
+    said, found = nodes.validation_result(other, settings, in_process)
+    assert "아직 검증되지 않았습니다" in said and found["view"]["checks"] == []
+    # The node itself, through a real process of `python -m modularcharacter reviews`.
+    monkeypatch.setattr(nodes, "load", lambda: settings)
+    shown = nodes.ModularCharacterValidationResult().show(reference)
+    assert shown["ui"]["text"][0] == shown["result"][0] and "- structure [실패]" in shown[
+        "result"][0]
+    assert json.loads(shown["result"][1])["result"] == "failed"
+    assert shown["result"][2]["run_id"] == failed.name
+    report = nodes.ModularCharacterViewReport().show(other)
+    assert report["ui"]["text"][0].startswith(f"실행 {gate.name}: 검토 필요")
+    assert json.loads(report["result"][1])["stopped_at"] == "plan"
+    assert report["result"][2]["run_id"] == gate.name
+
+
+def test_the_lines_of_a_long_command_are_handed_to_the_watch(out: Path) -> None:
+    """`run_long` with a `Watch`: the lines it keeps of standard error are the
+    ones the panel is shown, once the watch knows which run they belong to."""
+    run = gate_run(out)
+    tails = service.Tails()
+    watch = pipeline.Watch(pipeline.Host(), out, run, tails)
+    code, _, err = pipeline.run_long(
+        [sys.executable, "-c", "import sys; print('extract: passed', file=sys.stderr)"],
+        settings_of(out), 60, pipeline.Host(), watch)
+    assert code == 0 and err.strip() == "extract: passed"
+    assert tails.status(run)["state"] == "none"     # it ended before the watch looked
+    watch(4242)                                     # the watch looks: the run is known
+    assert tails.status(run) == {**tails.status(run), "state": "running", "pid": 4242,
+                                 "output": ["extract: passed"]}
+    watch.done()
+    assert tails.status(run)["state"] == "ended"
+    # A watch that is a plain function is still taken, as before.
+    seen: list = []
+    pipeline.run_long([sys.executable, "-c", "pass"], settings_of(out), 60, pipeline.Host(),
+                      seen.append)

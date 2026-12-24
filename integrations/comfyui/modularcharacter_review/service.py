@@ -1,7 +1,7 @@
 """What the review panel needs of a run, got from Core and from nothing else.
 
 Core is called as a command of its own Python (`python -m modularcharacter
-reviews|decide|resume`), never imported: ComfyUI's Python is another
+reviews|decide|resume|stop`), never imported: ComfyUI's Python is another
 environment, and the pipeline has dependencies of its own (pydantic, PyYAML).
 The commands print JSON and use exit codes for this (docs/COMFYUI_EXTENSION.md).
 
@@ -14,7 +14,11 @@ question on and the answer back. It adds three things of its own:
 - which pictures may be read: those Core listed for a request of that run, and
   only when they lie in the run's `review` folder;
 - the bookkeeping of `resume` processes it started (one per run at a time, the
-  exit code and the last lines of output), in memory only.
+  exit code and the last lines of output), in memory only, and the last lines
+  of what a process started by a node printed (`Tails`).
+
+A run is asked to stop through Core's `stop` command, which ends no process:
+the run ends itself before its next stage. Nothing here ends a process either.
 
 Standard library only. No import of ComfyUI, aiohttp or `modularcharacter`.
 """
@@ -246,6 +250,7 @@ def summary(settings: Settings, run_dir: Path, runner: Runner, pictures: Picture
     entry: dict[str, Any] = {
         "run_id": run_dir.name, "state": None, "run_status": None, "stopped_at": None,
         "requests": 0, "waiting": 0, "stale": None, "problem": None,
+        "stage": None, "stage_since": None, "stop_asked": False,
         "modified": datetime.fromtimestamp(_modified(run_dir), timezone.utc).isoformat(
             timespec="seconds")}
     try:
@@ -254,8 +259,13 @@ def summary(settings: Settings, run_dir: Path, runner: Runner, pictures: Picture
         return {**entry, "state": "unreadable", "problem": str(problem),
                 "reason": problem.reason}
     requests = listing["requests"]
+    going = listing.get("running") or {}
     return {**entry, "state": listing["state"], "run_status": listing.get("run_status"),
             "stopped_at": listing.get("stopped_at"), "stale": listing.get("stale"),
+            # While it goes: the stage the marker names, and when that stage began.
+            "stage": going.get("stage") if listing["state"] == "running" else None,
+            "stage_since": going.get("updated_at") if listing["state"] == "running" else None,
+            "stop_asked": bool(going.get("stop_request")),
             "requests": len(requests),
             "waiting": sum(1 for request in requests
                            if request.get("state") == "review_required")}
@@ -372,6 +382,73 @@ def decide(settings: Settings, run_dir: Path, request_id: Any, decision: Any, re
     answer = answer_of(code, out, err)
     status = {"recorded": 200, "refused": 409}.get(str(answer.get("status")), 400)
     return status, answer
+
+
+# --- asking a run to stop ------------------------------------------------------------------
+
+def stop(settings: Settings, run_dir: Path, who: Any, runner: Runner = run_core
+         ) -> tuple[int, dict[str, Any]]:
+    """Pass a request to stop to `modularcharacter stop` and give back what it
+    said, with the HTTP status that goes with it: 200 the request was recorded
+    (or the run had been asked before), 409 refused by Core because no run is
+    going there (`not_running`, `interrupted`, `cannot_check`, `conflict`), 400
+    bad input.
+
+    No process is ended, here or by Core: the run reads the request before its
+    next stage and ends itself with the status `cancelled`. Whether a run is
+    going is Core's to say; only the name is checked here. It is the reviewer's
+    name of the panel, free text, recorded as who asked."""
+    who = _words(who, "reviewer", REVIEWER_LENGTH, needed=True)
+    code, out, err = runner(["stop", str(run_dir), f"--by={who}"], settings)
+    answer = answer_of(code, out, err)
+    status = {"requested": 200, "already_requested": 200, "refused": 409}.get(
+        str(answer.get("status")), 400)
+    return status, answer
+
+
+class Tails:
+    """The last lines of what a process started by a node printed, by run: for
+    the panel to show beside the stages while a node's `run` or `resume` goes.
+    The node keeps the lines; this only knows where they are. In memory, gone
+    with the server, and never more than the node kept."""
+
+    def __init__(self) -> None:
+        self._known: dict[Path, dict[str, Any]] = {}
+        self._lock = threading.Lock()
+
+    def follow(self, run_dir: Path, lines: Any, pid: int) -> None:
+        with self._lock:
+            known = self._known.get(run_dir)
+            if known is None or known["lines"] is not lines:
+                self._known[run_dir] = {"pid": pid, "lines": lines, "started_at": now(),
+                                        "ended_at": None}
+
+    def ended(self, lines: Any) -> None:
+        with self._lock:
+            for known in self._known.values():
+                if known["lines"] is lines and known["ended_at"] is None:
+                    known["ended_at"] = now()
+
+    def status(self, run_dir: Path) -> dict[str, Any]:
+        """`state` is `none`, `running` or `ended`; `output` the lines kept."""
+        with self._lock:
+            known = self._known.get(run_dir)
+            if known is None:
+                return {"state": "none", "pid": None, "started_at": None, "ended_at": None,
+                        "output": []}
+            output: list[str] = []
+            for _ in range(5):          # the node's reader may add a line meanwhile
+                try:
+                    output = [str(line).rstrip("\r\n") for line in list(known["lines"])]
+                    break
+                except RuntimeError:
+                    continue
+            return {"state": "running" if known["ended_at"] is None else "ended",
+                    "pid": known["pid"], "started_at": known["started_at"],
+                    "ended_at": known["ended_at"], "output": output[-OUTPUT_LINES:]}
+
+
+TAILS = Tails()
 
 
 # --- going on ------------------------------------------------------------------------------

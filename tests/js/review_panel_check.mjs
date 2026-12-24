@@ -83,6 +83,8 @@ globalThis.__app = {
 
 const texts = JSON.parse(readFileSync(
   path.join(folder, "extensions", "review", "texts.ko.json"), "utf-8"));
+const model = await import(pathToFileURL(
+  path.join(folder, "extensions", "review", "review_model.js")));
 await import(pathToFileURL(path.join(folder, "extensions", "review", "review_panel.js")));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const buttons = (element, label) =>
@@ -115,11 +117,20 @@ const failed = { ...pose, request_id: "review-fedcba9876543210", subject: "valid
                  check: "structure", state: "failed", result: "failed", approvable: false,
                  refusal: "structure is not a check a person can approve.", pictures: [],
                  history: [], review_files: [] };
+const reported = [
+  { stage: "materials", status: "skipped", started_at: null, seconds: null, findings: [] },
+  { stage: "extract", status: "passed", started_at: "t0", seconds: 12.5,
+    findings: ["hero.fbx: 2 parts. <b>bold</b>"] },
+  { stage: "plan", status: "needs_review", started_at: "t1", seconds: 0.4, findings: [] },
+  { stage: "assemble", status: "not_run", started_at: null, seconds: null, findings: [] }];
 let listing = {
-  reviews_version: "1.1", run_id: "run-1", report: "C:/out/runs/run-1/run-report.json",
+  reviews_version: "1.2", run_id: "run-1", report: "C:/out/runs/run-1/run-report.json",
   run_status: "needs_review", stopped_at: "plan", state: "review_required", stale: null,
   running: null, resume_command: 'modularcharacter resume "C:/out/runs/run-1"',
+  finished_at: "2026-12-24T02:00:00+00:00", stages: reported, stop_request: null,
+  validation: null,
   next_steps: ["Review the pose."], requests: [pose, failed] };
+let node = { state: "none", pid: null, started_at: null, ended_at: null, output: [] };
 let job = { state: "none", pid: null, started_at: null, ended_at: null, exit_code: null,
             output: [] };
 answers = {
@@ -128,7 +139,8 @@ answers = {
     roots: [{ index: 0, path: "C:/out", more: 0, problem: null, runs: [{
       run_id: "run-1", state: listing.state, run_status: "needs_review", stopped_at: "plan",
       requests: 2, waiting: 1, stale: null, problem: null, modified: "2026-12-24" }] }] }],
-  "GET /modularcharacter/review/reviews": () => [200, { root: 0, run: "run-1", listing, job }],
+  "GET /modularcharacter/review/reviews": () =>
+    [200, { root: 0, run: "run-1", listing, job, node }],
 };
 
 const element = new FakeElement("div");
@@ -157,6 +169,26 @@ try {
                           pose.request_id]) {
     assert.ok(page.includes(expected), expected);
   }
+  // The monitor shows the stages of the last report: label, status and seconds.
+  assert.ok(page.includes(texts.monitor.title));
+  assert.ok(page.includes(model.text(texts, "monitor.from_report",
+    { finished_at: listing.finished_at })));
+  const stageRows = () => element.all((found) => found.className.includes("mcr-stage"));
+  assert.deepEqual(stageRows().map((row) => row.textContent), [
+    `${texts.stage.materials} (materials)${texts.stage_status.skipped}`,
+    `${texts.stage.extract} (extract)12.5초${texts.stage_status.passed}`,
+    `${texts.stage.plan} (plan)0.4초${texts.stage_status.needs_review}`,
+    `${texts.stage.assemble} (assemble)${texts.stage_status.not_run}`]);
+  assert.ok(page.includes("hero.fbx: 2 parts. <b>bold</b>"));
+  assert.equal(element.all((found) => found.tag === "b").length, 0);
+  // Nothing is going: no stop button, and no claim of output.
+  assert.equal(buttons(element, texts.stop.button).length, 0);
+  assert.ok(!page.includes(texts.monitor.output_none));
+  // The state says what the person can do.
+  assert.ok(page.includes(texts.state_help.review_required));
+  // The rejection is not the request's state now (it is `review_required`), so it
+  // is history and not shown as what holds the request back.
+  assert.equal(element.all((found) => found.className.includes("mcr-held")).length, 0);
   // What a file says is put on the page as text: no element came of the markup in it.
   assert.equal(element.all((found) => found.attributes.onerror !== undefined
     || found.src === "x").length, 0);
@@ -236,12 +268,145 @@ try {
   assert.equal(buttons(element, texts.resume.button)[0].disabled, true);
 
   // While the run is going no request and no decision button is shown.
+  const marked = [
+    { stage: "materials", status: "skipped", seconds: null },
+    { stage: "extract", status: "passed", seconds: 3.2 },
+    { stage: "plan", status: "passed", seconds: 0.5 },
+    { stage: "assemble", status: "passed", seconds: 8 },
+    { stage: "validate", status: "running", seconds: null },
+    { stage: "export", status: "pending", seconds: null }];
   listing = { ...listing, state: "running", requests: [], running: {
-    pid: 4243, stage: "validate", started_at: "now", problem: null } };
+    pid: 4243, stage: "validate", started_at: "t-start", updated_at: "t-validate",
+    alive: true, problem: null, stages: marked, stop_request: null } };
   await buttons(element, texts.panel.refresh)[0].fire("click");
   await settle();
   assert.ok(element.textContent.includes(texts.state_help.running));
   assert.equal(buttons(element, texts.request.approve).length, 0);
+  assert.equal(buttons(element, texts.resume.button).length, 0);
+
+  // The monitor of a run that is going: the marker's stage and when it began,
+  // every stage as the marker has it, the current one marked.
+  let shown = element.textContent;
+  assert.ok(shown.includes(model.text(texts, "monitor.now", { stage: "validate",
+    since: "t-validate", started_at: "t-start", pid: 4243 })));
+  assert.ok(shown.includes(texts.monitor.from_marker));
+  assert.deepEqual(stageRows().map((row) => row.className.includes("mcr-current")),
+    [false, false, false, false, true, false]);
+  assert.ok(stageRows()[4].textContent.includes(texts.stage_status.running));
+  assert.ok(stageRows()[5].textContent.includes(texts.stage_status.pending));
+  assert.ok(!shown.includes("12.5초"));          // the report of the run before is not shown
+  // The panel's own resume is going (its output is under "continue"), so the monitor
+  // does not say that nothing here started the run.
+  assert.ok(!shown.includes(texts.monitor.output_none));
+
+  // "Stop before the next stage" sends the run and the reviewer's name, and no more.
+  const [stopButton] = buttons(element, texts.stop.button);
+  assert.equal(stopButton.disabled, false);
+  assert.ok(shown.includes(texts.stop.help));
+  answers["POST /modularcharacter/review/stop"] = () => {
+    listing = { ...listing, running: { ...listing.running, stop_request: {
+      requested_by: "김검토", requested_at: "t-stop", note: null } } };
+    return [200, { status: "requested", stop_request: listing.running.stop_request }];
+  };
+  const before = posts().length;
+  await stopButton.fire("click");
+  await settle();
+  assert.equal(posts().length, before + 1);
+  assert.equal(posts()[before].route, "/modularcharacter/review/stop");
+  assert.equal(posts()[before].options.headers["Content-Type"], "application/json");
+  assert.equal(posts()[before].options.headers["X-ModularCharacter-Review"], "1");
+  assert.deepEqual(JSON.parse(posts()[before].options.body),
+    { root: 0, run: "run-1", reviewer: "김검토" });
+  shown = element.textContent;
+  assert.ok(shown.includes(texts.stop.requested));
+  assert.ok(shown.includes(model.text(texts, "monitor.stop_asked",
+    { who: "김검토", at: "t-stop" })));
+  // Once asked, it is not asked again from here.
+  assert.equal(buttons(element, texts.stop.button)[0].disabled, true);
+
+  // A refusal is shown with its reason and the pipeline's sentence.
+  listing = { ...listing, running: { ...listing.running, stop_request: null } };
+  answers["POST /modularcharacter/review/stop"] = () => [409, {
+    status: "refused", reason: "not_running", message: "No run is going in C:/out." }];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  await buttons(element, texts.stop.button)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.error.not_running));
+  assert.ok(element.textContent.includes("No run is going in C:/out."));
+
+  // A run the pipeline cannot see going here (another host) gets no working button.
+  listing = { ...listing, running: { ...listing.running, alive: null,
+    problem: "The marker was written on another host (render-7)." } };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.equal(buttons(element, texts.stop.button)[0].disabled, true);
+  assert.ok(element.textContent.includes("another host (render-7)"));
+  assert.ok(element.textContent.includes(texts.stop.not_offered));
+
+  // A node started the process: its last lines are shown, as text.
+  job = { state: "none", pid: null, started_at: null, ended_at: null, exit_code: null,
+          output: [] };
+  node = { state: "running", pid: 5151, started_at: "now", ended_at: null,
+           output: ["extract: passed", "<i>plan</i>"] };
+  listing = { ...listing, running: { ...listing.running, alive: true, problem: null } };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  shown = element.textContent;
+  assert.ok(shown.includes(model.text(texts, "monitor.output_node", { pid: 5151 })));
+  assert.ok(shown.includes("extract: passed\n<i>plan</i>"));
+  assert.equal(element.all((found) => found.tag === "i").length, 0);
+  // Nobody here started it: said so, and nothing is made up.
+  node = { state: "none", pid: null, started_at: null, ended_at: null, output: [] };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.monitor.output_none));
+
+  // The run stopped as asked: cancelled, with who asked, and it can be given again.
+  listing = { ...listing, state: "cancelled", run_status: "cancelled", stopped_at: "export",
+    running: null, requests: [],
+    stop_request: { requested_by: "김검토", requested_at: "t-stop", note: null, honoured: true },
+    stages: [...reported.slice(0, 3),
+             { stage: "export", status: "not_run", started_at: null, seconds: null,
+               findings: [] }] };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  shown = element.textContent;
+  assert.ok(shown.includes(texts.state.cancelled));
+  assert.ok(shown.includes(texts.state_help.cancelled));
+  assert.ok(shown.includes(model.text(texts, "monitor.stop_honoured",
+    { who: "김검토", at: "t-stop" })));
+  assert.equal(buttons(element, texts.stop.button).length, 0);
+  assert.equal(buttons(element, texts.resume.button).length, 1);
+  assert.equal(buttons(element, texts.resume.button)[0].disabled, false);
+
+  // A request that was sent back shows the comment first and what can be done;
+  // the buttons stay, because the same files can still be approved.
+  const sentBack = { ...pose, state: "changes_requested", held_back: {
+    decision: "changes_requested", reviewer: "Lee", at: "t-no", kind: "human",
+    comment: "lower the <u>thigh</u> weights" } };
+  const refused = { ...pose, request_id: "review-00000000000000aa", state: "rejected",
+    held_back: { decision: "rejected", reviewer: "Park", at: "t-no2", kind: "human",
+                 comment: "the hem is open" } };
+  listing = { ...listing, state: "rejected", run_status: "needs_review", stopped_at: "plan",
+              stop_request: null, requests: [sentBack, refused] };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  const held = element.all((found) => found.className.includes("mcr-held")
+    && !found.className.includes("mcr-held-comment"));
+  assert.equal(held.length, 2);
+  assert.ok(held[0].className.includes("mcr-changes"));
+  assert.ok(held[0].textContent.startsWith(model.text(texts, "held.changes_requested",
+    { who: "Lee", at: "t-no" })));
+  assert.ok(held[0].textContent.includes("lower the <u>thigh</u> weights"));
+  assert.equal(element.all((found) => found.tag === "u").length, 0);
+  assert.ok(held[1].textContent.startsWith(model.text(texts, "held.rejected",
+    { who: "Park", at: "t-no2" })));
+  for (const key of ["step_record", "step_change", "step_approve"]) {
+    assert.ok(held[1].textContent.includes(texts.held[key]), key);
+  }
+  assert.ok(element.textContent.includes(texts.state_help.rejected));
+  assert.equal(buttons(element, texts.request.approve).length, 2);
   assert.equal(buttons(element, texts.resume.button).length, 0);
 
   // A server that refuses the page says so in words.

@@ -9,6 +9,8 @@
   workflow.
 - Continue Run gives an approved run again (`resume`) and waits for it.
 - Export Info shows what a completed run exported. It exports nothing.
+- View Report shows a run's stages, findings and next steps, and Validation
+  Result what validation said check by check. Both only read, through Core.
 
 No node approves anything, and there is none that could. Between nodes go
 references (`pipeline.py`), never meshes. A file is read only under an input
@@ -382,6 +384,168 @@ class ModularCharacterExportInfo:
                      as_json(summary), info["validated"], info["reference"])
 
 
+# --- the nodes that only show ---------------------------------------------------------------
+
+def _state(state: Any) -> str:
+    known = text("state", str(state))
+    return known if known != f"state.{state}" else text("state", "unknown") + f" ({state})"
+
+
+def _status(status: Any) -> str:
+    known = text("stage_status", str(status))
+    return known if known != f"stage_status.{status}" else str(status)
+
+
+def _stage_lines(stages: Any) -> list[str]:
+    lines = []
+    for stage in stages or []:
+        seconds = stage.get("seconds")
+        lines.append(text("node", "report_stage", stage=stage.get("stage"),
+                          status=_status(stage.get("status")))
+                     + (" " + text("node", "report_seconds", seconds=seconds)
+                        if isinstance(seconds, (int, float)) else ""))
+        lines += [f"    {finding}" for finding in stage.get("findings") or []]
+    return lines
+
+
+def view_report(run: Any, settings: Settings | None = None,
+                runner: service.Runner = service.run_core) -> tuple[str, dict[str, Any]]:
+    """The text of a run's report and what it was made of. The sentences of the
+    stages and the next steps are Core's own; the words around them are Korean."""
+    try:
+        found = pipeline.report_view(load() if settings is None else settings, run, runner)
+    except service.Problem as problem:
+        raise NodeError(problem_text(problem)) from problem
+    view = found["view"]
+    lines = [text("node", "report_head", run_id=view["run_id"], state=_state(view["state"]))]
+    help_text = text("state_help", str(view["state"]))
+    if help_text != f"state_help.{view['state']}":
+        lines.append(help_text)
+    going = view["running"]
+    if going:
+        lines.append(text("node", "report_running", pid=going.get("pid"),
+                          stage=going.get("stage") or "–", since=going.get("updated_at")))
+        asked = going.get("stop_request")
+        if asked:
+            lines.append(text("node", "report_stop_asked", who=asked.get("requested_by"),
+                              at=asked.get("requested_at")))
+        if going.get("stages") and view["state"] == "running":
+            lines += [text("node", "report_now"), *_stage_lines(going["stages"])]
+    if view["stages"] is None:
+        lines.append(text("node", "report_none"))
+    else:
+        lines.append(text("node", "report_of_before" if view["state"] == "running"
+                          else "report_stages", finished_at=view["finished_at"] or "–"))
+        if view["stopped_at"]:
+            lines.append(text("node", "report_stopped", stage=view["stopped_at"],
+                              status=_status(view["run_status"])))
+        lines += _stage_lines(view["stages"])
+    asked = view["stop_request"]
+    if asked:
+        lines.append(text("node", "report_stop_honoured" if asked.get("honoured")
+                          else "report_stop_late", who=asked.get("requested_by"),
+                          at=asked.get("requested_at")))
+    if view["stale"]:
+        lines += [text("node", "report_stale"), f"    {view['stale']}"]
+    if view["next_steps"]:
+        lines += [text("node", "report_next"), *(f"- {step}" for step in view["next_steps"])]
+    if view["report"]:
+        lines.append(text("node", "report_file", path=view["report"]))
+    return "\n".join(lines), found
+
+
+class ModularCharacterViewReport:
+    """ComfyUI node: a run in; its stages, findings and next steps out as text.
+    Reads through Core; starts nothing, writes nothing, approves nothing."""
+
+    CATEGORY = CATEGORY
+    FUNCTION = "show"
+    RETURN_TYPES = ("STRING", "STRING", RUN_TYPE)
+    RETURN_NAMES = ("text", "report_json", "run")
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {"required": {"run": (RUN_TYPE, {"forceInput": True})}}
+
+    @classmethod
+    def IS_CHANGED(cls, **_: Any) -> float:
+        return float("NaN")          # a link in, files that change
+
+    def show(self, run: Any) -> dict[str, Any]:
+        said, found = view_report(run)
+        return shown(said, said, as_json(found["view"]), found["reference"])
+
+
+def validation_result(run: Any, settings: Settings | None = None,
+                      runner: service.Runner = service.run_core
+                      ) -> tuple[str, dict[str, Any]]:
+    """The text of what validation said of a run, check by check."""
+    try:
+        found = pipeline.validation_view(load() if settings is None else settings, run, runner)
+    except service.Problem as problem:
+        raise NodeError(problem_text(problem)) from problem
+    view = found["view"]
+    lines = [text("node", "validation_head", run_id=view["run_id"],
+                  state=_state(view["state"]))]
+    if view["result"] is None:
+        lines.append(text("node", "validation_stale" if view["stale"] else
+                          "validation_running" if view["state"] == "running" else
+                          "validation_none"))
+        return "\n".join(lines), found
+    lines.append(text("node", "validation_result", result=_status(view["result"])))
+    for check in view["checks"]:
+        lines.append(text("node", "validation_check", check=check["check"],
+                          result=_status(check["result"])))
+        lines += [f"    {finding}" for finding in check["findings"]]
+        if check["result"] == "passed":
+            continue
+        approval, held = check["approval"], check["held_back"]
+        if approval:
+            lines.append("    " + text("node", "validation_approved", who=approval["reviewer"],
+                                       at=approval["approved_at"], kind=approval["kind"]))
+        elif check["approvable"] is False:
+            lines.append("    " + text("node", "validation_not_approvable")
+                         + (f" {check['refusal']}" if check["refusal"] else ""))
+        elif held:
+            lines.append("    " + text("node", "validation_held", who=held.get("reviewer"),
+                                       at=held.get("at"), comment=held.get("comment"),
+                                       decision=text("decision", str(held.get("decision")))))
+        else:
+            lines.append("    " + text("node", "validation_waiting"))
+        if check["pictures"]:
+            lines.append("    " + text("node", "validation_pictures",
+                                       names=", ".join(check["pictures"])))
+        elif check["approvable"]:
+            lines.append("    " + text("node", "validation_no_pictures"))
+    lines.append(text("node", "validation_how"))
+    return "\n".join(lines), found
+
+
+class ModularCharacterValidationResult:
+    """ComfyUI node: a run in; what validation said of its assembly out, check by
+    check, with the approval that covers each. Reads through Core; validates
+    nothing and approves nothing."""
+
+    CATEGORY = CATEGORY
+    FUNCTION = "show"
+    RETURN_TYPES = ("STRING", "STRING", RUN_TYPE)
+    RETURN_NAMES = ("text", "validation_json", "run")
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {"required": {"run": (RUN_TYPE, {"forceInput": True})}}
+
+    @classmethod
+    def IS_CHANGED(cls, **_: Any) -> float:
+        return float("NaN")          # a link in, files that change
+
+    def show(self, run: Any) -> dict[str, Any]:
+        said, found = validation_result(run)
+        return shown(said, said, as_json(found["view"]), found["reference"])
+
+
 NODE_CLASS_MAPPINGS = {
     "ModularCharacterReviewGate": ModularCharacterReviewGate,
     "ModularCharacterLoadCharacter": ModularCharacterLoadCharacter,
@@ -389,6 +553,8 @@ NODE_CLASS_MAPPINGS = {
     "ModularCharacterPrepareCharacter": ModularCharacterPrepareCharacter,
     "ModularCharacterContinueRun": ModularCharacterContinueRun,
     "ModularCharacterExportInfo": ModularCharacterExportInfo,
+    "ModularCharacterViewReport": ModularCharacterViewReport,
+    "ModularCharacterValidationResult": ModularCharacterValidationResult,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "ModularCharacterReviewGate": text("node", "display_name"),
@@ -397,4 +563,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ModularCharacterPrepareCharacter": text("node", "display_run"),
     "ModularCharacterContinueRun": text("node", "display_continue"),
     "ModularCharacterExportInfo": text("node", "display_export"),
+    "ModularCharacterViewReport": text("node", "display_report"),
+    "ModularCharacterValidationResult": text("node", "display_validation"),
 }
