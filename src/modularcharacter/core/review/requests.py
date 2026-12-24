@@ -35,7 +35,9 @@ REVIEW_DECISIONS_SCHEMA_VERSION = "1.0"
 REVIEW_DECISIONS_NAME = "review-decisions.json"
 # The format of what `reviews` prints.
 # 1.1: `running` and `resume_command`; the states `running` and `interrupted`.
-REVIEWS_VERSION = "1.1"
+# 1.2: the state `cancelled`; `stages`, `finished_at`, `stop_request` and `validation`
+#      of the listing; `held_back` and `next_steps` of a request.
+REVIEWS_VERSION = "1.2"
 # The answers that are not an approval.
 DECISIONS = ("rejected", "changes_requested")
 # What a decision is asked as, and the state it leaves the request in.
@@ -113,6 +115,36 @@ def state_of(events: Sequence[Mapping[str, Any]], approved: bool, approvable: bo
     return last["decision"] if last and last["decision"] in DECISIONS else "review_required"
 
 
+def held_back(state: str, events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The "no" that holds a request back now: who said it, when and why. None for
+    a request in any other state than `rejected` or `changes_requested`."""
+    if state not in DECISIONS or not events:
+        return None
+    last = events[-1]
+    return {"decision": last["decision"], "reviewer": last.get("reviewer"),
+            "at": last.get("at"), "kind": last.get("kind"), "comment": last.get("comment")}
+
+
+# What a person can do about a "no". The decision itself did nothing: it is a record.
+AFTER_A_NO = (
+    "This decision is a record: it started nothing, repaired nothing and deleted nothing, "
+    "and the result is held back as it was before, because it has no approval.",
+    "To act on it, change what the result came from (the input file, the labels, the "
+    "configuration) and give `run` with that. Changed inputs or labels are another run, "
+    "with its own ID and its own reviews; this request then stays as it is.",
+    "If the same files are judged again and may pass after all, this request can still be "
+    "approved: an approval after a rejection applies while the files are unchanged.",
+)
+
+
+def after_a_no(held: Mapping[str, Any] | None) -> list[str]:
+    """The sentences for a request that was rejected or sent back, the comment first."""
+    if held is None:
+        return []
+    said = "rejected this" if held["decision"] == "rejected" else "asked for changes"
+    return [f"{held['reviewer']} {said} ({held['at']}): {held['comment']}", *AFTER_A_NO]
+
+
 def make_request(
     subject: str, scope_id: str, *, check: str | None = None, result: str | None,
     findings: Sequence[str], files: Mapping[str, str], refusal: str | None = None,
@@ -138,12 +170,14 @@ def make_request(
         standing = None         # an approval of something else is none of this
     events = history(identity, scope_id, approvals, decisions)
     approvable = refusal is None
+    state = state_of(events, standing is not None, approvable)
+    held = held_back(state, events)
     return {
         "request_id": identity,
         "subject": subject, "check": check,
         "stage": "validate" if subject == VALIDATION else "plan",
         "scope": "assembly" if subject == VALIDATION else "asset", "scope_id": scope_id,
-        "state": state_of(events, standing is not None, approvable),
+        "state": state,
         "result": result,
         "approvable": approvable, "refusal": refusal,
         "pictures_required": check in PICTURES_REQUIRED,
@@ -152,6 +186,8 @@ def make_request(
         "review_files": [str(path) for path in review_files],
         "approval": dict(standing) if standing is not None else None,
         "history": events,
+        "held_back": held,
+        "next_steps": after_a_no(held),
     }
 
 
@@ -251,13 +287,14 @@ def with_decision(document: Mapping[str, Any] | None, scope: str, scope_id: str,
 def run_state(status: str, requests: Sequence[Mapping[str, Any]]) -> str:
     """One word for where a run stands, from its report's status and its requests.
 
-    `completed` and `failed` are the report's. A run that stopped for review is
+    `completed`, `failed` and `cancelled` (the run was asked to stop, and did
+    before a stage) are the report's. A run that stopped for review is
     `failed` when something in it cannot be approved, else `rejected`,
     `changes_requested` or `review_required` when a request is in that state, and
     `approved` when every request is approved and running again would go on. A
     stop for review that is no request (shells to name, a material to look at)
     is `review_required`."""
-    if status in ("completed", "failed"):
+    if status in ("completed", "failed", "cancelled"):
         return status
     states = {request["state"] for request in requests}
     for state in ("failed", "rejected", "changes_requested", "review_required"):

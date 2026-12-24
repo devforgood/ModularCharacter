@@ -244,6 +244,9 @@ def test_one_word_for_where_a_run_stands() -> None:
     assert run_state("needs_review", states("approved", "failed", "rejected")) == "failed"
     # A stop for review that is no request: shells to name, a material to look at.
     assert run_state("needs_review", []) == "review_required"
+    # A run that was asked to stop is cancelled, whatever its requests say.
+    assert run_state("cancelled", []) == "cancelled"
+    assert run_state("cancelled", states("approved", "rejected")) == "cancelled"
 
 
 # --- two writers ---------------------------------------------------------------------------
@@ -361,13 +364,19 @@ def test_reviews_lists_the_pose_that_waits_at_the_gate(tmp_path: Path, capsys) -
     assert main(["reviews", str(run)]) == 1
     listing = said(capsys)
     assert listing["state"] == "review_required" and listing["stopped_at"] == "plan"
-    assert listing["reviews_version"] == "1.1" and listing["stale"] is None
+    assert listing["reviews_version"] == "1.2" and listing["stale"] is None
+    # Reviews 1.2: the stages of the report as a screen shows them, without the files.
+    assert listing["stages"] == [{"stage": "plan", "status": "needs_review",
+                                  "started_at": None, "seconds": None, "findings": []}]
+    assert listing["stop_request"] is None and listing["finished_at"] is None
+    assert listing["validation"] is None                  # the plan was not validated
     # Nothing says a run is going, and this report does not say how it was given.
     assert listing["running"] is None and listing["resume_command"] is None
     assert listing["next_steps"] == ["Review the pose."]
     [request] = listing["requests"]
     assert request["subject"] == "pose" and request["scope_id"] == ASSET
     assert request["state"] == "review_required" and request["approvable"]
+    assert request["held_back"] is None and request["next_steps"] == []
     assert request["findings"] == WARNINGS and list(request["files"]) == ["pose-profile.json"]
     assert [picture["name"] for picture in request["pictures"]] == [
         "pose_converted.png", "pose_source.png"]
@@ -482,6 +491,25 @@ def test_rejecting_and_asking_for_changes_let_nothing_pass(tmp_path: Path, capsy
     assert listing["state"] == "rejected"
     assert {request["check"]: request["state"] for request in listing["requests"]} == {
         "seams": "rejected", "pose_deformation": "changes_requested"}
+    # What holds each back, and what a person can do: the "no" itself did nothing.
+    held = {request["check"]: request for request in listing["requests"]}
+    assert held["seams"]["held_back"] == {
+        "decision": "rejected", "reviewer": "Lee", "kind": "human",
+        "comment": "the hem is open at the back",
+        "at": document["decisions"][0]["decided_at"]}
+    assert held["pose_deformation"]["held_back"]["decision"] == "changes_requested"
+    assert held["pose_deformation"]["held_back"]["comment"] == "lower the thigh weights"
+    first, *rest = held["seams"]["next_steps"]
+    assert first.startswith("Lee rejected this (") and first.endswith(
+        "): the hem is open at the back")
+    assert held["pose_deformation"]["next_steps"][0].startswith("Lee asked for changes (")
+    assert rest == held["pose_deformation"]["next_steps"][1:] and len(rest) == 3
+    assert "started nothing" in rest[0] and "another run" in rest[1]
+    assert "can still be approved" in rest[2]
+    # Every check of the plan's validation, the passed ones too.
+    assert listing["validation"] == {"result": "needs_review", "checks": {
+        "categories": "passed", "intersections": "passed", "pose_deformation": "needs_review",
+        "seams": "needs_review", "structure": "passed"}}
 
     # The same unchanged files can still be approved, and the "no" stays on record.
     assert main(["decide", str(run), tear["request_id"], "--decision", "approve",
@@ -501,6 +529,7 @@ def test_rejecting_and_asking_for_changes_let_nothing_pass(tmp_path: Path, capsy
     seams = next(request for request in said(capsys)["requests"]
                  if request["check"] == "seams")
     assert [event["decision"] for event in seams["history"]] == ["rejected", "approved"]
+    assert seams["held_back"] is None and seams["next_steps"] == []      # approved since
     assert len(json.loads((folder / "review-decisions.json").read_text(
         encoding="utf-8"))["decisions"]) == 2
 
@@ -581,6 +610,15 @@ def test_while_the_run_is_going_nothing_is_listed_and_nothing_decided(
     assert listing["state"] == "running" and listing["requests"] == []
     assert listing["running"]["stage"] == "validate" and listing["running"]["alive"] is True
     assert listing["running"]["pid"] == os.getpid() and str(marker) in listing["next_steps"][0]
+    # The stages are those of the report on disk, which is of the run before.
+    assert [stage["stage"] for stage in listing["stages"]] == ["plan"]
+    assert listing["running"]["stop_request"] is None and listing["validation"] is None
+    assert main(["stop", str(run), "--by", "Kim"]) == 0
+    said(capsys)
+    assert main(["reviews", str(run)]) == 1
+    asked = said(capsys)["running"]["stop_request"]
+    assert asked["requested_by"] == "Kim" and asked["requested_at"]
+    (run / "stop-request.json").unlink()
     assert main(["decide", str(run), identity, "--decision", "approve", "--reviewer", "Kim",
                  "--comment", "arms checked"]) == 1
     refused = said(capsys)
@@ -633,6 +671,7 @@ def test_a_first_run_that_has_not_ended_has_a_marker_and_no_report(
         assert listing["state"] == "running" and listing["report"] is None
         assert listing["run_id"] == run.name and listing["running"]["stage"] == "extract"
         assert listing["requests"] == [] and listing["resume_command"] is None
+        assert listing["stages"] is None and listing["stop_request"] is None
     assert main(["decide", str(run), "review-" + "0" * 16, "--decision", "approve",
                  "--reviewer", "Kim"]) == 1
     assert said(capsys)["reason"] == "running"
@@ -661,3 +700,32 @@ def test_a_report_that_says_how_it_was_given_names_the_command_to_go_on(
     done = said(capsys)
     assert done["run_state"] == "approved"
     assert done["next"] == f"Run again with the same inputs: {command}"
+
+
+def test_a_cancelled_run_is_said_so_and_its_requests_can_still_be_answered(
+    tmp_path: Path, capsys
+) -> None:
+    """A report as `run` writes it when it was asked to stop after the plan passed
+    on an approval: the state is `cancelled`, and the request is listed as it is."""
+    run = gate_run(tmp_path)
+    report = json.loads((run / "run-report.json").read_text(encoding="utf-8"))
+    asked = {"requested_by": "Kim", "requested_at": "2026-12-24T03:00:00+00:00", "note": None,
+             "honoured": True}
+    write(run / "run-report.json", {**report, "status": "cancelled", "stopped_at": "assemble",
+                                    "stop_request": asked, "next_steps": ["Give it again."]})
+    assert main(["reviews", str(run)]) == 1                 # not completed, not approved
+    listing = said(capsys)
+    assert (listing["state"], listing["run_status"], listing["stopped_at"]) == (
+        "cancelled", "cancelled", "assemble")
+    assert listing["stop_request"] == asked and listing["next_steps"] == ["Give it again."]
+    [request] = listing["requests"]
+    assert request["state"] == "review_required" and request["approvable"]
+    # A decision is about files and is bound to their hashes: it is taken as always.
+    assert main(["decide", str(run), request["request_id"], "--decision", "approve",
+                 "--reviewer", "Kim", "--comment", "arms checked", "--reviewed",
+                 str(run / "review" / "pose_converted.png")]) == 0
+    done = said(capsys)
+    assert done["run_state"] == "cancelled" and done["next"] is None
+    assert main(["reviews", str(run)]) == 1
+    listing = said(capsys)
+    assert listing["state"] == "cancelled" and listing["requests"][0]["state"] == "approved"

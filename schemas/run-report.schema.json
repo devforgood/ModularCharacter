@@ -27,7 +27,8 @@
         "1.2",
         "1.3",
         "1.4",
-        "1.5"
+        "1.5",
+        "1.6"
       ]
     },
     "run_id": {
@@ -36,16 +37,17 @@
       "pattern": "^run-[0-9a-f]{16}$"
     },
     "status": {
-      "description": "completed: every stage passed and the export was written. needs_review: a stage found something a person has to look at. failed: a stage could not do its work or rejected the input.",
+      "description": "completed: every stage passed and the export was written. needs_review: a stage found something a person has to look at. failed: a stage could not do its work or rejected the input. cancelled (since 1.6): somebody asked the run to stop (`modularcharacter stop`), and it ended before the stage `stopped_at` names, which was not begun; `stop_request` says who and when. Nothing failed and nothing was undone.",
       "type": "string",
       "enum": [
         "completed",
         "needs_review",
-        "failed"
+        "failed",
+        "cancelled"
       ]
     },
     "stopped_at": {
-      "description": "The stage that did not pass; null when the run completed.",
+      "description": "The stage that did not pass, or, for a cancelled run, the stage that was not begun; null when the run completed.",
       "type": [
         "string",
         "null"
@@ -400,6 +402,41 @@
             "string",
             "null"
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "stop_request": {
+      "description": "Since 1.6. The request to stop that this run found in its folder (`stop-request.json`, written by `modularcharacter stop` for this very run), or null when there was none. `honoured` is true when the run ended because of it (status `cancelled`), false when it came while the last stage worked and stopped nothing. The name is free text and is not verified.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "requested_by",
+        "requested_at",
+        "note",
+        "honoured"
+      ],
+      "properties": {
+        "requested_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requested_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "honoured": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

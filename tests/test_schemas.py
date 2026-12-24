@@ -354,3 +354,39 @@ def test_stage_status_has_one_vocabulary() -> None:
     assert errors("manifest.schema.json", manifest_with(extraction={**COMPLETED, "status": "ok"}))
     assert errors("manifest.schema.json",
                   manifest_with(pose_normalization={"status": "skipped"}))
+
+
+RUN_REPORT = {
+    "schema_version": "1.6", "run_id": "run-0123456789abcdef", "status": "cancelled",
+    "stopped_at": "plan", "tool": {"name": "modularcharacter", "version": "0.1.0"},
+    "finished_at": "2026-12-24T03:00:00+00:00",
+    "inputs": [{"file_name": "hero.fbx", "sha256": "a" * 64}],
+    "policy": {"require_pose_profile": True, "require_validated": True, "approvals_used": []},
+    "workspaces": [], "plan": None, "next_steps": [],
+    "stages": [{"stage": stage, "status": "not_run", "findings": [], "outputs": [],
+                "started_at": None, "seconds": None}
+               for stage in ("extract", "plan", "assemble", "validate", "export")],
+    "stop_request": {"requested_by": "Kim", "requested_at": "2026-12-24T02:59:00+00:00",
+                     "note": None, "honoured": True},
+}
+
+
+def test_a_run_report_may_say_that_the_run_was_cancelled_and_who_asked() -> None:
+    assert errors("run-report.schema.json", RUN_REPORT) == []
+    assert errors("run-report.schema.json", {**RUN_REPORT, "stop_request": None}) == []
+    # Reports before 1.6 have no such field and are still accepted.
+    earlier = {key: value for key, value in RUN_REPORT.items() if key != "stop_request"}
+    assert errors("run-report.schema.json", {**earlier, "schema_version": "1.5",
+                                             "status": "needs_review"}) == []
+    assert errors("run-report.schema.json", {**RUN_REPORT, "status": "queued"})
+    for broken in ({"requested_by": "Kim"}, {**RUN_REPORT["stop_request"], "requested_by": ""},
+                   {**RUN_REPORT["stop_request"], "honoured": "yes"},
+                   {**RUN_REPORT["stop_request"], "pid": 7}):
+        assert errors("run-report.schema.json", {**RUN_REPORT, "stop_request": broken})
+
+
+def test_the_writer_of_run_reports_writes_the_newest_version() -> None:
+    from modularcharacter import run_cli
+
+    versions = load("run-report.schema.json")["properties"]["schema_version"]["enum"]
+    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.6"

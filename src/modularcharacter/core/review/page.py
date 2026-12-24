@@ -16,7 +16,8 @@ from urllib.parse import quote
 
 PAGE_NAME = "review.html"
 STATUS_WORDS = {"passed": "통과", "completed": "완료", "needs_review": "검토 필요",
-                "failed": "실패", "not_run": "실행 안 됨", "skipped": "건너뜀"}
+                "failed": "실패", "not_run": "실행 안 됨", "skipped": "건너뜀",
+                "cancelled": "취소됨"}
 STAGE_WORDS = {"materials": "머티리얼 정제", "extract": "추출", "segment": "분할",
                "plan": "계획 (호환성 게이트)", "assemble": "조립", "validate": "검증",
                "export": "내보내기"}
@@ -33,7 +34,8 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:18px;margin:28px 0 8px} h3{font-s
 .card{background:#fff;border:1px solid #d9dce1;border-radius:8px;padding:14px 16px;margin:10px 0}
 .badge{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:600}
 .passed,.completed{background:#dcf3e1;color:#14622b} .needs_review{background:#fff0c2;color:#7a5200}
-.failed{background:#fbdada;color:#8c1414} .not_run,.skipped{background:#e7e9ec;color:#5a6068}
+.failed{background:#fbdada;color:#8c1414} .cancelled{background:#e3e8f6;color:#2a3f7a}
+.not_run,.skipped{background:#e7e9ec;color:#5a6068}
 ul{margin:6px 0;padding-left:20px} li{margin:3px 0;font-size:13.5px;overflow-wrap:anywhere}
 code,pre{font-family:Consolas,monospace;font-size:12.5px}
 pre{background:#1f2329;color:#e8eaed;padding:10px 12px;border-radius:6px;white-space:pre-wrap;
@@ -127,7 +129,16 @@ def review_page(report: Mapping[str, Any], *,
            f'{_text((report.get("tool") or {}).get("version"))}<br>입력: '
            + ", ".join(_text(entry.get("file_name")) for entry in report.get("inputs") or [])
            + "</p>"]
-    if stopped:
+    asked = report.get("stop_request") or {}
+    if stopped and status == "cancelled":
+        out.append(f'<div class="card"><h3>{_text(STAGE_WORDS.get(stopped, stopped))} 단계를 '
+                   f"시작하기 전에 요청에 따라 멈췄습니다 {_badge(status)}</h3>"
+                   f'<p class="meta">요청: {_text(asked.get("requested_by"))} · '
+                   f'{_text(asked.get("requested_at"))}'
+                   + (f' · {_text(asked.get("note"))}' if asked.get("note") else "")
+                   + "</p><p>다음에 할 일:</p>" + _list(report.get("next_steps") or [])
+                   + "</div>")
+    elif stopped:
         out.append(f'<div class="card"><h3>{_text(STAGE_WORDS.get(stopped, stopped))} 단계에서 '
                    f"멈췄습니다 {_badge(status)}</h3>"
                    "<p>다음에 할 일:</p>" + _list(report.get("next_steps") or []) + "</div>")

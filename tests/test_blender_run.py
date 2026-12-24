@@ -75,7 +75,7 @@ def test_a_sound_asset_goes_from_file_to_export(
     assert report["next_steps"] == []
     # How it was given, so that `resume` can give it again. Paths of this machine:
     # they are in the report and in nothing that is exported with the character.
-    assert report["schema_version"] == "1.5"
+    assert report["schema_version"] == "1.6"
     assert report["invocation"] == {
         "inputs": [str(source.resolve())], "name": "Hero", "mode": None,
         "segmentation": None, "refine_material": [],
@@ -651,3 +651,105 @@ def test_refinement_takes_one_input_and_a_known_profile(
     assert main([*base, "--refine-material", "Skin"]) == 2
     assert "NAME=PROFILE" in capsys.readouterr().err
     assert not (tmp_path / "runs").exists()
+
+
+# --- stop: a run asked to end before its next stage ----------------------------------------
+
+def test_a_run_stopped_between_stages_is_cancelled_and_resume_completes_it(
+    blender: str, assets: Path, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """A real run in this process. A person asks it to stop while Blender extracts
+    (the `stop` command itself, given as the stage is about to return); the stage
+    finishes, nothing after it is begun, and `resume` then takes it to the export."""
+    from modularcharacter import run_cli
+
+    real, asked = run_cli.extract_stage, []
+
+    def extract(sources, config, state):
+        done = real(sources, config, state)
+        if not asked:
+            asked.append(main(["stop", str(state["run_dir"]), "--by", "Kim",
+                               "--note", "wrong name"]))
+        return done
+
+    monkeypatch.setattr(run_cli, "extract_stage", extract)
+    source = assets / "humanoid_a.fbx"
+    code, report = run(tmp_path, blender, source, more=("--name", "Hero"))
+    assert asked == [0]
+    assert code == 1 and (report["status"], report["stopped_at"]) == ("cancelled", "plan")
+    assert statuses(report) == {
+        "materials": "skipped", "extract": "passed", "segment": "skipped",
+        **dict.fromkeys(("plan", "assemble", "validate", "export"), "not_run")}
+    assert report["stop_request"]["requested_by"] == "Kim"
+    assert report["stop_request"]["note"] == "wrong name" and report["stop_request"]["honoured"]
+    # Extraction is whole; nothing was planned, assembled or exported.
+    assert report["plan"] is None and len(report["workspaces"]) == 1
+    workspace = tmp_path / report["workspaces"][0]
+    assert read(workspace / "manifest.json")["stages"]["extraction"]["status"] == "completed"
+    assert not list(tmp_path.rglob("assembly-plan.json")) and not list(tmp_path.rglob("*.fbx"))
+    run_dir = tmp_path / "runs" / report["run_id"]
+    assert not (run_dir / "running.json").exists()
+    assert not (run_dir / "stop-request.json").exists()
+    said = capsys.readouterr().out
+    assert f"Run {report['run_id']}: cancelled, stopped at plan." in said
+    assert main(["reviews", str(run_dir)]) == 1
+    listing = json.loads(capsys.readouterr().out)
+    assert listing["state"] == "cancelled" and listing["requests"] == []
+    # Asked again now, there is no run to stop.
+    assert main(["stop", str(run_dir), "--by", "Kim"]) == 1
+    assert json.loads(capsys.readouterr().out)["reason"] == "not_running"
+    # `resume` is the same run again and completes it; what was extracted is kept.
+    assert main(["resume", str(run_dir)]) == 0
+    again = read(run_dir / "run-report.json")
+    assert again["run_id"] == report["run_id"] and again["status"] == "completed"
+    assert again["stop_request"] is None
+    assert "not extracted again" in again["stages"][1]["findings"][0]
+    assert (tmp_path / again["plan"]).parent.joinpath("export", "SK_Hero.fbx").is_file()
+
+
+def test_a_run_in_another_process_is_asked_to_stop_and_ends_cancelled(
+    blender: str, assets: Path, tmp_path: Path
+) -> None:
+    """Two real processes: `run` as a command, and `stop` given from here once its
+    marker names a stage. Which stage it is at when the request arrives is not
+    fixed, so the test holds for any: the run ends by itself, `cancelled`, before a
+    stage it did not begin, with its marker and the request gone."""
+    import subprocess
+    import sys
+    import time
+
+    settings = tmp_path / "pipeline.yaml"
+    settings.write_text(RULES, encoding="utf-8")        # the run would complete if left alone
+    command = [sys.executable, "-m", "modularcharacter", "run", str(assets / "humanoid_a.fbx"),
+               "--name", "Hero", "--output-root", str(tmp_path), "--blender", blender,
+               "--config", str(settings), "--json"]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               stdin=subprocess.DEVNULL, encoding="utf-8")
+    try:
+        marker, waited = None, time.monotonic()
+        while marker is None and time.monotonic() - waited < 120:
+            for path in (tmp_path / "runs").glob("*/running.json"):
+                try:
+                    if read(path).get("stage") == "extract":
+                        marker = path
+                except (OSError, ValueError):
+                    pass                         # being rewritten at this moment
+            time.sleep(0.05)
+        assert marker is not None, "the run named no stage within two minutes"
+        assert main(["stop", str(marker.parent), "--by", "Kim"]) == 0
+        out, _ = process.communicate(timeout=600)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(30)
+    result = json.loads(out)
+    assert process.returncode == 1 and result["status"] == "cancelled"
+    assert result["stopped_at"] in ("plan", "assemble", "validate", "export")
+    report = read(Path(result["report"]))
+    assert report["stop_request"]["requested_by"] == "Kim" and report["stop_request"]["honoured"]
+    done = [entry["stage"] for entry in report["stages"] if entry["status"] == "passed"]
+    assert done and "export" not in done
+    assert statuses(report)[result["stopped_at"]] == "not_run"
+    assert sorted(entry.name for entry in marker.parent.iterdir() if entry.is_file()) == [
+        "review.html", "run-report.json"]
+    assert result["resume_command"] == f'modularcharacter resume "{marker.parent}"'

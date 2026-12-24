@@ -20,7 +20,7 @@ report). While the run is going (`running.json` in its folder, of a process
 that lives) `reviews` says so and lists no request, and `decide` is refused:
 the files a decision would be about may be about to change. Both print one
 JSON object. Exit 0: done. Exit 1: `reviews` found something waiting or not
-approvable, or the run going or interrupted; `decide` was refused
+approvable, or the run going, interrupted or cancelled; `decide` was refused
 (`stale_request`, `conflict`, `not_approvable`, `running`). Exit 2: the request
 cannot be read as given.
 """
@@ -39,7 +39,7 @@ from modularcharacter.core.approval.records import (
     ApprovalError, standing_approvals, without_approval,
 )
 from modularcharacter.core.approval.validation import (
-    VALIDATION_APPROVALS_NAME, without_validation_approval,
+    VALIDATION_APPROVALS_NAME, results_of, without_validation_approval,
 )
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.jsonfile import ChangedSinceRead, read_json_guarded, replace_json
@@ -208,7 +208,8 @@ def list_reviews(run: Path) -> dict[str, Any]:
             "reviews_version": REVIEWS_VERSION, "run_id": seen["run_id"], "report": None,
             "run_status": None, "stopped_at": None,
             "state": "running" if going else "interrupted", "stale": None, "running": seen,
-            "resume_command": None,
+            "resume_command": None, "finished_at": None, "stages": None,
+            "stop_request": None, "validation": None,
             "next_steps": [running.refusal(seen) if going else INTERRUPTED + " It left no "
                            "report: give the `run` command again."],
             "requests": []}
@@ -222,7 +223,10 @@ def list_reviews(run: Path) -> dict[str, Any]:
         "running": seen,
         "resume_command": run_cli.resume_command(run_dir) if run_cli.resumable(report)
         else None,
-        "next_steps": list(report.get("next_steps") or []), "requests": []}
+        "next_steps": list(report.get("next_steps") or []), "requests": [],
+        # As the report on disk has them: while a run is going, of the run before.
+        "finished_at": report.get("finished_at"), "stages": stages_of(report),
+        "stop_request": report.get("stop_request"), "validation": None}
     if seen is not None and seen["alive"] is not False:
         # Nothing is read of files a run may be writing, and nothing is asked.
         listing["state"] = "running"
@@ -239,6 +243,10 @@ def list_reviews(run: Path) -> dict[str, Any]:
                                 "describes. Run again with the same inputs.")
         else:
             plan = cli.read_json(plan_path)
+            checks = plan.get("validation") or {}
+            if "result" in checks:
+                listing["validation"] = {"result": checks["result"],
+                                         "checks": dict(sorted(results_of(checks).items()))}
             listing["requests"] = [
                 *(gate_request(root, run_dir, report, subject, asset)
                   for subject, asset in gate_reviews(plan)),
@@ -247,6 +255,15 @@ def list_reviews(run: Path) -> dict[str, Any]:
                         "stale" if listing["stale"] else
                         run_state(str(report.get("status")), listing["requests"]))
     return listing
+
+
+def stages_of(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """The stages of a report as a screen shows them: status, time and findings,
+    without the files each wrote."""
+    return [{"stage": stage.get("stage"), "status": stage.get("status"),
+             "started_at": stage.get("started_at"), "seconds": stage.get("seconds"),
+             "findings": [str(finding) for finding in stage.get("findings") or []]}
+            for stage in report.get("stages") or [] if isinstance(stage, dict)]
 
 
 INTERRUPTED = ("A run of these inputs ended without finishing (its process is gone and its "

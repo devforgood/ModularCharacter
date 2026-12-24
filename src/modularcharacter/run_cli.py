@@ -15,7 +15,9 @@ run; after `approve`, running again goes on from the approved state.
 The report records how the run was given, so `modularcharacter resume <run>`
 gives it again; that is this command with the same arguments. While a run
 works, `running.json` in its folder says so, and the same run is not started a
-second time. See docs/RUN.md.
+second time. `modularcharacter stop <run>` asks a run that is going to stop
+before its next stage; it then ends `cancelled`, and `resume` gives it again.
+See docs/RUN.md.
 """
 from __future__ import annotations
 
@@ -45,7 +47,7 @@ from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.5"
+SCHEMA_VERSION = "1.6"
 STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -663,6 +665,10 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     path = root / "runs" / identity / REPORT_NAME
     marker = running.take(path.parent, identity, cli.now(), __version__, command)
     try:
+        if marker.clear_stale_stop_request():
+            # Asked of a run that has ended since. Nobody asked this one to stop.
+            print(f"note: a request to stop an earlier run of {identity} was still in its "
+                  "folder; it was not for this run and was removed.", file=sys.stderr)
         if marker.interrupted:
             before = marker.interrupted
             print(f"note: an earlier run of {identity} (process {before['pid']}, started "
@@ -691,18 +697,37 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
         ("validate", lambda: validate_stage(config, state)),
         ("export", lambda: export_stage(config, state)),
     ]
-    stages, status, next_steps, stopped_at = [], "completed", [], None
-    for stage, action in todo:
-        entry: dict[str, Any] = {"stage": stage, "status": "not_run", "findings": [],
-                                 "outputs": [], "started_at": None, "seconds": None}
-        stages.append(entry)
-        if action is None:
-            entry["status"] = "skipped"      # not asked for; nothing was left out of a check
+    stages: list[dict[str, Any]] = [
+        {"stage": stage, "status": "not_run" if action else "skipped", "findings": [],
+         "outputs": [], "started_at": None, "seconds": None}
+        # `skipped`: not asked for; nothing was left out of a check
+        for stage, action in todo]
+    status, next_steps, stopped_at, asked = "completed", [], None, None
+
+    def standing(current: str) -> list[dict[str, Any]]:
+        """Where every stage stands as `current` begins, for the marker."""
+        return [{"stage": entry["stage"],
+                 "status": "running" if entry["stage"] == current
+                 else "pending" if entry["status"] == "not_run" else entry["status"],
+                 "seconds": entry["seconds"]} for entry in stages]
+
+    for entry, (stage, action) in zip(stages, todo, strict=True):
+        if action is None or status != "completed":
             continue
-        if status != "completed":
+        asked = marker.consume_stop_request()
+        if asked is not None:
+            # Somebody asked this run to stop. The stage is not begun; what the
+            # stages before it wrote stays, as after any stop.
+            status, stopped_at = "cancelled", stage
+            next_steps = [
+                f"The run was stopped before stage {stage} at the request of "
+                f"{asked['requested_by']} ({asked['requested_at']}). Nothing was undone and "
+                "nothing failed. To go on, give the same run again"
+                + (f": {resume_command(path.parent)}" if invocation else
+                   " with the same inputs.")]
             continue
         entry["started_at"] = cli.now()
-        marker.stage(stage, entry["started_at"])
+        marker.stage(stage, entry["started_at"], standing(stage))
         began = time.monotonic()
         try:
             done = action()
@@ -718,6 +743,9 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
             entry.update(status="failed", findings=[f"{type(error).__name__}: {error}"])
             status, stopped_at = "failed", stage
         entry["seconds"] = round(time.monotonic() - began, 3)
+    # A request that came while the last stage worked stopped nothing: it is
+    # recorded as not honoured, and taken away so that it stops no later run.
+    late = marker.consume_stop_request() if asked is None else None
     report = {
         "schema_version": SCHEMA_VERSION,
         "run_id": identity,
@@ -738,6 +766,8 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
         "stages": stages,
         "next_steps": next_steps,
         "invocation": invocation,
+        "stop_request": {**asked, "honoured": True} if asked is not None
+        else {**late, "honoured": False} if late is not None else None,
     }
     cli.write_json(path, report)
     write_page(path.parent, report, state, root)
@@ -921,8 +951,8 @@ def result_of(command: str, report: dict | None = None, path: Path | None = None
     how the command ended without its reading sentences or guessing from the exit
     code, which is 1 both for a run that stopped and for one that was not started.
 
-    `status` is the report's (`completed`, `needs_review`, `failed`) when the run
-    ended by itself, `refused` when it was not started because the same run is
+    `status` is the report's (`completed`, `needs_review`, `failed`, or `cancelled`
+    when it was asked to stop) when the run ended by itself, `refused` when it was not started because the same run is
     going (`reason` `running`, `running` what its marker says), and `error` when
     it could not be started as given (`reason` `bad_input`, or `blender_not_found`).
     Nothing here is decided: the fields are the report's, the marker's and the
@@ -977,6 +1007,10 @@ def told(action: Callable[[], tuple[dict, Path]], *, as_json: bool = False,
         print(f"  {entry['stage']}: {entry['status']}")
         for finding in entry["findings"]:
             print(f"    {finding}")
+    asked = report.get("stop_request")
+    if asked and not asked["honoured"]:
+        print(f"  note: {asked['requested_by']} asked this run to stop "
+              f"({asked['requested_at']}), too late for it to stop anywhere.")
     for step in report["next_steps"]:
         print(f"  next: {step}")
     print(f"Report: {path}")
@@ -1093,3 +1127,65 @@ def resume_main(argv: list[str] | None = None) -> int:
                         help="print one JSON object that says how it ended, as `run --json`")
     args = parser.parse_args(argv)
     return told(lambda: resume(args.run), as_json=args.json, command="resume")
+
+
+# --- stop: ask a run that is going to end before its next stage ----------------------------
+
+def run_folder(run: Path) -> Path:
+    """The folder of a run, from the folder, its report or its marker."""
+    run = run.expanduser().resolve()
+    if run.is_dir():
+        return run
+    if run.name in (REPORT_NAME, running.MARKER_NAME) and run.parent.is_dir():
+        return run.parent
+    raise cli.UsageError(f"No run folder at {run}.")
+
+
+def stop(run: Path, requested_by: str | None, note: str | None = None) -> dict[str, Any]:
+    """Ask the run in a folder to stop before its next stage begins.
+
+    Writes `stop-request.json` there (`core/running.py`) and returns what was
+    recorded. It ends no process and waits for nothing: the run reads the
+    request between two stages, lets the stage it is at finish, and ends with
+    the status `cancelled`. Raises `running.NotStoppable` when no run is going
+    there, and `cli.UsageError` when nobody is named."""
+    if not (requested_by or "").strip():
+        raise cli.UsageError("Say who asks with --by.")
+    folder = run_folder(run)
+    asked, written = running.request_stop(folder, requested_by or "", cli.now(), __version__,
+                                          note)
+    seen = running.look(folder)
+    return {"status": "requested" if written else "already_requested",
+            "run_id": (seen or {}).get("run_id"), "stop_request": asked, "running": seen,
+            "message": "The run ends before its next stage begins; the stage it is at "
+                       f"({(seen or {}).get('stage') or 'none yet'}) is finished first. "
+                       "Its report will then say `cancelled`."}
+
+
+def stop_main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="modularcharacter stop",
+        description="Ask a run that is going to stop before its next stage begins. The "
+                    "stage it is at is finished first; no process is ended. The run then "
+                    "writes its report with the status `cancelled`, and `resume` gives it "
+                    "again. Prints one JSON object. Exit 0: the request was recorded (or "
+                    "the run had been asked already). Exit 1: refused, because no run is "
+                    "going there (`not_running`, `interrupted`) or that cannot be known "
+                    "from here (`cannot_check`). Exit 2: bad input. See docs/RUN.md.")
+    parser.add_argument("run", type=Path, help="the run's folder, or its run-report.json")
+    parser.add_argument("--by", help="who asks; recorded in the run's report")
+    parser.add_argument("--note", help="why, for the report")
+    args = parser.parse_args(argv)
+    try:
+        print(json.dumps(stop(args.run, args.by, args.note), indent=2, ensure_ascii=False))
+        return 0
+    except running.NotStoppable as error:
+        print(json.dumps({"status": "refused", "reason": error.reason, "message": str(error)},
+                         indent=2, ensure_ascii=False))
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except (cli.UsageError, OSError) as error:
+        print(json.dumps({"status": "error", "reason": "bad_input", "message": str(error)},
+                         indent=2, ensure_ascii=False))
+        print(f"error: {error}", file=sys.stderr)
+        return 2

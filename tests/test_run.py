@@ -109,7 +109,8 @@ def report_of(root: Path) -> tuple[dict, Path]:
 def test_the_report_says_how_the_run_was_given(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
-    assert report["schema_version"] == "1.5" and report["stopped_at"] == "extract"
+    assert report["schema_version"] == "1.6" and report["stopped_at"] == "extract"
+    assert report["stop_request"] is None
     assert report["invocation"] == {
         "inputs": [str(given["source"].resolve())], "name": "Hero", "mode": "objects",
         "segmentation": {"kind": "shell-labels", "path": str(given["labels"].resolve())},
@@ -323,3 +324,226 @@ def test_json_says_why_a_run_could_not_be_given(given: dict, tmp_path: Path, cap
                         as_json=True) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "completed" and result["resume_command"] is None
+
+
+# --- stop: a run asked to end before its next stage ----------------------------------------
+
+@pytest.fixture
+def stoppable(given: dict, monkeypatch) -> dict:
+    """`given`, with an `extract` that passes after doing what the test says a
+    person did meanwhile (`given["meanwhile"]`, called with the run's folder),
+    and a `segment` that stops the run for review when it is reached."""
+    def extract(sources, settings, state):
+        given["calls"].append({"stage": "extract", "marker": running.look(state["run_dir"])})
+        if given.get("meanwhile"):
+            given["meanwhile"](state["run_dir"])
+        return {"findings": ["Extracted by the test."], "outputs": []}
+
+    def segment(settings, state):
+        given["calls"].append({"stage": "segment", "marker": running.look(state["run_dir"])})
+        raise run_cli.Stopped("needs_review", ["Stopped by the test."])
+
+    monkeypatch.setattr(run_cli, "extract_stage", extract)
+    monkeypatch.setattr(run_cli, "segment_stage", segment)
+    return given
+
+
+def ask_to_stop(by: str = "Kim", note: str | None = None):
+    """What a person does in another terminal while a stage works: the command itself."""
+    def meanwhile(run_dir: Path) -> None:
+        assert main(["stop", str(run_dir), "--by", by, *(["--note", note] if note else [])]) == 0
+    return meanwhile
+
+
+def test_a_run_asked_to_stop_ends_cancelled_before_its_next_stage(stoppable: dict,
+                                                                  capsys) -> None:
+    stoppable["meanwhile"] = ask_to_stop(note="the wrong labels")
+    assert main(stoppable["command"]) == 1                 # it did not complete
+    said = capsys.readouterr()
+    report, path = report_of(stoppable["root"])
+    asked = json.loads(said.out[:said.out.index("Run run-")])
+    # What `stop` printed: one object, and what the marker said at that moment.
+    assert asked["status"] == "requested" and asked["run_id"] == report["run_id"]
+    assert asked["stop_request"]["requested_by"] == "Kim"
+    assert asked["running"]["stage"] == "extract" and asked["running"]["alive"] is True
+    assert "finished first" in asked["message"]
+    # The stage that was going finished; the next one was not begun.
+    assert (report["status"], report["stopped_at"]) == ("cancelled", "segment")
+    assert {entry["stage"]: entry["status"] for entry in report["stages"]} == {
+        "materials": "skipped", "extract": "passed", **dict.fromkeys(
+            ("segment", "plan", "assemble", "validate", "export"), "not_run")}
+    assert report["stages"][2]["started_at"] is None and report["stages"][2]["seconds"] is None
+    assert [call["stage"] for call in stoppable["calls"]] == ["extract"]
+    assert report["stop_request"] == {**asked["stop_request"], "honoured": True,
+                                      "note": "the wrong labels"}
+    assert "at the request of Kim" in report["next_steps"][0]
+    assert run_cli.resume_command(path.parent) in report["next_steps"][0]
+    assert f"Run {report['run_id']}: cancelled, stopped at segment." in said.out
+    # The request was taken and the marker removed, as when a run ends any other way.
+    assert sorted(entry.name for entry in path.parent.iterdir()) == [
+        "review.html", "run-report.json"]
+    page = (path.parent / "review.html").read_text(encoding="utf-8")
+    assert "취소됨" in page and "요청: Kim" in page and "the wrong labels" in page
+
+    # `reviews` calls it cancelled and names the command that gives it again.
+    assert main(["reviews", str(path.parent)]) == 1
+    listing = json.loads(capsys.readouterr().out)
+    assert (listing["state"], listing["run_status"], listing["stopped_at"]) == (
+        "cancelled", "cancelled", "segment")
+    assert listing["requests"] == [] and listing["running"] is None
+    assert listing["stop_request"] == report["stop_request"]
+    assert listing["resume_command"] == run_cli.resume_command(path.parent)
+
+    # `resume` is the same run again: nobody asks it to stop now, and it goes on.
+    stoppable["meanwhile"] = None
+    assert main(["resume", str(path.parent), "--json"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert (result["status"], result["stopped_at"], result["run_id"]) == (
+        "needs_review", "segment", report["run_id"])
+    assert [call["stage"] for call in stoppable["calls"]] == ["extract", "extract", "segment"]
+    again, _ = report_of(stoppable["root"])
+    assert again["status"] == "needs_review" and again["stop_request"] is None
+
+
+def test_json_says_that_a_run_was_cancelled(stoppable: dict, capsys) -> None:
+    def meanwhile(run_dir: Path) -> None:
+        running.request_stop(run_dir, "Kim", "2026-12-24T03:01:00+00:00", __version__)
+
+    stoppable["meanwhile"] = meanwhile
+    assert main([*stoppable["command"], "--json"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    report, path = report_of(stoppable["root"])
+    assert result == {
+        "result_version": "1.0", "command": "run", "status": "cancelled", "reason": None,
+        "message": None, "run_id": report["run_id"], "report": str(path),
+        "stopped_at": "segment", "next_steps": report["next_steps"],
+        "resume_command": run_cli.resume_command(path.parent), "running": None}
+    # A run started by a program that did not say how is told to give `run` again.
+    monkey = run_cli.invocation_of
+    run_cli.invocation_of = lambda args, config: None
+    try:
+        assert main(stoppable["command"]) == 1
+    finally:
+        run_cli.invocation_of = monkey
+    report, _ = report_of(stoppable["root"])
+    assert report["status"] == "cancelled"
+    assert report["next_steps"][0].endswith("give the same run again with the same inputs.")
+
+
+def test_a_run_is_asked_once_and_the_marker_says_where_it_stands(stoppable: dict,
+                                                                 capsys) -> None:
+    seen: dict = {}
+
+    def meanwhile(run_dir: Path) -> None:
+        seen["before"] = running.look(run_dir)
+        assert main(["stop", str(run_dir / "run-report.json"), "--by", "Kim"]) == 0
+        assert main(["stop", str(run_dir), "--by", "Lee"]) == 0
+        seen["after"] = running.look(run_dir)
+
+    stoppable["meanwhile"] = meanwhile
+    assert main(stoppable["command"]) == 1
+    out = capsys.readouterr().out
+    first, rest = json.JSONDecoder().raw_decode(out)
+    second, _ = json.JSONDecoder().raw_decode(out[rest:].lstrip())
+    assert (first["status"], second["status"]) == ("requested", "already_requested")
+    assert second["stop_request"]["requested_by"] == "Kim"      # the first one stands
+    report, _ = report_of(stoppable["root"])
+    assert report["stop_request"]["requested_by"] == "Kim"
+    # Marker 1.2: every stage and where it stands, as the stage that is going began.
+    assert seen["before"]["stop_request"] is None
+    assert seen["after"]["stop_request"]["requested_by"] == "Kim"
+    assert seen["before"]["stages"] == [
+        {"stage": "materials", "status": "skipped", "seconds": None},
+        {"stage": "extract", "status": "running", "seconds": None},
+        *({"stage": stage, "status": "pending", "seconds": None}
+          for stage in ("segment", "plan", "assemble", "validate", "export"))]
+
+
+def test_a_request_that_comes_during_the_last_stage_stops_nothing(given: dict, capsys) -> None:
+    # `given`'s extract ends the run for review by itself; the request comes while it works.
+    kept = run_cli.extract_stage
+
+    def extract(sources, settings, state):
+        running.request_stop(state["run_dir"], "Kim", "2026-12-24T03:01:00+00:00", __version__)
+        return kept(sources, settings, state)
+
+    run_cli.extract_stage = extract
+    try:
+        assert main(given["command"]) == 1
+    finally:
+        run_cli.extract_stage = kept
+    report, path = report_of(given["root"])
+    assert (report["status"], report["stopped_at"]) == ("needs_review", "extract")
+    assert report["stop_request"] == {"requested_by": "Kim", "note": None, "honoured": False,
+                                      "requested_at": "2026-12-24T03:01:00+00:00"}
+    assert "too late" in capsys.readouterr().out
+    # It was taken away all the same: it stops no later run.
+    assert not (path.parent / "stop-request.json").exists()
+    assert main(given["command"]) == 1
+    assert report_of(given["root"])[0]["stop_request"] is None
+
+
+def test_a_stop_request_left_by_a_run_that_was_killed_does_not_cancel_the_next(
+    stoppable: dict, capsys
+) -> None:
+    assert main(stoppable["command"]) == 1                 # a first run, to have the folder
+    report, path = report_of(stoppable["root"])
+    assert report["status"] == "needs_review"
+    # A second run is asked to stop and is killed before it reads the request.
+    marker = left_marker(path.parent, os.getpid(), run_id=report["run_id"])
+    assert main(["stop", str(path.parent), "--by", "Kim"]) == 0
+    left_marker(path.parent, gone_pid(), run_id=report["run_id"])
+    assert (path.parent / "stop-request.json").is_file() and marker.is_file()
+    capsys.readouterr()
+    # Nobody asked the third run to stop: it is not cancelled, and says what it found.
+    assert main(stoppable["command"]) == 1
+    said = capsys.readouterr().err
+    assert "without finishing" in said
+    assert "a request to stop an earlier run" in said and "was removed" in said
+    again, _ = report_of(stoppable["root"])
+    assert again["status"] == "needs_review" and again["stopped_at"] == "segment"
+    assert again["stop_request"] is None
+    assert sorted(entry.name for entry in path.parent.iterdir()) == [
+        "review.html", "run-report.json"]
+    # The same with a request whose marker was of this very process at another time.
+    left_marker(path.parent, os.getpid(), run_id=report["run_id"])
+    assert main(["stop", str(path.parent), "--by", "Kim"]) == 0
+    (path.parent / "running.json").unlink()
+    assert main(stoppable["command"]) == 1
+    assert report_of(stoppable["root"])[0]["status"] == "needs_review"
+    assert not (path.parent / "stop-request.json").exists()
+
+
+def test_stop_is_refused_for_a_run_that_is_not_going(given: dict, tmp_path: Path,
+                                                     capsys) -> None:
+    assert main(given["command"]) == 1
+    report, path = report_of(given["root"])
+    before = sorted(entry.name for entry in path.parent.iterdir())
+
+    def refused(code: int, reason: str, *arguments: str) -> dict:
+        capsys.readouterr()
+        assert main(["stop", *arguments]) == code
+        said = capsys.readouterr()
+        answer = json.loads(said.out)
+        assert answer["reason"] == reason and answer["message"] in said.err
+        assert answer["status"] == ("refused" if code == 1 else "error")
+        return answer
+
+    # The run ended: there is nothing to stop, and nothing is left to stop a later one.
+    assert "No run is going" in refused(1, "not_running", str(path.parent), "--by", "Kim")[
+        "message"]
+    refused(1, "not_running", str(path), "--by", "Kim")
+    left_marker(path.parent, gone_pid(), run_id=report["run_id"])
+    refused(1, "interrupted", str(path.parent), "--by", "Kim")
+    left_marker(path.parent, os.getpid(), host="another-machine")
+    refused(1, "cannot_check", str(path.parent), "--by", "Kim")
+    (path.parent / "running.json").unlink()
+    assert sorted(entry.name for entry in path.parent.iterdir()) == before
+    # Bad input: nobody named, no such folder.
+    left_marker(path.parent, os.getpid(), run_id=report["run_id"])
+    refused(2, "bad_input", str(path.parent))
+    refused(2, "bad_input", str(path.parent), "--by", "  ")
+    refused(2, "bad_input", str(tmp_path / "nowhere"), "--by", "Kim")
+    assert not (path.parent / "stop-request.json").exists()
+    # `run` itself still stops where it stopped: `stop` ran nothing.
+    assert len(given["calls"]) == 1
