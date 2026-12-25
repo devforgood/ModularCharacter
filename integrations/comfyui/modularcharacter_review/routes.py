@@ -279,9 +279,18 @@ class ReviewRoutes:
         return self._answer(call, action, write=True)
 
     def resume_status(self, call: Call) -> Reply:
+        """Return the server-local process view and Core's durable view together.
+
+        The job is intentionally in memory and is empty after a ComfyUI restart.
+        The listing is read from the run marker/report, so callers can still tell
+        completed, review-required, running or interrupted runs apart."""
         def action(settings: Settings) -> Reply:
             run_dir = service.locate(settings, call.query.get("root"), call.query.get("run"))
-            return Reply(200, {"job": self._jobs.status(run_dir)})
+            return Reply(200, {
+                "job": self._jobs.status(run_dir),
+                "listing": service.reviews(settings, run_dir, self._runner, self._pictures),
+                "node": self._tails.status(run_dir),
+            })
         return self._answer(call, action)
 
 
