@@ -61,7 +61,7 @@ def assess_region(
 
     if confidence is None or confidence < min_confidence or not evidence_items:
         status = "insufficient_evidence"
-    elif coverage >= min_coverage and occluded <= tolerance and internal <= tolerance and missing <= tolerance:
+    elif coverage >= min_coverage and occluded <= tolerance and internal <= tolerance:
         status = "complete"
     elif observed > tolerance:
         status = "partial"
