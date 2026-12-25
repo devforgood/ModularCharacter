@@ -73,7 +73,7 @@ def build(blender: Path, output: Path) -> Path:
              "--python", str(REPO_ROOT / "tests" / "blender" / "make_fixture.py"),
              "--", scratch],
             capture_output=True, text=True, errors="replace", check=False)
-        source = Path(scratch) / "humanoid_a_morph.fbx"
+        source = Path(scratch) / "humanoid_a_morph_many_influences.fbx"
         if made.returncode != 0 or not source.is_file():
             raise SystemExit("Blender could not generate the sample rig:\n"
                              + (made.stdout + made.stderr)[-2000:])
@@ -85,8 +85,10 @@ def build(blender: Path, output: Path) -> Path:
         run("parameters", str(workspace), *common)
         run("plan", str(workspace), "--target", str(workspace), "--output", str(plan))
         run("assemble", str(plan), *common)
-        run("validate", str(plan), *common)
-        run("export", str(plan), *common, "--name", NAME)
+        validation_code = pipeline(["validate", str(plan), *common])
+        if validation_code != 1:
+            raise SystemExit(f"Expected the deliberately over-influenced sample to need review; got {validation_code}.")
+        run("export", str(plan), *common, "--name", NAME, "--allow-unvalidated")
         presets = {}
         for label, values in PRESETS.items():
             before = set((plan.parent / "customized").glob("preset-*")) \
