@@ -107,6 +107,25 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     assert all((plan_path.parent / log["path"]).is_file() for log in plan["logs"].values())
 
 
+def test_eight_influences_remain_valid_for_unreal(setup: Setup) -> None:
+    source = setup.assets / "humanoid_a_unreal_eight_influences.fbx"
+    assert source.is_file()
+    assert main(["extract", str(source), "--output-root", str(setup.root),
+                 "--blender", setup.blender, "--config", str(setup.config)]) == 0
+    asset_id = "asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+    workspace = setup.root / asset_id
+    plan_path = setup.root / "plans" / "eight-influences" / "assembly-plan.json"
+    assert main(["plan", str(workspace), "--target", str(workspace),
+                 "--output", str(plan_path)]) == 0
+    assert main(["assemble", str(plan_path), "--output-root", str(setup.root),
+                 "--blender", setup.blender]) == 0
+    code, plan = setup.validate(plan_path)
+    assert code == 0 and plan["validation"]["weight_integrity"] == "passed"
+    [mesh] = plan["validation"]["measurements"]["meshes"]
+    assert mesh["max_bone_influences"] == 8
+    assert mesh["bone_influence_counts"] == {"8": mesh["vertex_count"]}
+
+
 def test_more_than_eight_influences_requires_review(setup: Setup) -> None:
     # This intentionally invalid asset is kept separate from normal pipeline fixtures.
     # The session fixture generated this intentionally invalid source beside the others.
