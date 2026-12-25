@@ -80,7 +80,8 @@ def test_export_writes_fbx_per_part_a_combined_fbx_and_a_review_glb(
     assert sorted(path.name for path in directory.iterdir()) == [
         "Hero_review.glb", "SK_Hero.fbx", "SK_Hero_Body01.fbx", "export.json"]
     assert manifest["validated"] is False and manifest["validation_result"] == "needs_review"
-    assert manifest["experimental_override"] is True
+    # This field records the experimental pose policy, not --allow-unvalidated.
+    assert manifest["experimental_override"] is False
     assert any("more than 8 bones (up to 19)" in warning for warning in manifest["warnings"])
     assert any("Not a production export." in warning for warning in manifest["warnings"])
     assert manifest["combined"] == {"file": "SK_Hero.fbx",
