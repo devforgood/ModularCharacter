@@ -536,6 +536,7 @@ def test_only_this_computer_and_this_page_may_call(root: Path) -> None:
         call(body=answer, host=None),
         call(body=answer, origin="http://evil.example"),          # a foreign page
         call(body=answer, origin="null"),
+        call(body=answer, origin="http://[::1"),                    # malformed IPv6 origin
         call(body=answer, origin="http://127.0.0.1:9999"),
         call(body=answer, sec_fetch_site="cross-site"),
         call(body=answer, sec_fetch_site="same-site"),
