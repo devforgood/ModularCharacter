@@ -700,6 +700,22 @@ def test_resume_is_started_followed_and_one_at_a_time(root: Path) -> None:
     assert served.resume_status(call({"root": 3, "run": run.name})).status == 404
 
 
+def test_resume_status_recovers_interrupted_run_after_extension_restart(root: Path) -> None:
+    run = gate_run(root)
+    left_marker(run, gone_pid())
+    # A fresh routes instance stands in for a ComfyUI server that just restarted:
+    # its in-memory job and node-tail registries are empty.
+    restarted = routes_of(root)
+    answer = restarted.resume_status(call({"root": 0, "run": run.name}))
+
+    assert answer.status == 200
+    assert answer.body["job"]["state"] == "none"
+    assert answer.body["node"]["state"] == "none"
+    assert answer.body["listing"]["state"] == "interrupted"
+    assert answer.body["listing"]["running"]["alive"] is False
+    assert answer.body["listing"]["run_id"] == run.name
+
+
 def test_simultaneous_resume_requests_start_only_one_process(root: Path) -> None:
     run = gate_run(root)
     settings = settings_of(root)
