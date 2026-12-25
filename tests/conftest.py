@@ -74,3 +74,25 @@ def pending_registry(folder: Path) -> Path:
     path = folder / "models-pending.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     return path
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Give Blender test modules stable CI groups without changing test behaviour."""
+    groups = {
+        "blender_face": lambda name: name.startswith("test_blender_face"),
+        "blender_segmentation": lambda name: "segmentation" in name,
+        "blender_pipeline": lambda name: name in {
+            "test_blender_run.py", "test_blender_round_trip.py",
+            "test_blender_plan.py", "test_blender_baseline.py",
+        },
+        "blender_rig": lambda name: any(token in name for token in (
+            "pose", "skeleton", "extraction", "assembly", "customize",
+            "validate", "export", "unreal",
+        )),
+    }
+    for item in items:
+        if item.get_closest_marker("blender") is None:
+            continue
+        name = Path(str(item.path)).name
+        group = next((marker for marker, matches in groups.items() if matches(name)),
+                     "blender_assets")
+        item.add_marker(getattr(pytest.mark, group))
