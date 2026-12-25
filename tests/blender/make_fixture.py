@@ -425,7 +425,7 @@ def main() -> None:
 
     # Humanoid rigs in different rest poses, for pose classification.
     humanoids = {
-        "humanoid_a": {"left_arm": 45.0, "body_size": 0.6, "max_influences": 3},
+        "humanoid_a": {"left_arm": 45.0},
         "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
         "humanoid_a_shifted": {"left_arm": 45.0, "body_x": 0.1},
         "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
