@@ -32,7 +32,7 @@ PACKAGE = REPO / "integrations" / "comfyui" / "modularcharacter_review"
 sys.path.insert(0, str(PACKAGE.parent))
 
 import modularcharacter_review as extension  # noqa: E402
-from modularcharacter_review import nodes, routes, service, texts  # noqa: E402
+from modularcharacter_review import nodes, pipeline, routes, service, texts  # noqa: E402
 from modularcharacter_review.routes import Call, ReviewRoutes  # noqa: E402
 from modularcharacter_review.settings import Settings, load  # noqa: E402
 
@@ -1168,3 +1168,80 @@ def test_the_panel_draws_and_sends_against_stand_ins_for_comfyui_s_page(tmp_path
         capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "review_panel: ok" in done.stdout
+
+
+
+def test_a_symlinked_runs_directory_cannot_reach_another_output_root(
+    root: Path, tmp_path_factory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside-runs").resolve()
+    other = gate_run(outside)
+    link = root / "runs"
+    try:
+        link.symlink_to(outside / "runs", target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link),
+                               str(outside / "runs")], capture_output=True, check=False)
+        if made.returncode != 0:
+            pytest.skip("neither a symbolic link nor a junction can be made here")
+
+    settings = settings_of(root)
+    with pytest.raises(service.Problem) as refused:
+        service.locate(settings, 0, other.name)
+    assert refused.value.reason == "not_found"
+    listing = service.list_runs(settings, in_process, service.Pictures())
+    assert listing["roots"][0]["runs"] == []
+
+
+def test_an_input_file_symlink_cannot_escape_its_configured_root(
+    root: Path, tmp_path_factory
+) -> None:
+    inputs = root / "inputs"
+    inputs.mkdir()
+    outside = tmp_path_factory.mktemp("outside-input").resolve() / "character.fbx"
+    outside.write_bytes(b"outside")
+    link = inputs / "character.fbx"
+    try:
+        link.symlink_to(outside)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        made = subprocess.run(["cmd", "/c", "mklink", str(link), str(outside)],
+                              capture_output=True, check=False)
+        if made.returncode != 0:
+            pytest.skip("a file symbolic link cannot be made here")
+
+    settings = settings_of(root, input_roots=(inputs.resolve(),))
+    with pytest.raises(service.Problem) as refused:
+        pipeline.input_file(settings, str(link), pipeline.ASSET_EXTENSIONS, "asset file")
+    assert refused.value.reason == "outside_input_roots"
+
+
+def test_a_review_picture_symlink_cannot_serve_a_file_outside_the_run(root: Path) -> None:
+    run = gate_run(root)
+    secret = root / "outside-secret.png"
+    secret.write_bytes(b"secret")
+    link = run / "review" / "linked.png"
+    try:
+        link.symlink_to(secret)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        made = subprocess.run(["cmd", "/c", "mklink", str(link), str(secret)],
+                              capture_output=True, check=False)
+        if made.returncode != 0:
+            pytest.skip("a file symbolic link cannot be made here")
+    identity = "review-" + "2" * 16
+
+    def forged(arguments, settings):
+        return 1, json.dumps({"state": "review_required", "requests": [{
+            "request_id": identity, "state": "review_required", "pictures": [
+                {"name": "linked.png", "path": str(link)},
+            ]}]}), ""
+
+    served = routes_of(root, forged)
+    reply = served.picture(call({"root": 0, "run": run.name,
+                                 "request": identity, "name": "linked.png"}))
+    assert reply.status == 404 and reply.file is None
