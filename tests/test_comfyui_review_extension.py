@@ -711,9 +711,9 @@ def test_simultaneous_resume_requests_start_only_one_process(root: Path) -> None
         with commands_lock:
             commands.append(run_dir)
         return stand_in(
-            "import pathlib, time, sys\\n"
-            "gate = pathlib.Path(sys.argv[1]) / 'release-resume'\\n"
-            "while not gate.exists(): time.sleep(0.02)\\n"
+            "import pathlib, time, sys\n"
+            "gate = pathlib.Path(sys.argv[1]) / 'release-resume'\n"
+            "while not gate.exists(): time.sleep(0.02)\n"
         )(settings, run_dir)
 
     jobs = service.ResumeJobs(command)
