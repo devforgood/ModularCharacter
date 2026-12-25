@@ -233,7 +233,7 @@ Measured the same way, and deciding no check either:
 
 `inspect` warns of the scale and the root bones of a source in its report as well. What Unreal Engine makes of several roots or of a mirrored mesh has not been tried.
 
-They are in `validation.measurements.meshes`. Where a mesh has vertices on more than 8 bones, or weights below 1/255, `validation.engine_notes` says so in a sentence, and `export` copies those sentences into the warnings of the export manifest: Unreal Engine keeps 8 bones for a vertex and stores weights in 8 bits by default, and the character then deforms differently from Blender ([KI-21](KNOWN_ISSUES.md)). Nothing is cut or normalized. Whether more than 8 bones should send a character to review is undecided; the generated test character has 19 on every vertex.
+They are in `validation.measurements.meshes`. Where a mesh has vertices on more than 8 bones, or weights below 1/255, `validation.engine_notes` says so in a sentence, and `export` copies those sentences into the warnings of the export manifest. More than 8 influences on a vertex also makes `weight_integrity` `needs_review`, because Unreal Engine keeps at most 8 by default and changes the deformation. This is a review gate, not a repair: weights are never cut or normalized. Weights below 1/255 remain an engine note rather than a verdict, because their survival depends on the 8-bit or high-precision import setting. The ordinary pipeline fixture uses at most 3 influences per vertex; a dedicated 19-influence fixture tests the review gate, and the Unreal import sample is exported as unvalidated for that diagnostic only.
 
 ## Limits
 
