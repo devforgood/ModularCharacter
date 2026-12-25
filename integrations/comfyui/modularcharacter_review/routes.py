@@ -99,7 +99,11 @@ def guard(call: Call, settings: Settings, *, header: bool = True, write: bool = 
                          "or a loopback address are answered (`allow_remote` is off).")
     origin = call.headers.get("origin")
     if origin is not None:
-        if not host or urlsplit(origin).netloc.lower() != host.lower():
+        try:
+            origin_host = urlsplit(origin).netloc.lower()
+        except ValueError:
+            origin_host = ""
+        if not host or not origin_host or origin_host != host.lower():
             raise refuse("origin", "Requests from another origin are not answered.")
     if call.headers.get("sec-fetch-site", "same-origin").lower() not in ("same-origin", "none"):
         raise refuse("site", "Requests from another site are not answered.")
