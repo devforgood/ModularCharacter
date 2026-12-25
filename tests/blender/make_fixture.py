@@ -133,7 +133,8 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    skirt: bool | str = False,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False,
-                   all_influences: bool = False) -> None:
+                   all_influences: bool = False,
+                   max_influences: int | None = None) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -245,15 +246,18 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         for vertex in body.data.vertices:
             if all_influences:
                 selected = names
-            else:
-                # Give each corner the three nearest deform bones. This keeps the
-                # ordinary fixture within Unreal's eight-influence limit while
-                # exercising the torso, arms and legs with spatially plausible
-                # weights instead of assigning the whole box to the spine.
+            elif max_influences is not None:
+                if not 1 <= max_influences <= len(deform_bones):
+                    raise ValueError("max_influences must be between 1 and the deform-bone count")
                 world_point = body.matrix_world @ vertex.co
                 rig_point = rig.matrix_world.inverted() @ world_point
                 selected = [item.name for item in sorted(
-                    deform_bones, key=lambda item: distance_to_bone(rig_point, item))[:3]]
+                    deform_bones, key=lambda item: distance_to_bone(rig_point, item))[:max_influences]]
+            else:
+                # Keep the original torso-only fixture stable for pose, deformation,
+                # intersection and customization regression tests. The full set of
+                # vertex groups still exists, but only these three bones affect it.
+                selected = [hips.name, spine.name, chest.name]
             weight = 1.0 / len(selected)
             for name in selected:
                 groups[name].add([vertex.index], weight, "REPLACE")
@@ -427,6 +431,7 @@ def main() -> None:
         "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
         "humanoid_a_morph_many_influences": {
             "left_arm": 45.0, "sleeve": True, "morph": True, "all_influences": True},
+        "humanoid_a_unreal_eight_influences": {"left_arm": 45.0, "max_influences": 8},
         "humanoid_a_band": {"left_arm": 45.0, "band": True},
         "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},
         "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
