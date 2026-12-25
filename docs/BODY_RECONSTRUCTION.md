@@ -43,6 +43,24 @@ Each region records:
 
 A region may be partly visible and partly occluded. The eventual analyzer must preserve those measurements separately; it must not force a single explanation from a single visibility sample.
 
+### Implemented assessment core
+
+`src/modularcharacter/core/body_reconstruction.py` provides a Blender-independent
+first-pass decision layer:
+
+- `assess_region` validates non-overlapping expected-area measurements and
+  classifies a region using explicit observed, clothing-occluded and intentionally
+  internal areas.
+- A missing confidence value, confidence below the configured minimum, or absent
+  evidence yields `insufficient_evidence`.
+- `build_assessment_report` assembles assessed regions and sets the review flag
+  whenever a region is incomplete, missing, occluded or uncertain.
+
+The measurements are inputs supplied by a future template-registration/geometry
+adapter. This core does not infer them from a mesh and does not claim to detect
+missing anatomy automatically. Its thresholds are initial policy defaults, not
+calibrated production limits.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
