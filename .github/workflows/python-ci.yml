@@ -83,4 +83,4 @@ jobs:
         run: |
           export BLENDER_BIN="$HOME/blender/blender"
           "$BLENDER_BIN" --version
-          pytest -m blender
+          pytest -m blender -n 2 --dist loadfile
