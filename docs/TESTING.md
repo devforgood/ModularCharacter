@@ -72,18 +72,20 @@ CI가 로컬보다 빠르지만, 로컬 전체 테스트를 건너뛰고 푸시�
 
 ## CI 실행 방식
 
-CI의 Blender 테스트는 pytest-xdist 워커 2개로 병렬 실행한다.
+CI의 Blender 테스트는 기능별 5개 matrix 작업으로 분리하고, 각 작업 안에서 pytest-xdist 워커 2개로 병렬 실행한다.
 
 ```bash
-pytest -m blender -n 2 --dist loadfile
+pytest -m "blender and blender_face" -n 2 --dist loadfile
 ```
 
-- `--dist loadfile`로 같은 테스트 파일의 테스트를 같은 워커에 배정해 파일 단위 세션 픽스처 재생성을 줄인다.
+- 테스트 모듈은 face, segmentation, pipeline, rig, assets 그룹으로 자동 분류한다. `tests/conftest.py`의 수집 훅이 기존 `blender` 표시 테스트에 그룹 표시를 추가하므로 테스트 본문이나 기대값은 바꾸지 않는다.
+- 각 matrix 작업은 자기 그룹만 실행한다. 한 그룹이 실패해도 나머지 그룹은 계속 실행한다.
+- 각 작업 안에서는 `--dist loadfile`로 같은 파일의 테스트를 한 워커에 배정한다.
 - 워커 2개는 GitHub 호스티드 러너의 CPU/메모리 부담을 고려한 보수적인 시작값이다. CI 실행 시간과 메모리 사용량을 확인한 뒤 조정한다.
 - Quality 작업은 Blender가 없는 환경에서 빠른 테스트와 린트를 계속 수행한다. Blender 작업은 Blender 표시 테스트만 수행한다.
-- 아직 CI에서 실제 병렬 실행 시간은 측정되지 않았다. 첫 실행 결과를 기준으로 개선 폭을 기록한다.
+- matrix는 최대 5개 Blender 러너를 동시에 사용한다. CI 실제 실행 시간과 러너 사용량을 확인한 뒤 그룹 수와 워커 수를 조정한다.
 
 ## 더 줄일 수 있는 일 (아직 하지 않음)
 
 - `test_blender_face_run.py`의 긴 테스트 두 개를 나누거나 줄인다. 병렬 실행의 하한도 함께 내려간다.
-- CI는 테스트를 하나씩 돌린다. CI에서의 병렬 실행은 재 보지 않았다.
+- 가장 오래 걸리는 face 그룹은 테스트 파일 단위 병렬화의 하한이 남아 있다. 다음 최적화 후보는 `test_blender_face_run.py`의 두 장시간 테스트다.
