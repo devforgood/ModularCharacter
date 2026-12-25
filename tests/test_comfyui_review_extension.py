@@ -700,6 +700,53 @@ def test_resume_is_started_followed_and_one_at_a_time(root: Path) -> None:
     assert served.resume_status(call({"root": 3, "run": run.name})).status == 404
 
 
+def test_simultaneous_resume_requests_start_only_one_process(root: Path) -> None:
+    run = gate_run(root)
+    settings = settings_of(root)
+    gate = run / "release-resume"
+    commands: list[Path] = []
+    commands_lock = threading.Lock()
+
+    def command(settings, run_dir):
+        with commands_lock:
+            commands.append(run_dir)
+        return stand_in(
+            "import pathlib, time, sys\\n"
+            "gate = pathlib.Path(sys.argv[1]) / 'release-resume'\\n"
+            "while not gate.exists(): time.sleep(0.02)\\n"
+        )(settings, run_dir)
+
+    jobs = service.ResumeJobs(command)
+    barrier = threading.Barrier(8)
+    outcomes: list[str] = []
+    outcome_lock = threading.Lock()
+
+    def ask() -> None:
+        barrier.wait()
+        try:
+            jobs.start(settings, run)
+            result = "started"
+        except service.Problem as problem:
+            result = problem.reason
+        with outcome_lock:
+            outcomes.append(result)
+
+    workers = [threading.Thread(target=ask) for _ in range(8)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(10)
+
+    assert all(not worker.is_alive() for worker in workers)
+    assert outcomes.count("started") == 1
+    assert outcomes.count("running") == 7
+    assert commands == [run]
+    assert jobs.status(run)["state"] == "running"
+
+    gate.write_text("go", encoding="utf-8")
+    assert jobs.wait(run)["exit_code"] == 0
+
+
 def test_a_resume_that_cannot_start_is_said_so_and_another_run_is_not_held_back(
     root: Path, tmp_path_factory,
 ) -> None:
