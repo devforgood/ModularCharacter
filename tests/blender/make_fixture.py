@@ -234,11 +234,10 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     else:
         groups = {name: body.vertex_groups.new(name=name) for name in names}
         for vertex in body.data.vertices:
-            # Exercise every deform bone across the mesh, but keep each vertex
-            # within a realistic influence budget. The dedicated Unreal sample
-            # opts into all bones to test Unreal's truncation explicitly.
-            selected = names if all_influences else [
-                names[(vertex.index * 3 + offset) % len(names)] for offset in range(3)]
+            # The box is a torso fixture: give it only nearby torso influences.
+            # The full skeleton is still exercised by the pose tests, while the
+            # dedicated Unreal sample opts into every deform bone per vertex.
+            selected = names if all_influences else [hips.name, spine.name, chest.name]
             weight = 1.0 / len(selected)
             for name in selected:
                 groups[name].add([vertex.index], weight, "REPLACE")
