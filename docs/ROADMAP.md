@@ -11,7 +11,7 @@ Set with the project owner on 2026-12-24. The phases below stay the full checkli
 **Stage 1 — make what exists hold**
 1. Close the issues whose work is on main, after checking each. Checked on 2026-12-24: #22 (atomic writes) met its conditions and is closed. The other six have their code on main and a condition of the issue still open, so they stay open:
    - #21: more than eight bones on a vertex is measured and noted, not sent to review; the limit was to come with what real characters measure (issue #8).
-   - #23: `segment`, the face, material and contamination commands and the model processes keep logs, and the run report names those of each stage (since 1.8). To be closed once this is on main.
+   - #23: Closed 2026-12-25 — `segment`, face, material and contamination commands and model processes keep logs; the run report names each stage's logs (schema 1.8). Timeout output is also preserved by `run_program`.
    - #26: the same check result in Unreal before and after naming the options was not recorded.
    - #29, #31: the rule file and the extra views exist; neither was measured on the four reference characters, and no rule value is set.
    - #32: several roots and scales are measured and noted; what Unreal 5.9 does with several roots was not tried, so no verdict is set.
