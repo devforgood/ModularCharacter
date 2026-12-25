@@ -32,9 +32,19 @@ jobs:
         run: ruff check .
 
       - name: Test
-        run: pytest
+        run: pytest -m "not blender"
 
   blender:
+    name: Blender (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group:
+          - blender_face
+          - blender_segmentation
+          - blender_pipeline
+          - blender_rig
+          - blender_assets
     runs-on: ubuntu-latest
     env:
       BLENDER_VERSION: "4.5.18"
@@ -77,10 +87,10 @@ jobs:
           mkdir -p ~/blender
           tar -xf "$archive" -C ~/blender --strip-components=1
 
-      - name: Run Blender tests
+      - name: Run Blender test group
         env:
           REQUIRE_BLENDER: "1"
         run: |
           export BLENDER_BIN="$HOME/blender/blender"
           "$BLENDER_BIN" --version
-          pytest -m blender -n 2 --dist loadfile
+          pytest -m "blender and ${{ matrix.group }}" -n 2 --dist loadfile
