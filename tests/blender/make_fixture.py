@@ -131,7 +131,8 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    body_x: float = 0.0, morph: bool = False, band: bool | str = False, cape: bool | str = False,
                    skirt: bool | str = False,
                    centimetres: bool = False, textured: bool = False,
-                   texture_dir: Path | None = None, folded: bool = False) -> None:
+                   texture_dir: Path | None = None, folded: bool = False,
+                   all_influences: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -227,10 +228,20 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
             loop[uv].uv = corner[uv].uv
         mesh.to_mesh(body.data)
         mesh.free()
-    vertex_indices = [vertex.index for vertex in body.data.vertices]
-    followed = [chest_name] if band == "hip" else names   # "hip": the arms move nothing
-    for name in followed:
-        body.vertex_groups.new(name=name).add(vertex_indices, 1.0 / len(followed), "REPLACE")
+    if band == "hip":
+        body.vertex_groups.new(name=chest_name).add(
+            [vertex.index for vertex in body.data.vertices], 1.0, "REPLACE")
+    else:
+        groups = {name: body.vertex_groups.new(name=name) for name in names}
+        for vertex in body.data.vertices:
+            # Exercise every deform bone across the mesh, but keep each vertex
+            # within a realistic influence budget. The dedicated Unreal sample
+            # opts into all bones to test Unreal's truncation explicitly.
+            selected = names if all_influences else [
+                names[(vertex.index * 3 + offset) % len(names)] for offset in range(3)]
+            weight = 1.0 / len(selected)
+            for name in selected:
+                groups[name].add([vertex.index], weight, "REPLACE")
     if morph:  # two shape keys, one of them not at rest, and a second material on one face
         trim = bpy.data.materials.new("Trim")
         trim.use_nodes = True
@@ -399,6 +410,8 @@ def main() -> None:
         "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
         "humanoid_a_shifted": {"left_arm": 45.0, "body_x": 0.1},
         "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
+        "humanoid_a_morph_many_influences": {
+            "left_arm": 45.0, "sleeve": True, "morph": True, "all_influences": True},
         "humanoid_a_band": {"left_arm": 45.0, "band": True},
         "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},
         "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
