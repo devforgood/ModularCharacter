@@ -25,6 +25,7 @@ def errors(schema_name: str, document: dict) -> list[str]:
 def test_expected_schemas_exist() -> None:
     assert {path.name for path in SCHEMA_FILES} == {
         "approvals.schema.json",
+        "body-reconstruction-report.schema.json",
         "attachment-anchors.schema.json",
         "assembly-plan.schema.json",
         "export-manifest.schema.json",
@@ -408,3 +409,52 @@ def test_the_writer_of_run_reports_writes_the_newest_version() -> None:
 
     versions = load("run-report.schema.json")["properties"]["schema_version"]["enum"]
     assert run_cli.SCHEMA_VERSION == versions[-1] == "1.9"
+
+
+
+def test_body_reconstruction_report_contract_distinguishes_occlusion_and_missing_geometry() -> None:
+    report = {
+        "schema_version": "1.0",
+        "source": {"asset_id": "asset-0001", "sha256": "0" * 64},
+        "reference": {"kind": "body_template", "id": "base-human-v1", "sha256": "1" * 64},
+        "regions": [
+            {
+                "region_id": "left_forearm",
+                "status": "clothing_occluded",
+                "expected_area": 0.25,
+                "observed_area": 0.0,
+                "coverage_ratio": 0.0,
+                "confidence": 0.9,
+                "evidence": [{"kind": "garment_occlusion", "source": "raycast-v1"}],
+                "review_reasons": ["body_surface_not_present"],
+            },
+            {
+                "region_id": "right_forearm",
+                "status": "missing_geometry",
+                "expected_area": 0.24,
+                "observed_area": 0.0,
+                "coverage_ratio": 0.0,
+                "confidence": 0.8,
+                "evidence": [{"kind": "topology", "source": "mesh-analysis-v1"}],
+                "review_reasons": ["unexplained_surface_gap"],
+            },
+            {
+                "region_id": "torso_inner",
+                "status": "intentionally_internal",
+                "expected_area": 0.1,
+                "observed_area": 0.0,
+                "coverage_ratio": 0.0,
+                "confidence": 0.95,
+                "evidence": [{"kind": "internal_surface", "source": "profile-v1"}],
+                "review_reasons": [],
+            },
+        ],
+        "summary": {
+            "region_count": 3,
+            "review_required": True,
+            "review_reasons": ["body_completion_candidates_present"],
+        },
+    }
+    assert errors("body-reconstruction-report.schema.json", report) == []
+    broken = {**report, "regions": [{**report["regions"][0], "status": "probably_missing"}]}
+    assert errors("body-reconstruction-report.schema.json", broken)
