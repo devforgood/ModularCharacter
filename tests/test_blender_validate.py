@@ -33,7 +33,7 @@ def schema_errors(plan: dict) -> list[str]:
 
 class Setup:
     def __init__(self, root: Path, blender: str, assets: Path) -> None:
-        self.root, self.blender = root, blender
+        self.root, self.blender, self.assets = root, blender, assets
         self.config = root / "pipeline.yaml"
         self.config.write_text(RULES, encoding="utf-8")
         self.workspaces = {}
@@ -107,10 +107,8 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
 
 def test_more_than_eight_influences_requires_review(setup: Setup) -> None:
     # This intentionally invalid asset is kept separate from normal pipeline fixtures.
-    source = setup.root.parent / "unused"
-    many_source = setup.root / "many_influences.fbx"
-    # The session fixture already generated this file beside the other test assets.
-    many_source = setup.root / "assets" / "humanoid_a_morph_many_influences.fbx"
+    # The session fixture generated this intentionally invalid source beside the others.
+    many_source = setup.assets / "humanoid_a_morph_many_influences.fbx"
     assert many_source.is_file()
     code = main(["extract", str(many_source), "--output-root", str(setup.root),
                  "--blender", setup.blender, "--config", str(setup.config)])
