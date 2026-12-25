@@ -37,7 +37,7 @@ class Setup:
         config = root / "pipeline.yaml"
         config.write_text(RULES, encoding="utf-8")
         self.workspaces = {}
-        for name in ("humanoid_a", "humanoid_a_outfit"):
+        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_all_influences"):
             source = assets / f"{name}.fbx"
             assert main(["extract", str(source), "--output-root", str(root),
                          "--blender", blender, "--config", str(config)]) == 0
@@ -65,7 +65,7 @@ def setup(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) 
 
 @pytest.fixture(scope="module")
 def exported(setup: Setup) -> tuple[Path, dict]:
-    plan_path = setup.plan("hero", "humanoid_a")
+    plan_path = setup.plan("hero", "humanoid_a_all_influences")
     assert read(plan_path)["status"] == "validated"
     assert setup.export(plan_path, "--name", "Hero") == 0
     return plan_path, read(plan_path.parent / "export" / "export.json")
