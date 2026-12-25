@@ -170,7 +170,7 @@ def test_a_crossing_a_pose_conversion_added_to_is_still_reviewed(
     assert added["in_a"]["faces"] + added["in_b"]["faces"] > 0
     [origin] = plan["validation"]["intersection_origins"]
     assert origin["origin"] == "derived_copy" and origin["growth"] == []
-    assert [entry["figure"] for entry in origin["added_by_conversion"]] == ["area"]
+    assert [entry["figure"] for entry in origin["added_by_conversion"]] == ["area", "max_distance"]
     assert plan["validation"]["intersections"] == "needs_review"
     assert "the pose conversion before that added to it" in (
         plan["validation"]["findings"]["intersections"][0])
