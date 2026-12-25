@@ -93,10 +93,20 @@ def build(blender: Path, output: Path) -> Path:
         for label, values in PRESETS.items():
             before = set((plan.parent / "customized").glob("preset-*")) \
                 if (plan.parent / "customized").is_dir() else set()
-            run("customize", str(plan), *common,
-                *(argument for value in values for argument in ("--set", value)))
+            customize_code = pipeline([
+                "customize", str(plan), *common,
+                *(argument for value in values for argument in ("--set", value)),
+            ])
             created, = set((plan.parent / "customized").glob("preset-*")) - before
-            presets[label] = read(created / "result.json")
+            preset = read(created / "result.json")
+            # This is deliberately an unvalidated Unreal-import diagnostic sample.
+            # Its previews must be marked needs_review, not silently promoted.
+            if customize_code not in (0, 1) or (
+                    customize_code == 1 and preset["result"] != "needs_review"):
+                raise SystemExit(
+                    f"Unexpected customization result for {label}: "
+                    f"exit {customize_code}, {preset['result']}.")
+            presets[label] = preset
 
     manifest = read(plan.parent / "export" / "export.json")
     skeleton = read(next((workspace / "skeletons").glob("*.json")))
