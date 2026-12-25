@@ -29,6 +29,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 
 def principled(material):
@@ -233,11 +234,26 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
             [vertex.index for vertex in body.data.vertices], 1.0, "REPLACE")
     else:
         groups = {name: body.vertex_groups.new(name=name) for name in names}
+        deform_bones = [item for item in armature.bones if item.use_deform]
+
+        def distance_to_bone(point, item):
+            head, tail = Vector(item.head_local), Vector(item.tail_local)
+            segment = tail - head
+            factor = max(0.0, min(1.0, (point - head).dot(segment) / segment.length_squared))
+            return (point - (head + factor * segment)).length
+
         for vertex in body.data.vertices:
-            # The box is a torso fixture: give it only nearby torso influences.
-            # The full skeleton is still exercised by the pose tests, while the
-            # dedicated Unreal sample opts into every deform bone per vertex.
-            selected = names if all_influences else [hips.name, spine.name, chest.name]
+            if all_influences:
+                selected = names
+            else:
+                # Give each corner the three nearest deform bones. This keeps the
+                # ordinary fixture within Unreal's eight-influence limit while
+                # exercising the torso, arms and legs with spatially plausible
+                # weights instead of assigning the whole box to the spine.
+                world_point = body.matrix_world @ vertex.co
+                rig_point = rig.matrix_world.inverted() @ world_point
+                selected = [item.name for item in sorted(
+                    deform_bones, key=lambda item: distance_to_bone(rig_point, item))[:3]]
             weight = 1.0 / len(selected)
             for name in selected:
                 groups[name].add([vertex.index], weight, "REPLACE")
