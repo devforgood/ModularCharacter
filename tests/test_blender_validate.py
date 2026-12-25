@@ -77,11 +77,10 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
         assert checks[check] == "passed", check
     assert checks["findings"] == {}
     assert checks["bones_tested"] == 19
-    body = checks["measurements"]["meshes"][0]  # the fixture weights every vertex to every bone
-    assert body["max_bone_influences"] == 19 and body["small_weight_count"] == 0
-    assert body["bone_influence_counts"] == {"19": body["vertex_count"]}
-    assert len(checks["engine_notes"]) == 1
-    assert "more than 8 bones (up to 19)" in checks["engine_notes"][0]
+    body = checks["measurements"]["meshes"][0]
+    assert body["max_bone_influences"] == 3 and body["small_weight_count"] == 0
+    assert body["bone_influence_counts"] == {"3": body["vertex_count"]}
+    assert checks["engine_notes"] == []
     pose = checks["measurements"]["pose"]
     assert pose["finite"] and max(pose["follow_error"].values()) <= 1e-4
     assert pose["torn_poses"] == [] and pose["tears"]["torn"] is False
@@ -104,6 +103,31 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
         ["assembly-plan.json", output.name, "logs", "seam-baseline.json"])
     assert set(plan["logs"]) == {"assemble", "validate"}
     assert all((plan_path.parent / log["path"]).is_file() for log in plan["logs"].values())
+
+
+def test_more_than_eight_influences_requires_review(setup: Setup) -> None:
+    # This intentionally invalid asset is kept separate from normal pipeline fixtures.
+    source = setup.root.parent / "unused"
+    many_source = setup.root / "many_influences.fbx"
+    # The session fixture already generated this file beside the other test assets.
+    many_source = setup.root / "assets" / "humanoid_a_morph_many_influences.fbx"
+    assert many_source.is_file()
+    code = main(["extract", str(many_source), "--output-root", str(setup.root),
+                 "--blender", setup.blender, "--config", str(setup.config)])
+    assert code == 0
+    asset_id = "asset-" + hashlib.sha256(many_source.read_bytes()).hexdigest()[:16]
+    workspace = setup.root / asset_id
+    plan_path = setup.root / "plans" / "many-influences" / "assembly-plan.json"
+    assert main(["plan", str(workspace), "--target", str(workspace),
+                 "--output", str(plan_path)]) == 0
+    assert main(["assemble", str(plan_path), "--output-root", str(setup.root),
+                 "--blender", setup.blender]) == 0
+    code, plan = setup.validate(plan_path)
+    assert code == 1 and plan["status"] == "assembled"
+    assert plan["validation"]["weight_integrity"] == "needs_review"
+    finding = " ".join(plan["validation"]["findings"]["weight_integrity"])
+    assert "more than 8 bone influences" in finding
+    assert "19" in finding
 
 
 def test_duplicate_category_keeps_the_plan_from_being_validated(
