@@ -19,7 +19,9 @@ import render_views  # noqa: E402
 pytestmark = pytest.mark.blender
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
-RULES = "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+RULES = ("extraction:\n  category_rules:\n"
+         "    - {match: body, category: body, applies_to: object}\n"
+         "    - {match: sleeve, category: body, applies_to: object}\n")
 
 
 def read(path: Path) -> dict:
