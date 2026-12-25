@@ -293,9 +293,15 @@ def test_several_bones_posed_at_once_are_measured_and_not_judged(setup: Setup) -
     assert raised["in_a"]["faces"] > 0
     symmetry = measured["weight_symmetry"]
     assert symmetry["mirrored_bone_pairs"] >= 6 and set(symmetry["meshes"]) == meshes
-    for entry in symmetry["meshes"].values():
+    compared = [entry for entry in symmetry["meshes"].values()
+                if entry["pairs_compared"]]
+    assert compared  # the all-influences mesh carries both sides of every mirrored pair
+    for entry in compared:
         assert entry["pairs_compared"] == symmetry["mirrored_bone_pairs"]
         assert 0 <= entry["max_difference"] <= 1
+    for entry in symmetry["meshes"].values():
+        if not entry["pairs_compared"]:
+            assert entry["max_difference"] is None and entry["worst"] == []
     # None of it is judged: the verdict is what it was without these measurements.
     checks = plan["validation"]
     assert checks["pose_deformation"] == "passed" and code == 1
