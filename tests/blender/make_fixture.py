@@ -425,22 +425,23 @@ def main() -> None:
 
     # Humanoid rigs in different rest poses, for pose classification.
     humanoids = {
-        "humanoid_a": {"left_arm": 45.0},
+        "humanoid_a": {"left_arm": 45.0, "body_size": 0.6, "max_influences": 3},
         "humanoid_a_outfit": {"left_arm": 45.0, "body_size": 0.4},
         "humanoid_a_shifted": {"left_arm": 45.0, "body_x": 0.1},
         "humanoid_a_morph": {"left_arm": 45.0, "sleeve": True, "morph": True},
         "humanoid_a_morph_many_influences": {
             "left_arm": 45.0, "sleeve": True, "morph": True, "all_influences": True},
+        "humanoid_a_all_influences": {"left_arm": 45.0, "all_influences": True},
         "humanoid_a_unreal_eight_influences": {"left_arm": 45.0, "max_influences": 8},
         "humanoid_a_band": {"left_arm": 45.0, "band": True},
         "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},
         "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
         "humanoid_t": {"left_arm": 0.0},
-        "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
-        "humanoid_t_band": {"left_arm": 0.0, "band": True},
+        "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True, "body_size": 0.6, "max_influences": 3},
+        "humanoid_t_band": {"left_arm": 0.0, "band": True, "body_size": 0.6, "max_influences": 3},
         "humanoid_t_hip_band": {"left_arm": 0.0, "band": "hip"},
         "humanoid_t_cape": {"left_arm": 0.0, "cape": True},
-        "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True},
+        "humanoid_t_cape_wide": {"left_arm": 0.0, "cape": "wide", "centimetres": True, "body_size": 0.6, "max_influences": 3},
         "humanoid_t_skirt": {"left_arm": 0.0, "skirt": True},
         "humanoid_a_coat": {"left_arm": 45.0, "skirt": "open"},
         "humanoid_down": {"left_arm": 85.0},
