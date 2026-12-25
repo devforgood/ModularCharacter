@@ -197,6 +197,18 @@ def evaluate_assembly(
                 f"{mesh['max_weight_sum_error']:.4f}."
             )
             weights.append("needs_review")
+        counts = mesh.get("bone_influence_counts")
+        if counts is not None:
+            over_limit = sum(vertices for count, vertices in counts.items()
+                             if int(count) > ENGINE_BONE_INFLUENCES)
+            if over_limit:
+                findings["weight_integrity"].append(
+                    f"{mesh['name']}: {over_limit} of {mesh['vertex_count']} vertices use "
+                    f"more than {ENGINE_BONE_INFLUENCES} bone influences (up to "
+                    f"{mesh.get('max_bone_influences', 'an unknown number')}); "
+                    "Unreal Engine's default limit can change their deformation."
+                )
+                weights.append("needs_review")
     results["weight_integrity"] = _worst(weights)
 
     # -- materials
