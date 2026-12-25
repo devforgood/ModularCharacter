@@ -18,6 +18,10 @@ A check **fails** when the file is not what the plan says, or would not work as 
 |---|---|---|
 | `structure` | One armature that is the target skeleton (structure exactly, bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file)); exactly the planned parts as meshes, each deformed by that armature and non-empty; no other objects | `failed` |
 | `weight_integrity` | Every vertex has weight on the skeleton, and each vertex's weights add up to 1 within `weight_sum_tolerance` | `failed` for unweighted vertices; `needs_review` for sums off 1 |
+
+Unreal Engine keeps at most **8 bone influences per vertex by default**. If measurements contain vertices above that limit, `weight_integrity` becomes `needs_review` and reports the affected vertex count and maximum. This is a review gate, not a repair: weights are never truncated, renormalized or otherwise changed. Projects using a different import limit must verify and configure it explicitly.
+
+Weights smaller than `1/255` remain an engine note, not an automatic review verdict. Whether they survive depends on Unreal's skin-weight precision setting (8-bit versus higher precision), which is not yet captured as a validated import profile. The note remains in the validation report and export manifest.
 | `materials` | Every face has a material; every image texture is packed or on disk | `needs_review` for a face without material; `failed` for a missing texture |
 | `pose_deformation` | See below | `failed` or `needs_review` |
 | `intersections` | No face of one part crosses a face of another, and no part is the surface of another a second time | `needs_review` |
