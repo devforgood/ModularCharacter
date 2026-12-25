@@ -39,7 +39,8 @@ class Setup:
         self.config = root / "pipeline.yaml"
         self.config.write_text(RULES, encoding="utf-8")
         self.workspaces = {}
-        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_shifted"):
+        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_shifted",
+                     "humanoid_a_all_influences"):
             source = assets / f"{name}.fbx"
             assert main(["extract", str(source), "--output-root", str(root),
                          "--blender", blender, "--config", str(self.config)]) == 0
@@ -78,7 +79,7 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
                   "intersections", "seams", "shared_skeleton", "categories", "pose_profiles"):
         assert checks[check] == "passed", check
     assert checks["findings"] == {}
-    assert checks["bones_tested"] == 19
+    assert checks["bones_tested"] == 3  # baseline fixture weights hips, spine and chest
     body = checks["measurements"]["meshes"][0]
     assert body["max_bone_influences"] == 3 and body["small_weight_count"] == 0
     assert body["bone_influence_counts"] == {"3": body["vertex_count"]}
@@ -267,7 +268,7 @@ def test_a_bend_over_the_limit_leaves_a_file_to_look_at(
 
 
 def test_several_bones_posed_at_once_are_measured_and_not_judged(setup: Setup) -> None:
-    plan_path = setup.assembled("compound", "humanoid_a", "humanoid_a_shifted")
+    plan_path = setup.assembled("compound", "humanoid_a_all_influences", "humanoid_a_shifted")
     code, plan = setup.validate(plan_path)
     measured = plan["validation"]["measurements"]
     compound = measured["compound_poses"]
@@ -298,4 +299,5 @@ def test_several_bones_posed_at_once_are_measured_and_not_judged(setup: Setup) -
     # None of it is judged: the verdict is what it was without these measurements.
     checks = plan["validation"]
     assert checks["pose_deformation"] == "passed" and code == 1
-    assert set(checks["findings"]) == {"intersections"}
+    assert checks["weight_integrity"] == "needs_review"
+    assert set(checks["findings"]) == {"intersections", "weight_integrity"}
