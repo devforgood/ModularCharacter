@@ -80,3 +80,56 @@ def test_duplicate_ids_and_non_finite_coordinates_are_rejected() -> None:
     invalid[0]["position"][0] = math.inf
     with pytest.raises(ValueError, match="finite"):
         register_template_landmarks(_landmarks(TEMPLATE), invalid)
+
+
+
+def test_rigid_fit_recovers_arbitrary_axis_rotation_and_preserves_scale() -> None:
+    axis_length = math.sqrt(14.0)
+    ux, uy, uz = 1.0 / axis_length, 2.0 / axis_length, 3.0 / axis_length
+    angle = 0.73
+    cosine, sine = math.cos(angle), math.sin(angle)
+    one_minus = 1.0 - cosine
+    rotation = [
+        [cosine + ux * ux * one_minus,
+         ux * uy * one_minus - uz * sine,
+         ux * uz * one_minus + uy * sine],
+        [uy * ux * one_minus + uz * sine,
+         cosine + uy * uy * one_minus,
+         uy * uz * one_minus - ux * sine],
+        [uz * ux * one_minus - uy * sine,
+         uz * uy * one_minus + ux * sine,
+         cosine + uz * uz * one_minus],
+    ]
+    translation = (2.5, -4.0, 1.25)
+    template = {
+        "a": (0.0, 0.0, 0.0),
+        "b": (1.7, 0.2, -0.1),
+        "c": (-0.3, 1.2, 0.4),
+        "d": (0.1, -0.5, 1.8),
+        "e": (1.1, 0.7, 1.3),
+    }
+    # Invert the known rigid transform to create source-space landmarks.
+    source = {}
+    for name, point in template.items():
+        shifted = tuple(point[i] - translation[i] for i in range(3))
+        source[name] = tuple(
+            sum(rotation[j][i] * shifted[j] for j in range(3))
+            for i in range(3)
+        )
+
+    result = register_template_landmarks(_landmarks(template), _landmarks(source))
+    matrix = result["transform_source_to_template"]
+    assert result["rms_error"] == pytest.approx(0.0, abs=1e-9)
+    assert result["scale_applied"] == 1.0
+    for name, point in source.items():
+        fitted = tuple(
+            sum(matrix[row][column] * point[column] for column in range(3))
+            + matrix[row][3]
+            for row in range(3)
+        )
+        assert fitted == pytest.approx(template[name], abs=1e-9)
+    # A rigid rotation must remain orthonormal with determinant +1 (no reflection).
+    for row in range(3):
+        for column in range(3):
+            dot = sum(matrix[row][k] * matrix[column][k] for k in range(3))
+            assert dot == pytest.approx(1.0 if row == column else 0.0, abs=1e-9)
