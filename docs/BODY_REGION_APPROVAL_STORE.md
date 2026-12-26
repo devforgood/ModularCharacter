@@ -24,6 +24,7 @@ The FBX exporter calls the gate when an assembly plan carries an explicit
   "body_reconstruction": {
     "workspace": "../asset-workspace",
     "report": "../asset-workspace/body-reconstruction-report.json",
+    "asset_id": "asset-id-from-report",
     "artifacts": {
       "report": "../asset-workspace/body-reconstruction-report.json",
       "source_mesh": "../asset-workspace/source.obj",
@@ -41,7 +42,7 @@ The FBX exporter calls the gate when an assembly plan carries an explicit
 ```
 
 Paths are resolved relative to the assembly plan unless absolute. `artifacts.report`
-must be the same path as `report`; `hashes` must pin the exact four current files.
+must be the same path as `report`; `asset_id` must match `report.source.asset_id` and one of the assembly plan `parts[].source_asset_id` values. `hashes` must pin the exact four current files.
 `run --body-reconstruction FILE` creates this hash-pinned plan object automatically.
 `--allow-unvalidated` does not bypass this gate.
 Plans without this object retain the existing behavior; they do not imply that a
