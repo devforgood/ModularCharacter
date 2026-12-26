@@ -1015,9 +1015,9 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
         "segmentation": {"kind": kind, "path": absolute(labels)} if labels else None,
         "refine_material": list(args.refine_material),
         "anchors": absolute(args.anchors) if args.anchors else None,
-        "body_reconstruction": {"path": absolute(args.body_reconstruction),
-                                "sha256": sha256_file(args.body_reconstruction)}
-        if getattr(args, "body_reconstruction", None) else None,
+        **({"body_reconstruction": {"path": absolute(args.body_reconstruction),
+                                    "sha256": sha256_file(args.body_reconstruction)}}
+           if getattr(args, "body_reconstruction", None) else {}),
         "parts": list(args.part),
         "config": {"path": absolute(args.config), "sha256": sha256_file(args.config)}
         if args.config else None,
