@@ -40,7 +40,9 @@ from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
 )
-from modularcharacter.core.approval.body_reconstruction_store import body_region_export_blockers
+from modularcharacter.core.approval.body_reconstruction_store import (
+    body_region_export_blockers, current_artifact_hashes,
+)
 from modularcharacter.core.approval.validation import (
     CHECKS as APPROVABLE_CHECKS, VALIDATION_APPROVALS_NAME, check_validation,
     make_validation_approval, open_reviews, standing_validation_approvals,
@@ -1538,6 +1540,15 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
         raise UsageError("Plan body_reconstruction report must match artifacts.report.")
     if set(artifact_paths) != {"report", "source_mesh", "candidate_mesh", "topology"}:
         raise UsageError("Plan body_reconstruction must bind report, source_mesh, candidate_mesh and topology.")
+    expected_hashes = binding.get("hashes")
+    if not isinstance(expected_hashes, dict) or set(expected_hashes) != set(artifact_paths):
+        raise UsageError("Plan body_reconstruction must pin hashes for all four artifacts.")
+    try:
+        current_hashes = current_artifact_hashes(artifact_paths)
+    except ApprovalError as error:
+        raise UsageError(f"Body reconstruction artifacts are unavailable: {error}") from error
+    if current_hashes != expected_hashes:
+        raise UsageError("Body reconstruction artifacts changed after this run was planned; run it again.")
     if not report_path.is_file():
         raise UsageError(f"Body reconstruction report is missing: {report_path}")
     try:
