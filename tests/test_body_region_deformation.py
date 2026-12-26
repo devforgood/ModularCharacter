@@ -91,3 +91,60 @@ def test_iteration_limit_returns_needs_review_not_approval() -> None:
     )
     assert result["status"] == "needs_review"
     assert result["converged"] is False
+
+
+def test_candidate_binding_matches_blender_adapter_payload_contract() -> None:
+    from modularcharacter.core.body_region_deformation import bind_displacement_candidate
+
+    vertices, region, edges = _line()
+    field = solve_bounded_region_displacement(
+        vertices, region, edges, {2: (0.01, 0, 0)},
+        protected_vertex_indices=[0, 4],
+    )
+    bound = bind_displacement_candidate(
+        field,
+        asset_sha256="a" * 64,
+        topology_sha256="b" * 64,
+        expected_vertex_count=len(vertices),
+    )
+    assert bound["status"] == "candidate"
+    assert bound["mesh_binding"] == {
+        "asset_sha256": "a" * 64,
+        "topology_sha256": "b" * 64,
+        "vertex_count": 5,
+    }
+    assert bound["derived_vertices"] == field["vertices"]
+    assert bound["protected_vertex_indices"] == [0, 4]
+    assert "vertices" not in bound
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"asset_sha256": "bad"}, "asset_sha256"),
+    ({"topology_sha256": "bad"}, "topology_sha256"),
+    ({"expected_vertex_count": 6}, "vertex count"),
+])
+def test_candidate_binding_rejects_invalid_provenance_or_count(kwargs, message) -> None:
+    from modularcharacter.core.body_region_deformation import bind_displacement_candidate
+
+    vertices, region, edges = _line()
+    field = solve_bounded_region_displacement(vertices, region, edges, {2: (0.01, 0, 0)})
+    args = {
+        "asset_sha256": "a" * 64,
+        "topology_sha256": "b" * 64,
+        "expected_vertex_count": len(vertices),
+    }
+    args.update(kwargs)
+    with pytest.raises(ValueError, match=message):
+        bind_displacement_candidate(field, **args)
+
+
+def test_candidate_binding_rejects_unapproved_or_failed_status() -> None:
+    from modularcharacter.core.body_region_deformation import bind_displacement_candidate
+
+    with pytest.raises(ValueError, match="only candidate"):
+        bind_displacement_candidate(
+            {"status": "failed", "vertices": []},
+            asset_sha256="a" * 64,
+            topology_sha256="b" * 64,
+            expected_vertex_count=1,
+        )
