@@ -93,6 +93,44 @@ def assess_region(
     }
 
 
+def summarize_geometry_checks(
+    *, geometry: Mapping | None = None,
+    topology: Mapping | None = None,
+    vertex_links: Mapping | None = None,
+) -> dict:
+    """Combine independent Core mesh checks into one review-gated summary."""
+    supplied = {
+        "geometry": geometry,
+        "topology": topology,
+        "vertex_links": vertex_links,
+    }
+    checks = {}
+    reasons = set()
+    statuses = []
+    for name, result in supplied.items():
+        if result is None:
+            continue
+        if not isinstance(result, Mapping):
+            raise ValueError(f"{name} check must be a mapping")
+        status = result.get("status")
+        if status not in {"candidate", "needs_review", "failed"}:
+            raise ValueError(f"{name} check has an unsupported status")
+        check_reasons = result.get("review_reasons", [])
+        if (not isinstance(check_reasons, Sequence)
+                or isinstance(check_reasons, (str, bytes))
+                or any(not isinstance(reason, str) or not reason for reason in check_reasons)):
+            raise ValueError(f"{name} review_reasons must be a sequence of non-empty strings")
+        checks[name] = {"status": status, "review_reasons": sorted(set(check_reasons))}
+        reasons.update(check_reasons)
+        statuses.append(status)
+    if not checks:
+        raise ValueError("at least one geometry check is required")
+    status = "failed" if "failed" in statuses else (
+        "needs_review" if "needs_review" in statuses else "candidate"
+    )
+    return {"status": status, "checks": checks, "review_reasons": sorted(reasons)}
+
+
 def build_assessment_report(
     source: Mapping[str, str], reference: Mapping[str, str],
     regions: Sequence[Mapping], *,
