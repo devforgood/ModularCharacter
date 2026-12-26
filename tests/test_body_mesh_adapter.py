@@ -1,0 +1,99 @@
+"""Tests for hash-bound explicit mesh region influence adapter."""
+from __future__ import annotations
+
+import pytest
+
+from modularcharacter.core.body_mesh_adapter import bind_mesh_region_weights
+
+
+ASSET_HASH = "a" * 64
+TOPOLOGY_HASH = "b" * 64
+MANIFEST = {
+    "asset_sha256": ASSET_HASH,
+    "topology_sha256": TOPOLOGY_HASH,
+    "vertex_count": 3,
+}
+REGIONS = ["torso", "arm", "foot"]
+ADJACENCY = {"torso": ["arm"], "arm": ["torso"], "foot": []}
+
+
+def _bind(influences, **kwargs):
+    return bind_mesh_region_weights(
+        MANIFEST,
+        expected_asset_sha256=ASSET_HASH,
+        expected_topology_sha256=TOPOLOGY_HASH,
+        region_ids=REGIONS,
+        adjacency=ADJACENCY,
+        vertex_region_influences=influences,
+        **kwargs,
+    )
+
+
+def test_hash_bound_vertex_influences_are_normalized() -> None:
+    result = _bind({
+        0: {"torso": 2.0, "arm": 1.0},
+        1: {"torso": 1.0},
+        2: {"foot": 1.0},
+    })
+    assert result["mesh_binding"]["vertex_count"] == 3
+    assert result["summary"] == {
+        "vertex_count": 3,
+        "normalized_vertex_count": 3,
+        "needs_review_vertex_count": 0,
+    }
+    assert result["normalized_influences"][0]["weights"] == pytest.approx(
+        {"torso": 2 / 3, "arm": 1 / 3}
+    )
+
+
+def test_protected_vertices_are_not_blended() -> None:
+    result = _bind(
+        {0: {"torso": 1.0}, 1: {"torso": 0.5, "arm": 0.5}, 2: {"foot": 1.0}},
+        protected_vertex_indices=[1],
+    )
+    sample = result["normalized_influences"][1]
+    assert sample["status"] == "needs_review"
+    assert sample["weights"] == {}
+    assert result["summary"]["needs_review_vertex_count"] == 1
+
+
+def test_unassigned_vertices_are_reported_for_review() -> None:
+    result = _bind({0: {"torso": 1.0}, 1: {}, 2: {"foot": 1.0}})
+    assert result["normalized_influences"][1]["status"] == "needs_review"
+    assert result["summary"]["needs_review_vertex_count"] == 1
+
+
+def test_hash_mismatch_fails_before_weight_processing() -> None:
+    with pytest.raises(ValueError, match="asset hash"):
+        bind_mesh_region_weights(
+            {**MANIFEST, "asset_sha256": "c" * 64},
+            expected_asset_sha256=ASSET_HASH,
+            expected_topology_sha256=TOPOLOGY_HASH,
+            region_ids=REGIONS,
+            adjacency=ADJACENCY,
+            vertex_region_influences={0: {}, 1: {}, 2: {}},
+        )
+    with pytest.raises(ValueError, match="topology hash"):
+        bind_mesh_region_weights(
+            {**MANIFEST, "topology_sha256": "c" * 64},
+            expected_asset_sha256=ASSET_HASH,
+            expected_topology_sha256=TOPOLOGY_HASH,
+            region_ids=REGIONS,
+            adjacency=ADJACENCY,
+            vertex_region_influences={0: {}, 1: {}, 2: {}},
+        )
+
+
+def test_missing_or_out_of_range_vertex_indices_fail_closed() -> None:
+    with pytest.raises(ValueError, match="coverage is incomplete"):
+        _bind({0: {"torso": 1.0}, 1: {"arm": 1.0}})
+    with pytest.raises(ValueError, match="outside the mesh"):
+        _bind({0: {"torso": 1.0}, 1: {"arm": 1.0}, 3: {"foot": 1.0}})
+
+
+def test_invalid_protected_vertex_index_is_rejected() -> None:
+    with pytest.raises(ValueError, match="protected vertex indices"):
+        _bind(
+            {0: {"torso": 1.0}, 1: {"arm": 1.0}, 2: {"foot": 1.0}},
+            protected_vertex_indices=[True],
+        )
