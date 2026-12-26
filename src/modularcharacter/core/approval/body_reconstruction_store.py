@@ -203,8 +203,14 @@ def list_body_region_reviews(
             continue
         if validation.get("status") not in {"candidate", "needs_review", "failed"}:
             continue
-        requests.append(body_region_request(report, region["region_id"], hashes,
-                                            approvals=approvals, decisions=decisions))
+        region_id = region.get("region_id")
+        if not isinstance(region_id, str) or not region_id:
+            raise ApprovalError("Every geometry-reviewed region needs a region_id.")
+        try:
+            requests.append(body_region_request(report, region_id, hashes,
+                                                approvals=approvals, decisions=decisions))
+        except ValueError as error:
+            raise ApprovalError(str(error)) from error
     return requests
 
 
