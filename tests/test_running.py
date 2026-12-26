@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -251,3 +252,75 @@ def test_a_run_that_ends_while_it_is_asked_is_left_no_request(tmp_path: Path, mo
         running.request_stop(tmp_path, "Kim", WHEN, "0.1.0")
     assert error.value.reason == "not_running"
     assert list(tmp_path.iterdir()) == []
+
+
+def test_two_processes_cannot_take_the_same_run_concurrently(tmp_path: Path) -> None:
+    """The filesystem lock, not a server-local thread lock, arbitrates two starters."""
+    folder = tmp_path / "runs" / RUN
+    ready_dir, result_dir = tmp_path / "ready", tmp_path / "results"
+    ready_dir.mkdir()
+    result_dir.mkdir()
+    start, release = tmp_path / "start", tmp_path / "release"
+    source = Path(__file__).resolve().parents[1] / "src"
+    child = r'''
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from modularcharacter.core import running
+
+folder, ready, start, release, results = map(Path, sys.argv[2:7])
+label, run_id, when = sys.argv[7:10]
+(ready / label).write_text("ready", encoding="utf-8")
+while not start.exists():
+    time.sleep(0.005)
+try:
+    marker = running.take(folder, run_id, when, "0.1.0")
+    (results / label).write_text("started", encoding="utf-8")
+    while not release.exists():
+        time.sleep(0.005)
+    marker.release()
+except running.RunInProgress:
+    (results / label).write_text("refused", encoding="utf-8")
+'''
+    processes = [
+        subprocess.Popen([
+            sys.executable, "-c", child, str(source), str(folder), str(ready_dir),
+            str(start), str(release), str(result_dir), label, RUN, WHEN,
+        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        for label in ("first", "second")
+    ]
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if all((ready_dir / label).is_file() for label in ("first", "second")):
+                break
+            time.sleep(0.01)
+        assert all((ready_dir / label).is_file() for label in ("first", "second"))
+        start.write_text("go", encoding="utf-8")
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if all((result_dir / label).is_file() for label in ("first", "second")):
+                break
+            if any(process.poll() not in (None, 0) for process in processes):
+                break
+            time.sleep(0.01)
+        outcomes = [
+            (result_dir / label).read_text(encoding="utf-8")
+            for label in ("first", "second") if (result_dir / label).is_file()
+        ]
+        assert sorted(outcomes) == ["refused", "started"]
+        assert running.look(folder)["alive"] is True
+    finally:
+        release.write_text("go", encoding="utf-8")
+        for process in processes:
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                process.wait(timeout=10)
+
+    assert [process.returncode for process in processes] == [0, 0]
+    assert running.look(folder) is None
