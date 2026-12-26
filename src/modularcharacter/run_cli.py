@@ -1054,6 +1054,8 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
         raise cli.UsageError("Body reconstruction binding report must match artifacts.report.")
     try:
         report = cli.read_json(report_path)
+        if not isinstance(report, dict):
+            raise ApprovalError("The body reconstruction report must be a JSON object.")
         hashes = current_artifact_hashes(artifacts)
         list_body_region_reviews(workspace, report, artifacts)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError, ApprovalError, ValueError) as error:
