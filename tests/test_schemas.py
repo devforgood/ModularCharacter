@@ -482,22 +482,24 @@ BODY_TEMPLATE = {
     "canonical_orientation": {
         "up_axis": "Z", "forward_axis": "-Y", "handedness": "right",
     },
-    "regions": [{
-        "region_id": "left_forearm",
-        "surface_area": 0.25,
-        "face_indices": [10, 11, 12],
-        "vertex_indices": [20, 21, 22, 23],
-    }],
+    "regions": [
+        {"region_id": "left_forearm", "surface_area": 0.25,
+         "face_indices": [10, 11, 12], "vertex_indices": [20, 21, 22, 23]},
+        {"region_id": "right_forearm", "surface_area": 0.24,
+         "face_indices": [30, 31, 32], "vertex_indices": [40, 41, 42, 43]},
+        {"region_id": "pelvis", "surface_area": 0.5,
+         "face_indices": [50, 51, 52], "vertex_indices": [60, 61, 62, 63]},
+    ],
     "landmarks": [
         {"landmark_id": "left_shoulder", "name": "Left shoulder",
          "position": [-0.2, 0.0, 1.4], "confidence": 1.0,
          "region_ids": ["left_forearm"]},
         {"landmark_id": "right_shoulder", "name": "Right shoulder",
          "position": [0.2, 0.0, 1.4], "confidence": 1.0,
-         "region_ids": ["left_forearm"]},
+         "region_ids": ["right_forearm"]},
         {"landmark_id": "pelvis_center", "name": "Pelvis center",
          "position": [0.0, 0.0, 0.9], "confidence": 0.95,
-         "region_ids": ["left_forearm"]},
+         "region_ids": ["pelvis"]},
     ],
 }
 
