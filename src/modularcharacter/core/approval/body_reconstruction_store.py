@@ -201,7 +201,7 @@ def list_body_region_reviews(
         validation = region.get("geometry_validation")
         if not isinstance(validation, Mapping):
             continue
-        if validation.get("status") not in {"candidate", "needs_review", "failed"}:
+        if validation.get("status") not in {"needs_review", "failed"}:
             continue
         region_id = region.get("region_id")
         if not isinstance(region_id, str) or not region_id:
