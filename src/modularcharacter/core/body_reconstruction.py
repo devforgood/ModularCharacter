@@ -93,6 +93,65 @@ def assess_region(
     }
 
 
+def assess_candidate_region(
+    region: Mapping, candidate_mesh_sha256: str, *, observed_area: float,
+    clothing_occluded_area: float = 0.0, intentionally_internal_area: float = 0.0,
+    confidence: float | None, evidence: Sequence[Mapping[str, str]],
+    min_coverage: float = 0.95, min_confidence: float = 0.75,
+) -> dict:
+    """Assess anatomical coverage on the exact derived candidate mesh.
+
+    The caller must measure candidate surface correspondence against the same
+    expected region profile; this function validates and classifies that evidence.
+    It does not infer measurements from mesh files.
+    """
+    if not isinstance(region, Mapping):
+        raise ValueError("source region must be a mapping")
+    region_id = region.get("region_id")
+    if (not isinstance(candidate_mesh_sha256, str) or len(candidate_mesh_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in candidate_mesh_sha256)):
+        raise ValueError("candidate_mesh_sha256 must be a lowercase SHA-256 digest")
+    result = assess_region(
+        region_id, region.get("expected_area"), observed_area,
+        clothing_occluded_area=clothing_occluded_area,
+        intentionally_internal_area=intentionally_internal_area,
+        confidence=confidence, evidence=evidence,
+        min_coverage=min_coverage, min_confidence=min_confidence,
+    )
+    result.pop("region_id")
+    result["candidate_mesh_sha256"] = candidate_mesh_sha256
+    result["min_coverage"] = min_coverage
+    result["min_confidence"] = min_confidence
+    return result
+
+
+def validate_candidate_assessment(
+    region: Mapping, assessment: Mapping, candidate_mesh_sha256: str,
+) -> dict:
+    """Recompute a candidate assessment and reject stale or inconsistent evidence."""
+    if not isinstance(assessment, Mapping):
+        raise ValueError("candidate_assessment must be an object")
+    if assessment.get("candidate_mesh_sha256") != candidate_mesh_sha256:
+        raise ValueError("candidate_assessment is not bound to the current candidate mesh")
+    if assessment.get("expected_area") != region.get("expected_area"):
+        raise ValueError("candidate_assessment expected_area differs from the source region")
+    try:
+        result = assess_candidate_region(
+            region, candidate_mesh_sha256,
+            observed_area=assessment["observed_area"],
+            clothing_occluded_area=assessment["clothing_occluded_area"],
+            intentionally_internal_area=assessment["intentionally_internal_area"],
+            confidence=assessment["confidence"], evidence=assessment["evidence"],
+            min_coverage=assessment["min_coverage"],
+            min_confidence=assessment["min_confidence"],
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"candidate_assessment is invalid: {error}") from error
+    if dict(assessment) != result:
+        raise ValueError("candidate_assessment derived fields do not match its measurements")
+    return result
+
+
 def summarize_geometry_checks(
     *, geometry: Mapping | None = None,
     topology: Mapping | None = None,
@@ -135,8 +194,9 @@ def build_assessment_report(
     source: Mapping[str, str], reference: Mapping[str, str],
     regions: Sequence[Mapping], *,
     geometry_validations: Mapping[str, Mapping] | None = None,
+    candidate_assessments: Mapping[str, Mapping] | None = None,
 ) -> dict:
-    """Build a report; optional per-region geometry checks produce schema 1.1."""
+    """Build a report with optional geometry checks and candidate-mesh evidence."""
     if not regions:
         raise ValueError("at least one assessed region is required")
     checked_regions = [dict(region) for region in regions]
@@ -153,17 +213,30 @@ def build_assessment_report(
                 reasons = list(region.get("review_reasons", []))
                 reasons.extend(validation.get("review_reasons", []))
                 region["review_reasons"] = sorted(set(reasons))
+    if candidate_assessments is not None:
+        known_ids = {region["region_id"] for region in checked_regions}
+        if set(candidate_assessments) - known_ids:
+            raise ValueError("candidate assessment references an unknown region_id")
+        for region in checked_regions:
+            assessment = candidate_assessments.get(region["region_id"])
+            if assessment is not None:
+                digest = assessment.get("candidate_mesh_sha256") if isinstance(assessment, Mapping) else None
+                region["candidate_assessment"] = validate_candidate_assessment(region, assessment, digest)
     review_regions = [
         region for region in checked_regions
         if region["status"] not in {"complete", "intentionally_internal"}
         or region.get("geometry_validation", {}).get("status", "candidate") != "candidate"
+        or (candidate_assessments is not None and (
+            region.get("candidate_assessment", {}).get("status")
+            not in {"complete", "intentionally_internal"}
+        ))
     ]
     reasons = sorted({
         reason for region in review_regions
         for reason in region.get("review_reasons", [])
     })
     return {
-        "schema_version": "1.1" if geometry_validations is not None else "1.0", "source": dict(source),
+        "schema_version": "1.1" if (geometry_validations is not None or candidate_assessments is not None) else "1.0", "source": dict(source),
         "reference": dict(reference), "regions": checked_regions,
         "summary": {
             "region_count": len(checked_regions),
