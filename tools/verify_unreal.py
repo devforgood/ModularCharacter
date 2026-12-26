@@ -234,7 +234,9 @@ def main() -> int:
     parser.add_argument("--output", type=Path,
                         default=REPO_ROOT / "data" / "output" / "unreal-check")
     parser.add_argument("--high-precision-weights", action="store_true",
-                        help="import with 16-bit skin weights instead of Unreal's default")
+                        help="import with 16-bit skin weights instead of Unreal default")
+    parser.add_argument("--animation-asset", action="append", default=[],
+                        help="Unreal asset path of an AnimSequence already imported in the project; repeatable")
     args = parser.parse_args()
     editor = args.engine / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
     works: dict[Path, Path] = {}
@@ -275,7 +277,8 @@ def main() -> int:
         # The editor's command line loses quotes inside -script, so paths go this way.
         environment = {**os.environ,
                        "MODULARCHARACTER_CHECK": json.dumps([work.as_posix() for work in works]),
-                       "MODULARCHARACTER_HIGH_PRECISION": str(int(args.high_precision_weights))}
+                       "MODULARCHARACTER_HIGH_PRECISION": str(int(args.high_precision_weights)),
+                       "MODULARCHARACTER_ANIMATIONS": json.dumps(args.animation_asset)}
         log = args.output.resolve() / "unreal.log"
         with log.open("w", encoding="utf-8", errors="replace") as stream:
             subprocess.run(
@@ -321,6 +324,16 @@ def main() -> int:
             print(f"  connect by hand: {link}")
         for name, count in result["dropped_triangles"].items():
             print(f"  {name}: {count} triangles fewer in Unreal")
+        for animation in unreal.get("animations", []):
+            print(
+                f"  animation {animation['asset']}: "
+                f"{animation['matched_bone_count']}/{animation['skeleton_bone_count']} bones "
+                f"covered ({animation['coverage_ratio']})"
+            )
+            if animation["missing_bones"]:
+                print(f"    missing: {', '.join(animation['missing_bones'])}")
+            if animation["unmatched_tracks"]:
+                print(f"    unmatched tracks: {', '.join(animation['unmatched_tracks'])}")
     return 0 if passed else 1
 
 

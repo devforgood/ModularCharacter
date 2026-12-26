@@ -19,6 +19,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent),
 from interchange import import_fbx, skeletal_meshes  # noqa: E402
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
+from modularcharacter.core.validation.animation import animation_track_coverage  # noqa: E402
 
 ROOT = "/Game/Check"
 HIGH_PRECISION = os.environ.get("MODULARCHARACTER_HIGH_PRECISION") == "1"
@@ -129,6 +130,31 @@ def check(work):
     made = import_fbx(export / expected["combined"], f"{folder}/Combined",
                       high_precision=HIGH_PRECISION)
     result["combined"] = [describe(mesh) for mesh in skeletal_meshes(made)]
+    animations = json.loads(os.environ.get("MODULARCHARACTER_ANIMATIONS", "[]"))
+    if animations:
+        skeleton_bones, _, _ = library.get_reference_bones(leader)
+        animation_results = []
+        for asset_path in animations:
+            animation = unreal.load_asset(asset_path)
+            if animation is None:
+                raise RuntimeError(f"Animation asset not found: {asset_path}")
+            animation_library = getattr(unreal, "AnimationLibrary", None)
+            if animation_library is None:
+                animation_library = getattr(unreal, "AnimationBlueprintLibrary", None)
+            if animation_library is None:
+                raise RuntimeError("Unreal Python exposes no AnimationLibrary API")
+            track_names = animation_library.get_animation_track_names(animation)
+            animation_results.append({
+                "asset": asset_path,
+                "name": animation.get_name(),
+                **animation_track_coverage(
+                    [str(name) for name in track_names],
+                    [str(name) for name in skeleton_bones],
+                ),
+            })
+        result["animations"] = animation_results
+    else:
+        result["animations"] = []
     (work / "unreal.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
 
 
