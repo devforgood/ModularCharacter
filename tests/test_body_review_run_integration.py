@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from modularcharacter.cli import UsageError, read_json\nfrom modularcharacter.core.body_reconstruction import assess_candidate_region
+from modularcharacter.cli import UsageError, read_json
+from modularcharacter.core.body_reconstruction import assess_candidate_region
 from modularcharacter.core.approval.body_reconstruction_store import current_artifact_hashes
 from modularcharacter.review_cli import decide, list_reviews
 
