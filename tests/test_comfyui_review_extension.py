@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 from test_review_requests import ASSEMBLY, ASSET, gate_run, validation_run
+from test_body_review_run_integration import make_run as make_body_review_run
 from test_running import gone_pid, left_marker
 
 from modularcharacter.cli import main
@@ -1245,3 +1246,19 @@ def test_a_review_picture_symlink_cannot_serve_a_file_outside_the_run(root: Path
     reply = served.picture(call({"root": 0, "run": run.name,
                                  "request": identity, "name": "linked.png"}))
     assert reply.status == 404 and reply.file is None
+
+
+def test_comfyui_review_service_can_decide_body_region_requests(tmp_path):
+    run = make_body_review_run(tmp_path)
+    settings = settings_of(run.parent.parent)
+    pictures = service.Pictures()
+    listing = service.reviews(settings, run, in_process, pictures)
+    request = listing["requests"][0]
+    assert request["subject"] == "body_reconstruction"
+    status, answer = service.decide(
+        settings, run, request["request_id"], "approve", "ComfyUI reviewer",
+        "Checked the body region.", runner=in_process, pictures=pictures)
+    assert status == 200
+    assert answer["decision"] == "approved"
+    updated = service.reviews(settings, run, in_process, pictures)
+    assert updated["requests"][0]["state"] == "approved"
