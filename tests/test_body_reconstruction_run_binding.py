@@ -69,7 +69,8 @@ def test_plan_stage_persists_body_binding_before_report_hashing(tmp_path, monkey
     workspace.mkdir()
     plan = {"status": "planned", "assembly_id": "assembly-test",
             "policy": {"approvals_used": []},
-            "summary": {"accepted": 1, "part_count": 1}, "parts": []}
+            "summary": {"accepted": 1, "part_count": 1},
+            "parts": [{"source_asset_id": binding["asset_id"]}]}
 
     def fake_plan(*args, **kwargs):
         cli.write_json(plan_path, plan)
