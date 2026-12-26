@@ -1062,7 +1062,7 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
     if (set(artifacts) != {"report", "source_mesh", "candidate_mesh", "topology"}
             or any(not isinstance(value, str) or not value.strip()
                    for value in document["artifacts"].values())):
-        raise cli.UsageError("Body reconstruction binding must name non-empty report, source_mesh, candidate_mesh and topology paths.")
+        raise cli.UsageError("Body reconstruction binding must name report, source_mesh, candidate_mesh and topology paths (all non-empty).")
     if artifacts["report"] != report_path:
         raise cli.UsageError("Body reconstruction binding report must match artifacts.report.")
     try:
