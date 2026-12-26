@@ -54,7 +54,7 @@ def main(output: Path) -> None:
     root_group.add([0, 1, 2, 3], 0.75, "REPLACE")
     root_group.add([4, 5, 6, 7], 0.25, "REPLACE")
     uv_layer = source.data.uv_layers.new(name="FixtureUV")
-    for loop_index, loop in enumerate(source.data.loops):
+    for loop_index, _loop in enumerate(source.data.loops):
         uv_layer.data[loop_index].uv = (loop_index / max(1, len(source.data.loops)), 0.5)
     source_before = [tuple(vertex.co) for vertex in source.data.vertices]
     uv_before = [tuple(item.uv) for item in uv_layer.data]
@@ -80,11 +80,7 @@ def main(output: Path) -> None:
     rejected = apply(source, result(inverted))
     assert rejected["status"] == "failed", rejected
 
-    shape = source.shape_key_add(name="Basis")
-    shape_mesh = apply(source, result(points))
-    assert shape_mesh["status"] == "failed"
-    assert shape_mesh["report"]["reason"] == "shape_key_mesh_requires_dedicated_key_block_deformation"
-
+    source.shape_key_add(name="Basis")
     bad_count = apply(
         source, {"status": "candidate", "mesh_binding": {
             "asset_sha256": ASSET_HASH, "topology_sha256": TOPOLOGY_HASH,
@@ -93,6 +89,12 @@ def main(output: Path) -> None:
     bad_hash = apply(source, {**result(points), "mesh_binding": {
         **result(points)["mesh_binding"], "asset_sha256": "c" * 64}})
     assert bad_hash["report"]["reason"] == "mesh_asset_hash_mismatch"
+
+    source.shape_key_add(name="Basis")
+    shape_mesh = apply(source, result(points))
+    assert shape_mesh["status"] == "failed"
+    assert shape_mesh["report"]["reason"] == "shape_key_mesh_requires_dedicated_key_block_deformation"
+
     protected = apply(source, result(points), protected_vertex_indices=[0])
     assert protected["status"] == "failed"
     assert protected["report"]["reason"] == "protected_boundary_drift"
