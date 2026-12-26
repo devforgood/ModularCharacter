@@ -321,7 +321,7 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
         worst["edge_changes"] = summarize_edge_changes(
             rest_lengths[obj.name].tolist(), after.tolist(), limit=limit,
             midpoints=((points[pairs[:, 0]] + points[pairs[:, 1]]) / 2).tolist(),
-            labels=edge_bone_labels(obj))
+            labels=edge_bone_labels(obj), reference_size=size)
         worst["surface_area_ratio"] = ratio(area_after, area_before)
         worst["volume_ratio"] = ratio(volume_after, volume_before)
         if review_file is not None and worst["tears"]["torn"]:
