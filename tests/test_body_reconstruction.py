@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from modularcharacter.core.body_reconstruction import (
+    assess_candidate_region,
     assess_region,
     build_assessment_report,
 )
@@ -103,3 +104,43 @@ def test_report_rejects_duplicate_region_ids_and_empty_regions() -> None:
     region = assess()
     with pytest.raises(ValueError, match="unique"):
         build_assessment_report({}, {}, [region, region])
+
+
+def test_candidate_assessment_is_bound_to_candidate_mesh_and_expected_region():
+    source_region = assess(region_id="left_hand", observed_area=0.55)
+    candidate = assess_candidate_region(
+        source_region, "a" * 64, observed_area=0.98,
+        confidence=0.97, evidence=[{"kind": "surface_correspondence", "source": "candidate-fit-v2"}],
+    )
+    report = build_assessment_report(
+        {"asset_id": "asset-0001", "sha256": "0" * 64},
+        {"kind": "body_template", "id": "human-v1", "sha256": "1" * 64},
+        [source_region], candidate_assessments={"left_hand": candidate},
+    )
+    assert report["regions"][0]["candidate_assessment"]["status"] == "complete"
+    assert report["summary"]["review_required"] is True
+
+
+def test_candidate_assessment_rejects_stale_mesh_hash_and_incomplete_coverage():
+    source_region = assess(region_id="left_hand", observed_area=0.55)
+    stale = assess_candidate_region(
+        source_region, "a" * 64, observed_area=0.98,
+        confidence=0.97, evidence=EVIDENCE,
+    )
+    with pytest.raises(ValueError, match="current candidate mesh"):
+        build_assessment_report(
+            {"asset_id": "asset-0001", "sha256": "0" * 64},
+            {"kind": "body_template", "id": "human-v1", "sha256": "1" * 64},
+            [source_region], candidate_assessments={"left_hand": {**stale, "candidate_mesh_sha256": "b" * 64}},
+        )
+    incomplete = assess_candidate_region(
+        source_region, "a" * 64, observed_area=0.7,
+        confidence=0.97, evidence=EVIDENCE,
+    )
+    report = build_assessment_report(
+        {"asset_id": "asset-0001", "sha256": "0" * 64},
+        {"kind": "body_template", "id": "human-v1", "sha256": "1" * 64},
+        [source_region], candidate_assessments={"left_hand": incomplete},
+    )
+    assert report["regions"][0]["candidate_assessment"]["status"] == "partial"
+    assert report["summary"]["review_required"] is True
