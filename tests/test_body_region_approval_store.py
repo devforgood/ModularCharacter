@@ -16,7 +16,7 @@ from modularcharacter.core.approval.body_reconstruction_store import (
 )
 
 BASE_REPORT = {"schema_version": "1.1", "source": {"asset_id": "asset-123"},
-               "regions": [{"region_id": "left_forearm", "geometry_validation": {
+               "regions": [{"region_id": "left_forearm", "expected_area": 1.0, "geometry_validation": {
                    "status": "needs_review", "review_reasons": ["triangle_flip"]}}]}
 
 
