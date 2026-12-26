@@ -1035,8 +1035,10 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
         raise cli.UsageError(f"Body reconstruction binding cannot be read: {path}") from error
     if (not isinstance(document, dict)
             or set(document) != {"workspace", "report", "artifacts"}
-            or not isinstance(document.get("artifacts"), dict)):
-        raise cli.UsageError("Body reconstruction binding needs workspace, report and artifacts.")
+            or not isinstance(document.get("artifacts"), dict)
+            or not isinstance(document.get("workspace"), str) or not document["workspace"].strip()
+            or not isinstance(document.get("report"), str) or not document["report"].strip()):
+        raise cli.UsageError("Body reconstruction binding needs non-empty workspace, report and artifacts.")
 
     def resolve(value: Any) -> Path:
         try:
@@ -1048,8 +1050,10 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
     workspace = resolve(document["workspace"])
     report_path = resolve(document["report"])
     artifacts = {key: resolve(value) for key, value in document["artifacts"].items()}
-    if set(artifacts) != {"report", "source_mesh", "candidate_mesh", "topology"}:
-        raise cli.UsageError("Body reconstruction binding must name report, source_mesh, candidate_mesh and topology.")
+    if (set(artifacts) != {"report", "source_mesh", "candidate_mesh", "topology"}
+            or any(not isinstance(value, str) or not value.strip()
+                   for value in document["artifacts"].values())):
+        raise cli.UsageError("Body reconstruction binding must name non-empty report, source_mesh, candidate_mesh and topology paths.")
     if artifacts["report"] != report_path:
         raise cli.UsageError("Body reconstruction binding report must match artifacts.report.")
     try:
