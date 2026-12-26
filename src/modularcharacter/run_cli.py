@@ -7,6 +7,8 @@ given for a mesh that holds body and clothing in one object, `plan`,
 report, `run-report.json`, that says how far it came, what every stage wrote
 (with hashes) and what a person can do next.
 
+An optional `--body-reconstruction` binding attaches an already-generated schema 1.1 body report and its exact artifacts to the plan; it does not generate that report.
+
 It adds no judgement of its own and takes no shortcut: the pose requirement of
 the gate and the refusal to export an unvalidated plan are always on here,
 whatever the configuration file says. A result that needs review stops the
@@ -43,6 +45,10 @@ from modularcharacter.adapters.blender.runner import (
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core import running
 from modularcharacter.core.compatibility.gate import difference_text
+from modularcharacter.core.approval.body_reconstruction_store import (
+    current_artifact_hashes, list_body_region_reviews,
+)
+from modularcharacter.core.approval.records import ApprovalError
 from modularcharacter.core.approval.validation import CHECKS as APPROVABLE, open_reviews, results_of
 from modularcharacter.core.review.page import PAGE_NAME, review_page
 from modularcharacter.core.inspection.files import sha256_file
@@ -70,11 +76,14 @@ class Stopped(Exception):
 def run_id(hashes: list[str], name: str | None, mode: str | None,
            labels: tuple[str, str] | None = None,
            materials: dict[str, str] | None = None, anchors: str | None = None,
-           parts: list[str] | None = None) -> str:
+           parts: list[str] | None = None,
+           body_binding_fingerprint: str | None = None) -> str:
     key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ()),
                     *(f"material:{material}={profile}"
                       for material, profile in sorted((materials or {}).items())),
                     *((f"anchors:{anchors}",) if anchors else ()),
+                    *((f"body-reconstruction:{body_binding_fingerprint}",)
+                      if body_binding_fingerprint else ()),
                     *(f"part:{part}" for part in sorted(set(parts or ())))])
     return "run-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
@@ -520,6 +529,15 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         raise Stopped("failed", [str(error)], [
             "Run again with the same inputs and `--part` for each part to use, by the IDs "
             "listed."]) from error
+    if state.get("body_reconstruction") is not None:
+        body_asset_id = state["body_reconstruction"]["asset_id"]
+        planned_assets = {entry.get("source_asset_id") for entry in result.get("parts", [])
+                          if isinstance(entry, dict)}
+        if body_asset_id not in planned_assets:
+            raise cli.UsageError(
+                f"Body reconstruction report asset {body_asset_id!r} is not among the planned source assets.")
+        result["body_reconstruction"] = state["body_reconstruction"]
+        cli.write_json(path, result)
     state["plan"] = path
     state["assembled_before"] = result["status"] in ("assembled", "validated")
     state["approvals_used"] = result["policy"].get("approvals_used", [])
@@ -671,7 +689,9 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         labels: tuple[str, Path] | None = None,
         materials: dict[str, str] | None = None, *, anchors: Path | None = None,
         parts: list[str] | None = None, invocation: dict[str, Any] | None = None,
-        must_be: str | None = None, command: str = "run") -> tuple[dict, Path]:
+        must_be: str | None = None, command: str = "run",
+        body_reconstruction: dict[str, Any] | None = None,
+        body_binding_fingerprint: str | None = None) -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
     `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
@@ -717,9 +737,11 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     root = Path(config.output_root).resolve()
     given = {"kind": labels[0], "file_name": labels[1].name,
              "sha256": sha256_file(labels[1])} if labels else None
+    if (body_reconstruction is None) != (body_binding_fingerprint is None):
+        raise cli.UsageError("A body reconstruction binding and its verified fingerprint must be supplied together.")
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
                       (given["kind"], given["sha256"]) if given else None, materials,
-                      placed["sha256"] if placed else None, parts)
+                      placed["sha256"] if placed else None, parts, body_binding_fingerprint)
     if must_be is not None and identity != must_be:
         raise cli.UsageError(f"These inputs and options are run {identity}, not {must_be}.")
     path = root / "runs" / identity / REPORT_NAME
@@ -737,7 +759,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                   f"{before['started_at']}) ended at stage {before['stage'] or '(none)'} "
                   "without finishing; its marker was replaced.", file=sys.stderr)
         return carry_out(sources, config, name, labels, materials, inputs, given, identity,
-                         path, invocation, marker, anchors, placed, parts)
+                         path, invocation, marker, anchors, placed, parts, body_reconstruction)
     finally:
         marker.release()       # however the run ends: a stop, an error, Ctrl-C
 
@@ -758,12 +780,14 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
               inputs: list[dict], given: dict | None, identity: str, path: Path,
               invocation: dict[str, Any] | None, marker: running.Marker,
               anchors: Path | None = None, placed: dict | None = None,
-              parts: list[str] | None = None) -> tuple[dict, Path]:
+              parts: list[str] | None = None,
+              body_reconstruction: dict[str, Any] | None = None) -> tuple[dict, Path]:
     """The stages of a run whose marker is held, and its report."""
     root = Path(config.output_root).resolve()
     state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent,
                              "materials": materials, "parts": parts,
-                             "anchors": (anchors, placed["sha256"]) if placed else None}
+                             "anchors": (anchors, placed["sha256"]) if placed else None,
+                             "body_reconstruction": body_reconstruction}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
         ("materials", (lambda: materials_stage(sources, config, state)) if materials else None),
         ("extract", lambda: extract_stage(sources, config, state)),
@@ -955,6 +979,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="refine this material of the one input with this profile before "
                              "extraction (`material refine --material NAME=PROFILE`, numbers "
                              "only); may be given several times")
+    parser.add_argument("--body-reconstruction", type=Path, metavar="FILE",
+                        help="JSON binding of a schema 1.1 body report and its report/source/candidate/topology files")
     parser.add_argument("--anchors", type=Path, metavar="FILE",
                         help="where the parts without skin weights belong: a bone and a place "
                              "on it for each (`plan --anchors FILE`, docs/ASSEMBLY.md)")
@@ -989,6 +1015,9 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
         "segmentation": {"kind": kind, "path": absolute(labels)} if labels else None,
         "refine_material": list(args.refine_material),
         "anchors": absolute(args.anchors) if args.anchors else None,
+        "body_reconstruction": {"path": absolute(args.body_reconstruction),
+                                "sha256": sha256_file(args.body_reconstruction)}
+        if getattr(args, "body_reconstruction", None) else None,
         "parts": list(args.part),
         "config": {"path": absolute(args.config), "sha256": sha256_file(args.config)}
         if args.config else None,
@@ -1002,6 +1031,57 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
 # The kind of a label file, and the option of `run` that takes it.
 LABEL_OPTIONS = {"labels": "segment_labels", "shell-labels": "segment_shell_labels",
                  "words": "segment_words"}
+
+
+def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
+    """Read and verify a body report binding before the run identity is made."""
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise cli.UsageError(f"Body reconstruction binding not found: {path}")
+    try:
+        document = cli.read_json(path)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise cli.UsageError(f"Body reconstruction binding cannot be read: {path}") from error
+    if (not isinstance(document, dict)
+            or set(document) != {"workspace", "report", "artifacts"}
+            or not isinstance(document.get("artifacts"), dict)
+            or not isinstance(document.get("workspace"), str) or not document["workspace"].strip()
+            or not isinstance(document.get("report"), str) or not document["report"].strip()):
+        raise cli.UsageError("Body reconstruction binding needs non-empty workspace, report and artifacts.")
+
+    def resolve(value: Any) -> Path:
+        try:
+            candidate = Path(value).expanduser()
+            return candidate.resolve() if candidate.is_absolute() else (path.parent / candidate).resolve()
+        except (TypeError, ValueError, OSError) as error:
+            raise cli.UsageError("Body reconstruction binding contains an invalid path.") from error
+
+    workspace = resolve(document["workspace"])
+    report_path = resolve(document["report"])
+    artifacts = {key: resolve(value) for key, value in document["artifacts"].items()}
+    if (set(artifacts) != {"report", "source_mesh", "candidate_mesh", "topology"}
+            or any(not isinstance(value, str) or not value.strip()
+                   for value in document["artifacts"].values())):
+        raise cli.UsageError("Body reconstruction binding must name non-empty report, source_mesh, candidate_mesh and topology paths.")
+    if artifacts["report"] != report_path:
+        raise cli.UsageError("Body reconstruction binding report must match artifacts.report.")
+    try:
+        report = cli.read_json(report_path)
+        if not isinstance(report, dict):
+            raise ApprovalError("The body reconstruction report must be a JSON object.")
+        hashes = current_artifact_hashes(artifacts)
+        list_body_region_reviews(workspace, report, artifacts)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ApprovalError, ValueError) as error:
+        raise cli.UsageError(f"Body reconstruction evidence is invalid: {error}") from error
+    binding = {
+        "workspace": str(workspace), "report": str(report_path),
+        "asset_id": report["source"]["asset_id"],
+        "artifacts": {key: str(value) for key, value in artifacts.items()},
+        "hashes": hashes,
+    }
+    fingerprint_data = json.dumps(
+        {"binding": binding, "hashes": hashes}, sort_keys=True, separators=(",", ":"))
+    return binding, hashlib.sha256(fingerprint_data.encode("utf-8")).hexdigest()
 
 
 def issue(argv: list[str] | None = None, *, must_be: str | None = None,
@@ -1018,6 +1098,9 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
         config.extraction.mode = args.mode
     labels = next(((kind, getattr(args, option)) for kind, option in LABEL_OPTIONS.items()
                    if getattr(args, option)), None)
+    body_binding, body_fingerprint = (
+        load_body_reconstruction_binding(args.body_reconstruction)
+        if getattr(args, "body_reconstruction", None) else (None, None))
     materials: dict[str, str] = {}
     for item in args.refine_material:
         material, separator, profile = item.rpartition("=")
@@ -1026,7 +1109,8 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
         if materials.setdefault(material, profile) != profile:
             raise cli.UsageError(f"Material {material!r} was given two profiles.")
     return run(args.inputs, config, args.name, labels, materials or None, anchors=args.anchors,
-               parts=args.part, invocation=invocation_of(args, config), must_be=must_be, command=command)
+               parts=args.part, invocation=invocation_of(args, config), must_be=must_be, command=command,
+               body_reconstruction=body_binding, body_binding_fingerprint=body_fingerprint)
 
 
 # 1.1: the status `cancelled`.
@@ -1183,6 +1267,11 @@ def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
         if anchors is not None:
             _same_file(anchors, described_anchors["sha256"], "Anchor file")
             arguments.append(f"--anchors={anchors}")
+        body_reconstruction = given.get("body_reconstruction")
+        if body_reconstruction is not None:
+            _same_file(body_reconstruction["path"], body_reconstruction["sha256"],
+                       "Body reconstruction binding")
+            arguments.append(f"--body-reconstruction={body_reconstruction['path']}")
         parts = given.get("parts") or []
         if sorted(set(parts)) != (report.get("chosen_parts") or []):
             raise ValueError("the chosen parts do not match")

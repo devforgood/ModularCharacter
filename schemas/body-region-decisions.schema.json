@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/body-region-decisions.schema.json",
+  "title": "Body-region review decisions",
+  "type": "object",
+  "required": ["schema_version", "asset_id", "decisions"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "asset_id": {"type": "string", "minLength": 1},
+    "decisions": {"type": "array", "items": {"$ref": "#/$defs/decision"}}
+  },
+  "$defs": {
+    "decision": {
+      "type": "object",
+      "required": ["decision_id", "request_id", "subject", "region_id", "decision", "kind", "reviewer", "comment", "decided_at", "tool", "findings", "files"],
+      "properties": {
+        "decision_id": {"type": "string", "pattern": "^body-decision-[0-9a-f]{16}$"},
+        "request_id": {"type": "string", "pattern": "^review-[0-9a-f]{16}$"},
+        "subject": {"const": "body_reconstruction"},
+        "region_id": {"type": "string", "minLength": 1},
+        "decision": {"enum": ["rejected", "changes_requested"]},
+        "kind": {"enum": ["human", "delegated", "development"]},
+        "reviewer": {"type": "string", "minLength": 1},
+        "comment": {"type": "string", "minLength": 1},
+        "decided_at": {"type": "string", "minLength": 1},
+        "tool": {"type": "object", "required": ["name", "version"], "properties": {"name": {"const": "modularcharacter"}, "version": {"type": "string"}}, "additionalProperties": false},
+        "findings": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+        "files": {
+          "type": "object",
+          "required": ["report", "source_mesh", "candidate_mesh", "topology"],
+          "properties": {
+            "report": {"$ref": "#/$defs/digest"},
+            "source_mesh": {"$ref": "#/$defs/digest"},
+            "candidate_mesh": {"$ref": "#/$defs/digest"},
+            "topology": {"$ref": "#/$defs/digest"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

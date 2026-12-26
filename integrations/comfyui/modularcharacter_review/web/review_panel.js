@@ -624,7 +624,7 @@ class ReviewPanel {
         h("ul", {}, ["held.step_record", "held.step_change", "held.step_approve"]
           .map((key) => h("li", {}, this.t(key))))) : null,
       h("div", { class: "mcr-hint" },
-        `${request.scope_id} · ${this.t("request.result")}: ${request.result} · `,
+        `${request.scope_id}${request.region_id ? ` · ${this.t("request.region")}: ${request.region_id}` : ""} · ${this.t("request.result")}: ${request.result} · `,
         h("span", { class: "mcr-path" }, request.request_id)),
       request.approvable ? null : h("div", { class: "mcr-error" },
         this.t("request.not_approvable"),
@@ -639,7 +639,7 @@ class ReviewPanel {
       request.pictures.length
         ? h("div", { class: "mcr-pictures" },
           request.pictures.map((picture) => this.picture(request, picture, form, open)))
-        : h("div", { class: "mcr-hint" }, this.t("request.no_pictures")),
+        : h("div", { class: "mcr-hint" }, this.t(request.subject === "body_reconstruction" ? "request.no_body_pictures" : "request.no_pictures")),
     ];
     if (request.review_files.length) {
       parts.push(h("h4", {}, this.t("request.review_files")),
