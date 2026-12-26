@@ -38,11 +38,12 @@ def asset_id(path: Path) -> str:
 class Run:
     """`extract` of the T-pose fixture with a given `pose` configuration."""
 
-    def __init__(self, root: Path, blender: str, assets: Path, pose: str = "") -> None:
+    def __init__(self, root: Path, blender: str, assets: Path, pose: str = "",
+                 source_name: str = "humanoid_t_sleeve") -> None:
         self.root = root
         self.config = root / "pipeline.yaml"
         self.config.write_text(RULES + pose, encoding="utf-8")
-        self.source_file = assets / "humanoid_t_sleeve.fbx"
+        self.source_file = assets / f"{source_name}.fbx"
         before = hashlib.sha256(self.source_file.read_bytes()).hexdigest()
         self.code = main(["extract", str(self.source_file), "--output-root", str(root),
                           "--blender", blender, "--config", str(self.config)])
@@ -218,7 +219,8 @@ def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
     assert not (run.source / "review").exists()
 
     tight = Run(tmp_path, blender, assets, "pose: {max_edge_stretch: 1.0001}\n"
-                "deformation: {max_length_change: 0.00001}\n")
+                "deformation: {max_length_change: 0.00001}\n",
+                source_name="humanoid_t_sleeve_deforming")
     assert tight.profile["status"] == "needs_review"
     assert tight.profile["parameters"]["review_file"] == "review/pose_conversion.blend"
     review = tight.source / "review" / "pose_conversion.blend"

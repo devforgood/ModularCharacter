@@ -66,8 +66,8 @@ def setup(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) 
 @pytest.fixture(scope="module")
 def exported(setup: Setup) -> tuple[Path, dict]:
     plan_path = setup.plan("hero", "humanoid_a_all_influences")
-    assert read(plan_path)["status"] == "validated"
-    assert setup.export(plan_path, "--name", "Hero") == 0
+    assert read(plan_path)["status"] == "assembled"  # 19 influences require review
+    assert setup.export(plan_path, "--name", "Hero", "--allow-unvalidated") == 0
     return plan_path, read(plan_path.parent / "export" / "export.json")
 
 
@@ -79,10 +79,11 @@ def test_export_writes_fbx_per_part_a_combined_fbx_and_a_review_glb(
     directory = plan_path.parent / "export"
     assert sorted(path.name for path in directory.iterdir()) == [
         "Hero_review.glb", "SK_Hero.fbx", "SK_Hero_Body01.fbx", "export.json"]
-    assert manifest["validated"] is True and manifest["validation_result"] == "passed"
+    assert manifest["validated"] is False and manifest["validation_result"] == "needs_review"
+    # This field records the experimental pose policy, not --allow-unvalidated.
     assert manifest["experimental_override"] is False
-    assert len(manifest["warnings"]) == 1  # the fixture weights every vertex to every bone
-    assert "more than 8 bones (up to 19)" in manifest["warnings"][0]
+    assert any("more than 8 bones (up to 19)" in warning for warning in manifest["warnings"])
+    assert any("Not a production export." in warning for warning in manifest["warnings"])
     assert manifest["combined"] == {"file": "SK_Hero.fbx",
                                     "sha256": sha256(directory / "SK_Hero.fbx")}
     assert manifest["review"]["sha256"] == sha256(directory / "Hero_review.glb")
@@ -93,8 +94,8 @@ def test_export_writes_fbx_per_part_a_combined_fbx_and_a_review_glb(
 
     plan = read(plan_path)
     assert errors("assembly-plan.schema.json", plan) == []
-    assert plan["status"] == "validated"
-    assert plan["export"]["manifest"] == "export/export.json" and plan["export"]["validated"]
+    assert plan["status"] == "assembled"
+    assert plan["export"]["manifest"] == "export/export.json" and not plan["export"]["validated"]
     assert manifest["skeleton"]["skeleton_profile_id"] == plan["target_skeleton_profile_id"]
     assert manifest["skeleton"]["bind_pose_fingerprint"] == plan["target_bind_pose_fingerprint"]
     assert manifest["source"]["sha256"] == plan["output"]["sha256"]
@@ -138,7 +139,7 @@ def test_unvalidated_plan_is_refused_unless_explicitly_allowed(
     assert [part["mesh_name"] for part in manifest["parts"]] == [
         "SK_Pair_Body01", "SK_Pair_Body02"]
     assert {part["source_asset_id"] for part in manifest["parts"]} == {
-        workspace.name for workspace in setup.workspaces.values()}
+        setup.workspaces[name].name for name in ("humanoid_a", "humanoid_a_outfit")}
     assert read(plan_path)["export"]["validated"] is False
 
 
