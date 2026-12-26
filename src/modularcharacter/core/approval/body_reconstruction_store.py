@@ -70,7 +70,9 @@ def record_body_region_approval(
     """Atomically append an approval after hashing and validating current artifacts."""
     if kind not in KINDS:
         raise ApprovalError(f"Unknown kind {kind!r}; one of {', '.join(KINDS)}.")
-    source = report.get("source") or {}
+    source = report.get("source")
+    if not isinstance(source, Mapping):
+        raise ApprovalError("The body report source must be an object.")
     asset_id = source.get("asset_id")
     if not isinstance(asset_id, str) or not asset_id:
         raise ApprovalError("The body report must identify its source asset.")
@@ -108,7 +110,9 @@ def standing_body_region_approvals(
     workspace: Path, report: Mapping[str, Any], artifact_paths: Mapping[str, Path],
 ) -> dict[str, dict[str, Any]]:
     """Return only approvals still bound to the current report and all its artifacts."""
-    source = report.get("source") or {}
+    source = report.get("source")
+    if not isinstance(source, Mapping):
+        return {}
     asset_id = source.get("asset_id")
     if not isinstance(asset_id, str) or not asset_id:
         return {}
@@ -243,7 +247,9 @@ def decide_body_region_review(
     stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
     if stored_report != report:
         raise ApprovalError("The report changed; list body-region reviews again.")
-    source = report.get("source") or {}
+    source = report.get("source")
+    if not isinstance(source, Mapping):
+        raise ApprovalError("The body report source must be an object.")
     asset_id = source.get("asset_id")
     if not isinstance(asset_id, str) or source.get("sha256") != hashes["source_mesh"]:
         raise ApprovalError("The source asset or source mesh binding is invalid.")
