@@ -1526,8 +1526,11 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
     root = plan_path.parent
 
     def resolved(value: Any) -> Path:
-        path = Path(value).expanduser()
-        return path.resolve() if path.is_absolute() else (root / path).resolve()
+        try:
+            path = Path(value).expanduser()
+            return path.resolve() if path.is_absolute() else (root / path).resolve()
+        except (TypeError, ValueError, OSError) as error:
+            raise UsageError("Plan body_reconstruction contains an invalid artifact path.") from error
 
     report_path = resolved(binding["report"])
     artifact_paths = {key: resolved(value) for key, value in binding["artifacts"].items()}
@@ -1539,7 +1542,7 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
         raise UsageError(f"Body reconstruction report is missing: {report_path}")
     try:
         report = read_json(report_path)
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
         raise UsageError(f"Body reconstruction report cannot be read: {report_path}") from error
     if not isinstance(report, dict) or report.get("schema_version") != "1.1":
         raise UsageError("Body reconstruction export requires a schema 1.1 report.")
