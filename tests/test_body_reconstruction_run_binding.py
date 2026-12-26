@@ -7,9 +7,8 @@ from pathlib import Path
 import pytest
 
 from modularcharacter import cli
-from modularcharacter.core.approval.records import ApprovalError
 from modularcharacter.run_cli import (
-    build_parser, load_body_reconstruction_binding, plan_stage, run_id,
+    build_parser, load_body_reconstruction_binding, plan_stage, resume_arguments, run_id,
 )
 
 
@@ -89,3 +88,28 @@ def test_body_binding_config_must_have_exact_artifact_keys(tmp_path):
     config_path.write_text(json.dumps(binding), encoding="utf-8")
     with pytest.raises(cli.UsageError, match="must name report"):
         load_body_reconstruction_binding(config_path)
+
+
+def test_resume_arguments_rechecks_and_reuses_body_binding_file(tmp_path):
+    config_path, _, _ = make_binding(tmp_path)
+    root = tmp_path / "output"
+    run_dir = root / "runs" / "run-test"
+    run_dir.mkdir(parents=True)
+    input_path = tmp_path / "input.obj"
+    input_path.write_text("input", encoding="utf-8")
+    report = {
+        "run_id": "run-test", "inputs": [{"sha256": hashlib.sha256(b"input").hexdigest()}],
+        "chosen_parts": [],
+        "invocation": {
+            "inputs": [str(input_path)], "output_root": str(root), "name": None,
+            "mode": None, "segmentation": None, "refine_material": [], "anchors": None,
+            "parts": [], "config": None, "blender": None,
+            "body_reconstruction": {"path": str(config_path),
+                                    "sha256": hashlib.sha256(config_path.read_bytes()).hexdigest()},
+        },
+    }
+    arguments = resume_arguments(report, run_dir)
+    assert f"--body-reconstruction={config_path}" in arguments
+    config_path.write_text("{}", encoding="utf-8")
+    with pytest.raises(cli.UsageError, match="Body reconstruction binding"):
+        resume_arguments(report, run_dir)
