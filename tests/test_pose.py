@@ -392,7 +392,7 @@ def test_edge_change_summary_reports_normalized_edge_lengths_without_verdicts() 
         "unit": "fraction_of_reference_size",
         "reference_size": 2.0,
         "all": {"p50": 0.01, "p90": 0.05, "p99": 0.05, "p999": 0.05},
-        "over_limit": {"p50": 0.01, "p90": 0.01, "p99": 0.01, "p999": 0.01},
+        "over_limit": {"p50": 0.01, "p90": 0.05, "p99": 0.05, "p999": 0.05},
     }
     assert summary["over_limit_by_label"] == [
         {"label": "arm", "count": 1}, {"label": "cape", "count": 1}
