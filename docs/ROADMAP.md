@@ -33,7 +33,7 @@ This execution track is for periods when the project owner cannot run Blender or
 
 ## Current baseline
 
-- 2026-12-26: PR #50 merged as `0fa52530d9129c22886ef8036ebc7472edb9bf5a`; body reconstruction Phase 1 assessment contract is on main. PR #51 adds the hash-bound template profile metadata contract as Phase 2 and is under CI review. No mesh fitting or geometry reconstruction is claimed.
+- 2026-12-26: PR #50 merged as `0fa52530d9129c22886ef8036ebc7472edb9bf5a`; body reconstruction Phase 1 assessment contract is on main. PR #52 adds the hash-bound template profile metadata contract as Phase 2 and is awaiting CI. No mesh fitting or geometry reconstruction is claimed.
 
 - 2026-12-26: PR #49 merged as `4a96dec14f5563acabbf7501d5883ee5cfad273e`; normalized edge-length distributions (p50/p90/p99/p999) are now reported for all edges and over-limit edges. CI passed Quality and all five Blender groups (6/6). This adds diagnostic context only; deformation thresholds and `needs_review` policy are unchanged. Issue #8 remains open for owner visual review of representative real-character reports before calibration.
 - 2026-12-26: PR #40 merged as `daffc1a7f75c70e4e7dfefd2947739afd6dcd846`; PR #42 merged as `c9feaf5abf5c20da5ba5511e12ce874a55032e4e`.
