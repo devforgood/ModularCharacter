@@ -131,28 +131,6 @@ def _diagonal_runs(strong: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
     return found
 
 
-def _offset(values: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
-    """At each output texel, read the input texel at (y + dy, x + dx); outside is false/zero."""
-    height, width = values.shape
-    shifted = numpy.zeros_like(values)
-    y0, y1 = max(0, -dy), min(height, height - dy)
-    x0, x1 = max(0, -dx), min(width, width - dx)
-    if y1 > y0 and x1 > x0:
-        shifted[y0:y1, x0:x1] = values[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
-    return shifted
-
-
-def _diagonal_runs(strong: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
-    """Texels that belong to a full LINE_LENGTH run along a diagonal."""
-    starts = strong.copy()
-    for step in range(1, LINE_LENGTH):
-        starts &= _offset(strong, step * dy, step * dx)
-    found = numpy.zeros(strong.shape, dtype=bool)
-    for step in range(LINE_LENGTH):
-        found |= _offset(starts, -step * dy, -step * dx)
-    return found
-
-
 def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
     """Texels on thin, high-contrast lines along rows, columns or either diagonal.
 
@@ -187,8 +165,8 @@ def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
 def new_lines(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.ndarray) -> dict:
     """Thin straight lines the repaint drew where the texture had none.
 
-    Only lines along rows and columns are found, which is what a model working in
-    tiles or strips leaves. Slanted lines and repeated motifs are not looked for.
+    Lines along rows, columns and both diagonals are found. Repeated motifs are
+    measured separately by repeated_motifs().
     """
     height = before.shape[0]
     had = thin_lines(before)
