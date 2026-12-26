@@ -46,6 +46,10 @@ def test_review_decisions_are_persisted_and_a_later_rejection_blocks_export(tmp_
         request["request_id"], "reject", "reviewer-2", "2026-12-26T13:00:00Z", "0.1.0",
         comment="The wrist boundary is still broken.")
     assert rejected["decision"] == "rejected"
+    latest = list_body_region_reviews(workspace, report, paths)[0]
+    assert latest["state"] == "rejected"
+    assert latest["approval"] is None
+    assert latest["history"][0]["standing"] is False
     assert body_region_export_blockers(workspace, report, paths)
 
 
