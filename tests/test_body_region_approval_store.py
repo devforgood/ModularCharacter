@@ -92,3 +92,10 @@ def test_missing_artifacts_refuse_approval(tmp_path):
     with pytest.raises(ApprovalError, match="Supply paths"):
         record_body_region_approval(tmp_path, report, "left_forearm",
             {"report": paths["report"]}, "reviewer", "now", "0.1.0")
+
+
+def test_export_gate_rejects_duplicate_region_ids(tmp_path):
+    paths, report = artifacts(tmp_path)
+    duplicate = {**report, "regions": [report["regions"][0], report["regions"][0]]}
+    paths["report"].write_text(json.dumps(duplicate), encoding="utf-8")
+    assert "duplicate region IDs" in body_region_export_blockers(tmp_path, duplicate, paths)[0]
