@@ -8,7 +8,7 @@ import pytest
 
 from jsonschema import Draft202012Validator
 
-from modularcharacter.core.approval.records import ApprovalError
+from modularcharacter.core.approval.records import ApprovalError\nfrom modularcharacter.core.body_reconstruction import assess_candidate_region
 from modularcharacter.core.approval.body_reconstruction_store import (
     BODY_REGION_DECISIONS_NAME, body_region_export_blockers,
     decide_body_region_review, list_body_region_reviews,
@@ -25,7 +25,7 @@ def fixture(root: Path):
     report = {"schema_version": "1.1",
               "source": {"asset_id": "asset-review-test",
                          "sha256": hashlib.sha256(paths["source_mesh"].read_bytes()).hexdigest()},
-              "regions": [{"region_id": "left_hand", "geometry_validation": {
+              "regions": [{"region_id": "left_hand", "expected_area": 1.0, "geometry_validation": {
                   "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
     report_path = root / "report.json"
     report_path.write_text(json.dumps(report), encoding="utf-8")
