@@ -518,6 +518,7 @@ def apply_ai(job: dict) -> list[dict]:
         measured = {
             "tile_detail": measures().tile_detail(before, result, mask[..., 0]),
             "new_lines": measures().new_lines(before, result, mask[..., 0]),
+            "repeated_motifs": measures().repeated_motifs(before, result, mask[..., 0]),
             "seams": measures().seam_differences(
                 before, result, seam_pairs(material, width, height)),
         }
