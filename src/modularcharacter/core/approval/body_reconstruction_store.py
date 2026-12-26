@@ -15,9 +15,11 @@ from modularcharacter.core.approval.body_reconstruction import (
     REQUIRED_FILES, make_body_region_approval, standing_body_region_approval,
 )
 from modularcharacter.core.approval.records import ApprovalError, KINDS
+from modularcharacter.core.review.body_reconstruction import body_region_request
 from modularcharacter.core.jsonfile import read_json_guarded, replace_json
 
 BODY_REGION_APPROVALS_NAME = "body-region-approvals.json"
+BODY_REGION_DECISIONS_NAME = "body-region-decisions.json"
 SCHEMA_VERSION = "1.0"
 
 
@@ -158,3 +160,96 @@ def body_region_export_blockers(
         elif status != "candidate" and status != "needs_review":
             blockers.append(f"{region_id}: geometry validation is missing or unrecognized")
     return blockers
+
+
+def _decisions(workspace: Path, asset_id: str) -> tuple[dict[str, Any], str | None, Path]:
+    path = Path(workspace).expanduser().resolve() / BODY_REGION_DECISIONS_NAME
+    document, token = read_json_guarded(path)
+    if document is None:
+        document = {"schema_version": SCHEMA_VERSION, "asset_id": asset_id, "decisions": []}
+    if (not isinstance(document, dict)
+            or document.get("schema_version") != SCHEMA_VERSION
+            or document.get("asset_id") != asset_id
+            or not isinstance(document.get("decisions"), list)):
+        raise ApprovalError(f"{path} is not a body-region decision record for {asset_id}.")
+    return document, token, path
+
+
+def list_body_region_reviews(
+    workspace: Path, report: Mapping[str, Any], artifact_paths: Mapping[str, Path],
+) -> list[dict[str, Any]]:
+    """List region review requests using current hashes and persisted history."""
+    source = report.get("source") or {}
+    asset_id = source.get("asset_id")
+    if not isinstance(asset_id, str) or not asset_id:
+        raise ApprovalError("The body report must identify its source asset.")
+    hashes = current_artifact_hashes(artifact_paths)
+    stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
+    if stored_report != report or source.get("sha256") != hashes["source_mesh"]:
+        raise ApprovalError("The report or source mesh no longer matches its artifact binding.")
+    approvals, _, _ = _document(workspace, asset_id)
+    decisions, _, _ = _decisions(workspace, asset_id)
+    requests = []
+    for region in report.get("regions", []):
+        validation = region.get("geometry_validation")
+        if not isinstance(validation, Mapping):
+            continue
+        if validation.get("status") not in {"candidate", "needs_review", "failed"}:
+            continue
+        requests.append(body_region_request(report, region["region_id"], hashes,
+                                            approvals=approvals, decisions=decisions))
+    return requests
+
+
+def decide_body_region_review(
+    workspace: Path, report: Mapping[str, Any], region_id: str,
+    artifact_paths: Mapping[str, Path], request_identity: str, decision: str,
+    reviewer: str, decided_at: str, tool_version: str, *,
+    comment: str | None = None, kind: str = "human",
+) -> dict[str, Any]:
+    """Record an approval or a non-approval only for the current exact request."""
+    if decision not in {"approve", "reject", "request-changes"}:
+        raise ApprovalError("Decision must be approve, reject or request-changes.")
+    if kind not in KINDS:
+        raise ApprovalError(f"Unknown kind {kind!r}; one of {', '.join(KINDS)}.")
+    reviewer = reviewer.strip() if isinstance(reviewer, str) else ""
+    if not reviewer:
+        raise ApprovalError("A body-region decision names the reviewer.")
+    hashes = current_artifact_hashes(artifact_paths)
+    stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
+    if stored_report != report:
+        raise ApprovalError("The report changed; list body-region reviews again.")
+    source = report.get("source") or {}
+    asset_id = source.get("asset_id")
+    if not isinstance(asset_id, str) or source.get("sha256") != hashes["source_mesh"]:
+        raise ApprovalError("The source asset or source mesh binding is invalid.")
+    approvals, _, _ = _document(workspace, asset_id)
+    decisions, token, path = _decisions(workspace, asset_id)
+    request = body_region_request(report, region_id, hashes,
+                                  approvals=approvals, decisions=decisions)
+    if request["request_id"] != request_identity:
+        raise ApprovalError("This body-region request is stale; list reviews again.")
+    if not request["approvable"]:
+        raise ApprovalError(str(request["refusal"] or "This body region cannot be approved."))
+    if decision == "approve":
+        approval = record_body_region_approval(
+            workspace, report, region_id, artifact_paths, reviewer, decided_at,
+            tool_version, note=comment, kind=kind)
+        return {"status": "recorded", "decision": "approved", "request_id": request_identity,
+                "record": approval}
+    comment = comment.strip() if isinstance(comment, str) else ""
+    if not comment:
+        raise ApprovalError("A rejection or request for changes must explain why.")
+    answer = "rejected" if decision == "reject" else "changes_requested"
+    key = "|".join([request_identity, answer, reviewer, decided_at, kind, comment])
+    record = {
+        "decision_id": "body-decision-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16],
+        "request_id": request_identity, "subject": "body_reconstruction",
+        "region_id": region_id, "decision": answer, "kind": kind, "reviewer": reviewer,
+        "comment": comment, "decided_at": decided_at, "tool": {
+            "name": "modularcharacter", "version": tool_version},
+        "findings": list(request["findings"]), "files": dict(request["files"]),
+    }
+    replace_json(path, {**decisions, "decisions": [*decisions["decisions"], record]}, token)
+    return {"status": "recorded", "decision": answer, "request_id": request_identity,
+            "record": record}
