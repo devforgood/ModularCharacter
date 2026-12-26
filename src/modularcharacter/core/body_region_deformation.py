@@ -1,0 +1,242 @@
+"""Deterministic bounded harmonic displacement fields for body regions.
+
+This pure-Python solver proposes vertex displacements only. It does not infer
+anatomy, mutate meshes, create missing surfaces, or approve a reconstruction.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+
+
+Vector3 = tuple[float, float, float]
+
+
+def _vector3(name: str, value: Sequence[float]) -> Vector3:
+    if isinstance(value, (str, bytes)) or len(value) != 3:
+        raise ValueError(f"{name} must contain exactly three coordinates")
+    result = tuple(float(component) for component in value)
+    if not all(math.isfinite(component) for component in result):
+        raise ValueError(f"{name} must contain only finite coordinates")
+    return result  # type: ignore[return-value]
+
+
+def _norm(vector: Vector3) -> float:
+    return math.sqrt(sum(component * component for component in vector))
+
+
+def _index_set(name: str, values: Sequence[int]) -> set[int]:
+    result = set()
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"{name} must contain non-negative integer vertex indices")
+        if value in result:
+            raise ValueError(f"{name} contains duplicate vertex index {value}")
+        result.add(value)
+    return result
+
+
+def solve_bounded_region_displacement(
+    source_vertices: Sequence[Sequence[float]],
+    region_vertex_indices: Sequence[int],
+    adjacency_edges: Sequence[Sequence[int]],
+    anchor_displacements: Mapping[int, Sequence[float]],
+    *,
+    protected_vertex_indices: Sequence[int] = (),
+    max_displacement: float = 0.05,
+    tolerance: float = 1e-8,
+    max_iterations: int = 500,
+) -> dict:
+    """Solve a region-local harmonic displacement field with fixed constraints.
+
+    Anchor displacements are hard constraints. Protected vertices are fixed at
+    zero displacement. Other region vertices are updated by deterministic
+    Jacobi averaging over the supplied undirected, unweighted graph. Every
+    connected component must contain an anchor; unsupported components fail
+    closed instead of being extrapolated.
+
+    The returned coordinates are a candidate copy. Inputs are never mutated.
+    """
+    if not math.isfinite(max_displacement) or max_displacement <= 0.0:
+        raise ValueError("max_displacement must be finite and greater than zero")
+    if not math.isfinite(tolerance) or tolerance <= 0.0:
+        raise ValueError("tolerance must be finite and greater than zero")
+    if isinstance(max_iterations, bool) or not isinstance(max_iterations, int) or max_iterations < 1:
+        raise ValueError("max_iterations must be a positive integer")
+
+    vertices = [_vector3(f"source vertex {index}", point)
+                for index, point in enumerate(source_vertices)]
+    region = _index_set("region_vertex_indices", region_vertex_indices)
+    if not region:
+        raise ValueError("region_vertex_indices must not be empty")
+    if any(index >= len(vertices) for index in region):
+        raise ValueError("region contains an out-of-range vertex index")
+
+    protected = _index_set("protected_vertex_indices", protected_vertex_indices)
+    if not protected.issubset(region):
+        raise ValueError("protected vertices must belong to the fitted region")
+
+    anchors: dict[int, Vector3] = {}
+    for index, displacement in anchor_displacements.items():
+        if isinstance(index, bool) or not isinstance(index, int) or index not in region:
+            raise ValueError(f"anchor vertex {index!r} is not in the fitted region")
+        if index in protected:
+            raise ValueError(f"anchor vertex {index} is protected")
+        vector = _vector3(f"anchor displacement {index}", displacement)
+        if _norm(vector) > max_displacement:
+            raise ValueError(f"anchor vertex {index} exceeds max_displacement")
+        anchors[index] = vector
+    if not anchors:
+        raise ValueError("at least one displacement anchor is required")
+
+    neighbors = {index: set() for index in region}
+    seen_edges = set()
+    for edge in adjacency_edges:
+        if isinstance(edge, (str, bytes)) or len(edge) != 2:
+            raise ValueError("each adjacency edge must contain two vertex indices")
+        left, right = edge
+        if (isinstance(left, bool) or isinstance(right, bool)
+                or not isinstance(left, int) or not isinstance(right, int)):
+            raise ValueError("adjacency edge indices must be integers")
+        if left == right:
+            raise ValueError("self-edges are not allowed")
+        if left not in region or right not in region:
+            raise ValueError("adjacency edges must stay inside the fitted region")
+        key = (min(left, right), max(left, right))
+        if key in seen_edges:
+            raise ValueError(f"duplicate adjacency edge {key}")
+        seen_edges.add(key)
+        neighbors[left].add(right)
+        neighbors[right].add(left)
+
+    # Reject disconnected islands without an observed displacement anchor.
+    unseen = set(region)
+    while unseen:
+        start = min(unseen)
+        component = set()
+        stack = [start]
+        while stack:
+            current = stack.pop()
+            if current in component:
+                continue
+            component.add(current)
+            unseen.discard(current)
+            stack.extend(sorted(neighbors[current] - component, reverse=True))
+        if not component.intersection(anchors):
+            raise ValueError("every connected region component requires an anchor")
+
+    fixed = set(anchors) | protected
+    displacement: dict[int, Vector3] = {
+        index: (anchors[index] if index in anchors else (0.0, 0.0, 0.0))
+        for index in fixed
+    }
+    for index in region - fixed:
+        displacement[index] = (0.0, 0.0, 0.0)
+
+    converged = not (region - fixed)
+    iterations = 0
+    for iteration in range(1, max_iterations + 1):
+        next_displacement = dict(displacement)
+        max_delta = 0.0
+        for index in sorted(region - fixed):
+            adjacent = neighbors[index]
+            if not adjacent:
+                raise ValueError(f"unconstrained isolated vertex {index}")
+            updated = tuple(
+                sum(displacement[neighbor][axis] for neighbor in adjacent) / len(adjacent)
+                for axis in range(3)
+            )
+            next_displacement[index] = updated
+            max_delta = max(max_delta, _norm(tuple(
+                updated[axis] - displacement[index][axis] for axis in range(3)
+            )))
+        displacement = next_displacement
+        iterations = iteration
+        if max_delta <= tolerance:
+            converged = True
+            break
+
+    moved = {index: displacement[index] for index in sorted(region)}
+    magnitudes = [_norm(vector) for vector in moved.values()]
+    if any(value > max_displacement + tolerance for value in magnitudes):
+        raise ArithmeticError("solved displacement exceeded max_displacement")
+    output_vertices = [list(point) for point in vertices]
+    for index, vector in moved.items():
+        output_vertices[index] = [vertices[index][axis] + vector[axis] for axis in range(3)]
+
+    boundary_error = max((_norm(moved[index]) for index in protected), default=0.0)
+    return {
+        "status": "candidate" if converged else "needs_review",
+        "method": "bounded_harmonic_region_field_v1",
+        "vertices": output_vertices,
+        "region_vertex_indices": sorted(region),
+        "anchor_vertex_indices": sorted(anchors),
+        "protected_vertex_indices": sorted(protected),
+        "changed_vertex_count": sum(_norm(vector) > tolerance for vector in moved.values()),
+        "max_displacement": max(magnitudes, default=0.0),
+        "mean_displacement": sum(magnitudes) / len(magnitudes),
+        "protected_boundary_max_displacement": boundary_error,
+        "iterations": iterations,
+        "converged": converged,
+        "limitations": [
+            "candidate_only_requires_human_approval",
+            "graph_harmonic_interpolation_not_anatomical_inference",
+            "unweighted_graph_and_fixed_iteration_solver",
+            "does_not_detect_face_foldovers_or_self_intersections",
+            "does_not_generate_missing_surfaces",
+        ],
+    }
+
+
+def bind_displacement_candidate(
+    displacement_result: Mapping,
+    *,
+    asset_sha256: str,
+    topology_sha256: str,
+    expected_vertex_count: int,
+) -> dict:
+    """Adapt a core field result to the Blender displacement adapter contract.
+
+    Hashes must be computed by the caller from the exact source asset and mesh
+    topology. This function binds provenance; it does not calculate or verify
+    those hashes and does not approve the candidate.
+    """
+    import re
+
+    if not isinstance(displacement_result, Mapping):
+        raise ValueError("displacement_result must be a mapping")
+    if displacement_result.get("status") not in {"candidate", "needs_review"}:
+        raise ValueError("only candidate or needs_review fields can be bound")
+    for name, value in (
+        ("asset_sha256", asset_sha256),
+        ("topology_sha256", topology_sha256),
+    ):
+        if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise ValueError(f"{name} must be a lowercase SHA-256 hex digest")
+    if (isinstance(expected_vertex_count, bool)
+            or not isinstance(expected_vertex_count, int)
+            or expected_vertex_count < 1):
+        raise ValueError("expected_vertex_count must be a positive integer")
+    vertices = displacement_result.get("vertices")
+    if not isinstance(vertices, Sequence) or isinstance(vertices, (str, bytes)):
+        raise ValueError("displacement_result.vertices must be a sequence")
+    if len(vertices) != expected_vertex_count:
+        raise ValueError("displacement vertex count does not match source binding")
+    copied_vertices = []
+    for index, point in enumerate(vertices):
+        copied_vertices.append(list(_vector3(f"derived vertex {index}", point)))
+    return {
+        "status": displacement_result["status"],
+        "mesh_binding": {
+            "asset_sha256": asset_sha256,
+            "topology_sha256": topology_sha256,
+            "vertex_count": expected_vertex_count,
+        },
+        "derived_vertices": copied_vertices,
+        "protected_vertex_indices": list(
+            displacement_result.get("protected_vertex_indices", [])
+        ),
+        "field_method": displacement_result.get("method"),
+        "field_iterations": displacement_result.get("iterations"),
+        "field_converged": displacement_result.get("converged"),
+    }
