@@ -109,6 +109,12 @@ def body_region_request(
         state = last["decision"]
     else:
         state = "review_required"
+    if state != "approved":
+        standing_approval = None
+        if last and last["decision"] in {"rejected", "changes_requested"}:
+            for event in events:
+                if event["decision"] == "approved":
+                    event["standing"] = False
     held = ({"decision": last["decision"], "reviewer": last.get("reviewer"),
              "at": last.get("at"), "kind": last.get("kind"), "comment": last.get("comment")}
             if last and last["decision"] in {"rejected", "changes_requested"} else None)
