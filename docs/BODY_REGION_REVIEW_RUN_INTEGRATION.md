@@ -21,7 +21,8 @@ the JSON file paths and injects the binding into the generated assembly plan.
 ```
 
 All paths are relative to the assembly plan unless absolute. The report must
-be schema 1.1; its `source.sha256` must match the source mesh. The report file
+be schema 1.1; its `source.sha256` must match the source mesh, and its
+`source.asset_id` must match a source asset in the assembly plan. The report file
 must match the parsed report supplied to Core. The request ID includes the
 asset, region, findings and all four hashes.
 
