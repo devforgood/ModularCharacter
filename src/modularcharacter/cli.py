@@ -1514,9 +1514,9 @@ def load_customization(
 def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> list[str]:
     """Apply the body-region approval gate when a plan explicitly carries its evidence.
 
-    Contract: plan.body_reconstruction contains workspace, report and artifacts;
-    all paths are relative to the plan folder unless absolute. The artifact map
-    has exactly report, source_mesh, candidate_mesh and topology.
+    Contract: plan.body_reconstruction contains workspace, report, asset_id,
+    four artifact paths and their pinned hashes. Paths are relative to the plan
+    folder unless absolute; the report asset must occur in plan.parts.
     """
     binding = plan.get("body_reconstruction")
     if binding is None:
