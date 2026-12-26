@@ -93,7 +93,6 @@ def main(output: Path) -> None:
     rejected = apply(source, result(inverted))
     assert rejected["status"] == "failed", rejected
 
-    source.shape_key_add(name="Basis")
     bad_count = apply(
         source, {"status": "candidate", "mesh_binding": {
             "asset_sha256": ASSET_HASH, "topology_sha256": TOPOLOGY_HASH,
