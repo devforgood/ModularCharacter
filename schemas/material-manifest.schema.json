@@ -193,7 +193,7 @@
             }
           },
           "ai": {
-            "description": "Since 1.2, in full mode. The texture and mask given to the image model, the job and the composite, or `skipped` with the reason. Since 1.5 it also holds `uv_overlap` (texels more than one UV triangle of the material lies over), `protected_detail` when --protect-detail was given, and after the repaint `tile_detail`, `new_lines` and `seams`: measures for the reviewer that accept nothing.",
+            "description": "Since 1.2, in full mode. The texture and mask given to the image model, the job and the composite, or `skipped` with the reason. Since 1.5 it also holds `uv_overlap` (texels more than one UV triangle of the material lies over), `protected_detail` when --protect-detail was given, and after the repaint `tile_detail`, `new_lines`, `repeated_motifs` and `seams`: measures for the reviewer that accept nothing.",
             "type": "object"
           },
           "baked": {
