@@ -114,7 +114,7 @@ def body_region_request(
         "stage": "reconstruct", "scope": "asset", "scope_id": asset_id,
         "region_id": region_id, "state": state, "result": status,
         "approvable": refusal is None, "refusal": refusal,
-        "pictures_required": True, "findings": findings, "files": normalized,
+        "pictures_required": False, "findings": findings, "files": normalized,
         "pictures": [], "review_files": [], "approval": standing_approval,
         "history": events, "held_back": held, "next_steps": [],
     }
