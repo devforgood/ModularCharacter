@@ -63,9 +63,14 @@ def bind_mesh_region_weights(
 
     if isinstance(protected_vertex_indices, (str, bytes)) or not isinstance(protected_vertex_indices, Sequence):
         raise ValueError("protected_vertex_indices must be a sequence")
-    protected = set(protected_vertex_indices)
-    if any(isinstance(index, bool) or not isinstance(index, int) for index in protected):
+    # Validate before constructing a set so malformed, unhashable entries
+    # consistently fail with the adapter's public ValueError contract.
+    if any(
+        isinstance(index, bool) or not isinstance(index, int)
+        for index in protected_vertex_indices
+    ):
         raise ValueError("protected vertex indices must be integers")
+    protected = set(protected_vertex_indices)
     invalid_protected = sorted(index for index in protected if index < 0 or index >= vertex_count)
     if invalid_protected:
         raise ValueError(f"protected vertex indices are outside the mesh: {invalid_protected}")
