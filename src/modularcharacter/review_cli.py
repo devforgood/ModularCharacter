@@ -233,6 +233,13 @@ def body_region_requests(plan_path: Path, plan: Mapping[str, Any]) -> list[dict[
         report = cli.read_json(report_path)
         if not isinstance(report, Mapping):
             raise ApprovalError("The body reconstruction report must be a JSON object.")
+        asset_id = (report.get("source") or {}).get("asset_id")
+        if binding.get("asset_id") != asset_id:
+            raise ApprovalError("Body reconstruction binding asset_id does not match its report.")
+        planned_assets = {part.get("source_asset_id") for part in plan.get("parts", [])
+                          if isinstance(part, dict)}
+        if asset_id not in planned_assets:
+            raise ApprovalError("Body reconstruction report asset is not among the planned source assets.")
         requests = list_body_region_reviews(workspace, report, artifacts)
     except (OSError, json.JSONDecodeError, ApprovalError, ValueError) as error:
         raise cli.UsageError(f"Body-region review data cannot be read: {error}") from error
