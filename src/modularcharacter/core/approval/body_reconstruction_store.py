@@ -76,6 +76,14 @@ def record_body_region_approval(
     if region is None:
         raise ApprovalError(f"Unknown body region {region_id!r}.")
     hashes = current_artifact_hashes(artifact_paths)
+    try:
+        stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ApprovalError("The report artifact cannot be read as JSON.") from error
+    if stored_report != report:
+        raise ApprovalError("The supplied report does not match the report artifact being hashed.")
+    if source.get("sha256") != hashes["source_mesh"]:
+        raise ApprovalError("The source_mesh hash does not match report.source.sha256.")
     approval = make_body_region_approval(region, reviewer, approved_at, tool_version,
                                          hashes, note=note, kind=kind)
     document, token, path = _document(workspace, asset_id)
@@ -101,7 +109,10 @@ def standing_body_region_approvals(
         return {}
     try:
         hashes = current_artifact_hashes(artifact_paths)
-    except (ApprovalError, OSError):
+        stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
+    except (ApprovalError, OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    if stored_report != report or (report.get("source") or {}).get("sha256") != hashes["source_mesh"]:
         return {}
     document, _, _ = _document(workspace, asset_id)
     standing = {}
