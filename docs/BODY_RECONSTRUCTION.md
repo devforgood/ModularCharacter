@@ -71,13 +71,40 @@ calibrated production limits.
 - Region provenance for generated output will be added with the reconstruction-result contract: source-extracted, template-completed, AI/geometry-reconstructed or manually-corrected.
 - Rig, weights, UVs and materials are validated independently; a geometrically complete mesh is not automatically exportable.
 
+## Phase 2 — immutable template profile contract
+
+`schemas/body-template-profile.schema.json` defines the versioned reference metadata
+used by later registration work. A profile binds its anatomical metadata to an immutable
+template asset SHA-256; changing the mesh requires a new hash and should produce a new
+template version.
+
+The contract records:
+- stable `region_id` values with template face/vertex index membership and surface area;
+- the shared Blender coordinate convention, positive unit scale, and canonical
+  right-handed Z-up / -Y-forward orientation;
+- at least three named, confidence-bearing landmarks in template coordinates, with
+  explicit region associations;
+- asset identity and hash so reports can identify exactly which reference was used.
+
+Face and vertex indices are zero-based and meaningful only for the exact asset hash.
+Landmark confidence describes the reliability of the authored/detected landmark
+position; it is not a mesh-quality score. Three landmarks are a minimum metadata
+requirement, not proof that they are non-collinear or sufficient for a stable fit.
+The registration stage must check landmark geometry and fail closed when the
+configuration is degenerate or evidence is insufficient.
+
+This phase defines metadata only. It does not perform source-to-template alignment,
+non-rigid fitting, alter source geometry, infer hidden anatomy from symmetry, or
+generate missing surfaces. Those remain separate, testable phases.
+
 ## Planned phases
 
 1. **Assessment:** define reference-region identity, correspondence evidence, coverage and conservative statuses; add synthetic tests.
-2. **Template registration:** fit a configurable body template without changing accepted source regions; report per-region deformation.
-3. **Completion:** fill only approved missing regions; keep AI/geometry reconstruction pluggable and optional.
-4. **Mesh and attributes:** stitch, validate topology/normals, extend UV/material data and preserve/reconcile rigging.
-5. **Review and outputs:** integrate with #37 hash-bound approval; emit Complete Body and optional Clothing-Compatible Body variants with per-region provenance.
+2. **Template profile:** define immutable hash-bound anatomical regions and confidence-bearing landmarks.
+3. **Template registration:** fit a configurable body template without changing accepted source regions; report per-region deformation.
+4. **Completion:** fill only approved missing regions; keep AI/geometry reconstruction pluggable and optional.
+5. **Mesh and attributes:** stitch, validate topology/normals, extend UV/material data and preserve/reconcile rigging.
+6. **Review and outputs:** integrate with #37 hash-bound approval; emit Complete Body and optional Clothing-Compatible Body variants with per-region provenance.
 
 ## Not claimed yet
 
