@@ -30,6 +30,7 @@ def create_bounded_displacement_candidate(
 
     import bpy
     from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
 
     def fail(reason: str, metrics: dict | None = None) -> dict:
         return {"status": "failed", "object": None,
@@ -130,6 +131,31 @@ def create_bounded_displacement_candidate(
         bpy.data.meshes.remove(derived_mesh)
         return fail("topology_changed_during_coordinate_application")
 
+    # Build a triangle BVH over the candidate. Ignore triangle pairs that share
+    # vertices: those are topological neighbours, not self-intersections.
+    derived_mesh.calc_loop_triangles()
+    triangles = list(derived_mesh.loop_triangles)
+    triangle_vertices = [tuple(triangle.vertices) for triangle in triangles]
+    self_intersections = []
+    if len(triangle_vertices) > 1:
+        tree = BVHTree.FromPolygons(
+            [vertex.co.copy() for vertex in derived_mesh.vertices],
+            triangle_vertices,
+            all_triangles=True,
+        )
+        for first, second in tree.overlap(tree):
+            if first >= second:
+                continue
+            if set(triangle_vertices[first]).intersection(triangle_vertices[second]):
+                continue
+            self_intersections.append({
+                "triangle_indices": [first, second],
+                "polygon_indices": [
+                    triangles[first].polygon_index,
+                    triangles[second].polygon_index,
+                ],
+            })
+
     flipped = []
     degenerate = []
     area_ratios = []
@@ -167,8 +193,12 @@ def create_bounded_displacement_candidate(
         "protected_vertex_indices": list(protected_vertex_indices),
         "coordinate_tolerance": tolerance,
         "protected_boundary_drift_indices": protected_drift,
+        "self_intersection_pairs": self_intersections,
+        "self_intersection_pair_count": len(self_intersections),
     }
     failures = []
+    if self_intersections:
+        failures.append("self_intersection")
     if flipped:
         failures.append("face_normal_inversion")
     if degenerate:
@@ -207,7 +237,8 @@ def create_bounded_displacement_candidate(
             "limitations": [
                 "coordinate_frame_is_source_mesh_local_space",
                 "shape_keys_are_rejected",
-                "no_self_intersection_detection",
+                "triangle_bvh_self_intersection_detection_excludes_topological_neighbours",
+                "coplanar_or_near_tangent_intersections_may_require_manual_review",
                 "no_uv_seam_or_material_quality_judgement",
                 "no_rig_deformation_or_animation_validation",
                 "candidate_requires_human_approval",
