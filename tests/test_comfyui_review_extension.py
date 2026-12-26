@@ -90,7 +90,8 @@ def root(tmp_path: Path) -> Path:
 def records(root: Path) -> list[str]:
     """Every record of a decision under an output root."""
     return sorted(str(path.relative_to(root)) for name in (
-        "approvals.json", "validation-approvals.json", "review-decisions.json")
+        "approvals.json", "validation-approvals.json", "review-decisions.json",
+        "body-region-approvals.json", "body-region-decisions.json")
         for path in root.rglob(name))
 
 
@@ -1262,3 +1263,4 @@ def test_comfyui_review_service_can_decide_body_region_requests(tmp_path):
     assert answer["decision"] == "approved"
     updated = service.reviews(settings, run, in_process, pictures)
     assert updated["requests"][0]["state"] == "approved"
+    assert "asset-workspace/body-region-approvals.json" in records(run.parent.parent)
