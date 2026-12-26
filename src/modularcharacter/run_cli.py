@@ -730,6 +730,8 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     root = Path(config.output_root).resolve()
     given = {"kind": labels[0], "file_name": labels[1].name,
              "sha256": sha256_file(labels[1])} if labels else None
+    if (body_reconstruction is None) != (body_binding_fingerprint is None):
+        raise cli.UsageError("A body reconstruction binding and its verified fingerprint must be supplied together.")
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
                       (given["kind"], given["sha256"]) if given else None, materials,
                       placed["sha256"] if placed else None, parts, body_binding_fingerprint)
