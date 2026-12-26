@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy
 
 from modularcharacter.adapters.blender.repaint_measures import (
-    detailed_tiles, new_lines, seam_differences, sideways_normals, thin_lines, tile_detail,
+    detailed_tiles, new_lines, repeated_motifs, seam_differences, sideways_normals, thin_lines, tile_detail,
     uv_overlap,
 )
 
@@ -73,6 +73,7 @@ def case_thin_diagonal_lines_are_found_without_wrapping_image_edges() -> None:
     edge[:, 0] = 200.0
     assert not thin_lines(picture(edge)).any()
 
+
 def case_only_lines_the_repaint_drew_inside_the_mask_count() -> None:
     before = numpy.full((64, 64), 100.0)
     before[20, 10:40] = 160.0
@@ -85,6 +86,27 @@ def case_only_lines_the_repaint_drew_inside_the_mask_count() -> None:
     assert found["new_line_texels"] == 32 and found["line_texels_before"] == 22
     assert found["worst"][0] == {"x": 0, "y": 0, "texels": 32}
     assert new_lines(picture(before), picture(before), mask)["new_line_texels"] == 0
+
+
+
+def case_repainted_periodic_motif_is_reported_but_original_is_not() -> None:
+    rng = numpy.random.default_rng(19)
+    before = rng.uniform(0.0, 255.0, (64, 64))
+    pattern = rng.uniform(0.0, 255.0, (8, 8))
+    after = numpy.tile(pattern, (8, 8))
+    mask = numpy.ones((64, 64))
+    found = repeated_motifs(picture(before), picture(after), mask)
+    assert found["tiles_measured"] == 4
+    assert found["repeated_tiles"] == 4
+    period = found["worst"][0]["period"]
+    assert 2 <= max(abs(period[0]), abs(period[1])) <= 16
+    assert repeated_motifs(picture(after), picture(after), mask)["repeated_tiles"] == 0
+
+
+def case_uniform_or_unmasked_texture_is_not_a_repeated_motif() -> None:
+    flat = picture(numpy.full((64, 64), 100.0))
+    assert repeated_motifs(flat, flat, numpy.ones((64, 64)))["repeated_tiles"] == 0
+    assert repeated_motifs(flat, flat, numpy.zeros((64, 64)))["tiles_measured"] == 0
 
 
 def case_a_seam_whose_sides_were_painted_apart_is_listed() -> None:
