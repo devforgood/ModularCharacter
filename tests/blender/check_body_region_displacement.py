@@ -109,16 +109,17 @@ def main(output: Path) -> None:
     protected_ok = apply(source, result(source_before), protected_vertex_indices=[0])
     assert protected_ok["status"] == "candidate"
 
-    source.shape_key_add(name="Basis")
-    shape_mesh = apply(source, result(points))
-    assert shape_mesh["status"] == "failed"
-    assert shape_mesh["report"]["reason"] == "shape_key_mesh_requires_dedicated_key_block_deformation"
     uneven = list(points)
     uneven[0] = (uneven[0][0] + 0.1, uneven[0][1], uneven[0][2])
     discontinuous = apply(
         source, result(uneven), max_edge_displacement_delta=0.01)
     assert discontinuous["status"] == "failed"
     assert discontinuous["report"]["reason"] == "edge_displacement_discontinuity"
+
+    source.shape_key_add(name="Basis")
+    shape_mesh = apply(source, result(points))
+    assert shape_mesh["status"] == "failed"
+    assert shape_mesh["report"]["reason"] == "shape_key_mesh_requires_dedicated_key_block_deformation"
 
     intersection_source = intersecting_triangle_fixture()
     original_intersection_points = [
