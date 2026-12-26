@@ -40,8 +40,11 @@ unchanged request again.
 ## Current boundary
 
 The body reconstruction assessment function is not yet a stage of
-`modularcharacter run`. A caller must create the report and add the binding to
-the assembly plan. The run-level review and ComfyUI interfaces do not generate
-the body report or discover artifacts on their own. Real Blender/ComfyUI
+`modularcharacter run`. A caller must create the report and its four artifacts,
+then pass a binding JSON file with `--body-reconstruction` when starting the
+run. The run injects the resolved binding into the plan and includes the
+artifact hashes in the run identity; do not edit the generated plan afterward.
+The run-level review and ComfyUI interfaces do not generate the body report or
+discover artifacts on their own. Real Blender/ComfyUI
 validation remains a separate acceptance step; automated tests use synthetic
 files and the extension's stand-in server.
