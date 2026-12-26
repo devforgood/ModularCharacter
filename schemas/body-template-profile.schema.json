@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/body-template-profile.schema.json",
+  "title": "ModularCharacter Body Template Profile",
+  "description": "Immutable, versioned anatomical reference metadata for body-region assessment and later conservative registration. It does not contain or imply a fitted source mesh.",
+  "type": "object",
+  "required": ["schema_version", "template_id", "template_version", "asset", "coordinate_system", "unit_scale", "canonical_orientation", "regions", "landmarks"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "template_id": { "type": "string", "minLength": 1 },
+    "template_version": { "type": "string", "minLength": 1 },
+    "asset": {
+      "type": "object",
+      "required": ["asset_id", "sha256"],
+      "properties": {
+        "asset_id": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "media_type": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "coordinate_system": { "type": "string", "enum": ["blender_z_up_neg_y_forward"] },
+    "unit_scale": { "type": "number", "exclusiveMinimum": 0 },
+    "canonical_orientation": {
+      "type": "object",
+      "required": ["up_axis", "forward_axis", "handedness"],
+      "properties": {
+        "up_axis": { "type": "string", "const": "Z" },
+        "forward_axis": { "type": "string", "const": "-Y" },
+        "handedness": { "type": "string", "const": "right" }
+      },
+      "additionalProperties": false
+    },
+    "regions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["region_id", "surface_area", "face_indices", "vertex_indices"],
+        "properties": {
+          "region_id": { "type": "string", "minLength": 1 },
+          "surface_area": { "type": "number", "exclusiveMinimum": 0 },
+          "face_indices": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "uniqueItems": true },
+          "vertex_indices": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "uniqueItems": true },
+          "description": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "landmarks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["landmark_id", "name", "position", "confidence", "region_ids"],
+        "properties": {
+          "landmark_id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "position": { "$ref": "#/$defs/vector3" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "region_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+          "evidence": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "created_by": { "type": ["string", "null"] },
+        "source_reference": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "vector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    }
+  },
+  "additionalProperties": false
+}
