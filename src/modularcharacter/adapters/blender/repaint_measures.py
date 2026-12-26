@@ -131,6 +131,28 @@ def _diagonal_runs(strong: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
     return found
 
 
+def _offset(values: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
+    """At each output texel, read the input texel at (y + dy, x + dx); outside is false/zero."""
+    height, width = values.shape
+    shifted = numpy.zeros_like(values)
+    y0, y1 = max(0, -dy), min(height, height - dy)
+    x0, x1 = max(0, -dx), min(width, width - dx)
+    if y1 > y0 and x1 > x0:
+        shifted[y0:y1, x0:x1] = values[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
+    return shifted
+
+
+def _diagonal_runs(strong: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
+    """Texels that belong to a full LINE_LENGTH run along a diagonal."""
+    starts = strong.copy()
+    for step in range(1, LINE_LENGTH):
+        starts &= _offset(strong, step * dy, step * dx)
+    found = numpy.zeros(strong.shape, dtype=bool)
+    for step in range(LINE_LENGTH):
+        found |= _offset(starts, -step * dy, -step * dx)
+    return found
+
+
 def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
     """Texels on thin, high-contrast lines along rows, columns or either diagonal.
 
@@ -151,12 +173,7 @@ def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
                 strong = (sign * (values - one) > LINE_CONTRAST) & (
                     sign * (values - other) > LINE_CONTRAST)
                 found |= _runs(strong, 1 - across)
-
-    # Diagonal lines: compare across the diagonal's normal, then find full runs
-    # along the line. Non-wrapping shifts keep opposite image edges independent.
-    for run_dy, run_dx, normal_dy, normal_dx in (
-        (1, 1, 1, -1), (1, -1, 1, 1),
-    ):
+    for run_dy, run_dx, normal_dy, normal_dx in ((1, 1, 1, -1), (1, -1, 1, 1)):
         for width in LINE_WIDTHS:
             one = _offset(values, width * normal_dy, width * normal_dx)
             other = _offset(values, -width * normal_dy, -width * normal_dx)
@@ -189,6 +206,80 @@ def new_lines(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.ndarray) 
             "new_line_share": round(int(fresh.sum()) / masked, 6) if masked else None,
             "worst": [{**_place(row, column, height), "texels": int(round(count[row, column]))}
                       for row, column in order]}
+
+
+
+REPEAT_BEFORE_FLOOR = 10.0
+REPEAT_AFTER_CEILING = 6.0
+REPEAT_IMPROVEMENT = 8.0
+REPEAT_MIN_SAMPLES = 64
+
+
+def repeated_motifs(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.ndarray) -> dict:
+    """Tiles where the repaint introduced a repeating texture absent before.
+
+    Compare texels separated by periods 2..16 in horizontal, vertical and
+    diagonal directions. A tile is a candidate only when the repaint makes
+    separated texels much more alike than they were in the source. This is a
+    reviewer hint, not a verdict; thresholds are deliberately uncalibrated.
+    """
+    was, now = luma(before), luma(after)
+    covered = mask > 0
+    rows, columns = was.shape[0] // TILE, was.shape[1] // TILE
+    candidates = []
+    for row in range(rows):
+        for column in range(columns):
+            y, x = row * TILE, column * TILE
+            old = was[y:y + TILE, x:x + TILE]
+            new = now[y:y + TILE, x:x + TILE]
+            active = covered[y:y + TILE, x:x + TILE]
+            if not active.any():
+                continue
+            best = None
+            for period in range(2, 17):
+                for dy, dx in ((0, period), (period, 0), (period, period), (period, -period)):
+                    ay0, ay1 = max(0, -dy), min(TILE, TILE - dy)
+                    ax0, ax1 = max(0, -dx), min(TILE, TILE - dx)
+                    a_y, b_y = slice(ay0, ay1), slice(ay0 + dy, ay1 + dy)
+                    a_x, b_x = slice(ax0, ax1), slice(ax0 + dx, ax1 + dx)
+                    valid = active[a_y, a_x] & active[b_y, b_x]
+                    samples = int(valid.sum())
+                    if samples < REPEAT_MIN_SAMPLES:
+                        continue
+                    before_delta = float(numpy.abs(old[a_y, a_x] - old[b_y, b_x])[valid].mean())
+                    after_delta = float(numpy.abs(new[a_y, a_x] - new[b_y, b_x])[valid].mean())
+                    improvement = before_delta - after_delta
+                    if (before_delta < REPEAT_BEFORE_FLOOR
+                            or after_delta > REPEAT_AFTER_CEILING
+                            or improvement < REPEAT_IMPROVEMENT):
+                        continue
+                    if best is None or improvement > best["improvement"]:
+                        best = {
+                            "period": [dy, dx],
+                            "before": round(before_delta, 3),
+                            "after": round(after_delta, 3),
+                            "improvement": round(improvement, 3),
+                            "samples": samples,
+                        }
+            if best is not None:
+                candidates.append({
+                    "x": int(x), "y": int(was.shape[0] - (row + 1) * TILE),
+                    **best,
+                })
+    candidates.sort(key=lambda item: -item["improvement"])
+    measured = sum(1 for row in range(rows) for column in range(columns)
+                   if covered[row * TILE:(row + 1) * TILE,
+                              column * TILE:(column + 1) * TILE].any())
+    return {
+        "tile_size": TILE,
+        "period_range": [2, 16],
+        "before_floor": REPEAT_BEFORE_FLOOR,
+        "after_ceiling": REPEAT_AFTER_CEILING,
+        "improvement": REPEAT_IMPROVEMENT,
+        "tiles_measured": measured,
+        "repeated_tiles": len(candidates),
+        "worst": candidates[:WORST],
+    }
 
 
 def _sample(picture: numpy.ndarray, points: numpy.ndarray) -> numpy.ndarray:
