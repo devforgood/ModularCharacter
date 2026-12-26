@@ -81,7 +81,7 @@ The options below are the Blender 4.5.18 values passed to the exporter. Values m
 | Config | `use_armature_deform_only` | value from export configuration |
 | Config | `mesh_smooth_type` | value from export configuration |
 
-All these values, including the two configuration values, are serialized under `fbx_settings.options` in manifest schema 1.7. Schema 1.7 validates every option and rejects missing or unknown option names. Older manifest versions remain accepted with their historical, less strict `fbx_settings` shape. If the Blender exporter does not expose any named option, export is refused rather than silently falling back to a different default. The values are the ones the Unreal Engine 5.9 import was checked with; changing one means checking again ([Unreal Verification](UNREAL_VERIFICATION.md)). Blender 5.3 defaults have not been independently compared with this table.
+All these values, including the two configuration values, are serialized under `fbx_settings.options` in manifest schema 1.8. Schema 1.7 validates every option and rejects missing or unknown option names. Older manifest versions remain accepted with their historical, less strict `fbx_settings` shape. If the Blender exporter does not expose any named option, export is refused rather than silently falling back to a different default. The values are the ones the Unreal Engine 5.9 import was checked with; changing one means checking again ([Unreal Verification](UNREAL_VERIFICATION.md)). Blender 5.3 defaults have not been independently compared with this table.
 
 Every bone influence of a vertex is written; FBX has no limit of four.
 
