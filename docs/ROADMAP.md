@@ -194,3 +194,11 @@ Design and scope are decided in [Numeric Customization](CUSTOMIZATION.md); the f
 
 ## Definition of done
 Every phase requires reproducible inputs/configuration, automated tests or documented validation, structured diagnostics, sample outputs, known limitations, and license review. Syntax checks alone are not end-to-end validation.
+
+
+## Latest integration update — 2026-12-27
+
+- PR #81 merged to `main` as `4842fca179ae4647916f2ba5727522b350a738e9`. It integrates body-region geometry validation, hash-bound approval persistence, export blocking, run-level review decisions, and ComfyUI review-panel support.
+- PR #81 CI passed all six parallel jobs: Quality, Blender face, segmentation, pipeline, rig, and assets.
+- PR #79 remains closed without merge; its run/ComfyUI documentation was superseded by the more complete `docs/BODY_REGION_REVIEW_RUN_INTEGRATION.md` included in PR #81.
+- Automated CI uses fixtures and the ComfyUI stand-in. Real Blender/ComfyUI runtime and visual acceptance remain owner-local verification pending.
