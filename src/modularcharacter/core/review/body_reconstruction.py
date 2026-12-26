@@ -65,6 +65,8 @@ def body_region_request(
             char not in "0123456789abcdef" for char in digest
         ):
             refusal = refusal or f"{label} is not a lowercase SHA-256 digest."
+    if normalized.get("source_mesh") != source.get("sha256"):
+        refusal = refusal or "source_mesh hash does not match report.source.sha256."
     if refusal:
         normalized = {key: value for key, value in normalized.items()
                       if isinstance(value, str) and len(value) == 64
