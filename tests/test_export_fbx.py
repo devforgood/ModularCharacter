@@ -37,7 +37,7 @@ def test_an_option_the_exporter_lacks_is_named() -> None:
     assert missing_options(options, set(options) - {"use_tspace", "axis_up"}) == [
         "axis_up", "use_tspace"]
 
-def test_export_manifest_17_requires_the_complete_typed_fbx_options() -> None:
+def test_export_manifest_18_requires_the_complete_typed_fbx_options() -> None:
     schema_path = Path(__file__).resolve().parents[1] / "schemas" / "export-manifest.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
