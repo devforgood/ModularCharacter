@@ -1249,6 +1249,11 @@ def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
         if anchors is not None:
             _same_file(anchors, described_anchors["sha256"], "Anchor file")
             arguments.append(f"--anchors={anchors}")
+        body_reconstruction = given.get("body_reconstruction")
+        if body_reconstruction is not None:
+            _same_file(body_reconstruction["path"], body_reconstruction["sha256"],
+                       "Body reconstruction binding")
+            arguments.append(f"--body-reconstruction={body_reconstruction['path']}")
         parts = given.get("parts") or []
         if sorted(set(parts)) != (report.get("chosen_parts") or []):
             raise ValueError("the chosen parts do not match")
