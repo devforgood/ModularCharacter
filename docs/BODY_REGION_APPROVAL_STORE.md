@@ -41,3 +41,30 @@ body reconstruction check was run.
 
 This is persistence and gate logic tested with synthetic files; it is not a
 claim of validation on a real character or in Blender.
+
+
+## CLI
+
+The dedicated command is available without Blender:
+
+```powershell
+python -m modularcharacter body-review list <workspace> <report.json> `
+  --source-mesh <source.obj> --candidate-mesh <candidate.obj> --topology <topology.json>
+
+python -m modularcharacter body-review decide <workspace> <report.json> <region_id> `
+  --source-mesh <source.obj> --candidate-mesh <candidate.obj> --topology <topology.json> `
+  --request-id <request_id> --decision approve|reject|request-changes --reviewer <name> `
+  [--comment <text>] [--kind human|delegated|development]
+```
+
+`list` prints the current requests and their history as JSON. `decide`
+recomputes the request from the current report and all four files before it
+writes anything; an old request ID is refused. Rejections and requests for
+changes require a comment and are persisted in `body-region-decisions.json`.
+A later rejection supersedes an earlier approval for export purposes; a later
+approval may answer the same unchanged request again.
+
+The CLI and storage API are not yet exposed through the run-level `reviews` /
+`decide` interface or the ComfyUI panel. That requires the body report and
+artifact paths to be emitted as a pipeline run stage; the current assessment
+function is not itself a persisted pipeline stage.
