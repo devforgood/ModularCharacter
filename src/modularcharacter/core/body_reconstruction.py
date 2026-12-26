@@ -1,0 +1,122 @@
+"""Conservative, Blender-independent assessment of body-region completeness.
+
+This module classifies supplied measurements; it does not discover anatomy,
+register templates, or reconstruct geometry. Those operations belong to adapters.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+
+
+REGION_STATUSES = (
+    "complete", "partial", "missing_geometry", "clothing_occluded",
+    "intentionally_internal", "insufficient_evidence",
+)
+
+
+def _finite_non_negative(name: str, value: float) -> float:
+    number = float(value)
+    if not math.isfinite(number) or number < 0.0:
+        raise ValueError(f"{name} must be a finite, non-negative number")
+    return number
+
+
+def assess_region(
+    region_id: str, expected_area: float, observed_area: float, *,
+    clothing_occluded_area: float = 0.0,
+    intentionally_internal_area: float = 0.0,
+    confidence: float | None, evidence: Sequence[Mapping[str, str]],
+    min_coverage: float = 0.95, min_confidence: float = 0.75,
+) -> dict:
+    """Classify one region from explicit, non-overlapping area evidence.
+
+    Area values partition the expected surface into observed, clothing-occluded,
+    intentionally-internal and unexplained-missing portions. Low confidence
+    always fails closed to insufficient_evidence.
+    """
+    if not isinstance(region_id, str) or not region_id.strip():
+        raise ValueError("region_id must be a non-empty string")
+    expected = _finite_non_negative("expected_area", expected_area)
+    observed = _finite_non_negative("observed_area", observed_area)
+    occluded = _finite_non_negative("clothing_occluded_area", clothing_occluded_area)
+    internal = _finite_non_negative("intentionally_internal_area", intentionally_internal_area)
+    if expected <= 0.0:
+        raise ValueError("expected_area must be greater than zero")
+    for name, value in (("min_coverage", min_coverage), ("min_confidence", min_confidence)):
+        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+            raise ValueError(f"{name} must be between 0 and 1")
+    if confidence is not None and (not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0):
+        raise ValueError("confidence must be null or between 0 and 1")
+
+    accounted = observed + occluded + internal
+    tolerance = max(expected * 1e-6, 1e-9)
+    if accounted > expected + tolerance:
+        raise ValueError("region area evidence overlaps or exceeds expected_area")
+    missing = max(0.0, expected - accounted)
+    coverage = min(1.0, observed / expected)
+    evidence_items = [dict(item) for item in evidence]
+    if any(not item.get("kind") or not item.get("source") for item in evidence_items):
+        raise ValueError("each evidence item requires non-empty kind and source")
+
+    if confidence is None or confidence < min_confidence or not evidence_items:
+        status = "insufficient_evidence"
+    elif coverage >= min_coverage and occluded <= tolerance and internal <= tolerance:
+        status = "complete"
+    elif observed > tolerance:
+        status = "partial"
+    elif occluded / expected >= min_coverage and missing <= tolerance and internal <= tolerance:
+        status = "clothing_occluded"
+    elif internal / expected >= min_coverage and missing <= tolerance and occluded <= tolerance:
+        status = "intentionally_internal"
+    elif missing / expected >= min_coverage and occluded <= tolerance and internal <= tolerance:
+        status = "missing_geometry"
+    else:
+        status = "insufficient_evidence"
+
+    reasons = {
+        "complete": [],
+        "partial": ["body_region_incomplete"],
+        "missing_geometry": ["unexplained_body_surface_missing"],
+        "clothing_occluded": ["body_surface_occluded_by_clothing"],
+        "intentionally_internal": [],
+        "insufficient_evidence": ["region_classification_not_supported"],
+    }[status]
+    return {
+        "region_id": region_id, "status": status,
+        "expected_area": expected, "observed_area": observed,
+        "clothing_occluded_area": occluded,
+        "intentionally_internal_area": internal,
+        "unexplained_missing_area": missing,
+        "coverage_ratio": coverage, "confidence": confidence,
+        "evidence": evidence_items, "review_reasons": reasons,
+    }
+
+
+def build_assessment_report(
+    source: Mapping[str, str], reference: Mapping[str, str],
+    regions: Sequence[Mapping],
+) -> dict:
+    """Build the schema-1.0 report envelope from assessed regions."""
+    if not regions:
+        raise ValueError("at least one assessed region is required")
+    checked_regions = [dict(region) for region in regions]
+    if len({region["region_id"] for region in checked_regions}) != len(checked_regions):
+        raise ValueError("region_id values must be unique")
+    review_regions = [
+        region for region in checked_regions
+        if region["status"] not in {"complete", "intentionally_internal"}
+    ]
+    reasons = sorted({
+        reason for region in review_regions
+        for reason in region.get("review_reasons", [])
+    })
+    return {
+        "schema_version": "1.0", "source": dict(source),
+        "reference": dict(reference), "regions": checked_regions,
+        "summary": {
+            "region_count": len(checked_regions),
+            "review_required": bool(review_regions),
+            "review_reasons": reasons,
+        },
+    }

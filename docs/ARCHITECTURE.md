@@ -113,6 +113,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `export-manifest` | 1.6 (1.0 to 1.5 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |
 | `deformation-profile` | 1.1 (1.0 still accepted) | `modularcharacter parameters` |
+| `body-reconstruction-report` | 1.0 | `core.body_reconstruction` assessment core (measurements supplied by an adapter) |
 | `customization-preset` | 1.0 | `modularcharacter customize` |
 | `customization-result` | 1.0 | `modularcharacter customize` |
 
