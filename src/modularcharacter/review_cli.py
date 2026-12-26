@@ -35,7 +35,10 @@ from typing import Any
 
 from modularcharacter import __version__, cli, run_cli
 from modularcharacter.core import running
-from modularcharacter.core.approval.body_reconstruction_store import (\n    BODY_REGION_APPROVALS_NAME, BODY_REGION_DECISIONS_NAME,\n    decide_body_region_review, list_body_region_reviews,\n)\nfrom modularcharacter.core.approval.records import (
+from modularcharacter.core.approval.body_reconstruction_store import (
+    BODY_REGION_APPROVALS_NAME, BODY_REGION_DECISIONS_NAME,
+    decide_body_region_review, list_body_region_reviews,
+)\nfrom modularcharacter.core.approval.records import (
     ApprovalError, standing_approvals, without_approval,
 )
 from modularcharacter.core.approval.validation import (
