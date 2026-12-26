@@ -76,6 +76,8 @@ def test_export_gate_allows_complete_candidate_to_recover_incomplete_source_regi
     report["regions"][0]["status"] = "missing_geometry"
     paths["report"].write_text(json.dumps(report), encoding="utf-8")
     plan = plan_binding(tmp_path, paths)
+    record_body_region_approval(tmp_path / "asset-workspace", report, "left_hand", paths,
+                                "reviewer", "2026-12-26T12:00:00Z", "0.1.0")
     assert body_reconstruction_export_gate(tmp_path / "plan.json", plan) == []
 
 
