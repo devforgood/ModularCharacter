@@ -408,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
 
 VERSIONS_VERSION = "1.0"
 # The commands a program can give and read the answer of, which `versions` names.
-PROGRAM_COMMANDS = ("decide", "inspect", "resume", "reviews", "run", "stop", "versions")
+PROGRAM_COMMANDS = ("body-review", "decide", "inspect", "resume", "reviews", "run", "stop", "versions")
 
 
 def versions() -> dict[str, Any]:
