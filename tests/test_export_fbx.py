@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
 
 from modularcharacter.core.export.fbx import FBX_OPTIONS, fbx_options, missing_options
+from modularcharacter.core.export.naming import EXPORT_SCHEMA_VERSION
 
 
 def test_one_export_names_the_table_and_the_two_settings() -> None:
@@ -32,3 +36,38 @@ def test_an_option_the_exporter_lacks_is_named() -> None:
     assert missing_options(options, [*options, "filepath"]) == []
     assert missing_options(options, set(options) - {"use_tspace", "axis_up"}) == [
         "axis_up", "use_tspace"]
+
+def test_export_manifest_17_requires_the_complete_typed_fbx_options() -> None:
+    schema_path = Path(__file__).resolve().parents[1] / "schemas" / "export-manifest.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    assert EXPORT_SCHEMA_VERSION == "1.7"
+    assert "1.7" in schema["properties"]["schema_version"]["enum"]
+    settings_schema = schema["$defs"]["fbx_settings_v17"]
+    settings_schema = {
+        **settings_schema,
+        "properties": {
+            **settings_schema["properties"],
+            "options": schema["$defs"]["fbx_export_options"],
+        },
+    }
+    validator = Draft202012Validator(settings_schema)
+    options = fbx_options(deform_bones_only=True, mesh_smooth_type="FACE")
+    settings = {
+        "deform_bones_only": True,
+        "mesh_smooth_type": "FACE",
+        "add_leaf_bones": False,
+        "bake_anim": False,
+        "object_types": ["ARMATURE", "MESH"],
+        "options": options,
+    }
+    validator.validate(settings)
+    missing_axis = {**settings, "options": {key: value for key, value in options.items()
+                                            if key != "axis_up"}}
+    assert list(validator.iter_errors(missing_axis))
+    wrong_type = {**settings, "options": {**options, "apply_unit_scale": "true"}}
+    assert list(validator.iter_errors(wrong_type))
+    unknown = {**settings, "options": {**options, "new_unknown_option": True}}
+    assert list(validator.iter_errors(unknown))
+    # Historical manifests retain their permissive fbx_settings object schema.
+    assert schema["properties"]["fbx_settings"]["type"] == "object"

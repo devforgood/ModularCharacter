@@ -52,7 +52,36 @@ Running `export` again replaces the directory. Assembling the plan again deletes
 | Meshes | modifiers applied, no tangent space, not triangulated, no loose edges, vertex colours as sRGB |
 | Textures | relative paths to the files beside the FBX, nothing embedded |
 
-Every option that decides what the engine receives is passed to the exporter by name, also where its value is the exporter's default in Blender 4.5.18: the table is `FBX_OPTIONS` in `core/export/fbx.py`, and the manifest's `fbx_settings.options` holds every option of the export as it was passed. A Blender whose exporter lacks one of them refuses the export and names it. The values are the ones the import into Unreal Engine 5.9 was checked with; changing one means checking again ([Unreal Verification](UNREAL_VERIFICATION.md)). The defaults of Blender 5.3 were not compared with this table.
+The options below are the Blender 4.5.18 values passed to the exporter. Values marked **project choice** are intentional overrides; the others match the 4.5.18 defaults read from the exporter RNA properties.
+
+| Group | FBX option | Value |
+|---|---|---|
+| Selection | `use_selection` | `true` (**project choice**) |
+| Selection | `use_visible` | `false` |
+| Selection | `use_active_collection` | `false` |
+| Selection | `object_types` | `[ARMATURE, MESH]` (**project choice**) |
+| Selection | `batch_mode` | `OFF` |
+| Scale | `global_scale` | `1.0` |
+| Scale | `apply_unit_scale` | `true` |
+| Scale | `apply_scale_options` | `FBX_SCALE_NONE` |
+| Axis | `use_space_transform` | `true` |
+| Axis | `bake_space_transform` | `false` |
+| Axis | `axis_forward` / `axis_up` | `-Z` / `Y` |
+| Skeleton | `add_leaf_bones` | `false` (**project choice**) |
+| Skeleton | `primary_bone_axis` / `secondary_bone_axis` | `Y` / `X` |
+| Skeleton | `armature_nodetype` | `NULL` |
+| Mesh | `use_mesh_modifiers` / `use_mesh_modifiers_render` | `true` / `true` |
+| Mesh | `use_subsurf` / `use_mesh_edges` | `false` / `false` |
+| Mesh | `use_tspace` / `use_triangles` | `false` / `false` |
+| Mesh | `colors_type` / `prioritize_active_color` | `SRGB` / `false` |
+| Mesh | `use_custom_props` | `false` |
+| Animation | `bake_anim` | `false` (**project choice**) |
+| Textures | `path_mode` / `embed_textures` | `RELATIVE` (**project choice**) / `false` |
+| Metadata | `use_metadata` | `true` |
+| Config | `use_armature_deform_only` | value from export configuration |
+| Config | `mesh_smooth_type` | value from export configuration |
+
+All these values, including the two configuration values, are serialized under `fbx_settings.options` in manifest schema 1.7. Schema 1.7 validates every option and rejects missing or unknown option names. Older manifest versions remain accepted with their historical, less strict `fbx_settings` shape. If the Blender exporter does not expose any named option, export is refused rather than silently falling back to a different default. The values are the ones the Unreal Engine 5.9 import was checked with; changing one means checking again ([Unreal Verification](UNREAL_VERIFICATION.md)). Blender 5.3 defaults have not been independently compared with this table.
 
 Every bone influence of a vertex is written; FBX has no limit of four.
 
@@ -97,7 +126,7 @@ This is data for the engine side. Nothing applies the parameters, and Unreal imp
 
 ## Manifest
 
-`export.json` (schema 1.5; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`, 1.0 to 1.2 no `approvals_used`, 1.0 to 1.3 no `kind` in it, 1.0 to 1.4 no `anchor`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the approvals of reviewed poses or segmentations the plan rested on (`approvals_used`: approval ID, subject, reviewer, time and kind; an export resting on a `development` approval carries a warning that it is not a production export; empty when the checks alone accepted every part; `export` prints each), the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, the bone and place of an anchored part (`anchor`, null for a skinned one), mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
+`export.json` (schema 1.7; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`, 1.0 to 1.2 no `approvals_used`, 1.0 to 1.3 no `kind` in it, 1.0 to 1.4 no `anchor`; 1.7 requires the complete, typed `fbx_settings.options` table) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the approvals of reviewed poses or segmentations the plan rested on (`approvals_used`: approval ID, subject, reviewer, time and kind; an export resting on a `development` approval carries a warning that it is not a production export; empty when the checks alone accepted every part; `export` prints each), the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, the bone and place of an anchored part (`anchor`, null for a skinned one), mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
 
 ## Unreal Engine
 
