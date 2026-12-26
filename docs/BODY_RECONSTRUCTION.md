@@ -102,9 +102,9 @@ generate missing surfaces. Those remain separate, testable phases.
 1. **Assessment:** define reference-region identity, correspondence evidence, coverage and conservative statuses; add synthetic tests.
 2. **Template profile:** bind stable anatomical regions and confidence-bearing landmarks to a hash-identified immutable reference asset; validate metadata and conventions.
 3. **Template registration:** fit a configurable body template without changing accepted source regions; report per-region deformation.
-3. **Completion:** fill only approved missing regions; keep AI/geometry reconstruction pluggable and optional.
-4. **Mesh and attributes:** stitch, validate topology/normals, extend UV/material data and preserve/reconcile rigging.
-5. **Review and outputs:** integrate with #37 hash-bound approval; emit Complete Body and optional Clothing-Compatible Body variants with per-region provenance.
+4. **Completion:** fill only approved missing regions; keep AI/geometry reconstruction pluggable and optional.
+5. **Mesh and attributes:** stitch, validate topology/normals, extend UV/material data and preserve/reconcile rigging.
+6. **Review and outputs:** integrate with #37 hash-bound approval; emit Complete Body and optional Clothing-Compatible Body variants with per-region provenance.
 
 ## Not claimed yet
 
