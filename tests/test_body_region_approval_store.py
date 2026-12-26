@@ -51,6 +51,7 @@ def test_failed_geometry_never_passes_export_even_if_approval_record_exists(tmp_
     paths, report = artifacts(tmp_path)
     failed = {**report, "regions": [{"region_id": "left_forearm", "geometry_validation": {
         "status": "failed", "review_reasons": ["invalid_topology"]}}]}
+    paths["report"].write_text(json.dumps(failed), encoding="utf-8")
     assert "cannot be approved" in body_region_export_blockers(tmp_path, failed, paths)[0]
 
 
