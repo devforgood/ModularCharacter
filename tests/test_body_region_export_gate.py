@@ -71,23 +71,25 @@ def test_export_gate_is_inactive_when_plan_has_no_body_report(tmp_path):
     assert body_reconstruction_export_gate(tmp_path / "plan.json", {}) == []
 
 
-@pytest.mark.parametrize("assessment_status", [
-    "partial", "missing_geometry", "clothing_occluded", "insufficient_evidence",
-])
-def test_export_gate_blocks_incomplete_anatomical_assessment_even_when_geometry_is_candidate(
-    tmp_path, assessment_status,
-):
+def test_export_gate_allows_complete_candidate_to_recover_incomplete_source_region(tmp_path):
     report, paths = fixture_files(tmp_path)
-    report["regions"][0]["status"] = assessment_status
-    report["regions"][0]["geometry_validation"] = {
-        "status": "candidate", "checks": {"topology": {
-            "status": "candidate", "review_reasons": []}}, "review_reasons": []
-    }
+    report["regions"][0]["status"] = "missing_geometry"
     paths["report"].write_text(json.dumps(report), encoding="utf-8")
     plan = plan_binding(tmp_path, paths)
-    plan_path = tmp_path / "assembly-plan.json"
-    with pytest.raises(UsageError, match="does not establish anatomical completeness"):
-        body_reconstruction_export_gate(plan_path, plan)
+    assert body_reconstruction_export_gate(tmp_path / "plan.json", plan) == []
+
+
+def test_export_gate_blocks_incomplete_candidate_assessment_even_when_geometry_is_candidate(tmp_path):
+    report, paths = fixture_files(tmp_path)
+    report["regions"][0]["candidate_assessment"] = assess_candidate_region(
+        report["regions"][0], hashlib.sha256(paths["candidate_mesh"].read_bytes()).hexdigest(),
+        observed_area=0.7, confidence=0.98,
+        evidence=[{"kind": "surface_correspondence", "source": "candidate-fit-v1"}],
+    )
+    paths["report"].write_text(json.dumps(report), encoding="utf-8")
+    plan = plan_binding(tmp_path, paths)
+    with pytest.raises(UsageError, match="reconstruction coverage is not complete"):
+        body_reconstruction_export_gate(tmp_path / "plan.json", plan)
 
 
 def test_export_gate_rejects_candidate_assessment_bound_to_another_mesh(tmp_path):
