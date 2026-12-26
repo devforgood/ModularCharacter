@@ -50,8 +50,8 @@ def body_region_request(
             or any(not isinstance(item, str) or not item for item in raw_findings)):
         raise ValueError("geometry review_reasons must be a sequence of non-empty strings")
     findings = sorted(set(raw_findings))
-    if not findings:
-        raise ValueError("geometry validation has no review findings")
+    if status == "needs_review" and not findings:
+        raise ValueError("needs_review geometry validation has no review findings")
 
     refusal = None
     if status != "needs_review":
