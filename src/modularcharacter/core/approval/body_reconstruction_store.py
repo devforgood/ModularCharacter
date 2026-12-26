@@ -15,7 +15,7 @@ from modularcharacter.core.approval.body_reconstruction import (
     REQUIRED_FILES, make_body_region_approval, standing_body_region_approval,
 )
 from modularcharacter.core.approval.records import ApprovalError, KINDS
-from modularcharacter.core.jsonfile import ChangedSinceRead, read_json_guarded, replace_json
+from modularcharacter.core.jsonfile import read_json_guarded, replace_json
 
 BODY_REGION_APPROVALS_NAME = "body-region-approvals.json"
 SCHEMA_VERSION = "1.0"
