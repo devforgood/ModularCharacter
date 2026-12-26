@@ -15,6 +15,8 @@ def create_bounded_displacement_candidate(
     expected_asset_sha256: str,
     expected_topology_sha256: str,
     collection=None,
+    protected_vertex_indices: list[int] | tuple[int, ...] = (),
+    coordinate_tolerance: float = 1e-8,
     max_edge_displacement_delta: float | None = None,
 ) -> dict:
     """Return a detached duplicate mesh only when basic geometry checks pass.
@@ -66,6 +68,35 @@ def create_bounded_displacement_candidate(
             parsed.append(point)
     except (TypeError, ValueError, OverflowError):
         return fail("invalid_derived_coordinates")
+
+    if (not isinstance(protected_vertex_indices, (list, tuple))
+            or any(isinstance(index, bool) or not isinstance(index, int)
+                   for index in protected_vertex_indices)):
+        return fail("invalid_protected_vertex_indices")
+    if len(set(protected_vertex_indices)) != len(protected_vertex_indices):
+        return fail("duplicate_protected_vertex_indices")
+    if any(index < 0 or index >= len(source_object.data.vertices)
+           for index in protected_vertex_indices):
+        return fail("protected_vertex_index_out_of_range")
+    if isinstance(coordinate_tolerance, bool):
+        return fail("invalid_coordinate_tolerance")
+    try:
+        tolerance = float(coordinate_tolerance)
+    except (TypeError, ValueError, OverflowError):
+        return fail("invalid_coordinate_tolerance")
+    if not math.isfinite(tolerance) or tolerance < 0:
+        return fail("invalid_coordinate_tolerance")
+    protected_drift = []
+    for index in protected_vertex_indices:
+        original = source_object.data.vertices[index].co
+        if (Vector(parsed[index]) - original).length > tolerance:
+            protected_drift.append(index)
+    if protected_drift:
+        return fail("protected_boundary_drift", {
+            "protected_vertex_indices": list(protected_vertex_indices),
+            "drifted_protected_vertex_indices": protected_drift,
+            "coordinate_tolerance": tolerance,
+        })
 
     if max_edge_displacement_delta is not None:
         if isinstance(max_edge_displacement_delta, bool):
@@ -133,6 +164,9 @@ def create_bounded_displacement_candidate(
         "minimum_face_area_ratio": min(area_ratios, default=1.0),
         "maximum_edge_displacement_delta": max_gradient,
         "edge_displacement_limit": edge_limit,
+        "protected_vertex_indices": list(protected_vertex_indices),
+        "coordinate_tolerance": tolerance,
+        "protected_boundary_drift_indices": protected_drift,
     }
     failures = []
     if flipped:
