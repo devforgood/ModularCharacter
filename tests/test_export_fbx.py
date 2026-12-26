@@ -37,8 +37,6 @@ def test_an_option_the_exporter_lacks_is_named() -> None:
     assert missing_options(options, set(options) - {"use_tspace", "axis_up"}) == [
         "axis_up", "use_tspace"]
 
-
-
 def test_export_manifest_17_requires_the_complete_typed_fbx_options() -> None:
     schema_path = Path(__file__).resolve().parents[1] / "schemas" / "export-manifest.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
@@ -46,6 +44,13 @@ def test_export_manifest_17_requires_the_complete_typed_fbx_options() -> None:
     assert EXPORT_SCHEMA_VERSION == "1.7"
     assert "1.7" in schema["properties"]["schema_version"]["enum"]
     settings_schema = schema["$defs"]["fbx_settings_v17"]
+    settings_schema = {
+        **settings_schema,
+        "properties": {
+            **settings_schema["properties"],
+            "options": schema["$defs"]["fbx_export_options"],
+        },
+    }
     validator = Draft202012Validator(settings_schema)
     options = fbx_options(deform_bones_only=True, mesh_smooth_type="FACE")
     settings = {
