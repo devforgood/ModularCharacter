@@ -78,13 +78,14 @@ def test_approval_file_is_schema_valid_and_replaces_old_region_approval(tmp_path
 
 def test_mismatched_report_object_cannot_be_approved(tmp_path):
     paths, report = artifacts(tmp_path)
-    altered = {**report, "regions": []}
+    altered = {**report, "regions": [{**report["regions"][0], "geometry_validation": {\n        "status": "needs_review", "review_reasons": ["different"]}}]}
     with pytest.raises(ApprovalError, match="does not match"):
         record_body_region_approval(tmp_path / "workspace", altered, "left_forearm", paths,
             "reviewer", "now", "0.1.0")
 
 
 def test_missing_artifacts_refuse_approval(tmp_path):
+    paths, report = artifacts(tmp_path)
     with pytest.raises(ApprovalError, match="Supply paths"):
-        record_body_region_approval(tmp_path, BASE_REPORT, "left_forearm",
-            {"report": tmp_path / "missing"}, "reviewer", "now", "0.1.0")
+        record_body_region_approval(tmp_path, report, "left_forearm",
+            {"report": paths["report"]}, "reviewer", "now", "0.1.0")
