@@ -126,7 +126,7 @@ def standing_body_region_approvals(
     try:
         document, _, _ = _document(workspace, asset_id)
         decisions, _, _ = _decisions(workspace, asset_id)
-    except (ApprovalError, json.JSONDecodeError, OSError):
+    except (ApprovalError, json.JSONDecodeError, OSError, ValueError, KeyError, TypeError):
         return {}
     standing = {}
     for region in report.get("regions", []):
