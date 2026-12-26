@@ -202,8 +202,12 @@ def register_template_landmarks(
     for (identifier, target, source, weight) in pairs:
         rotated = _rotate(quaternion, source)
         fitted = tuple(rotated[i] + translation[i] for i in range(3))
-        error = _norm(tuple(fitted[i] - target[i] for i in range(3)))
-        residuals.append({"landmark_id": identifier, "error": error, "weight": weight})
+        residual_vector = tuple(target[i] - fitted[i] for i in range(3))
+        error = _norm(residual_vector)
+        residuals.append({
+            "landmark_id": identifier, "error": error, "weight": weight,
+            "residual_vector": list(residual_vector),
+        })
         weighted_squared += weight * error * error
     rms_error = math.sqrt(weighted_squared / total_weight)
     status = "needs_review" if max_rms_error is not None and rms_error > max_rms_error else "registered"
