@@ -61,9 +61,13 @@ def _document(workspace: Path, asset_id: str) -> tuple[dict[str, Any], str | Non
         raise ApprovalError(f"{path} is not a body-region approval record for {asset_id}.")
     active_regions = [entry.get("region_id") for entry in document["approvals"]
                       if isinstance(entry, Mapping)]
+    superseded_regions = [entry.get("region_id") for entry in document["superseded"]
+                          if isinstance(entry, Mapping)]
     if (len(active_regions) != len(document["approvals"])
             or any(not isinstance(region_id, str) or not region_id for region_id in active_regions)
-            or len(set(active_regions)) != len(active_regions)):
+            or len(set(active_regions)) != len(active_regions)
+            or len(superseded_regions) != len(document["superseded"])
+            or any(not isinstance(region_id, str) or not region_id for region_id in superseded_regions)):
         raise ApprovalError(f"{path} has malformed or duplicate active region approvals.")
     return document, token, path
 
@@ -196,6 +200,10 @@ def _decisions(workspace: Path, asset_id: str) -> tuple[dict[str, Any], str | No
             or not isinstance(document.get("decisions"), list)
             or any(not isinstance(item, Mapping)
                    or not isinstance(item.get("request_id"), str)
+                   or not isinstance(item.get("region_id"), str)
+                   or not isinstance(item.get("decided_at"), str)
+                   or not isinstance(item.get("findings"), list)
+                   or not isinstance(item.get("files"), Mapping)
                    or item.get("decision") not in {"rejected", "changes_requested"}
                    for item in document["decisions"])):
         raise ApprovalError(f"{path} is not a body-region decision record for {asset_id}.")
