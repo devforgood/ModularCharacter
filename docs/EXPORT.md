@@ -85,6 +85,8 @@ All these values, including the two configuration values, are serialized under `
 
 Every bone influence of a vertex is written; FBX has no limit of four.
 
+The export manifest (schema 1.8) records the weights read back from each exported FBX: `max_bone_influences`, `vertices_over_8_bone_influences`, `small_weight_count` (positive weights below `1/255`), and `bone_influence_counts` (the distribution of positive influence counts per vertex). These are measurements, not repairs: export never truncates, renormalizes or otherwise changes weights. A value above eight is a warning for Unreal's default import limit; a project using another limit must verify that setting separately.
+
 Textures are written as files, not embedded. Every image a material of an exported mesh uses is written to `textures/` once, with the bytes the assembled file held (no re-encoding), under the name `T_<image name>` with characters other than letters, digits and `_` replaced. Images that hold the same bytes are written as one file: parts cut from one mesh by `segment --separate` each bring their own copy of its materials and images, and without this every picture was exported once per part. The manifest lists the other image names under `same_content_images`, and the materials of all of them under `used_by`. The materials themselves stay apart, one per part. An image that exists only in memory is saved as PNG. Each FBX refers to the files by a path relative to itself, so `export/` must be moved as a whole.
 
 Shape keys are written as they are, with their current values, into the FBX files and the review GLB. A test compares their shapes with the source asset; the export itself does not check them.
