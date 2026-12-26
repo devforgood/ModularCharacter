@@ -2013,6 +2013,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     effective_argv = list(sys.argv[1:] if argv is None else argv)
+    if effective_argv[:1] == ["body-review"]:
+        from modularcharacter.body_review_cli import main as body_review_main
+        return body_review_main(effective_argv[1:])
     if effective_argv[:1] == ["material"]:
         from modularcharacter.material_cli import main as material_main
         return material_main(effective_argv[1:])
