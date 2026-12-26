@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from modularcharacter.cli import UsageError, body_reconstruction_export_gate
-from modularcharacter.core.approval.body_reconstruction_store import record_body_region_approval
+from modularcharacter.core.approval.body_reconstruction_store import (
+    current_artifact_hashes, record_body_region_approval,
+)
 
 
 def fixture_files(root: Path):
@@ -33,6 +35,7 @@ def plan_binding(root: Path, paths: dict[str, Path]):
         "workspace": str(root / "asset-workspace"),
         "report": str(paths["report"]),
         "artifacts": {key: str(value) for key, value in paths.items()},
+        "hashes": current_artifact_hashes(paths),
     }}
 
 
