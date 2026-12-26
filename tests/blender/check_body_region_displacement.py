@@ -21,12 +21,29 @@ def cube():
     return obj
 
 
+ASSET_HASH = "a" * 64
+TOPOLOGY_HASH = "b" * 64
+
+
 def result(points, status="candidate"):
     return {
         "status": status,
-        "mesh_binding": {"vertex_count": 8},
+        "mesh_binding": {
+            "asset_sha256": ASSET_HASH,
+            "topology_sha256": TOPOLOGY_HASH,
+            "vertex_count": 8,
+        },
         "derived_vertices": points,
     }
+
+
+def apply(source, displacement, **kwargs):
+    return create_bounded_displacement_candidate(
+        source, displacement,
+        expected_asset_sha256=ASSET_HASH,
+        expected_topology_sha256=TOPOLOGY_HASH,
+        **kwargs,
+    )
 
 
 def main(output: Path) -> None:
@@ -37,7 +54,7 @@ def main(output: Path) -> None:
     source_before = [tuple(vertex.co) for vertex in source.data.vertices]
     points = [tuple(vertex.co + __import__("mathutils").Vector((0.0, 0.0, 0.05)))
               for vertex in source.data.vertices]
-    candidate = create_bounded_displacement_candidate(source, result(points))
+    candidate = apply(source, result(points))
     assert candidate["status"] == "candidate", candidate
     derived = candidate["object"]
     assert derived is not source and derived.data is not source.data
@@ -50,18 +67,26 @@ def main(output: Path) -> None:
     inverted = [tuple(vertex.co) for vertex in source.data.vertices]
     # A simple cube vertex permutation by coordinate reflection across z=0.
     inverted = [(x, y, -z) for x, y, z in inverted]
-    rejected = create_bounded_displacement_candidate(source, result(inverted))
+    rejected = apply(source, result(inverted))
     assert rejected["status"] == "failed", rejected
 
     shape = source.shape_key_add(name="Basis")
-    shape_mesh = create_bounded_displacement_candidate(source, result(points))
+    shape_mesh = apply(source, result(points))
     assert shape_mesh["status"] == "failed"
     assert shape_mesh["report"]["reason"] == "shape_key_mesh_requires_dedicated_key_block_deformation"
 
-    bad_count = create_bounded_displacement_candidate(
-        source, {"status": "candidate", "mesh_binding": {"vertex_count": 7},
-                 "derived_vertices": points})
+    bad_count = apply(
+        source, {"status": "candidate", "mesh_binding": {
+            "asset_sha256": ASSET_HASH, "topology_sha256": TOPOLOGY_HASH,
+            "vertex_count": 7}, "derived_vertices": points})
     assert bad_count["status"] == "failed"
+    bad_hash = apply(source, {**result(points), "mesh_binding": {
+        **result(points)["mesh_binding"], "asset_sha256": "c" * 64}})
+    assert bad_hash["report"]["reason"] == "mesh_asset_hash_mismatch"
+    discontinuous = apply(
+        source, result(points), max_edge_displacement_delta=0.01)
+    assert discontinuous["status"] == "failed"
+    assert discontinuous["report"]["reason"] == "edge_displacement_discontinuity"
     Path(output).write_text(json.dumps({
         "translation": candidate["report"],
         "inversion": rejected["report"],
