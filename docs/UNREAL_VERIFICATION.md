@@ -60,6 +60,32 @@ The generated 19-influence sample is deliberately invalid under the pipeline's d
 
 Not checked: rendering, materials and textures by eye, animation (check 18 below), packaged builds, and the older FBX importer.
 
+## Animation track coverage
+
+Pass one or more Unreal asset paths for AnimSequence assets already imported into the
+verification project:
+
+```powershell
+python tools\verify_unreal.py --blender "<blender.exe>" --engine "<UE_5.9>" `
+  --animation-asset "/Game/Animations/Walk" `
+  --animation-asset "/Game/Animations/Attack" <export dir>
+```
+
+For each sequence, the Unreal-side script reads its bone track names with
+`unreal.AnimationLibrary.get_animation_track_names`, compares them with the
+reference bones of the imported target Skeleton using the same `unreal_name`
+conversion as FBX verification, and writes an `animations` array to
+`result.json`. Each entry reports matched, missing and unmatched names,
+counts, and `coverage_ratio`. The report is informational only and does not
+change the export pass/fail verdict. The ratio uses all reference bones in the
+target Skeleton as its denominator.
+
+This is a track-presence measure: a listed track may contain no meaningful
+motion, and an absent track may still inherit motion from an animated parent.
+It does not prove runtime retargeting, pose quality, or visual compatibility.
+The Unreal Editor/commandlet must be run against real AnimSequence assets to
+confirm the engine-side API and results.
+
 ## Cape physics
 
 ```powershell
