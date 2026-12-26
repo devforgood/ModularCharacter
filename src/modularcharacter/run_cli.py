@@ -530,6 +530,12 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
             "Run again with the same inputs and `--part` for each part to use, by the IDs "
             "listed."]) from error
     if state.get("body_reconstruction") is not None:
+        body_asset_id = state["body_reconstruction"]["asset_id"]
+        planned_assets = {entry.get("source_asset_id") for entry in result.get("parts", [])
+                          if isinstance(entry, dict)}
+        if body_asset_id not in planned_assets:
+            raise cli.UsageError(
+                f"Body reconstruction report asset {body_asset_id!r} is not among the planned source assets.")
         result["body_reconstruction"] = state["body_reconstruction"]
         cli.write_json(path, result)
     state["plan"] = path
@@ -1069,6 +1075,7 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
         raise cli.UsageError(f"Body reconstruction evidence is invalid: {error}") from error
     binding = {
         "workspace": str(workspace), "report": str(report_path),
+        "asset_id": report["source"]["asset_id"],
         "artifacts": {key: str(value) for key, value in artifacts.items()},
         "hashes": hashes,
     }
