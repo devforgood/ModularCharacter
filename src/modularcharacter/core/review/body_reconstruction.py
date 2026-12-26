@@ -62,8 +62,9 @@ def body_region_request(
             history.append({"decision": "approved", "id": approval.get("approval_id"),
                             "at": approval.get("approved_at"), "reviewer": approval.get("reviewer"),
                             "kind": approval.get("kind"), "comment": approval.get("note"),
-                            "standing": all(normalized.get(key) == value
-                                            for key, value in (approval.get("files") or {}).items())})
+                            "standing": (set(approval.get("files") or {}) == set(REQUIRED_FILES)
+                                         and approval.get("accepted") == findings
+                                         and approval.get("files") == normalized)})
     for decision in (decisions or {}).get("decisions", []):
         if decision.get("request_id") == identity:
             history.append({"decision": decision.get("decision"), "id": decision.get("decision_id"),
