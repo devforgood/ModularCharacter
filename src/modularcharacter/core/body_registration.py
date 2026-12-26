@@ -149,11 +149,17 @@ def register_template_landmarks(
 
     template_by_id = index(template_landmarks, "template")
     source_by_id = index(source_landmarks, "source")
-    common = sorted(set(template_by_id) & set(source_by_id))
+    if set(template_by_id) != set(source_by_id):
+        missing_in_source = sorted(set(template_by_id) - set(source_by_id))
+        missing_in_template = sorted(set(source_by_id) - set(template_by_id))
+        raise ValueError(
+            "template and source landmark IDs must match exactly "
+            f"(missing_in_source={missing_in_source}, "
+            f"missing_in_template={missing_in_template})"
+        )
+    common = sorted(template_by_id)
     if len(common) < 3:
         raise ValueError("at least three paired landmarks are required")
-    if set(template_by_id) != set(source_by_id):
-        raise ValueError("template and source landmark IDs must match exactly")
 
     pairs = []
     for identifier in common:
