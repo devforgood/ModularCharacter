@@ -527,6 +527,9 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         raise Stopped("failed", [str(error)], [
             "Run again with the same inputs and `--part` for each part to use, by the IDs "
             "listed."]) from error
+    if state.get("body_reconstruction") is not None:
+        result["body_reconstruction"] = state["body_reconstruction"]
+        cli.write_json(path, result)
     state["plan"] = path
     state["assembled_before"] = result["status"] in ("assembled", "validated")
     state["approvals_used"] = result["policy"].get("approvals_used", [])
