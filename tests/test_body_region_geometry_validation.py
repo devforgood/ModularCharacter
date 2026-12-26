@@ -79,3 +79,74 @@ def test_boundary_validator_rejects_invalid_edges_and_non_finite_points() -> Non
     invalid = [source[0], source[1], (float("nan"), 0, 0)]
     with pytest.raises(ValueError, match="finite"):
         validate_boundary_displacement(source, invalid, [(0, 1)])
+
+
+def test_closed_tetrahedron_has_manifold_edge_incidence_and_consistent_winding() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_triangle_topology
+
+    faces = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]
+    result = validate_triangle_topology(4, faces)
+    assert result["status"] == "candidate"
+    assert result["boundary_edge_count"] == 0
+    assert result["non_manifold_edges"] == []
+    assert result["inconsistent_winding_edges"] == []
+
+
+def test_open_surface_reports_boundary_edges_without_rejecting_by_default() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_triangle_topology
+
+    result = validate_triangle_topology(3, [(0, 1, 2)])
+    assert result["status"] == "candidate"
+    assert result["boundary_edge_count"] == 3
+
+
+def test_boundary_edges_can_be_made_review_blocking() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_triangle_topology
+
+    result = validate_triangle_topology(
+        3, [(0, 1, 2)], allow_boundary_edges=False,
+    )
+    assert result["status"] == "needs_review"
+    assert "boundary_edges_not_allowed" in result["review_reasons"]
+
+
+def test_three_faces_sharing_an_edge_are_non_manifold() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_triangle_topology
+
+    result = validate_triangle_topology(
+        5, [(0, 1, 2), (1, 0, 3), (0, 1, 4)],
+    )
+    assert result["status"] == "needs_review"
+    assert result["non_manifold_edges"] == [{
+        "edge": [0, 1], "face_indices": [0, 1, 2], "face_use_count": 3,
+    }]
+    assert "edge_used_by_more_than_two_faces" in result["review_reasons"]
+
+
+def test_adjacent_faces_with_same_shared_edge_direction_need_review() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_triangle_topology
+
+    result = validate_triangle_topology(4, [(0, 1, 2), (0, 1, 3)])
+    assert result["status"] == "needs_review"
+    assert result["inconsistent_winding_edges"] == [{
+        "edge": [0, 1], "face_indices": [0, 1],
+    }]
+
+
+def test_topology_validation_rejects_duplicate_faces_and_reports_isolated_vertices() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_triangle_topology
+
+    with pytest.raises(ValueError, match="duplicate triangle"):
+        validate_triangle_topology(3, [(0, 1, 2), (2, 1, 0)])
+    result = validate_triangle_topology(4, [(0, 1, 2)])
+    assert result["status"] == "needs_review"
+    assert result["isolated_vertex_indices"] == [3]
+
+
+def test_topology_validation_rejects_invalid_face_indices() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_triangle_topology
+
+    with pytest.raises(ValueError, match="out-of-range"):
+        validate_triangle_topology(3, [(0, 1, 3)])
+    with pytest.raises(ValueError, match="repeated"):
+        validate_triangle_topology(3, [(0, 1, 1)])
