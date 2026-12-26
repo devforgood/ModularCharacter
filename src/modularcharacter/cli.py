@@ -1668,7 +1668,9 @@ def export(
                 "file": part["file"],
                 "sha256": sha256_file(target / part["file"]),
                 **{key: done["files"][part["file"]]["meshes"][part["mesh_name"]][key]
-                   for key in ("vertex_count", "polygon_count", "materials")},
+                   for key in ("vertex_count", "polygon_count", "materials",
+                               "max_bone_influences", "vertices_over_8_bone_influences",
+                               "small_weight_count", "bone_influence_counts")},
             }
             for part in names["parts"]
         ],

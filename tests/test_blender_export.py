@@ -91,6 +91,10 @@ def test_export_writes_fbx_per_part_a_combined_fbx_and_a_review_glb(
     assert part["mesh_name"] == "SK_Hero_Body01" and part["category"] == "body"
     assert part["sha256"] == sha256(directory / part["file"])
     assert part["pose_profile_id"].startswith("pose-") and part["materials"] == ["Skin"]
+    assert part["max_bone_influences"] == 19
+    assert part["vertices_over_8_bone_influences"] > 0
+    assert part["small_weight_count"] >= 0
+    assert sum(part["bone_influence_counts"].values()) == part["vertex_count"]
 
     plan = read(plan_path)
     assert errors("assembly-plan.schema.json", plan) == []
@@ -197,7 +201,7 @@ def test_textures_are_written_as_files_the_fbx_can_read(
     export_dir = plan_path.parent / "export"
     manifest = read(export_dir / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.7"
+    assert manifest["schema_version"] == "1.8"
     textures = {texture["image"]: texture for texture in manifest["textures"]}
     assert set(textures) == {"Skin Color", "SkinGloss"}
     color = textures["Skin Color"]
