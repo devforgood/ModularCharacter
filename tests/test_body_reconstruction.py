@@ -7,6 +7,7 @@ from modularcharacter.core.body_reconstruction import (
     assess_candidate_region,
     assess_region,
     build_assessment_report,
+    validate_candidate_assessment,
 )
 
 
@@ -128,10 +129,8 @@ def test_candidate_assessment_rejects_stale_mesh_hash_and_incomplete_coverage():
         confidence=0.97, evidence=EVIDENCE,
     )
     with pytest.raises(ValueError, match="current candidate mesh"):
-        build_assessment_report(
-            {"asset_id": "asset-0001", "sha256": "0" * 64},
-            {"kind": "body_template", "id": "human-v1", "sha256": "1" * 64},
-            [source_region], candidate_assessments={"left_hand": {**stale, "candidate_mesh_sha256": "b" * 64}},
+        validate_candidate_assessment(
+            source_region, {**stale, "candidate_mesh_sha256": "b" * 64}, "a" * 64
         )
     incomplete = assess_candidate_region(
         source_region, "a" * 64, observed_area=0.7,
