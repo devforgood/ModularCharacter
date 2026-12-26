@@ -1,3 +1,45 @@
+# Remote-first execution plan (2026-12-26)
+
+This execution track is for periods when the project owner cannot run Blender or Unreal Engine locally. It prioritizes work that can be implemented and regression-tested through Python fixtures and GitHub Actions. It does **not** treat CI success as proof of visual quality or Unreal Editor compatibility.
+
+## Operating rules
+
+- Work in small, independently reviewable steps, normally one issue and one pull request at a time.
+- Keep Blender tests split into the existing parallel groups: face, segmentation, pipeline, rig, and assets. Keep `fail-fast: false`.
+- For each step: inspect current code and issue acceptance criteria; implement; add focused unit/fixture tests; update docs; run available local static checks where possible; open a PR; verify all required CI jobs; then proceed.
+- Do not remove tests, weaken assertions, or silently skip unavailable integration checks to obtain a green CI.
+- Mark checks requiring a real Blender GUI, Unreal Engine 5.9 Editor, ComfyUI runtime, visual review, or licensed production assets as **owner-local verification pending**.
+- Keep issues open while any acceptance criterion requiring owner-local verification remains incomplete.
+- Report separately: code implemented, automated CI passed, and runtime/visual verification passed.
+
+## Remote-first execution queue
+
+| Order | Work | Issue | Remote work | Owner-local gate |
+|---|---|---:|---|---|
+| 0 | Confirm baseline after PR #40 | — | Main CI #183 passed: Quality and all five Blender groups | None for CI baseline |
+| 1 | AnimationSequence ↔ Skeleton track coverage report | [#36](https://github.com/devforgood/ModularCharacter/issues/36) | Inspect Unreal Python/API surface, implement generic track-to-bone matching, report driven/missing bones and coverage, add pure tests and docs | Run against real AnimSequence assets in UE 5.9 |
+| 2 | Skeleton structural diagnostics | [#32](https://github.com/devforgood/ModularCharacter/issues/32) | Add tests and deterministic reporting for roots, negative/non-uniform scale, and Unreal-name collisions | Confirm actual UE 5.9 import behavior, especially multiple roots |
+| 3 | Explicit FBX axis/scale settings and manifest | [#26](https://github.com/devforgood/ModularCharacter/issues/26) | Make export settings explicit, serialize them, validate schema and add regression tests | Re-import representative exports in UE 5.9 |
+| 4 | Texture repaint quality metrics | [#30](https://github.com/devforgood/ModularCharacter/issues/30) | Implement measurable before/after diagnostics for detail loss, seams, stripes and UV overlap | Human visual calibration on real repaint samples |
+| 5 | Skin/clothing texture contamination | [#35](https://github.com/devforgood/ModularCharacter/issues/35) | Improve UV-aware detection/repair tests and conservative review gates | Evaluate on genuinely contaminated licensed characters and human-approved repairs |
+| 6 | Standalone ComfyUI Extension | [#37](https://github.com/devforgood/ModularCharacter/issues/37) | Implement adapter, workflow state persistence, approval gates, API/stand-in tests and install docs | Launch in real ComfyUI and verify pause/approve/reject/resume UI |
+| 7 | Complete reusable body reconstruction | [#38](https://github.com/devforgood/ModularCharacter/issues/38) | Define interfaces, provenance, template fitting contracts, missing-region reports and synthetic fixtures | Judge reconstructed geometry/UVs and deformation on real characters |
+
+## Blocked / parallel follow-up
+
+- [#21](https://github.com/devforgood/ModularCharacter/issues/21) Bone influence diagnostics: code and CI are in place; keep open until the owner re-runs the current export sample in UE 5.9 with default 8-bit and high-precision weights.
+- [#8](https://github.com/devforgood/ModularCharacter/issues/8) Deformation threshold calibration: continue data analysis and add measurement tooling remotely, but do not relax thresholds without representative real-character review.
+- [#13](https://github.com/devforgood/ModularCharacter/issues/13) and [#33](https://github.com/devforgood/ModularCharacter/issues/33) Segmentation: add reproducible fixtures and metrics where possible; real single-mesh body/clothing ground truth and visual review remain required.
+- [#29](https://github.com/devforgood/ModularCharacter/issues/29) and [#31](https://github.com/devforgood/ModularCharacter/issues/31) Detection rules and additional views: improve deterministic tests remotely; keep calibration pending until measured against reference labels.
+
+## Current baseline
+
+- 2026-12-26: PR #40 merged as `daffc1a7f75c70e4e7dfefd2947739afd6dcd846`.
+- Main CI run [#183](https://github.com/devforgood/ModularCharacter/actions/runs/51869749817) completed successfully: Quality and all five Blender test groups passed.
+- The CI Blender version is 4.5.18. This result is not a substitute for the separate Blender 5.3/Unreal 5.9 checks documented in [Unreal Verification](UNREAL_VERIFICATION.md).
+
+---
+
 # Roadmap
 
 Selected policy: **Hybrid Skeleton**, **Same-Skeleton First**, and **Rigged + Unrigged A-pose normalization**. Preserve source rigs by default; only explicit validated conversions target a versioned project canonical skeleton. MVP assembly accepts exact structural + bind-pose matches.
