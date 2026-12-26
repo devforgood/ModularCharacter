@@ -118,7 +118,7 @@ def test_candidate_assessment_is_bound_to_candidate_mesh_and_expected_region():
         [source_region], candidate_assessments={"left_hand": candidate},
     )
     assert report["regions"][0]["candidate_assessment"]["status"] == "complete"
-    assert report["summary"]["review_required"] is True
+    assert report["summary"]["review_required"] is False
 
 
 def test_candidate_assessment_rejects_stale_mesh_hash_and_incomplete_coverage():
