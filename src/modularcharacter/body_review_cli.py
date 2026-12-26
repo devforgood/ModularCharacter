@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
             requests = list_body_region_reviews(args.workspace, report, paths)
             print(json.dumps({"status": "listed", "requests": requests}, indent=2,
                              ensure_ascii=False))
-            return 0 if all(item["state"] in {"approved", "failed"} for item in requests) else 1
+            return 0 if all(item["state"] == "approved" for item in requests) else 1
         result = decide_body_region_review(
             args.workspace, report, args.region_id, paths, args.request_id, args.decision,
             args.reviewer, datetime.now(timezone.utc).isoformat(),
