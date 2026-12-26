@@ -75,10 +75,12 @@ def body_region_request(
     identity = request_id("body_reconstruction", asset_id, region_id, normalized, findings)
     events = []
     standing_approval = None
-    for approval in (approvals or {}).get("approvals", []):
+    approval_document = approvals or {}
+    for approval, is_current in [*((item, True) for item in approval_document.get("approvals", [])),
+                                *((item, False) for item in approval_document.get("superseded", []))]:
         if (approval.get("subject") == "body_reconstruction"
                 and approval.get("region_id") == region_id):
-            is_standing = (set(approval.get("files") or {}) == set(REQUIRED_FILES)
+            is_standing = (is_current and set(approval.get("files") or {}) == set(REQUIRED_FILES)
                            and approval.get("accepted") == findings
                            and approval.get("files") == normalized
                            and refusal is None)
