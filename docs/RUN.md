@@ -8,6 +8,7 @@ python -m modularcharacter run <asset> --segment-shell-labels shell-labels.json
 python -m modularcharacter run <asset> --segment-words words.json
 python -m modularcharacter run <asset> --refine-material Jacket_MAT=worn_leather
 python -m modularcharacter run <asset> <helmet> --anchors anchors.json
+python -m modularcharacter run <asset> --body-reconstruction body-binding.json
 python -m modularcharacter run <asset> <asset> --part PART_ID --part PART_ID
 python -m modularcharacter resume <output_root>/runs/<run_id>
 python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
@@ -17,6 +18,7 @@ python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 - `--segment-labels FILE`, `--segment-shell-labels FILE` or `--segment-words FILE` divides the one asset into a part per label before planning, for a character whose body and clothing are one mesh object ([below](#segmentation-in-a-run)).
 - `--refine-material NAME=PROFILE` (may be given several times) refines that material of the one asset with that profile before extraction ([below](#material-refinement-in-a-run)).
 - `--anchors FILE` says where the parts without skin weights belong ([below](#anchors-in-a-run)).
+- `--body-reconstruction FILE` binds an already-generated schema 1.1 body report and its four exact artifacts into the plan. The report and artifacts must exist before the run; the binding file is validated and included in the run identity and resume record.
 - `--part PART_ID` (may be given several times) uses only these parts of the assets ([below](#choosing-parts)).
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
@@ -26,6 +28,38 @@ python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 Exit codes of `run` and `resume`: `0` the run completed and the export was written, `1` it did not complete (it stopped for review, failed, or was cancelled because somebody asked it to stop) or was not started because the same run is going ([below](#while-a-run-is-going)), `2` bad input. The report is written when the run ended by itself: not for bad input, and not when the same run was going.
 
 `run --json` and `resume --json` print one JSON object in place of the sentences, for a program that has to tell these apart ([below](#for-a-program-run---json-and-resume---json)).
+
+## Body reconstruction review in a run
+
+Prepare a JSON binding file before starting the run:
+
+```json
+{
+  "workspace": "../asset-workspace",
+  "report": "../asset-workspace/body-reconstruction-report.json",
+  "artifacts": {
+    "report": "../asset-workspace/body-reconstruction-report.json",
+    "source_mesh": "../asset-workspace/source.obj",
+    "candidate_mesh": "../asset-workspace/candidate.obj",
+    "topology": "../asset-workspace/topology.json"
+  }
+}
+```
+
+The binding file follows [body-reconstruction-binding.schema.json](../schemas/body-reconstruction-binding.schema.json).
+Paths are relative to the binding file unless absolute. The report must be
+schema 1.1 and its `source.sha256` must match the source mesh. The run validates
+all four artifacts before it starts, adds the resolved binding to the assembly
+plan, and includes the binding plus artifact hashes in the run ID. The same
+binding file is recorded for `resume`; changing the file or any bound artifact
+means a different run and cannot reuse the old run's approvals.
+
+After the run, `reviews <run>` lists each `needs_review` region and
+`decide <run> <request-id>` records an approval, rejection or request for
+changes. The ComfyUI review panel uses the same request list. Export refuses
+`failed` geometry and `needs_review` regions without a current approval.
+This option binds a report that was generated elsewhere; it does not run the
+body reconstruction assessment itself.
 
 ## Stages
 
