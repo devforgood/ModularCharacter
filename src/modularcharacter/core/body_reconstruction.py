@@ -156,6 +156,7 @@ def build_assessment_report(
     review_regions = [
         region for region in checked_regions
         if region["status"] not in {"complete", "intentionally_internal"}
+        or region.get("geometry_validation", {}).get("status", "candidate") != "candidate"
     ]
     reasons = sorted({
         reason for region in review_regions
