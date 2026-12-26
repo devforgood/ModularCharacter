@@ -146,8 +146,13 @@ def body_region_export_blockers(
     regions = report.get("regions")
     if (report.get("schema_version") != "1.1"
             or not isinstance(source.get("asset_id"), str) or not source.get("asset_id")
-            or not isinstance(regions, list) or not regions):
+            or not isinstance(regions, list) or not regions
+            or any(not isinstance(region, Mapping) for region in regions)):
         return ["body reconstruction report is not a complete schema 1.1 report"]
+    region_ids = [region.get("region_id") for region in regions]
+    if (any(not isinstance(region_id, str) or not region_id for region_id in region_ids)
+            or len(set(region_ids)) != len(region_ids)):
+        return ["body reconstruction report has missing or duplicate region IDs"]
     try:
         hashes = current_artifact_hashes(artifact_paths)
         stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
