@@ -59,15 +59,17 @@ def _document(workspace: Path, asset_id: str) -> tuple[dict[str, Any], str | Non
             or not isinstance(document.get("approvals"), list)
             or not isinstance(document.get("superseded"), list)):
         raise ApprovalError(f"{path} is not a body-region approval record for {asset_id}.")
-    active_regions = [entry.get("region_id") for entry in document["approvals"]
+    records = [*document["approvals"], *document["superseded"]]
+    valid_records = all(
+        isinstance(entry, Mapping)
+        and isinstance(entry.get("region_id"), str) and bool(entry["region_id"])
+        and isinstance(entry.get("approved_at"), str)
+        and isinstance(entry.get("files"), Mapping)
+        and isinstance(entry.get("accepted_findings"), list)
+        for entry in records)
+    active_regions = [entry["region_id"] for entry in document["approvals"]
                       if isinstance(entry, Mapping)]
-    superseded_regions = [entry.get("region_id") for entry in document["superseded"]
-                          if isinstance(entry, Mapping)]
-    if (len(active_regions) != len(document["approvals"])
-            or any(not isinstance(region_id, str) or not region_id for region_id in active_regions)
-            or len(set(active_regions)) != len(active_regions)
-            or len(superseded_regions) != len(document["superseded"])
-            or any(not isinstance(region_id, str) or not region_id for region_id in superseded_regions)):
+    if (not valid_records or len(set(active_regions)) != len(active_regions)):
         raise ApprovalError(f"{path} has malformed or duplicate active region approvals.")
     return document, token, path
 
@@ -242,7 +244,7 @@ def list_body_region_reviews(
         try:
             requests.append(body_region_request(report, region_id, hashes,
                                                 approvals=approvals, decisions=decisions))
-        except ValueError as error:
+        except (ValueError, KeyError, TypeError) as error:
             raise ApprovalError(str(error)) from error
     return requests
 
