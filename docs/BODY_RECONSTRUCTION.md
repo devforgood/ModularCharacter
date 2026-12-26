@@ -66,6 +66,33 @@ This is a data contract only. The module does not infer adjacency or distances f
 
 This adapter is Blender-independent and data-only. It does not read mesh coordinates, infer anatomical regions, compute spatial falloff, alter vertices, or write mesh attributes. Matching hashes bind the supplied metadata to an identified input but do not prove semantic correctness; geometry integration and human approval remain separate gates.
 
+## Phase 4d — bounded region displacement field
+
+`src/modularcharacter/core/body_region_displacement.py` applies explicit,
+caller-supplied region displacement vectors to the normalized per-vertex weights.
+It validates source/topology hashes, vertex order, finite coordinates, normalized
+weight sums and a maximum displacement bound. Protected or uncertain vertices are
+kept unchanged and remain marked for review. The pure-Python stage emits derived
+coordinates only; it does not mutate a mesh or generate missing surfaces.
+
+## Phase 4e — Blender candidate geometry validation
+
+`src/modularcharacter/adapters/blender/body_region_displacement.py` creates a
+separate object and mesh datablock from those derived coordinates. It rejects
+shape-key meshes, verifies topology identity, protected-boundary preservation,
+face inversion, degenerate faces and optional edge displacement discontinuity.
+A triangle BVH detects intersections between non-adjacent triangles; topological
+neighbours are excluded to avoid treating shared edges as collisions. Coplanar or
+near-tangent intersections may require manual review. The focused Blender fixture
+also checks that source geometry, UV coordinates and vertex-group weights remain
+unchanged/preserved on the candidate.
+
+This remains a geometry-validation gate, not an anatomical reconstruction solver.
+It does not infer region influences or displacement vectors, create missing
+surfaces, judge UV seam/material quality, validate rig animation, or approve output.
+Every candidate requires human review and validation on representative licensed
+characters before production use.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
