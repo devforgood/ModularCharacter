@@ -31,7 +31,7 @@ def _apply(vertices=None, influences=None, displacements=None, **kwargs):
         },
         expected_asset_sha256=ASSET,
         expected_topology_sha256=TOPOLOGY,
-        max_displacement=0.05,
+        max_displacement=kwargs.pop("max_displacement", 0.05),
         **kwargs,
     )
 
