@@ -16,6 +16,7 @@ from modularcharacter.core.approval.body_reconstruction import (
 )
 from modularcharacter.core.approval.records import ApprovalError, KINDS
 from modularcharacter.core.review.body_reconstruction import body_region_request
+from modularcharacter.core.body_reconstruction import validate_candidate_assessment
 from modularcharacter.core.jsonfile import read_json_guarded, replace_json
 
 BODY_REGION_APPROVALS_NAME = "body-region-approvals.json"
@@ -189,6 +190,21 @@ def body_region_export_blockers(
                 f"{region_id}: body-region assessment is {assessment!r}; "
                 "a candidate geometry check does not establish anatomical completeness"
             )
+        candidate_assessment = region.get("candidate_assessment")
+        try:
+            candidate_result = validate_candidate_assessment(
+                region, candidate_assessment, hashes["candidate_mesh"]
+            )
+        except (TypeError, ValueError):
+            blockers.append(
+                f"{region_id}: candidate mesh lacks a valid hash-bound anatomical coverage assessment"
+            )
+        else:
+            if candidate_result["status"] not in {"complete", "intentionally_internal"}:
+                blockers.append(
+                    f"{region_id}: candidate mesh assessment is {candidate_result['status']!r}; "
+                    "reconstruction coverage is not complete"
+                )
         validation = region.get("geometry_validation")
         status = validation.get("status") if isinstance(validation, Mapping) else None
         if status == "failed":
