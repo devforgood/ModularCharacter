@@ -314,6 +314,7 @@ except running.RunInProgress:
         assert sorted(outcomes) == ["refused", "started"]
         assert running.look(folder)["alive"] is True
     finally:
+        start.write_text("go", encoding="utf-8")
         release.write_text("go", encoding="utf-8")
         for process in processes:
             try:
