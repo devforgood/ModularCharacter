@@ -160,7 +160,7 @@ def standing_body_region_approvals(
 def body_region_export_blockers(
     workspace: Path, report: Mapping[str, Any], artifact_paths: Mapping[str, Path],
 ) -> list[str]:
-    """Fail-closed export gate: failed geometry always blocks; needs_review needs approval."""
+    """Require complete candidate coverage and standing approval for review geometry."""
     blockers = []
     source = report.get("source")
     regions = report.get("regions")
