@@ -12,6 +12,8 @@ def create_bounded_displacement_candidate(
     source_object,
     displacement_result: dict,
     *,
+    expected_asset_sha256: str,
+    expected_topology_sha256: str,
     collection=None,
     max_edge_displacement_delta: float | None = None,
 ) -> dict:
@@ -40,7 +42,13 @@ def create_bounded_displacement_candidate(
     if displacement_result.get("status") not in {"candidate", "needs_review", "no_change"}:
         return fail("displacement_result_status_is_not_eligible")
     binding = displacement_result.get("mesh_binding")
-    if not isinstance(binding, dict) or binding.get("vertex_count") != len(source_object.data.vertices):
+    if not isinstance(binding, dict):
+        return fail("mesh_binding_missing")
+    if binding.get("asset_sha256") != expected_asset_sha256:
+        return fail("mesh_asset_hash_mismatch")
+    if binding.get("topology_sha256") != expected_topology_sha256:
+        return fail("mesh_topology_hash_mismatch")
+    if binding.get("vertex_count") != len(source_object.data.vertices):
         return fail("mesh_binding_vertex_count_mismatch")
     coordinates = displacement_result.get("derived_vertices")
     if not isinstance(coordinates, list) or len(coordinates) != len(source_object.data.vertices):
@@ -109,7 +117,12 @@ def create_bounded_displacement_candidate(
         (deltas[a] - deltas[b]).length for a, b in original_edges
     ]
     max_gradient = max(edge_gradients, default=0.0)
-    boundary_edges = sum(1 for edge in source_mesh.edges if edge.is_boundary)
+    edge_use_count = {}
+    for polygon in source_mesh.polygons:
+        for edge_key in polygon.edge_keys:
+            key = tuple(sorted(edge_key))
+            edge_use_count[key] = edge_use_count.get(key, 0) + 1
+    boundary_edges = sum(count == 1 for count in edge_use_count.values())
     geometry = {
         "vertex_count": len(derived_mesh.vertices),
         "edge_count": len(derived_mesh.edges),
@@ -141,7 +154,8 @@ def create_bounded_displacement_candidate(
     collection.objects.link(derived_object)
     derived_object.matrix_world = source_object.matrix_world.copy()
     return {
-        "status": "candidate",
+        "status": ("needs_review" if displacement_result.get("status") == "needs_review"
+                   else "candidate"),
         "object": derived_object,
         "report": {
             "schema_version": "1.0",
