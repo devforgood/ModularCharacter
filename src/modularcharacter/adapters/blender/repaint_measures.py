@@ -109,10 +109,35 @@ def _runs(strong: numpy.ndarray, axis: int) -> numpy.ndarray:
     return numpy.moveaxis(inside, 1, axis)
 
 
+def _offset(values: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
+    """At each output texel, read the input texel at (y + dy, x + dx); outside is false/zero."""
+    height, width = values.shape
+    shifted = numpy.zeros_like(values)
+    y0, y1 = max(0, -dy), min(height, height - dy)
+    x0, x1 = max(0, -dx), min(width, width - dx)
+    if y1 > y0 and x1 > x0:
+        shifted[y0:y1, x0:x1] = values[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
+    return shifted
+
+
+def _diagonal_runs(strong: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
+    """Texels that belong to a full LINE_LENGTH run along a diagonal."""
+    starts = strong.copy()
+    for step in range(1, LINE_LENGTH):
+        starts &= _offset(strong, step * dy, step * dx)
+    found = numpy.zeros(strong.shape, dtype=bool)
+    for step in range(LINE_LENGTH):
+        found |= _offset(starts, -step * dy, -step * dx)
+    return found
+
+
 def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
-    """Texels on a line one or two texels wide that stands out from both of its
-    sides by LINE_CONTRAST and runs straight along a row or a column for at least
-    LINE_LENGTH texels. The edge of an area is no line: it differs from one side only."""
+    """Texels on thin, high-contrast lines along rows, columns or either diagonal.
+
+    A line is one or two texels wide, stands out from both sides by LINE_CONTRAST,
+    and runs at least LINE_LENGTH texels. The edge of an area is no line: it
+    differs from one side only.
+    """
     values = luma(picture)
     found = numpy.zeros(values.shape, dtype=bool)
     for across in (0, 1):
@@ -126,6 +151,19 @@ def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
                 strong = (sign * (values - one) > LINE_CONTRAST) & (
                     sign * (values - other) > LINE_CONTRAST)
                 found |= _runs(strong, 1 - across)
+
+    # Diagonal lines: compare across the diagonal's normal, then find full runs
+    # along the line. Non-wrapping shifts keep opposite image edges independent.
+    for run_dy, run_dx, normal_dy, normal_dx in (
+        (1, 1, 1, -1), (1, -1, 1, 1),
+    ):
+        for width in LINE_WIDTHS:
+            one = _offset(values, width * normal_dy, width * normal_dx)
+            other = _offset(values, -width * normal_dy, -width * normal_dx)
+            for sign in (1.0, -1.0):
+                strong = (sign * (values - one) > LINE_CONTRAST) & (
+                    sign * (values - other) > LINE_CONTRAST)
+                found |= _diagonal_runs(strong, run_dy, run_dx)
     return found
 
 
