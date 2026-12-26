@@ -31,9 +31,10 @@ def make_run(root: Path):
     plan = {"status": "assembled", "assembly_id": "assembly-run-review",
             "body_reconstruction": {
                 "workspace": str(workspace), "report": str(body_report_path),
+                "asset_id": "asset-run-review",
                 "artifacts": {key: str(value) for key, value in artifacts.items()},
                 "hashes": current_artifact_hashes(artifacts)},
-            "parts": []}
+            "parts": [{"source_asset_id": "asset-run-review"}]}
     plan_path = output / "assembly-plan.json"
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
     plan_hash = hashlib.sha256(plan_path.read_bytes()).hexdigest()
