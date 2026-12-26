@@ -54,6 +54,12 @@ later region-aware fitting stage. Thresholds are caller-supplied and not product
 
 The report is diagnostic only. It does not move vertices, blend neighboring regions, change topology, generate missing surfaces, or modify source assets. Thresholds remain uncalibrated and must be evaluated on representative licensed characters.
 
+## Phase 4c — hash-bound mesh influence adapter
+
+`src/modularcharacter/core/body_mesh_adapter.py` binds caller-supplied per-vertex region influences to an explicit mesh asset SHA-256, topology SHA-256 and vertex count. It requires complete vertex-index coverage, rejects out-of-range indices and hash mismatches, and routes protected vertices and vertices without positive evidence to review. Valid influences are normalized by the Phase 4b contract.
+
+This adapter is Blender-independent and data-only. It does not read mesh coordinates, infer anatomical regions, compute spatial falloff, alter vertices, or write mesh attributes. Matching hashes bind the supplied metadata to an identified input but do not prove semantic correctness; geometry integration and human approval remain separate gates.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
