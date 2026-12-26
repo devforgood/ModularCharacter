@@ -90,6 +90,11 @@ surfaces, judge UV seam/material quality, validate rig animation, or approve out
 Every candidate requires human review and validation on representative licensed
 characters before production use.
 
+Automated regression coverage is in
+`tests/blender/check_body_region_displacement.py` and
+`tests/test_blender_body_region_displacement.py`; passing headless CI does not
+replace visual review on real licensed characters.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
