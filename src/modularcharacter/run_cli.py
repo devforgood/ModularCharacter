@@ -1069,6 +1069,7 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
     binding = {
         "workspace": str(workspace), "report": str(report_path),
         "artifacts": {key: str(value) for key, value in artifacts.items()},
+        "hashes": hashes,
     }
     fingerprint_data = json.dumps(
         {"binding": binding, "hashes": hashes}, sort_keys=True, separators=(",", ":"))
