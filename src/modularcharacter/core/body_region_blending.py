@@ -46,6 +46,8 @@ def normalize_region_blend_weights(
             if region_id not in normalized_adjacency[neighbor]:
                 raise ValueError(f"adjacency must be symmetric: {region_id}, {neighbor}")
 
+    if any(not isinstance(sample_id, str) or not sample_id.strip() for sample_id in samples):
+        raise ValueError("sample IDs must be non-empty strings")
     protected = set(protected_sample_ids)
     unknown_protected = protected - set(samples)
     if unknown_protected:
@@ -53,8 +55,6 @@ def normalize_region_blend_weights(
 
     results = []
     for sample_id, influences in sorted(samples.items()):
-        if not isinstance(sample_id, str) or not sample_id.strip():
-            raise ValueError("sample IDs must be non-empty strings")
         if not isinstance(influences, Mapping):
             raise ValueError(f"influences for {sample_id} must be a mapping")
         unknown_regions = set(influences) - known
@@ -98,8 +98,11 @@ def normalize_region_blend_weights(
             })
             continue
 
-        total = sum(positive.values())
-        weights = {key: value / total for key, value in sorted(positive.items())}
+        # Scale before summing so several finite, very large inputs cannot overflow.
+        scale = max(positive.values())
+        scaled = {key: value / scale for key, value in positive.items()}
+        total = sum(scaled.values())
+        weights = {key: value / total for key, value in sorted(scaled.items())}
         results.append({
             "sample_id": sample_id, "status": "normalized",
             "weights": weights, "weight_sum": sum(weights.values()),
