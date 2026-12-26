@@ -16,14 +16,13 @@ This execution track is for periods when the project owner cannot run Blender or
 
 | Order | Work | Issue | Remote work | Owner-local gate |
 |---|---|---:|---|---|
-| 0 | Confirm baseline after PR #40 | — | Main CI #183 passed: Quality and all five Blender groups | None for CI baseline |
-| 1 | AnimationSequence ↔ Skeleton track coverage report | [#36](https://github.com/devforgood/ModularCharacter/issues/36) | Inspect Unreal Python/API surface, implement generic track-to-bone matching, report driven/missing bones and coverage, add pure tests and docs | Run against real AnimSequence assets in UE 5.9 |
-| 2 | Skeleton structural diagnostics | [#32](https://github.com/devforgood/ModularCharacter/issues/32) | Add tests and deterministic reporting for roots, negative/non-uniform scale, and Unreal-name collisions | Confirm actual UE 5.9 import behavior, especially multiple roots |
-| 3 | Explicit FBX axis/scale settings and manifest | [#26](https://github.com/devforgood/ModularCharacter/issues/26) | Make export settings explicit, serialize them, validate schema and add regression tests | Re-import representative exports in UE 5.9 |
-| 4 | Texture repaint quality metrics | [#30](https://github.com/devforgood/ModularCharacter/issues/30) | Implement measurable before/after diagnostics for detail loss, seams, stripes and UV overlap | Human visual calibration on real repaint samples |
-| 5 | Skin/clothing texture contamination | [#35](https://github.com/devforgood/ModularCharacter/issues/35) | Improve UV-aware detection/repair tests and conservative review gates | Evaluate on genuinely contaminated licensed characters and human-approved repairs |
-| 6 | Standalone ComfyUI Extension | [#37](https://github.com/devforgood/ModularCharacter/issues/37) | Implement adapter, workflow state persistence, approval gates, API/stand-in tests and install docs | Launch in real ComfyUI and verify pause/approve/reject/resume UI |
-| 7 | Complete reusable body reconstruction | [#38](https://github.com/devforgood/ModularCharacter/issues/38) | Define interfaces, provenance, template fitting contracts, missing-region reports and synthetic fixtures | Judge reconstructed geometry/UVs and deformation on real characters |
+| 0 | Confirm baseline after PR #40 and animation coverage PR #42 | — | PR #42 merged as `c9feaf5`; its PR CI passed Quality and all five Blender groups | Run the report against real AnimSequence assets in UE 5.9 (issue #36 remains open for this engine-level check) |
+| 1 | Skeleton structural diagnostics | [#32](https://github.com/devforgood/ModularCharacter/issues/32) | Code, deterministic diagnostics, and pure tests are already on main; no further remote implementation is required for this slice | Import a multi-root FBX in UE 5.9 and decide whether the result is `failed` or `needs_review` |
+| 2 | Explicit FBX axis/scale settings and manifest | [#26](https://github.com/devforgood/ModularCharacter/issues/26) | Make export settings explicit, serialize them, validate schema and add regression tests | Re-import representative exports in UE 5.9 |
+| 3 | Texture repaint quality metrics | [#30](https://github.com/devforgood/ModularCharacter/issues/30) | Implement measurable before/after diagnostics for detail loss, seams, stripes and UV overlap | Human visual calibration on real repaint samples |
+| 4 | Skin/clothing texture contamination | [#35](https://github.com/devforgood/ModularCharacter/issues/35) | Improve UV-aware detection/repair tests and conservative review gates | Evaluate on genuinely contaminated licensed characters and human-approved repairs |
+| 5 | Standalone ComfyUI Extension | [#37](https://github.com/devforgood/ModularCharacter/issues/37) | Implement adapter, workflow state persistence, approval gates, API/stand-in tests and install docs | Launch in real ComfyUI and verify pause/approve/reject/resume UI |
+| 6 | Complete reusable body reconstruction | [#38](https://github.com/devforgood/ModularCharacter/issues/38) | Define interfaces, provenance, template fitting contracts, missing-region reports and synthetic fixtures | Judge reconstructed geometry/UVs and deformation on real characters |
 
 ## Blocked / parallel follow-up
 
@@ -34,8 +33,8 @@ This execution track is for periods when the project owner cannot run Blender or
 
 ## Current baseline
 
-- 2026-12-26: PR #40 merged as `daffc1a7f75c70e4e7dfefd2947739afd6dcd846`.
-- Main CI run [#183](https://github.com/devforgood/ModularCharacter/actions/runs/51869749817) completed successfully: Quality and all five Blender test groups passed.
+- 2026-12-26: PR #40 merged as `daffc1a7f75c70e4e7dfefd2947739afd6dcd846`; PR #42 merged as `c9feaf5abf5c20da5ba5511e12ce874a55032e4e`.
+- Main CI run [#183](https://github.com/devforgood/ModularCharacter/actions/runs/51869749817) passed Quality and all five Blender groups; PR #42 CI [#185](https://github.com/devforgood/ModularCharacter/actions/runs/51871269993) also passed all six jobs.
 - The CI Blender version is 4.5.18. This result is not a substitute for the separate Blender 5.3/Unreal 5.9 checks documented in [Unreal Verification](UNREAL_VERIFICATION.md).
 
 ---
