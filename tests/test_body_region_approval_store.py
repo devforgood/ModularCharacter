@@ -55,7 +55,7 @@ def test_record_is_persisted_and_only_stands_for_exact_artifacts_and_findings(tm
 
 def test_failed_geometry_never_passes_export_even_if_approval_record_exists(tmp_path):
     paths, report = artifacts(tmp_path)
-    failed = {**report, "regions": [{"region_id": "left_forearm", "geometry_validation": {
+    failed = {**report, "regions": [{**report["regions"][0], "geometry_validation": {
         "status": "failed", "review_reasons": ["invalid_topology"]}}]}
     paths["report"].write_text(json.dumps(failed), encoding="utf-8")
     assert "cannot be approved" in body_region_export_blockers(tmp_path, failed, paths)[0]
@@ -63,7 +63,7 @@ def test_failed_geometry_never_passes_export_even_if_approval_record_exists(tmp_
 
 def test_candidate_does_not_require_human_approval(tmp_path):
     paths, report = artifacts(tmp_path)
-    candidate = {**report, "regions": [{"region_id": "left_forearm", "geometry_validation": {
+    candidate = {**report, "regions": [{**report["regions"][0], "geometry_validation": {
         "status": "candidate", "review_reasons": []}}]}
     paths["report"].write_text(json.dumps(candidate), encoding="utf-8")
     assert body_region_export_blockers(tmp_path, candidate, paths) == []
