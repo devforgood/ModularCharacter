@@ -43,7 +43,10 @@ def current_artifact_hashes(paths: Mapping[str, Path]) -> dict[str, str]:
             raise ApprovalError(f"The {label} artifact path is invalid.") from error
         if not candidate.is_file():
             raise ApprovalError(f"The {label} artifact is missing: {candidate}")
-        result[label] = _digest(candidate)
+        try:
+            result[label] = _digest(candidate)
+        except OSError as error:
+            raise ApprovalError(f"The {label} artifact cannot be read: {candidate}") from error
     return dict(sorted(result.items()))
 
 
