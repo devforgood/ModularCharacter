@@ -64,7 +64,9 @@ changes require a comment and are persisted in `body-region-decisions.json`.
 A later rejection supersedes an earlier approval for export purposes; a later
 approval may answer the same unchanged request again.
 
-The CLI and storage API are not yet exposed through the run-level `reviews` /
-`decide` interface or the ComfyUI panel. That requires the body report and
-artifact paths to be emitted as a pipeline run stage; the current assessment
-function is not itself a persisted pipeline stage.
+The run-level `reviews` / `decide` interface and ComfyUI review panel also
+consume this contract when the assembly plan carries `body_reconstruction`.
+The plan must explicitly bind the report, workspace and four artifact paths;
+the panel does not discover arbitrary files. The body assessment is still not
+a pipeline stage: a caller must first create and bind the report and artifacts
+in the assembly plan. No report is generated automatically by `run`.
