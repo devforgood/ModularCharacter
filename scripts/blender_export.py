@@ -179,6 +179,27 @@ def weighted_count(mesh, armature) -> int:
                if any(g.group in groups and g.weight > 0 for g in vertex.groups))
 
 
+def bone_influence_metrics(mesh, armature) -> dict:
+    """Measure exported per-vertex weights without truncating or normalizing them."""
+    bone_names = {bone.name for bone in armature.data.bones}
+    groups = {group.index for group in mesh.vertex_groups if group.name in bone_names}
+    counts: dict[int, int] = {}
+    small_weights = 0
+    for vertex in mesh.data.vertices:
+        weights = [group.weight for group in vertex.groups
+                   if group.group in groups and group.weight > 0]
+        if weights:
+            counts[len(weights)] = counts.get(len(weights), 0) + 1
+            small_weights += sum(weight < 1 / 255 for weight in weights)
+    return {
+        "max_bone_influences": max(counts, default=0),
+        "vertices_over_8_bone_influences": sum(
+            vertices for count, vertices in counts.items() if count > 8),
+        "small_weight_count": small_weights,
+        "bone_influence_counts": {str(count): counts[count] for count in sorted(counts)},
+    }
+
+
 def read_back(path: Path, weld_tolerance: float, exported: dict[str, tuple],
               anchored: dict[str, str]) -> dict:
     """Import an exported FBX into an empty scene and describe what it holds.
@@ -216,6 +237,7 @@ def read_back(path: Path, weld_tolerance: float, exported: dict[str, tuple],
                 "identical": mesh.name in exported and same_indexed_mesh(
                     *exported[mesh.name], *indexed_mesh(mesh), weld_tolerance),
                 "weighted_vertex_count": weighted_count(mesh, armatures[0]),
+                **bone_influence_metrics(mesh, armatures[0]),
                 "only_bone": only_bone(mesh, armatures[0]),
                 "apart": farthest_apart(exported[mesh.name][0], indexed_mesh(mesh)[0])
                 if mesh.name in anchored else None,
