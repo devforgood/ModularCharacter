@@ -131,6 +131,28 @@ def _diagonal_runs(strong: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
     return found
 
 
+def _offset(values: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
+    """At each output texel, read the input texel at (y + dy, x + dx); outside is false/zero."""
+    height, width = values.shape
+    shifted = numpy.zeros_like(values)
+    y0, y1 = max(0, -dy), min(height, height - dy)
+    x0, x1 = max(0, -dx), min(width, width - dx)
+    if y1 > y0 and x1 > x0:
+        shifted[y0:y1, x0:x1] = values[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
+    return shifted
+
+
+def _diagonal_runs(strong: numpy.ndarray, dy: int, dx: int) -> numpy.ndarray:
+    """Texels that belong to a full LINE_LENGTH run along a diagonal."""
+    starts = strong.copy()
+    for step in range(1, LINE_LENGTH):
+        starts &= _offset(strong, step * dy, step * dx)
+    found = numpy.zeros(strong.shape, dtype=bool)
+    for step in range(LINE_LENGTH):
+        found |= _offset(starts, -step * dy, -step * dx)
+    return found
+
+
 def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
     """Texels on thin, high-contrast lines along rows, columns or either diagonal.
 
@@ -151,12 +173,7 @@ def thin_lines(picture: numpy.ndarray) -> numpy.ndarray:
                 strong = (sign * (values - one) > LINE_CONTRAST) & (
                     sign * (values - other) > LINE_CONTRAST)
                 found |= _runs(strong, 1 - across)
-
-    # Diagonal lines: compare across the diagonal's normal, then find full runs
-    # along the line. Non-wrapping shifts keep opposite image edges independent.
-    for run_dy, run_dx, normal_dy, normal_dx in (
-        (1, 1, 1, -1), (1, -1, 1, 1),
-    ):
+    for run_dy, run_dx, normal_dy, normal_dx in ((1, 1, 1, -1), (1, -1, 1, 1)):
         for width in LINE_WIDTHS:
             one = _offset(values, width * normal_dy, width * normal_dx)
             other = _offset(values, -width * normal_dy, -width * normal_dx)
