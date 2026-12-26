@@ -30,7 +30,8 @@
         "1.4",
         "1.5",
         "1.6",
-        "1.7"
+        "1.7",
+        "1.8"
       ]
     },
     "assembly_id": {
@@ -294,6 +295,29 @@
           "polygon_count": {
             "type": "integer",
             "minimum": 0
+          },
+          "max_bone_influences": {
+            "description": "Maximum number of positive deform-bone weights on any vertex in the exported FBX.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "vertices_over_8_bone_influences": {
+            "description": "Number of exported vertices with more than Unreal Engine's default eight bone influences. Measurements only; weights are not changed.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "small_weight_count": {
+            "description": "Number of positive deform-bone weights smaller than 1/255 in the exported FBX.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "bone_influence_counts": {
+            "description": "Map from positive influence count to number of exported vertices with that count.",
+            "type": "object",
+            "patternProperties": {
+              "^[0-9]+$": { "type": "integer", "minimum": 0 }
+            },
+            "additionalProperties": false
           },
           "materials": {
             "type": "array",
