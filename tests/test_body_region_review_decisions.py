@@ -9,7 +9,6 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from modularcharacter.core.approval.records import ApprovalError
-from modularcharacter.core.body_reconstruction import assess_candidate_region
 from modularcharacter.core.approval.body_reconstruction_store import (
     BODY_REGION_DECISIONS_NAME, body_region_export_blockers,
     decide_body_region_review, list_body_region_reviews,
