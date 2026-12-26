@@ -4,6 +4,9 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
+from modularcharacter.cli import UsageError, read_json
 from modularcharacter.core.approval.body_reconstruction_store import current_artifact_hashes
 from modularcharacter.review_cli import decide, list_reviews
 
@@ -71,3 +74,13 @@ def test_run_decide_records_body_region_rejection(tmp_path):
     assert result["decision"] == "rejected"
     assert result["run_state"] == "rejected"
     assert list_reviews(run)["requests"][0]["state"] == "rejected"
+
+
+def test_run_review_list_refuses_artifacts_changed_after_run(tmp_path):
+    run = make_run(tmp_path)
+    report = read_json(run / "run-report.json")
+    plan = read_json(Path(report["plan"]))
+    candidate = Path(plan["body_reconstruction"]["artifacts"]["candidate_mesh"])
+    candidate.write_text("changed after run", encoding="utf-8")
+    with pytest.raises(UsageError, match="evidence is stale"):
+        list_reviews(run)
