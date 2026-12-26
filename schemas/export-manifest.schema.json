@@ -29,7 +29,8 @@
         "1.3",
         "1.4",
         "1.5",
-        "1.6"
+        "1.6",
+        "1.7"
       ]
     },
     "assembly_id": {
@@ -612,6 +613,25 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "1.7"
+          }
+        },
+        "required": [
+          "schema_version"
+        ]
+      },
+      "then": {
+        "properties": {
+          "fbx_settings": {
+            "$ref": "#/$defs/fbx_settings_v17"
+          }
+        }
+      }
     }
   ],
   "additionalProperties": true,
@@ -716,6 +736,257 @@
         "direction": {
           "type": "string",
           "const": "both"
+        }
+      },
+      "additionalProperties": false
+    },
+    "fbx_export_options": {
+      "type": "object",
+      "description": "Exact keyword arguments passed to bpy.ops.export_scene.fbx for every exported FBX.",
+      "required": [
+        "use_selection",
+        "use_visible",
+        "use_active_collection",
+        "object_types",
+        "batch_mode",
+        "global_scale",
+        "apply_unit_scale",
+        "apply_scale_options",
+        "use_space_transform",
+        "bake_space_transform",
+        "axis_forward",
+        "axis_up",
+        "add_leaf_bones",
+        "primary_bone_axis",
+        "secondary_bone_axis",
+        "armature_nodetype",
+        "use_mesh_modifiers",
+        "use_mesh_modifiers_render",
+        "use_subsurf",
+        "use_mesh_edges",
+        "use_tspace",
+        "use_triangles",
+        "colors_type",
+        "prioritize_active_color",
+        "use_custom_props",
+        "bake_anim",
+        "path_mode",
+        "embed_textures",
+        "use_metadata",
+        "use_armature_deform_only",
+        "mesh_smooth_type"
+      ],
+      "properties": {
+        "use_selection": {
+          "type": "boolean"
+        },
+        "use_visible": {
+          "type": "boolean"
+        },
+        "use_active_collection": {
+          "type": "boolean"
+        },
+        "object_types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "EMPTY",
+              "CAMERA",
+              "LIGHT",
+              "ARMATURE",
+              "MESH",
+              "OTHER"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "batch_mode": {
+          "type": "string",
+          "enum": [
+            "OFF",
+            "SCENE",
+            "GROUP",
+            "OBJECT"
+          ]
+        },
+        "global_scale": {
+          "type": "number"
+        },
+        "apply_unit_scale": {
+          "type": "boolean"
+        },
+        "apply_scale_options": {
+          "type": "string",
+          "enum": [
+            "FBX_SCALE_NONE",
+            "FBX_SCALE_UNITS",
+            "FBX_SCALE_CUSTOM",
+            "FBX_SCALE_ALL"
+          ]
+        },
+        "use_space_transform": {
+          "type": "boolean"
+        },
+        "bake_space_transform": {
+          "type": "boolean"
+        },
+        "axis_forward": {
+          "type": "string",
+          "enum": [
+            "X",
+            "-X",
+            "Y",
+            "-Y",
+            "Z",
+            "-Z"
+          ]
+        },
+        "axis_up": {
+          "type": "string",
+          "enum": [
+            "X",
+            "-X",
+            "Y",
+            "-Y",
+            "Z",
+            "-Z"
+          ]
+        },
+        "add_leaf_bones": {
+          "type": "boolean"
+        },
+        "primary_bone_axis": {
+          "type": "string",
+          "enum": [
+            "X",
+            "-X",
+            "Y",
+            "-Y",
+            "Z",
+            "-Z"
+          ]
+        },
+        "secondary_bone_axis": {
+          "type": "string",
+          "enum": [
+            "X",
+            "-X",
+            "Y",
+            "-Y",
+            "Z",
+            "-Z"
+          ]
+        },
+        "armature_nodetype": {
+          "type": "string",
+          "enum": [
+            "NULL",
+            "ROOT",
+            "LIMBNODE"
+          ]
+        },
+        "use_mesh_modifiers": {
+          "type": "boolean"
+        },
+        "use_mesh_modifiers_render": {
+          "type": "boolean"
+        },
+        "use_subsurf": {
+          "type": "boolean"
+        },
+        "use_mesh_edges": {
+          "type": "boolean"
+        },
+        "use_tspace": {
+          "type": "boolean"
+        },
+        "use_triangles": {
+          "type": "boolean"
+        },
+        "colors_type": {
+          "type": "string",
+          "enum": [
+            "SRGB",
+            "LINEAR"
+          ]
+        },
+        "prioritize_active_color": {
+          "type": "boolean"
+        },
+        "use_custom_props": {
+          "type": "boolean"
+        },
+        "bake_anim": {
+          "type": "boolean"
+        },
+        "path_mode": {
+          "type": "string",
+          "enum": [
+            "AUTO",
+            "ABSOLUTE",
+            "RELATIVE",
+            "MATCH",
+            "STRIP",
+            "COPY"
+          ]
+        },
+        "embed_textures": {
+          "type": "boolean"
+        },
+        "use_metadata": {
+          "type": "boolean"
+        },
+        "use_armature_deform_only": {
+          "type": "boolean"
+        },
+        "mesh_smooth_type": {
+          "type": "string",
+          "enum": [
+            "OFF",
+            "FACE",
+            "EDGE"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "fbx_settings_v17": {
+      "type": "object",
+      "required": [
+        "deform_bones_only",
+        "mesh_smooth_type",
+        "add_leaf_bones",
+        "bake_anim",
+        "object_types",
+        "options"
+      ],
+      "properties": {
+        "deform_bones_only": {
+          "type": "boolean"
+        },
+        "mesh_smooth_type": {
+          "type": "string",
+          "enum": [
+            "OFF",
+            "FACE",
+            "EDGE"
+          ]
+        },
+        "add_leaf_bones": {
+          "const": false
+        },
+        "bake_anim": {
+          "const": false
+        },
+        "object_types": {
+          "const": [
+            "ARMATURE",
+            "MESH"
+          ]
+        },
+        "options": {
+          "$ref": "#/$defs/fbx_export_options"
         }
       },
       "additionalProperties": false
