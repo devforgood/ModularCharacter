@@ -188,3 +188,100 @@ def validate_boundary_displacement(
             "requires_human_visual_review",
         ],
     }
+
+
+def validate_triangle_topology(
+    vertex_count: int,
+    triangles: Sequence[Sequence[int]],
+    *,
+    allow_boundary_edges: bool = True,
+) -> dict:
+    """Validate edge incidence and winding for a triangle-only surface.
+
+    Open boundaries are reported and may be allowed because partial body
+    surfaces can legitimately be open. Edges used by more than two faces,
+    inconsistent winding across a shared edge, duplicate faces, and isolated
+    vertices require review. This is a combinatorial check, not a geometric
+    self-intersection or manifold-neighbourhood proof.
+    """
+    if isinstance(vertex_count, bool) or not isinstance(vertex_count, int) or vertex_count < 3:
+        raise ValueError("vertex_count must be an integer >= 3")
+    if not isinstance(allow_boundary_edges, bool):
+        raise ValueError("allow_boundary_edges must be a boolean")
+
+    edge_uses: dict[tuple[int, int], list[tuple[int, int, int]]] = {}
+    seen_faces: set[tuple[int, int, int]] = set()
+    used_vertices: set[int] = set()
+    face_count = 0
+    for face_index, face in enumerate(triangles):
+        if isinstance(face, (str, bytes)) or len(face) != 3:
+            raise ValueError(f"triangle {face_index} must contain exactly three indices")
+        if any(isinstance(i, bool) or not isinstance(i, int) for i in face):
+            raise ValueError(f"triangle {face_index} indices must be integers")
+        a, b, c = face
+        if len({a, b, c}) != 3:
+            raise ValueError(f"triangle {face_index} contains repeated vertex indices")
+        if min(a, b, c) < 0 or max(a, b, c) >= vertex_count:
+            raise ValueError(f"triangle {face_index} contains an out-of-range index")
+        canonical = tuple(sorted((a, b, c)))
+        if canonical in seen_faces:
+            raise ValueError(f"duplicate triangle {canonical}")
+        seen_faces.add(canonical)
+        used_vertices.update((a, b, c))
+        for start, end in ((a, b), (b, c), (c, a)):
+            key = (min(start, end), max(start, end))
+            direction = 1 if start < end else -1
+            edge_uses.setdefault(key, []).append((face_index, direction, start))
+        face_count += 1
+
+    if face_count == 0:
+        raise ValueError("at least one triangle is required")
+
+    boundary_edges = []
+    non_manifold_edges = []
+    inconsistent_winding_edges = []
+    for edge, uses in sorted(edge_uses.items()):
+        if len(uses) == 1:
+            boundary_edges.append(list(edge))
+        elif len(uses) > 2:
+            non_manifold_edges.append({
+                "edge": list(edge),
+                "face_indices": [use[0] for use in uses],
+                "face_use_count": len(uses),
+            })
+        elif uses[0][1] == uses[1][1]:
+            inconsistent_winding_edges.append({
+                "edge": list(edge),
+                "face_indices": [uses[0][0], uses[1][0]],
+            })
+
+    isolated_vertices = sorted(set(range(vertex_count)) - used_vertices)
+    reasons = []
+    if non_manifold_edges:
+        reasons.append("edge_used_by_more_than_two_faces")
+    if inconsistent_winding_edges:
+        reasons.append("inconsistent_adjacent_face_winding")
+    if isolated_vertices:
+        reasons.append("isolated_vertices")
+    if boundary_edges and not allow_boundary_edges:
+        reasons.append("boundary_edges_not_allowed")
+
+    return {
+        "status": "candidate" if not reasons else "needs_review",
+        "vertex_count": vertex_count,
+        "triangle_count": face_count,
+        "unique_edge_count": len(edge_uses),
+        "boundary_edge_count": len(boundary_edges),
+        "boundary_edges": boundary_edges,
+        "non_manifold_edges": non_manifold_edges,
+        "inconsistent_winding_edges": inconsistent_winding_edges,
+        "isolated_vertex_indices": isolated_vertices,
+        "review_reasons": reasons,
+        "limitations": [
+            "boundary_edges_are_allowed_by_default_for_open_surfaces",
+            "does_not_detect_geometric_self_intersections",
+            "does_not_prove_vertex_link_neighbourhood_manifoldness",
+            "does_not_check_surface_normals_or_degenerate_triangle_area",
+            "requires_human_review_for_candidate_geometry",
+        ],
+    }
