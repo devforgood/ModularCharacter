@@ -4,8 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from jsonschema import Draft202012Validator
 
+from modularcharacter.core.approval.records import ApprovalError
 from modularcharacter.core.approval.body_reconstruction_store import (
     BODY_REGION_DECISIONS_NAME, body_region_export_blockers,
     decide_body_region_review, list_body_region_reviews,
@@ -50,12 +53,9 @@ def test_changes_requested_requires_a_comment_and_can_be_overridden_by_new_appro
     report, paths = fixture(tmp_path)
     workspace = tmp_path / "workspace"
     request = list_body_region_reviews(workspace, report, paths)[0]
-    try:
+    with pytest.raises(ApprovalError, match="explain why"):
         decide_body_region_review(workspace, report, "left_hand", paths,
             request["request_id"], "request-changes", "reviewer", "now", "0.1.0")
-        assert False, "a missing comment must be refused"
-    except Exception as error:
-        assert "explain why" in str(error)
     decide_body_region_review(workspace, report, "left_hand", paths,
         request["request_id"], "request-changes", "reviewer", "2026-12-26T12:00:00Z",
         "0.1.0", comment="Please inspect the seam again.")
@@ -79,9 +79,6 @@ def test_decision_schema_and_stale_request_refusal(tmp_path):
     assert not errors
     assert document["decisions"][0] == result["record"]
     paths["candidate_mesh"].write_text("changed", encoding="utf-8")
-    try:
+    with pytest.raises(ApprovalError, match="stale|binding"):
         decide_body_region_review(workspace, report, "left_hand", paths,
             request["request_id"], "approve", "reviewer", "2026-12-26T14:00:00Z", "0.1.0")
-        assert False, "a changed artifact must invalidate the request"
-    except Exception as error:
-        assert "stale" in str(error).lower() or "binding" in str(error).lower()
