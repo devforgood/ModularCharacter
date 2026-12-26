@@ -48,6 +48,12 @@ missing-surface generation, UV/material work or rig transfer is performed. A rig
 cannot reconcile proportion differences; its residuals are diagnostic inputs for a
 later region-aware fitting stage. Thresholds are caller-supplied and not production-calibrated.
 
+## Phase 4 — region displacement diagnostics
+
+`src/modularcharacter/core/body_region_fitting.py` summarizes rigid-fit residual vectors by anatomical region. It reports a weighted mean displacement, residual spread and evidence count. Regions with too few landmarks are `insufficient_evidence`; regions exceeding caller-supplied displacement or spread limits are `needs_review`. A coherent in-limit residual is only a `candidate`, never an approved deformation.
+
+The report is diagnostic only. It does not move vertices, blend neighboring regions, change topology, generate missing surfaces, or modify source assets. Thresholds remain uncalibrated and must be evaluated on representative licensed characters.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
