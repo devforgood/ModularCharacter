@@ -23,7 +23,7 @@ def fixture_files(root: Path):
     report = {"schema_version": "1.1",
               "source": {"asset_id": "asset-export-test",
                          "sha256": hashlib.sha256(paths["source_mesh"].read_bytes()).hexdigest()},
-              "regions": [{"region_id": "left_hand", "status": "complete",
+              "regions": [{"region_id": "left_hand", "status": "complete", "expected_area": 1.0,
                   "geometry_validation": {
                       "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
     report["regions"][0]["candidate_assessment"] = assess_candidate_region(
