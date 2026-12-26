@@ -29,13 +29,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from modularcharacter import __version__, cli, run_cli
 from modularcharacter.core import running
-from modularcharacter.core.approval.records import (
+from modularcharacter.core.approval.body_reconstruction_store import (\n    BODY_REGION_APPROVALS_NAME, BODY_REGION_DECISIONS_NAME,\n    decide_body_region_review, list_body_region_reviews,\n)\nfrom modularcharacter.core.approval.records import (
     ApprovalError, standing_approvals, without_approval,
 )
 from modularcharacter.core.approval.validation import (
@@ -192,6 +192,44 @@ def plan_as_reported(report: dict[str, Any], root: Path) -> tuple[Path | None, s
     return path, recorded
 
 
+def body_region_requests(plan_path: Path, plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The body-region requests explicitly bound by an assembly plan, if any."""
+    binding = plan.get("body_reconstruction")
+    if binding is None:
+        return []
+    if not isinstance(binding, Mapping) or not isinstance(binding.get("artifacts"), Mapping):
+        raise cli.UsageError("Plan body_reconstruction must name workspace, report and artifacts.")
+    if not binding.get("workspace") or not binding.get("report"):
+        raise cli.UsageError("Plan body_reconstruction must name workspace and report.")
+    root = plan_path.parent
+
+    def resolve(value: Any) -> Path:
+        try:
+            path = Path(value).expanduser()
+            return path.resolve() if path.is_absolute() else (root / path).resolve()
+        except (TypeError, ValueError, OSError) as error:
+            raise cli.UsageError("Plan body_reconstruction contains an invalid path.") from error
+
+    report_path = resolve(binding["report"])
+    workspace = resolve(binding["workspace"])
+    artifacts = {key: resolve(value) for key, value in binding["artifacts"].items()}
+    if set(artifacts) != {"report", "source_mesh", "candidate_mesh", "topology"}:
+        raise cli.UsageError("Plan body_reconstruction must bind report, source_mesh, candidate_mesh and topology.")
+    if artifacts["report"] != report_path or not report_path.is_file():
+        raise cli.UsageError("Plan body_reconstruction report path is missing or inconsistent.")
+    try:
+        report = cli.read_json(report_path)
+        requests = list_body_region_reviews(workspace, report, artifacts)
+    except (OSError, json.JSONDecodeError, ApprovalError, ValueError) as error:
+        raise cli.UsageError(f"Body-region review data cannot be read: {error}") from error
+    for request in requests:
+        request["records"] = str(workspace)
+        request["body_report"] = str(report_path)
+        request["body_artifacts"] = {key: str(value) for key, value in artifacts.items()}
+        request["review_files"] = [str(artifacts["candidate_mesh"])]
+    return requests
+
+
 def list_reviews(run: Path) -> dict[str, Any]:
     """What waits for a person in a run: its review requests, and where it stands.
 
@@ -253,7 +291,8 @@ def list_reviews(run: Path) -> dict[str, Any]:
             listing["requests"] = [
                 *(gate_request(root, run_dir, report, subject, asset)
                   for subject, asset in gate_reviews(plan)),
-                *validation_requests(plan_path, plan, run_dir)]
+                *validation_requests(plan_path, plan, run_dir),
+                *body_region_requests(plan_path, plan)]
     listing["state"] = ("interrupted" if seen is not None else
                         "stale" if listing["stale"] else
                         run_state(str(report.get("status")), listing["requests"]))
@@ -324,7 +363,17 @@ def decide(run: Path, identity: str, answer: str, reviewer: str | None,
                                         f"it: there is nothing to decide. {request['refusal']}")
     folder = Path(request["records"])
     try:
-        if answer == "approve":
+        if request["subject"] == "body_reconstruction":
+            body_report = cli.read_json(Path(request["body_report"]))
+            body_artifacts = {key: Path(value)
+                              for key, value in request["body_artifacts"].items()}
+            outcome = decide_body_region_review(
+                folder, body_report, request["region_id"], body_artifacts, identity,
+                answer, reviewer or "", cli.now(), __version__, comment=comment, kind=kind)
+            record = outcome["record"]
+            path = folder / (BODY_REGION_APPROVALS_NAME if answer == "approve"
+                             else BODY_REGION_DECISIONS_NAME)
+        elif answer == "approve":
             if request["subject"] == "validation":
                 record, path = cli.approve_validation(
                     Path(request["plan"]), request["check"], reviewer, comment, False, kind, reviewed,
@@ -349,7 +398,9 @@ def decide(run: Path, identity: str, answer: str, reviewer: str | None,
         raise Refused("stale_request", str(error)) from error
     except ChangedSinceRead as error:
         raise Refused("conflict", str(error)) from error
-    except DecisionError as error:
+    except (DecisionError, ApprovalError) as error:
+        if request["subject"] == "body_reconstruction" and "stale" in str(error).lower():
+            raise Refused("stale_request", str(error)) from error
         raise cli.UsageError(str(error)) from error
     after = list_reviews(run)
     return {"status": "recorded", "request_id": identity, "decision": ANSWERS[answer],
