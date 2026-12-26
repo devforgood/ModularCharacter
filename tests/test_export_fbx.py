@@ -38,11 +38,11 @@ def test_an_option_the_exporter_lacks_is_named() -> None:
         "axis_up", "use_tspace"]
 
 
+
 def test_export_manifest_17_requires_the_complete_typed_fbx_options() -> None:
     schema_path = Path(__file__).resolve().parents[1] / "schemas" / "export-manifest.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
-    assert EXPORT_SCHEMA_VERSION == "1.7"
     assert EXPORT_SCHEMA_VERSION == "1.7"
     assert "1.7" in schema["properties"]["schema_version"]["enum"]
     settings_schema = schema["$defs"]["fbx_settings_v17"]
@@ -66,5 +66,3 @@ def test_export_manifest_17_requires_the_complete_typed_fbx_options() -> None:
     assert list(validator.iter_errors(unknown))
     # Historical manifests retain their permissive fbx_settings object schema.
     assert schema["properties"]["fbx_settings"]["type"] == "object"
-        "schema_version": "1.6", "fbx_settings": {},
-    }))
