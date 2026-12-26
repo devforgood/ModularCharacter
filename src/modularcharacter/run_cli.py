@@ -43,6 +43,10 @@ from modularcharacter.adapters.blender.runner import (
 from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core import running
 from modularcharacter.core.compatibility.gate import difference_text
+from modularcharacter.core.approval.body_reconstruction_store import (
+    current_artifact_hashes, list_body_region_reviews,
+)
+from modularcharacter.core.approval.records import ApprovalError
 from modularcharacter.core.approval.validation import CHECKS as APPROVABLE, open_reviews, results_of
 from modularcharacter.core.review.page import PAGE_NAME, review_page
 from modularcharacter.core.inspection.files import sha256_file
@@ -955,6 +959,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="refine this material of the one input with this profile before "
                              "extraction (`material refine --material NAME=PROFILE`, numbers "
                              "only); may be given several times")
+    parser.add_argument("--body-reconstruction", type=Path, metavar="FILE",
+                        help="JSON binding of a schema 1.1 body report and its report/source/candidate/topology files")
     parser.add_argument("--anchors", type=Path, metavar="FILE",
                         help="where the parts without skin weights belong: a bone and a place "
                              "on it for each (`plan --anchors FILE`, docs/ASSEMBLY.md)")
@@ -989,6 +995,9 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
         "segmentation": {"kind": kind, "path": absolute(labels)} if labels else None,
         "refine_material": list(args.refine_material),
         "anchors": absolute(args.anchors) if args.anchors else None,
+        "body_reconstruction": {"path": absolute(args.body_reconstruction),
+                                "sha256": sha256_file(args.body_reconstruction)}
+        if getattr(args, "body_reconstruction", None) else None,
         "parts": list(args.part),
         "config": {"path": absolute(args.config), "sha256": sha256_file(args.config)}
         if args.config else None,
@@ -1002,6 +1011,49 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
 # The kind of a label file, and the option of `run` that takes it.
 LABEL_OPTIONS = {"labels": "segment_labels", "shell-labels": "segment_shell_labels",
                  "words": "segment_words"}
+
+
+def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
+    """Read and verify a body report binding before the run identity is made."""
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise cli.UsageError(f"Body reconstruction binding not found: {path}")
+    try:
+        document = cli.read_json(path)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise cli.UsageError(f"Body reconstruction binding cannot be read: {path}") from error
+    if (not isinstance(document, dict)
+            or set(document) != {"workspace", "report", "artifacts"}
+            or not isinstance(document.get("artifacts"), dict)):
+        raise cli.UsageError("Body reconstruction binding needs workspace, report and artifacts.")
+
+    def resolve(value: Any) -> Path:
+        try:
+            candidate = Path(value).expanduser()
+            return candidate.resolve() if candidate.is_absolute() else (path.parent / candidate).resolve()
+        except (TypeError, ValueError, OSError) as error:
+            raise cli.UsageError("Body reconstruction binding contains an invalid path.") from error
+
+    workspace = resolve(document["workspace"])
+    report_path = resolve(document["report"])
+    artifacts = {key: resolve(value) for key, value in document["artifacts"].items()}
+    if set(artifacts) != {"report", "source_mesh", "candidate_mesh", "topology"}:
+        raise cli.UsageError("Body reconstruction binding must name report, source_mesh, candidate_mesh and topology.")
+    if artifacts["report"] != report_path:
+        raise cli.UsageError("Body reconstruction binding report must match artifacts.report.")
+    try:
+        report = cli.read_json(report_path)
+        hashes = current_artifact_hashes(artifacts)
+        list_body_region_reviews(workspace, report, artifacts)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ApprovalError, ValueError) as error:
+        raise cli.UsageError(f"Body reconstruction evidence is invalid: {error}") from error
+    binding = {
+        "workspace": str(workspace), "report": str(report_path),
+        "artifacts": {key: str(value) for key, value in artifacts.items()},
+    }
+    fingerprint_data = json.dumps(
+        {"binding": binding, "hashes": hashes}, sort_keys=True, separators=(",", ":"))
+    return binding, hashlib.sha256(fingerprint_data.encode("utf-8")).hexdigest()
 
 
 def issue(argv: list[str] | None = None, *, must_be: str | None = None,
@@ -1018,6 +1070,9 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
         config.extraction.mode = args.mode
     labels = next(((kind, getattr(args, option)) for kind, option in LABEL_OPTIONS.items()
                    if getattr(args, option)), None)
+    body_binding, body_fingerprint = (
+        load_body_reconstruction_binding(args.body_reconstruction)
+        if getattr(args, "body_reconstruction", None) else (None, None))
     materials: dict[str, str] = {}
     for item in args.refine_material:
         material, separator, profile = item.rpartition("=")
@@ -1026,7 +1081,8 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
         if materials.setdefault(material, profile) != profile:
             raise cli.UsageError(f"Material {material!r} was given two profiles.")
     return run(args.inputs, config, args.name, labels, materials or None, anchors=args.anchors,
-               parts=args.part, invocation=invocation_of(args, config), must_be=must_be, command=command)
+               parts=args.part, invocation=invocation_of(args, config), must_be=must_be, command=command,
+               body_reconstruction=body_binding, body_binding_fingerprint=body_fingerprint)
 
 
 # 1.1: the status `cancelled`.
