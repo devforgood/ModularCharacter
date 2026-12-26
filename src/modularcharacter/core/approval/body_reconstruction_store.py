@@ -142,9 +142,10 @@ def body_region_export_blockers(
 ) -> list[str]:
     """Fail-closed export gate: failed geometry always blocks; needs_review needs approval."""
     blockers = []
-    source = report.get("source") or {}
+    source = report.get("source")
     regions = report.get("regions")
-    if (report.get("schema_version") != "1.1"
+    if (not isinstance(source, Mapping)
+            or report.get("schema_version") != "1.1"
             or not isinstance(source.get("asset_id"), str) or not source.get("asset_id")
             or not isinstance(regions, list) or not regions
             or any(not isinstance(region, Mapping) for region in regions)):
@@ -191,7 +192,9 @@ def list_body_region_reviews(
     workspace: Path, report: Mapping[str, Any], artifact_paths: Mapping[str, Path],
 ) -> list[dict[str, Any]]:
     """List region review requests using current hashes and persisted history."""
-    source = report.get("source") or {}
+    source = report.get("source")
+    if not isinstance(source, Mapping):
+        raise ApprovalError("The body report source must be an object.")
     asset_id = source.get("asset_id")
     if (report.get("schema_version") != "1.1" or not isinstance(asset_id, str)
             or not asset_id or not isinstance(report.get("regions"), list)):
