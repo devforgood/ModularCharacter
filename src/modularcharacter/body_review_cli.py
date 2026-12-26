@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -63,8 +64,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if all(item["state"] in {"approved", "failed"} for item in requests) else 1
         result = decide_body_region_review(
             args.workspace, report, args.region_id, paths, args.request_id, args.decision,
-            args.reviewer, __import__("datetime").datetime.now(
-                __import__("datetime").timezone.utc).isoformat(),
+            args.reviewer, datetime.now(timezone.utc).isoformat(),
             __version__, comment=args.comment, kind=args.kind)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
