@@ -11,8 +11,11 @@ Core APIs:
 - `standing_body_region_approvals(...)` returns only approvals whose hashes
   and accepted findings still match.
 - `body_region_export_blockers(...)` refuses every `failed` geometry result
-  and every `needs_review` region without a standing approval. `candidate`
-  results need no human approval.
+  and every `needs_review` region without a standing approval. A region assessment
+  must also be `complete` or `intentionally_internal`; a geometry `candidate`
+  only means the supplied mesh checks passed and does not prove anatomical
+  completeness. Incomplete or uncertain assessments remain blocked pending a
+  new assessment/report; they cannot be cleared by a geometry-only approval.
 
 The caller must supply explicit paths for all four artifacts. Missing files,
 wrong report schema, unknown regions and malformed evidence fail closed.
