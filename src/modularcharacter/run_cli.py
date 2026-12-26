@@ -74,11 +74,14 @@ class Stopped(Exception):
 def run_id(hashes: list[str], name: str | None, mode: str | None,
            labels: tuple[str, str] | None = None,
            materials: dict[str, str] | None = None, anchors: str | None = None,
-           parts: list[str] | None = None) -> str:
+           parts: list[str] | None = None,
+           body_binding_fingerprint: str | None = None) -> str:
     key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ()),
                     *(f"material:{material}={profile}"
                       for material, profile in sorted((materials or {}).items())),
                     *((f"anchors:{anchors}",) if anchors else ()),
+                    *((f"body-reconstruction:{body_binding_fingerprint}",)
+                      if body_binding_fingerprint else ()),
                     *(f"part:{part}" for part in sorted(set(parts or ())))])
     return "run-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
@@ -675,7 +678,9 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         labels: tuple[str, Path] | None = None,
         materials: dict[str, str] | None = None, *, anchors: Path | None = None,
         parts: list[str] | None = None, invocation: dict[str, Any] | None = None,
-        must_be: str | None = None, command: str = "run") -> tuple[dict, Path]:
+        must_be: str | None = None, command: str = "run",
+        body_reconstruction: dict[str, Any] | None = None,
+        body_binding_fingerprint: str | None = None) -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
     `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
@@ -723,7 +728,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
              "sha256": sha256_file(labels[1])} if labels else None
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
                       (given["kind"], given["sha256"]) if given else None, materials,
-                      placed["sha256"] if placed else None, parts)
+                      placed["sha256"] if placed else None, parts, body_binding_fingerprint)
     if must_be is not None and identity != must_be:
         raise cli.UsageError(f"These inputs and options are run {identity}, not {must_be}.")
     path = root / "runs" / identity / REPORT_NAME
@@ -741,7 +746,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                   f"{before['started_at']}) ended at stage {before['stage'] or '(none)'} "
                   "without finishing; its marker was replaced.", file=sys.stderr)
         return carry_out(sources, config, name, labels, materials, inputs, given, identity,
-                         path, invocation, marker, anchors, placed, parts)
+                         path, invocation, marker, anchors, placed, parts, body_reconstruction)
     finally:
         marker.release()       # however the run ends: a stop, an error, Ctrl-C
 
@@ -762,12 +767,14 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
               inputs: list[dict], given: dict | None, identity: str, path: Path,
               invocation: dict[str, Any] | None, marker: running.Marker,
               anchors: Path | None = None, placed: dict | None = None,
-              parts: list[str] | None = None) -> tuple[dict, Path]:
+              parts: list[str] | None = None,
+              body_reconstruction: dict[str, Any] | None = None) -> tuple[dict, Path]:
     """The stages of a run whose marker is held, and its report."""
     root = Path(config.output_root).resolve()
     state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent,
                              "materials": materials, "parts": parts,
-                             "anchors": (anchors, placed["sha256"]) if placed else None}
+                             "anchors": (anchors, placed["sha256"]) if placed else None,
+                             "body_reconstruction": body_reconstruction}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
         ("materials", (lambda: materials_stage(sources, config, state)) if materials else None),
         ("extract", lambda: extract_stage(sources, config, state)),
