@@ -33,6 +33,8 @@ This execution track is for periods when the project owner cannot run Blender or
 
 ## Current baseline
 
+- 2026-12-26: PR #55 merged as `193676ea4ba27efc3e65769496a3462c9e30c510`; Phase 3 rigid landmark registration now has arbitrary-axis rotation regression coverage and all six CI jobs passed. Phase 4 region displacement diagnostics are in progress; they summarize residual vectors only and do not deform meshes.
+
 - 2026-12-26: PR #50 merged as `0fa52530d9129c22886ef8036ebc7472edb9bf5a`; body reconstruction Phase 1 assessment contract is on main. PR #52 merged as `0c1dfeb12b3f06fe8761d24ec3302afaf9eca68b`; Phase 2 hash-bound template profile metadata contract is on main and its Quality CI passed. PR #54 merged as `bbb3bc8c29109a36189d0fd4c57af6d50f50ce38`; cross-process run-lock contention is covered by a deterministic subprocess regression test, with Quality and all five Blender CI groups passing (6/6). Phase 3 rigid landmark registration initialization is under review in PR for source-to-template transform and residual reporting; it does not deform meshes or reconstruct geometry.
 
 - 2026-12-26: PR #49 merged as `4a96dec14f5563acabbf7501d5883ee5cfad273e`; normalized edge-length distributions (p50/p90/p99/p999) are now reported for all edges and over-limit edges. CI passed Quality and all five Blender groups (6/6). This adds diagnostic context only; deformation thresholds and `needs_review` policy are unchanged. Issue #8 remains open for owner visual review of representative real-character reports before calibration.
