@@ -1557,7 +1557,10 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
         raise UsageError(f"Body reconstruction report cannot be read: {report_path}") from error
     if not isinstance(report, dict) or report.get("schema_version") != "1.1":
         raise UsageError("Body reconstruction export requires a schema 1.1 report.")
-    asset_id = (report.get("source") or {}).get("asset_id")
+    source = report.get("source")
+    if not isinstance(source, dict):
+        raise UsageError("Body reconstruction report source must be an object.")
+    asset_id = source.get("asset_id")
     if binding.get("asset_id") != asset_id:
         raise UsageError("Body reconstruction binding asset_id does not match its report.")
     planned_assets = {part.get("source_asset_id") for part in plan.get("parts", [])
