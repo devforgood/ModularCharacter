@@ -37,7 +37,10 @@ def current_artifact_hashes(paths: Mapping[str, Path]) -> dict[str, str]:
         raise ApprovalError("Supply paths for report, source_mesh, candidate_mesh and topology.")
     result = {}
     for label, path in paths.items():
-        candidate = Path(path).expanduser().resolve()
+        try:
+            candidate = Path(path).expanduser().resolve()
+        except (TypeError, ValueError, OSError) as error:
+            raise ApprovalError(f"The {label} artifact path is invalid.") from error
         if not candidate.is_file():
             raise ApprovalError(f"The {label} artifact is missing: {candidate}")
         result[label] = _digest(candidate)
@@ -71,10 +74,10 @@ def record_body_region_approval(
     asset_id = source.get("asset_id")
     if not isinstance(asset_id, str) or not asset_id:
         raise ApprovalError("The body report must identify its source asset.")
-    if not isinstance(report.get("schema_version"), str) or report["schema_version"] != "1.1":
-        raise ApprovalError("Only body reconstruction report schema 1.1 has geometry approvals.")
-    region = next((entry for entry in report.get("regions", [])
-                   if entry.get("region_id") == region_id), None)
+    if report.get("schema_version") != "1.1" or not isinstance(report.get("regions"), list):
+        raise ApprovalError("Only complete body reconstruction report schema 1.1 has geometry approvals.")
+    region = next((entry for entry in report["regions"]
+                   if isinstance(entry, Mapping) and entry.get("region_id") == region_id), None)
     if region is None:
         raise ApprovalError(f"Unknown body region {region_id!r}.")
     hashes = current_artifact_hashes(artifact_paths)
