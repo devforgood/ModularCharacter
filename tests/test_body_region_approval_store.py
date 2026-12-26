@@ -9,6 +9,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from modularcharacter.core.approval.records import ApprovalError
+from modularcharacter.core.body_reconstruction import assess_candidate_region
 from modularcharacter.core.approval.body_reconstruction_store import (
     BODY_REGION_APPROVALS_NAME, body_region_export_blockers,
     record_body_region_approval, standing_body_region_approvals,
@@ -29,6 +30,11 @@ def artifacts(folder: Path):
     report = {**BASE_REPORT, "source": {
         **BASE_REPORT["source"],
         "sha256": hashlib.sha256(paths["source_mesh"].read_bytes()).hexdigest()}}
+    report["regions"][0]["candidate_assessment"] = assess_candidate_region(
+        report["regions"][0], hashlib.sha256(paths["candidate_mesh"].read_bytes()).hexdigest(),
+        observed_area=1.0, confidence=1.0,
+        evidence=[{"kind": "surface_correspondence", "source": "synthetic-test"}],
+    )
     report_path = folder / "report.json"
     report_path.write_text(json.dumps(report), encoding="utf-8")
     paths["report"] = report_path
