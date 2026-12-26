@@ -150,3 +150,49 @@ def test_topology_validation_rejects_invalid_face_indices() -> None:
         validate_triangle_topology(3, [(0, 1, 3)])
     with pytest.raises(ValueError, match="repeated"):
         validate_triangle_topology(3, [(0, 1, 1)])
+
+
+def test_vertex_links_accept_closed_tetrahedron_and_open_single_triangle() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_vertex_links
+
+    closed = validate_vertex_links(
+        4, [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)],
+    )
+    assert closed["status"] == "candidate"
+    assert {item["link_type"] for item in closed["vertex_link_summaries"]} == {"cycle"}
+
+    open_surface = validate_vertex_links(3, [(0, 1, 2)])
+    assert open_surface["status"] == "candidate"
+    assert {item["link_type"] for item in open_surface["vertex_link_summaries"]} == {"path"}
+
+
+def test_vertex_links_detect_bow_tie_vertex_with_disconnected_fans() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_vertex_links
+
+    result = validate_vertex_links(
+        5, [(0, 1, 2), (0, 3, 4)],
+    )
+    assert result["status"] == "needs_review"
+    assert result["invalid_vertex_links"][0]["vertex_index"] == 0
+    assert "disconnected_vertex_link" in result["invalid_vertex_links"][0]["reasons"]
+    assert "invalid_vertex_links" in result["review_reasons"]
+
+
+def test_vertex_links_detect_branching_neighbourhood() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_vertex_links
+
+    result = validate_vertex_links(
+        5, [(0, 1, 2), (0, 2, 3), (0, 3, 1), (0, 1, 4)],
+    )
+    assert result["status"] == "needs_review"
+    assert result["invalid_vertex_links"]
+
+
+def test_vertex_link_validation_rejects_bad_indices_and_isolated_vertices() -> None:
+    from modularcharacter.core.body_region_geometry_validation import validate_vertex_links
+
+    with pytest.raises(ValueError, match="out-of-range"):
+        validate_vertex_links(3, [(0, 1, 3)])
+    result = validate_vertex_links(4, [(0, 1, 2)])
+    assert result["status"] == "needs_review"
+    assert result["isolated_vertex_indices"] == [3]
