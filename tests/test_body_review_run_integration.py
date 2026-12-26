@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from modularcharacter.cli import UsageError, read_json
+from modularcharacter.cli import UsageError, read_json\nfrom modularcharacter.core.body_reconstruction import assess_candidate_region
 from modularcharacter.core.approval.body_reconstruction_store import current_artifact_hashes
 from modularcharacter.review_cli import decide, list_reviews
 
@@ -26,7 +26,7 @@ def make_run(root: Path):
     body_report = {"schema_version": "1.1",
                    "source": {"asset_id": "asset-run-review",
                               "sha256": hashlib.sha256(artifacts["source_mesh"].read_bytes()).hexdigest()},
-                   "regions": [{"region_id": "left_hand", "geometry_validation": {
+                   "regions": [{"region_id": "left_hand", "expected_area": 1.0, "geometry_validation": {
                        "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
     body_report_path = workspace / "body-report.json"
     body_report_path.write_text(json.dumps(body_report), encoding="utf-8")
