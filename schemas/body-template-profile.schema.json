@@ -49,6 +49,7 @@
     },
     "landmarks": {
       "type": "array",
+      "minItems": 3,
       "items": {
         "type": "object",
         "required": ["landmark_id", "name", "position", "confidence", "region_ids"],
