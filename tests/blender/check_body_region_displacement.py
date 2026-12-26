@@ -83,6 +83,11 @@ def main(output: Path) -> None:
     bad_hash = apply(source, {**result(points), "mesh_binding": {
         **result(points)["mesh_binding"], "asset_sha256": "c" * 64}})
     assert bad_hash["report"]["reason"] == "mesh_asset_hash_mismatch"
+    protected = apply(source, result(points), protected_vertex_indices=[0])
+    assert protected["status"] == "failed"
+    assert protected["report"]["reason"] == "protected_boundary_drift"
+    protected_ok = apply(source, result(source_before), protected_vertex_indices=[0])
+    assert protected_ok["status"] == "candidate"
     uneven = list(points)
     uneven[0] = (uneven[0][0] + 0.1, uneven[0][1], uneven[0][2])
     discontinuous = apply(
