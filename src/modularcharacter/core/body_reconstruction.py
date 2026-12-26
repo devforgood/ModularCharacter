@@ -221,10 +221,16 @@ def build_assessment_report(
             assessment = candidate_assessments.get(region["region_id"])
             if assessment is not None:
                 digest = assessment.get("candidate_mesh_sha256") if isinstance(assessment, Mapping) else None
-                region["candidate_assessment"] = validate_candidate_assessment(region, assessment, digest)
+                region["candidate_assessment"] = validate_candidate_assessment(
+                    region, assessment, digest
+                )
+                reasons = list(region.get("review_reasons", []))
+                reasons.extend(region["candidate_assessment"].get("review_reasons", []))
+                region["review_reasons"] = sorted(set(reasons))
     review_regions = [
         region for region in checked_regions
-        if region["status"] not in {"complete", "intentionally_internal"}
+        if (candidate_assessments is None
+            and region["status"] not in {"complete", "intentionally_internal"})
         or region.get("geometry_validation", {}).get("status", "candidate") != "candidate"
         or (candidate_assessments is not None and (
             region.get("candidate_assessment", {}).get("status")
@@ -236,7 +242,11 @@ def build_assessment_report(
         for reason in region.get("review_reasons", [])
     })
     return {
-        "schema_version": "1.1" if (geometry_validations is not None or candidate_assessments is not None) else "1.0", "source": dict(source),
+        "schema_version": (
+            "1.1" if geometry_validations is not None or candidate_assessments is not None
+            else "1.0"
+        ),
+        "source": dict(source),
         "reference": dict(reference), "regions": checked_regions,
         "summary": {
             "region_count": len(checked_regions),
