@@ -116,9 +116,12 @@ def test_protected_vertex_indices_reject_out_of_range_values() -> None:
         _bind(valid, protected_vertex_indices=[3])
 
 
-def test_vertex_indices_reject_boolean_and_non_integer_keys() -> None:
+def test_vertex_indices_reject_boolean_keys() -> None:
     with pytest.raises(ValueError, match="vertex indices must be integers"):
-        _bind({True: {"torso": 1.0}, 1: {"arm": 1.0}, 2: {"foot": 1.0}})
+        _bind({True: {"torso": 1.0}, 0: {"arm": 1.0}, 2: {"foot": 1.0}})
+
+
+def test_vertex_indices_reject_float_keys() -> None:
     with pytest.raises(ValueError, match="vertex indices must be integers"):
         _bind({0: {"torso": 1.0}, 1.0: {"arm": 1.0}, 2: {"foot": 1.0}})
 
