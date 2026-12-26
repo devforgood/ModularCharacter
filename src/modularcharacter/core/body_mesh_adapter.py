@@ -57,11 +57,12 @@ def bind_mesh_region_weights(
     invalid = sorted(index for index in supplied_indices if index < 0 or index >= vertex_count)
     if invalid:
         raise ValueError(f"vertex indices are outside the mesh: {invalid}")
-    expected_indices = set(range(vertex_count))
-    missing = sorted(expected_indices - supplied_indices)
-    if missing:
-        raise ValueError(f"vertex influence coverage is incomplete: {missing}")
+    if len(supplied_indices) != vertex_count:
+        missing_count = vertex_count - len(supplied_indices)
+        raise ValueError(f"vertex influence coverage is incomplete: {missing_count} vertices missing")
 
+    if isinstance(protected_vertex_indices, (str, bytes)) or not isinstance(protected_vertex_indices, Sequence):
+        raise ValueError("protected_vertex_indices must be a sequence")
     protected = set(protected_vertex_indices)
     if any(isinstance(index, bool) or not isinstance(index, int) for index in protected):
         raise ValueError("protected vertex indices must be integers")
