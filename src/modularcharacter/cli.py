@@ -40,6 +40,7 @@ from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
 )
+from modularcharacter.core.approval.body_reconstruction_store import body_region_export_blockers
 from modularcharacter.core.approval.validation import (
     CHECKS as APPROVABLE_CHECKS, VALIDATION_APPROVALS_NAME, check_validation,
     make_validation_approval, open_reviews, standing_validation_approvals,
@@ -1508,6 +1509,45 @@ def load_customization(
         raise UsageError(str(error)) from error
 
 
+def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> list[str]:
+    """Apply the body-region approval gate when a plan explicitly carries its evidence.
+
+    Contract: plan.body_reconstruction contains workspace, report and artifacts;
+    all paths are relative to the plan folder unless absolute. The artifact map
+    has exactly report, source_mesh, candidate_mesh and topology.
+    """
+    binding = plan.get("body_reconstruction")
+    if binding is None:
+        return []
+    if not isinstance(binding, dict) or not isinstance(binding.get("artifacts"), dict):
+        raise UsageError("Plan body_reconstruction must name workspace and artifact paths.")
+    if not binding.get("workspace") or not binding.get("report"):
+        raise UsageError("Plan body_reconstruction must name workspace and report.")
+    root = plan_path.parent
+
+    def resolved(value: Any) -> Path:
+        path = Path(value).expanduser()
+        return path.resolve() if path.is_absolute() else (root / path).resolve()
+
+    report_path = resolved(binding["report"])
+    artifact_paths = {key: resolved(value) for key, value in binding["artifacts"].items()}
+    if artifact_paths.get("report") != report_path:
+        raise UsageError("Plan body_reconstruction report must match artifacts.report.")
+    if set(artifact_paths) != {"report", "source_mesh", "candidate_mesh", "topology"}:
+        raise UsageError("Plan body_reconstruction must bind report, source_mesh, candidate_mesh and topology.")
+    if not report_path.is_file():
+        raise UsageError(f"Body reconstruction report is missing: {report_path}")
+    try:
+        report = read_json(report_path)
+    except (OSError, json.JSONDecodeError) as error:
+        raise UsageError(f"Body reconstruction report cannot be read: {report_path}") from error
+    workspace = resolved(binding["workspace"])
+    blockers = body_region_export_blockers(workspace, report, artifact_paths)
+    if blockers:
+        raise UsageError("Body reconstruction approval gate: " + "; ".join(blockers) + ".")
+    return []
+
+
 def export(
     plan_path: Path, config: PipelineConfig, name: str | None,
     workspaces: list[Path] | None = None,
@@ -1523,6 +1563,7 @@ def export(
     if not plan_path.is_file():
         raise UsageError(f"Plan not found: {plan_path}")
     result = read_json(plan_path)
+    body_reconstruction_export_gate(plan_path, result)
     status = result.get("status") if isinstance(result, dict) else None
     if status not in ("assembled", "validated"):
         raise UsageError(f"Only an assembled plan can be exported: {plan_path}")
