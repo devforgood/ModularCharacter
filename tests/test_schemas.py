@@ -26,6 +26,7 @@ def test_expected_schemas_exist() -> None:
     assert {path.name for path in SCHEMA_FILES} == {
         "approvals.schema.json",
         "attachment-anchors.schema.json",
+        "body-reconstruction-report.schema.json",
         "assembly-plan.schema.json",
         "export-manifest.schema.json",
         "validation-approvals.schema.json",
