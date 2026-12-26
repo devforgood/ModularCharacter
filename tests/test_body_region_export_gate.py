@@ -10,6 +10,7 @@ from modularcharacter.cli import UsageError, body_reconstruction_export_gate
 from modularcharacter.core.approval.body_reconstruction_store import (
     current_artifact_hashes, record_body_region_approval,
 )
+from modularcharacter.core.body_reconstruction import assess_candidate_region
 
 
 def fixture_files(root: Path):
@@ -25,6 +26,11 @@ def fixture_files(root: Path):
               "regions": [{"region_id": "left_hand", "status": "complete",
                   "geometry_validation": {
                       "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
+    report["regions"][0]["candidate_assessment"] = assess_candidate_region(
+        report["regions"][0], hashlib.sha256(paths["candidate_mesh"].read_bytes()).hexdigest(),
+        observed_area=0.98, confidence=0.98,
+        evidence=[{"kind": "surface_correspondence", "source": "candidate-fit-v1"}],
+    )
     report_path = root / "body-report.json"
     report_path.write_text(json.dumps(report), encoding="utf-8")
     paths["report"] = report_path
@@ -82,3 +88,34 @@ def test_export_gate_blocks_incomplete_anatomical_assessment_even_when_geometry_
     plan_path = tmp_path / "assembly-plan.json"
     with pytest.raises(UsageError, match="does not establish anatomical completeness"):
         body_reconstruction_export_gate(plan_path, plan)
+
+
+def test_export_gate_rejects_candidate_assessment_bound_to_another_mesh(tmp_path):
+    report, paths = fixture_files(tmp_path)
+    report["regions"][0]["candidate_assessment"]["candidate_mesh_sha256"] = "f" * 64
+    paths["report"].write_text(json.dumps(report), encoding="utf-8")
+    plan = plan_binding(tmp_path, paths)
+    with pytest.raises(UsageError, match="hash-bound anatomical coverage assessment"):
+        body_reconstruction_export_gate(tmp_path / "plan.json", plan)
+
+
+def test_export_gate_rejects_candidate_mesh_with_incomplete_region_coverage(tmp_path):
+    report, paths = fixture_files(tmp_path)
+    report["regions"][0]["candidate_assessment"] = assess_candidate_region(
+        report["regions"][0], hashlib.sha256(paths["candidate_mesh"].read_bytes()).hexdigest(),
+        observed_area=0.7, confidence=0.98,
+        evidence=[{"kind": "surface_correspondence", "source": "candidate-fit-v1"}],
+    )
+    paths["report"].write_text(json.dumps(report), encoding="utf-8")
+    plan = plan_binding(tmp_path, paths)
+    with pytest.raises(UsageError, match="reconstruction coverage is not complete"):
+        body_reconstruction_export_gate(tmp_path / "plan.json", plan)
+
+
+def test_export_gate_requires_candidate_assessment_for_every_region(tmp_path):
+    report, paths = fixture_files(tmp_path)
+    report["regions"][0].pop("candidate_assessment")
+    paths["report"].write_text(json.dumps(report), encoding="utf-8")
+    plan = plan_binding(tmp_path, paths)
+    with pytest.raises(UsageError, match="hash-bound anatomical coverage assessment"):
+        body_reconstruction_export_gate(tmp_path / "plan.json", plan)
