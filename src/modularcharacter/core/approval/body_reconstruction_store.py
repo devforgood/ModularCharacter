@@ -114,7 +114,10 @@ def standing_body_region_approvals(
         return {}
     if stored_report != report or (report.get("source") or {}).get("sha256") != hashes["source_mesh"]:
         return {}
-    document, _, _ = _document(workspace, asset_id)
+    try:
+        document, _, _ = _document(workspace, asset_id)
+    except (ApprovalError, json.JSONDecodeError, OSError):
+        return {}
     standing = {}
     for region in report.get("regions", []):
         region_id = region.get("region_id")
