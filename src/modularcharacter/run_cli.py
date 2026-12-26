@@ -7,7 +7,9 @@ given for a mesh that holds body and clothing in one object, `plan`,
 report, `run-report.json`, that says how far it came, what every stage wrote
 (with hashes) and what a person can do next.
 
-An optional `--body-reconstruction` binding attaches an already-generated schema 1.1 body report and its exact artifacts to the plan; it does not generate that report.\n\nIt adds no judgement of its own and takes no shortcut: the pose requirement of\nthe gate and the refusal to export an unvalidated plan are always on here,
+An optional `--body-reconstruction` binding attaches an already-generated schema 1.1 body report and its exact artifacts to the plan; it does not generate that report.
+
+It adds no judgement of its own and takes no shortcut: the pose requirement of\nthe gate and the refusal to export an unvalidated plan are always on here,
 whatever the configuration file says. A result that needs review stops the
 run; after `approve`, running again goes on from the approved state.
 
