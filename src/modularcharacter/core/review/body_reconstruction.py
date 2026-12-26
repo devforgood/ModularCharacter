@@ -1,8 +1,7 @@
 """Review requests for reconstructed body regions.
 
-This adapter is deliberately explicit about artifact bindings: callers supply
-SHA-256 digests for the report, source mesh, candidate mesh and topology.
-Missing evidence is a refusal, never an implicitly approvable request.
+The request is scoped to its source asset and uniquely identifies the region,
+findings and exact artifact hashes. Missing evidence is a refusal.
 """
 from __future__ import annotations
 
@@ -19,26 +18,44 @@ def body_region_request(
     approvals: Mapping[str, Any] | None = None,
     decisions: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a standard review-request payload for one report region.
+    """Build a read-only review request for one schema 1.1 report region.
 
-    Only `needs_review` geometry is offered. `failed` remains non-approvable;
-    `candidate` and absent geometry checks have nothing to review. The returned
-    payload is compatible with the read-only request shape used by `reviews`.
-    The caller remains responsible for persisting the eventual approval.
+    The request uses the source asset as scope_id (the same convention as the
+    other asset review requests). region_id is included in the request identity
+    as its check discriminator, but is exposed separately to clients.
     """
+    if report.get("schema_version") != "1.1":
+        raise ValueError("body-region review requires report schema 1.1")
+    source = report.get("source") or {}
+    asset_id = source.get("asset_id")
+    if not isinstance(asset_id, str) or not asset_id.strip():
+        raise ValueError("body report source.asset_id must be non-empty")
     if not isinstance(region_id, str) or not region_id.strip():
         raise ValueError("region_id must be a non-empty string")
-    regions = report.get("regions") or []
-    region = next((item for item in regions if item.get("region_id") == region_id), None)
+    regions = report.get("regions")
+    if not isinstance(regions, Sequence) or isinstance(regions, (str, bytes)):
+        raise ValueError("body report regions must be a sequence")
+    region_ids = [item.get("region_id") for item in regions if isinstance(item, Mapping)]
+    if len(region_ids) != len(regions) or len(set(region_ids)) != len(region_ids):
+        raise ValueError("body report region_id values must be present and unique")
+    region = next((item for item in regions
+                   if isinstance(item, Mapping) and item.get("region_id") == region_id), None)
     if region is None:
         raise ValueError(f"unknown body region {region_id!r}")
-    validation = region.get("geometry_validation") or {}
+    validation = region.get("geometry_validation")
+    if not isinstance(validation, Mapping):
+        raise ValueError("region has no geometry validation")
     status = validation.get("status")
     if status not in {"candidate", "needs_review", "failed"}:
         raise ValueError("region has no recognized geometry validation")
-    findings = sorted(set(validation.get("review_reasons") or []))
-    if not findings:
-        raise ValueError("geometry validation has no review findings")
+    raw_findings = validation.get("review_reasons") or []
+    if (not isinstance(raw_findings, Sequence) or isinstance(raw_findings, (str, bytes))
+            or any(not isinstance(item, str) or not item for item in raw_findings)):
+        raise ValueError("geometry review_reasons must be a sequence of non-empty strings")
+    findings = sorted(set(raw_findings))
+    if status == "needs_review" and not findings:
+        raise ValueError("needs_review geometry validation has no review findings")
+
     refusal = None
     if status != "needs_review":
         refusal = ("A failed geometry check cannot be approved." if status == "failed"
@@ -51,42 +68,62 @@ def body_region_request(
             char not in "0123456789abcdef" for char in digest
         ):
             refusal = refusal or f"{label} is not a lowercase SHA-256 digest."
+    if normalized.get("source_mesh") != source.get("sha256"):
+        refusal = refusal or "source_mesh hash does not match report.source.sha256."
     if refusal:
         normalized = {key: value for key, value in normalized.items()
                       if isinstance(value, str) and len(value) == 64
                       and all(char in "0123456789abcdef" for char in value)}
-    identity = request_id("body_reconstruction", region_id, None, normalized, findings)
-    history = []
-    for approval in (approvals or {}).get("approvals", []):
-        if approval.get("subject") == "body_reconstruction" and approval.get("region_id") == region_id:
-            history.append({"decision": "approved", "id": approval.get("approval_id"),
-                            "at": approval.get("approved_at"), "reviewer": approval.get("reviewer"),
-                            "kind": approval.get("kind"), "comment": approval.get("note"),
-                            "standing": (set(approval.get("files") or {}) == set(REQUIRED_FILES)
-                                         and approval.get("accepted") == findings
-                                         and approval.get("files") == normalized)})
+
+    identity = request_id("body_reconstruction", asset_id, region_id, normalized, findings)
+    events = []
+    standing_approval = None
+    approval_document = approvals or {}
+    for approval, is_current in [*((item, True) for item in approval_document.get("approvals", [])),
+                                *((item, False) for item in approval_document.get("superseded", []))]:
+        if (approval.get("subject") == "body_reconstruction"
+                and approval.get("region_id") == region_id):
+            is_standing = (is_current and set(approval.get("files") or {}) == set(REQUIRED_FILES)
+                           and approval.get("accepted") == findings
+                           and approval.get("files") == normalized
+                           and refusal is None)
+            events.append({"decision": "approved", "id": approval.get("approval_id"),
+                           "at": approval.get("approved_at"), "reviewer": approval.get("reviewer"),
+                           "kind": approval.get("kind"), "comment": approval.get("note"),
+                           "standing": is_standing})
+            if is_standing:
+                standing_approval = approval
     for decision in (decisions or {}).get("decisions", []):
         if decision.get("request_id") == identity:
-            history.append({"decision": decision.get("decision"), "id": decision.get("decision_id"),
-                            "at": decision.get("decided_at"), "reviewer": decision.get("reviewer"),
-                            "kind": decision.get("kind"), "comment": decision.get("comment"),
-                            "standing": None})
-    history.sort(key=lambda item: str(item.get("at") or ""))
-    standing = any(item["decision"] == "approved" and item["standing"] for item in history)
-    last_no = next((item for item in reversed(history)
-                    if item["decision"] in {"rejected", "changes_requested"}), None)
-    state = "failed" if status == "failed" else (
-        "approved" if standing else last_no["decision"] if last_no else "review_required")
+            events.append({"decision": decision.get("decision"), "id": decision.get("decision_id"),
+                           "at": decision.get("decided_at"), "reviewer": decision.get("reviewer"),
+                           "kind": decision.get("kind"), "comment": decision.get("comment"),
+                           "standing": None})
+    events.sort(key=lambda item: str(item.get("at") or ""))
+    last = events[-1] if events else None
+    if status == "failed":
+        state = "failed"
+    elif last and last["decision"] == "approved" and last["standing"]:
+        state = "approved"
+    elif last and last["decision"] in {"rejected", "changes_requested"}:
+        state = last["decision"]
+    else:
+        state = "review_required"
+    if state != "approved":
+        standing_approval = None
+        if last and last["decision"] in {"rejected", "changes_requested"}:
+            for event in events:
+                if event["decision"] == "approved":
+                    event["standing"] = False
+    held = ({"decision": last["decision"], "reviewer": last.get("reviewer"),
+             "at": last.get("at"), "kind": last.get("kind"), "comment": last.get("comment")}
+            if last and last["decision"] in {"rejected", "changes_requested"} else None)
     return {
         "request_id": identity, "subject": "body_reconstruction", "check": None,
-        "stage": "reconstruct", "scope": "asset", "scope_id": region_id,
+        "stage": "reconstruct", "scope": "asset", "scope_id": asset_id,
         "region_id": region_id, "state": state, "result": status,
         "approvable": refusal is None, "refusal": refusal,
-        "pictures_required": True, "findings": findings, "files": normalized,
-        "pictures": [], "review_files": [], "approval": next(
-            (entry for entry in (approvals or {}).get("approvals", [])
-             if entry.get("subject") == "body_reconstruction"
-             and entry.get("region_id") == region_id and entry.get("files") == normalized), None),
-        "history": history, "held_back": last_no,
-        "next_steps": [],
+        "pictures_required": False, "findings": findings, "files": normalized,
+        "pictures": [], "review_files": [], "approval": standing_approval,
+        "history": events, "held_back": held, "next_steps": [],
     }

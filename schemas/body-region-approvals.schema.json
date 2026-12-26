@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/body-region-approvals.schema.json",
+  "title": "Body-region approvals",
+  "type": "object",
+  "required": ["schema_version", "asset_id", "approvals", "superseded"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "asset_id": {"type": "string", "minLength": 1},
+    "approvals": {"type": "array", "items": {"$ref": "#/$defs/approval"}},
+    "superseded": {"type": "array", "items": {"$ref": "#/$defs/approval"}}
+  },
+  "$defs": {
+    "approval": {
+      "type": "object",
+      "required": ["approval_id", "subject", "region_id", "kind", "reviewer", "approved_at", "tool", "accepted", "files"],
+      "properties": {
+        "approval_id": {"type": "string", "pattern": "^body-approval-[0-9a-f]{16}$"},
+        "subject": {"const": "body_reconstruction"},
+        "region_id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["human", "delegated", "development"]},
+        "reviewer": {"type": "string", "minLength": 1},
+        "note": {"type": ["string", "null"]},
+        "approved_at": {"type": "string", "minLength": 1},
+        "tool": {"type": "object", "required": ["name", "version"], "properties": {"name": {"const": "modularcharacter"}, "version": {"type": "string"}}, "additionalProperties": false},
+        "accepted": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+        "files": {
+          "type": "object",
+          "required": ["report", "source_mesh", "candidate_mesh", "topology"],
+          "properties": {
+            "report": {"$ref": "#/$defs/digest"},
+            "source_mesh": {"$ref": "#/$defs/digest"},
+            "candidate_mesh": {"$ref": "#/$defs/digest"},
+            "topology": {"$ref": "#/$defs/digest"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}
