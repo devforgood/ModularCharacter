@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from modularcharacter.review_cli import decide, list_reviews
+from modularcharacter.core.approval.body_reconstruction_store import current_artifact_hashes\nfrom modularcharacter.review_cli import decide, list_reviews
 
 
 def make_run(root: Path):
@@ -30,7 +30,8 @@ def make_run(root: Path):
     plan = {"status": "assembled", "assembly_id": "assembly-run-review",
             "body_reconstruction": {
                 "workspace": str(workspace), "report": str(body_report_path),
-                "artifacts": {key: str(value) for key, value in artifacts.items()}},
+                "artifacts": {key: str(value) for key, value in artifacts.items()},
+                "hashes": current_artifact_hashes(artifacts)},
             "parts": []}
     plan_path = output / "assembly-plan.json"
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
