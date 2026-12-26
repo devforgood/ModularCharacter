@@ -72,6 +72,24 @@ src/modularcharacter/core/body_region_displacement.py applies caller-supplied re
 
 This is the first coordinate-application step, not complete non-rigid reconstruction. It does not infer displacement vectors, generate missing surfaces, smooth from mesh adjacency, inspect faces for foldovers, detect self-intersections, or verify UV/material/rig/shape-key preservation. Those checks must occur in a Blender geometry adapter before approval.
 
+## Phase 4e — Blender candidate geometry validation
+
+`src/modularcharacter/adapters/blender/body_region_displacement.py` creates a
+separate object and mesh datablock from those derived coordinates. It rejects
+shape-key meshes, verifies topology identity, protected-boundary preservation,
+face inversion, degenerate faces and optional edge displacement discontinuity.
+A triangle BVH detects intersections between non-adjacent triangles; topological
+neighbours are excluded to avoid treating shared edges as collisions. Coplanar or
+near-tangent intersections may require manual review. The focused Blender fixture
+also checks that source geometry, UV coordinates and vertex-group weights remain
+unchanged/preserved on the candidate.
+
+This remains a geometry-validation gate, not an anatomical reconstruction solver.
+It does not infer region influences or displacement vectors, create missing
+surfaces, judge UV seam/material quality, validate rig animation, or approve output.
+Every candidate requires human review and validation on representative licensed
+characters before production use.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
