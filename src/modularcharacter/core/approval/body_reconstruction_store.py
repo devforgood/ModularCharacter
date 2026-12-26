@@ -118,6 +118,7 @@ def standing_body_region_approvals(
         return {}
     try:
         document, _, _ = _document(workspace, asset_id)
+        decisions, _, _ = _decisions(workspace, asset_id)
     except (ApprovalError, json.JSONDecodeError, OSError):
         return {}
     standing = {}
