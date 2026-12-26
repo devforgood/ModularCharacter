@@ -185,8 +185,9 @@ def list_body_region_reviews(
     """List region review requests using current hashes and persisted history."""
     source = report.get("source") or {}
     asset_id = source.get("asset_id")
-    if not isinstance(asset_id, str) or not asset_id:
-        raise ApprovalError("The body report must identify its source asset.")
+    if (report.get("schema_version") != "1.1" or not isinstance(asset_id, str)
+            or not asset_id or not isinstance(report.get("regions"), list)):
+        raise ApprovalError("A schema 1.1 body report with a source asset and regions is required.")
     hashes = current_artifact_hashes(artifact_paths)
     stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
     if stored_report != report or source.get("sha256") != hashes["source_mesh"]:
@@ -194,7 +195,9 @@ def list_body_region_reviews(
     approvals, _, _ = _document(workspace, asset_id)
     decisions, _, _ = _decisions(workspace, asset_id)
     requests = []
-    for region in report.get("regions", []):
+    for region in report["regions"]:
+        if not isinstance(region, Mapping):
+            raise ApprovalError("Every body report region must be an object.")
         validation = region.get("geometry_validation")
         if not isinstance(validation, Mapping):
             continue
@@ -229,8 +232,11 @@ def decide_body_region_review(
         raise ApprovalError("The source asset or source mesh binding is invalid.")
     approvals, _, _ = _document(workspace, asset_id)
     decisions, token, path = _decisions(workspace, asset_id)
-    request = body_region_request(report, region_id, hashes,
-                                  approvals=approvals, decisions=decisions)
+    try:
+        request = body_region_request(report, region_id, hashes,
+                                      approvals=approvals, decisions=decisions)
+    except ValueError as error:
+        raise ApprovalError(str(error)) from error
     if request["request_id"] != request_identity:
         raise ApprovalError("This body-region request is stale; list reviews again.")
     if not request["approvable"]:
