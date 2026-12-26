@@ -50,7 +50,7 @@ def test_export_gate_blocks_until_body_region_approval_stands(tmp_path):
                                 "reviewer", "2026-12-26T12:00:00Z", "0.1.0")
     assert body_reconstruction_export_gate(plan_path, plan) == []
     paths["candidate_mesh"].write_text("changed", encoding="utf-8")
-    with pytest.raises(UsageError, match="needs a standing hash-bound"):
+    with pytest.raises(UsageError, match="artifacts changed after this run was planned"):
         body_reconstruction_export_gate(plan_path, plan)
 
 
