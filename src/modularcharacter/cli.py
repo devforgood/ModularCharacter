@@ -1541,6 +1541,8 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
         report = read_json(report_path)
     except (OSError, json.JSONDecodeError) as error:
         raise UsageError(f"Body reconstruction report cannot be read: {report_path}") from error
+    if not isinstance(report, dict) or report.get("schema_version") != "1.1":
+        raise UsageError("Body reconstruction export requires a schema 1.1 report.")
     workspace = resolved(binding["workspace"])
     blockers = body_region_export_blockers(workspace, report, artifact_paths)
     if blockers:
