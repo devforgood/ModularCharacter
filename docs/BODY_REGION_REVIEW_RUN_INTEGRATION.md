@@ -1,8 +1,9 @@
 # Body-region review in a run and ComfyUI
 
-The run-level review interface includes body-region requests when the assembly
-plan explicitly contains a `body_reconstruction` binding. The binding is not
-inferred from a filename and the review panel cannot choose arbitrary paths.
+The run-level review interface includes body-region requests when the run is
+started with `--body-reconstruction FILE`. The binding is not inferred from a
+filename and the review panel cannot choose arbitrary paths. The run resolves
+the JSON file paths and injects the binding into the generated assembly plan.
 
 ```json
 {
@@ -41,7 +42,7 @@ unchanged request again.
 
 The body reconstruction assessment function is not yet a stage of
 `modularcharacter run`. A caller must create the report and its four artifacts,
-then pass a binding JSON file with `--body-reconstruction` when starting the
+then pass the binding JSON file with `--body-reconstruction` when starting the
 run. The run injects the resolved binding into the plan and includes the
 artifact hashes in the run identity; do not edit the generated plan afterward.
 The run-level review and ComfyUI interfaces do not generate the body report or
