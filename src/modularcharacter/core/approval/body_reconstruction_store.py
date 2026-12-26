@@ -126,7 +126,10 @@ def standing_body_region_approvals(
         approval = next((entry for entry in document["approvals"]
                          if entry.get("region_id") == region_id), None)
         if approval and standing_body_region_approval(approval, region, hashes):
-            standing[region_id] = dict(approval)
+            request = body_region_request(report, region_id, hashes,
+                                          approvals=document, decisions=decisions)
+            if request.get("state") == "approved":
+                standing[region_id] = dict(approval)
     return standing
 
 
