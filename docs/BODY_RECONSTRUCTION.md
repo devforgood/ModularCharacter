@@ -68,12 +68,9 @@ This adapter is Blender-independent and data-only. It does not read mesh coordin
 
 ## Phase 4d — bounded region displacement field
 
-`src/modularcharacter/core/body_region_displacement.py` applies explicit,
-caller-supplied region displacement vectors to the normalized per-vertex weights.
-It validates source/topology hashes, vertex order, finite coordinates, normalized
-weight sums and a maximum displacement bound. Protected or uncertain vertices are
-kept unchanged and remain marked for review. The pure-Python stage emits derived
-coordinates only; it does not mutate a mesh or generate missing surfaces.
+src/modularcharacter/core/body_region_displacement.py applies caller-supplied region displacement vectors to a hash-bound ordered vertex array using the normalized influences from Phase 4c. It creates a derived coordinate array, preserves the input coordinates, leaves needs_review vertices unchanged, validates normalized weights and rejects any region or blended displacement beyond the caller's maximum. The output is always an unapproved candidate, needs_review or no_change report.
+
+This is the first coordinate-application step, not complete non-rigid reconstruction. It does not infer displacement vectors, generate missing surfaces, smooth from mesh adjacency, inspect faces for foldovers, detect self-intersections, or verify UV/material/rig/shape-key preservation. Those checks must occur in a Blender geometry adapter before approval.
 
 ## Phase 4e — Blender candidate geometry validation
 
