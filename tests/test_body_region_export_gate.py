@@ -22,8 +22,9 @@ def fixture_files(root: Path):
     report = {"schema_version": "1.1",
               "source": {"asset_id": "asset-export-test",
                          "sha256": hashlib.sha256(paths["source_mesh"].read_bytes()).hexdigest()},
-              "regions": [{"region_id": "left_hand", "geometry_validation": {
-                  "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
+              "regions": [{"region_id": "left_hand", "status": "complete",
+                  "geometry_validation": {
+                      "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
     report_path = root / "body-report.json"
     report_path.write_text(json.dumps(report), encoding="utf-8")
     paths["report"] = report_path
@@ -62,3 +63,22 @@ def test_export_gate_rejects_incomplete_plan_binding(tmp_path):
 
 def test_export_gate_is_inactive_when_plan_has_no_body_report(tmp_path):
     assert body_reconstruction_export_gate(tmp_path / "plan.json", {}) == []
+
+
+@pytest.mark.parametrize("assessment_status", [
+    "partial", "missing_geometry", "clothing_occluded", "insufficient_evidence",
+])
+def test_export_gate_blocks_incomplete_anatomical_assessment_even_when_geometry_is_candidate(
+    tmp_path, assessment_status,
+):
+    report, paths = fixture_files(tmp_path)
+    report["regions"][0]["status"] = assessment_status
+    report["regions"][0]["geometry_validation"] = {
+        "status": "candidate", "checks": {"topology": {
+            "status": "candidate", "review_reasons": []}}, "review_reasons": []
+    }
+    paths["report"].write_text(json.dumps(report), encoding="utf-8")
+    plan = plan_binding(tmp_path, paths)
+    plan_path = tmp_path / "assembly-plan.json"
+    with pytest.raises(UsageError, match="does not establish anatomical completeness"):
+        body_reconstruction_export_gate(plan_path, plan)
