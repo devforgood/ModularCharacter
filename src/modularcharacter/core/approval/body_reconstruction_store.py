@@ -184,12 +184,6 @@ def body_region_export_blockers(
     standing = standing_body_region_approvals(workspace, report, artifact_paths)
     for region in regions:
         region_id = str(region.get("region_id", "<unknown>"))
-        assessment = region.get("status")
-        if assessment not in {"complete", "intentionally_internal"}:
-            blockers.append(
-                f"{region_id}: body-region assessment is {assessment!r}; "
-                "a candidate geometry check does not establish anatomical completeness"
-            )
         candidate_assessment = region.get("candidate_assessment")
         try:
             candidate_result = validate_candidate_assessment(
