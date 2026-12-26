@@ -223,6 +223,8 @@ def body_region_requests(plan_path: Path, plan: Mapping[str, Any]) -> list[dict[
         raise cli.UsageError("Plan body_reconstruction report path is missing or inconsistent.")
     try:
         report = cli.read_json(report_path)
+        if not isinstance(report, Mapping):
+            raise ApprovalError("The body reconstruction report must be a JSON object.")
         requests = list_body_region_reviews(workspace, report, artifacts)
     except (OSError, json.JSONDecodeError, ApprovalError, ValueError) as error:
         raise cli.UsageError(f"Body-region review data cannot be read: {error}") from error
@@ -402,6 +404,10 @@ def decide(run: Path, identity: str, answer: str, reviewer: str | None,
         raise Refused("stale_request", str(error)) from error
     except ChangedSinceRead as error:
         raise Refused("conflict", str(error)) from error
+    except (OSError, json.JSONDecodeError) as error:
+        if request["subject"] == "body_reconstruction":
+            raise Refused("stale_request", f"Body-region evidence changed or disappeared: {error}") from error
+        raise cli.UsageError(str(error)) from error
     except (DecisionError, ApprovalError) as error:
         if request["subject"] == "body_reconstruction" and "stale" in str(error).lower():
             raise Refused("stale_request", str(error)) from error
