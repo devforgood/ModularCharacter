@@ -29,3 +29,20 @@ violations, UV/material/normal attribute loss, skin-weight changes, or
 surface-level tangent continuity. Boundary edges must be identified by the
 caller. Blender adapter checks and licensed-asset visual review remain
 mandatory before approval.
+
+
+## Triangle topology checks
+
+`validate_triangle_topology` performs a combinatorial surface check using
+triangle edge incidence and directed winding:
+
+- Edges used by more than two triangles are reported as non-manifold.
+- Two adjacent faces traversing their shared edge in the same direction are
+  reported as inconsistent winding.
+- Boundary edges are counted and reported. They are allowed by default because
+  partial body surfaces may be open; callers can make them review-blocking.
+- Duplicate faces and isolated vertices are rejected or reported.
+
+This is not a complete mathematical manifold proof: it does not inspect each
+vertex's link neighbourhood, detect geometric self-intersections, or validate
+face area. The Blender adapter's BVH checks and visual review remain necessary.
