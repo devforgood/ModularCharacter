@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/body-reconstruction-report.schema.json",
+  "title": "Body reconstruction assessment report",
+  "description": "Evidence-based assessment of expected body regions after garment/body segmentation. This report does not claim that missing geometry has been reconstructed.",
+  "type": "object",
+  "required": ["schema_version", "source", "reference", "regions", "summary"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "source": {
+      "type": "object",
+      "required": ["asset_id", "sha256"],
+      "properties": {
+        "asset_id": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      },
+      "additionalProperties": false
+    },
+    "reference": {
+      "type": "object",
+      "required": ["kind", "id", "sha256"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["body_template", "anatomical_profile"] },
+        "id": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      },
+      "additionalProperties": false
+    },
+    "regions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["region_id", "status", "expected_area", "observed_area", "clothing_occluded_area", "intentionally_internal_area", "unexplained_missing_area", "coverage_ratio", "confidence", "evidence"],
+        "properties": {
+          "region_id": { "type": "string", "minLength": 1 },
+          "status": {
+            "type": "string",
+            "enum": ["complete", "partial", "missing_geometry", "clothing_occluded", "intentionally_internal", "insufficient_evidence"]
+          },
+          "expected_area": { "type": "number", "exclusiveMinimum": 0 },
+          "observed_area": { "type": "number", "minimum": 0 },
+          "clothing_occluded_area": { "type": "number", "minimum": 0 },
+          "intentionally_internal_area": { "type": "number", "minimum": 0 },
+          "unexplained_missing_area": { "type": "number", "minimum": 0 },
+          "coverage_ratio": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "source"],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["surface_correspondence", "garment_occlusion", "internal_surface", "topology", "manual_annotation"]
+                },
+                "source": { "type": "string", "minLength": 1 },
+                "details": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "review_reasons": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["region_count", "review_required", "review_reasons"],
+      "properties": {
+        "region_count": { "type": "integer", "minimum": 1 },
+        "review_required": { "type": "boolean" },
+        "review_reasons": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
