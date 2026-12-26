@@ -46,6 +46,19 @@ def apply(source, displacement, **kwargs):
     )
 
 
+def intersecting_triangle_fixture():
+    mesh = bpy.data.meshes.new("IntersectionFixture")
+    mesh.from_pydata(
+        [(-1, -1, 0), (1, -1, 0), (0, 1, 0),
+         (-1, -1, 1), (1, -1, 1), (0, 1, 1)],
+        [],
+        [(0, 1, 2), (3, 4, 5)],
+    )
+    obj = bpy.data.objects.new("IntersectionFixture", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
 def main(output: Path) -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     source = cube()
@@ -106,11 +119,39 @@ def main(output: Path) -> None:
         source, result(uneven), max_edge_displacement_delta=0.01)
     assert discontinuous["status"] == "failed"
     assert discontinuous["report"]["reason"] == "edge_displacement_discontinuity"
+
+    intersection_source = intersecting_triangle_fixture()
+    original_intersection_points = [
+        tuple(vertex.co) for vertex in intersection_source.data.vertices
+    ]
+    crossing_points = list(original_intersection_points)
+    crossing_points[3] = (-1, -1, -1)
+    intersection_result = {
+        "status": "candidate",
+        "mesh_binding": {
+            "asset_sha256": ASSET_HASH,
+            "topology_sha256": TOPOLOGY_HASH,
+            "vertex_count": 6,
+        },
+        "derived_vertices": crossing_points,
+    }
+    self_crossing = create_bounded_displacement_candidate(
+        intersection_source,
+        intersection_result,
+        expected_asset_sha256=ASSET_HASH,
+        expected_topology_sha256=TOPOLOGY_HASH,
+    )
+    assert self_crossing["status"] == "failed", self_crossing
+    assert "self_intersection" in self_crossing["report"]["reason"]
+    assert self_crossing["report"]["geometry"]["self_intersection_pair_count"] > 0
+    assert [tuple(vertex.co) for vertex in intersection_source.data.vertices] == original_intersection_points
+
     Path(output).write_text(json.dumps({
         "translation": candidate["report"],
         "inversion": rejected["report"],
         "shape_keys": shape_mesh["report"],
         "bad_count": bad_count["report"],
+        "self_intersection": self_crossing["report"],
     }, indent=2), encoding="utf-8")
 
 
