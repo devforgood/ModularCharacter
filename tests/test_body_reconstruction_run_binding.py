@@ -62,7 +62,8 @@ def test_body_binding_refuses_source_mesh_changed_without_new_report_hash(tmp_pa
 
 
 def test_plan_stage_persists_body_binding_before_report_hashing(tmp_path, monkeypatch):
-    config_path, binding, _ = make_binding(tmp_path)
+    config_path, _, _ = make_binding(tmp_path)
+    binding, _ = load_body_reconstruction_binding(config_path)
     plan_path = tmp_path / "run" / "assembly-plan.json"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
