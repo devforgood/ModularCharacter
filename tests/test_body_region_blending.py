@@ -81,3 +81,18 @@ def test_invalid_weights_are_rejected() -> None:
         normalize_region_blend_weights(
             ["torso"], {"torso": []}, {"x": {"torso": "not-a-number"}}
         )
+
+
+def test_large_finite_weights_do_not_overflow_normalization() -> None:
+    result = normalize_region_blend_weights(
+        ["torso", "arm"],
+        {"torso": ["arm"], "arm": ["torso"]},
+        {"x": {"torso": 1e308, "arm": 1e308}},
+    )
+    assert result["samples"][0]["weights"] == pytest.approx({"torso": 0.5, "arm": 0.5})
+    assert result["samples"][0]["weight_sum"] == pytest.approx(1.0)
+
+
+def test_invalid_sample_id_is_rejected_before_sorting() -> None:
+    with pytest.raises(ValueError, match="sample IDs"):
+        normalize_region_blend_weights(["torso"], {"torso": []}, {1: {"torso": 1.0}})
