@@ -50,8 +50,15 @@ def main(output: Path) -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     source = cube()
     source.data.materials.append(bpy.data.materials.new("TestMaterial"))
-    source.vertex_groups.new(name="Root").add([0, 1, 2, 3, 4, 5, 6, 7], 1.0, "REPLACE")
+    root_group = source.vertex_groups.new(name="Root")
+    root_group.add([0, 1, 2, 3], 0.75, "REPLACE")
+    root_group.add([4, 5, 6, 7], 0.25, "REPLACE")
+    uv_layer = source.data.uv_layers.new(name="FixtureUV")
+    for loop_index, loop in enumerate(source.data.loops):
+        uv_layer.data[loop_index].uv = (loop_index / max(1, len(source.data.loops)), 0.5)
     source_before = [tuple(vertex.co) for vertex in source.data.vertices]
+    uv_before = [tuple(item.uv) for item in uv_layer.data]
+    weights_before = [root_group.weight(index) for index in range(8)]
     points = [tuple(vertex.co + __import__("mathutils").Vector((0.0, 0.0, 0.05)))
               for vertex in source.data.vertices]
     candidate = apply(source, result(points))
@@ -62,6 +69,9 @@ def main(output: Path) -> None:
     assert len(derived.data.polygons) == len(source.data.polygons)
     assert len(derived.vertex_groups) == len(source.vertex_groups)
     assert len(derived.material_slots) == len(source.material_slots)
+    assert [tuple(item.uv) for item in derived.data.uv_layers["FixtureUV"].data] == uv_before
+    derived_root = derived.vertex_groups["Root"]
+    assert [derived_root.weight(index) for index in range(8)] == weights_before
 
     # Fold a top face through the cube to force a normal inversion/degenerate face.
     inverted = [tuple(vertex.co) for vertex in source.data.vertices]
