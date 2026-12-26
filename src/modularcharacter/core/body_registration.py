@@ -22,7 +22,7 @@ def _vector3(name: str, value: Sequence[float]) -> Vector3:
 
 
 def _dot(a: Vector3, b: Vector3) -> float:
-    return sum(x * y for x, y in zip(a, b))
+    return sum(x * y for x, y in zip(a, b, strict=True))
 
 
 def _cross(a: Vector3, b: Vector3) -> Vector3:
@@ -40,7 +40,7 @@ def _norm(a: Vector3) -> float:
 def _centroid(points: Sequence[Vector3], weights: Sequence[float]) -> Vector3:
     total = sum(weights)
     return tuple(
-        sum(point[axis] * weight for point, weight in zip(points, weights)) / total
+        sum(point[axis] * weight for point, weight in zip(points, weights, strict=True)) / total
         for axis in range(3)
     )  # type: ignore[return-value]
 
@@ -94,7 +94,7 @@ def _largest_eigenvector_symmetric4(matrix: Sequence[Sequence[float]]) -> tuple[
 def _fit_rotation(source: Sequence[Vector3], target: Sequence[Vector3],
                   weights: Sequence[float]) -> tuple[float, float, float, float]:
     covariance = [[0.0] * 3 for _ in range(3)]
-    for p, q, weight in zip(source, target, weights):
+    for p, q, weight in zip(source, target, weights, strict=True):
         for row in range(3):
             for col in range(3):
                 covariance[row][col] += weight * p[row] * q[col]
