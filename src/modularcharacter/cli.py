@@ -40,6 +40,9 @@ from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
 )
+from modularcharacter.core.approval.body_reconstruction_store import (
+    body_region_export_blockers, current_artifact_hashes,
+)
 from modularcharacter.core.approval.validation import (
     CHECKS as APPROVABLE_CHECKS, VALIDATION_APPROVALS_NAME, check_validation,
     make_validation_approval, open_reviews, standing_validation_approvals,
@@ -1508,6 +1511,69 @@ def load_customization(
         raise UsageError(str(error)) from error
 
 
+def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> list[str]:
+    """Apply the body-region approval gate when a plan explicitly carries its evidence.
+
+    Contract: plan.body_reconstruction contains workspace, report, asset_id,
+    four artifact paths and their pinned hashes. Paths are relative to the plan
+    folder unless absolute; the report asset must occur in plan.parts.
+    """
+    binding = plan.get("body_reconstruction")
+    if binding is None:
+        return []
+    if not isinstance(binding, dict) or not isinstance(binding.get("artifacts"), dict):
+        raise UsageError("Plan body_reconstruction must name workspace and artifact paths.")
+    if not binding.get("workspace") or not binding.get("report"):
+        raise UsageError("Plan body_reconstruction must name workspace and report.")
+    root = plan_path.parent
+
+    def resolved(value: Any) -> Path:
+        try:
+            path = Path(value).expanduser()
+            return path.resolve() if path.is_absolute() else (root / path).resolve()
+        except (TypeError, ValueError, OSError) as error:
+            raise UsageError("Plan body_reconstruction contains an invalid artifact path.") from error
+
+    report_path = resolved(binding["report"])
+    artifact_paths = {key: resolved(value) for key, value in binding["artifacts"].items()}
+    if artifact_paths.get("report") != report_path:
+        raise UsageError("Plan body_reconstruction report must match artifacts.report.")
+    if set(artifact_paths) != {"report", "source_mesh", "candidate_mesh", "topology"}:
+        raise UsageError("Plan body_reconstruction must bind report, source_mesh, candidate_mesh and topology.")
+    expected_hashes = binding.get("hashes")
+    if not isinstance(expected_hashes, dict) or set(expected_hashes) != set(artifact_paths):
+        raise UsageError("Plan body_reconstruction must pin hashes for all four artifacts.")
+    try:
+        current_hashes = current_artifact_hashes(artifact_paths)
+    except ApprovalError as error:
+        raise UsageError(f"Body reconstruction artifacts are unavailable: {error}") from error
+    if current_hashes != expected_hashes:
+        raise UsageError("Body reconstruction artifacts changed after this run was planned; run it again.")
+    if not report_path.is_file():
+        raise UsageError(f"Body reconstruction report is missing: {report_path}")
+    try:
+        report = read_json(report_path)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise UsageError(f"Body reconstruction report cannot be read: {report_path}") from error
+    if not isinstance(report, dict) or report.get("schema_version") != "1.1":
+        raise UsageError("Body reconstruction export requires a schema 1.1 report.")
+    source = report.get("source")
+    if not isinstance(source, dict):
+        raise UsageError("Body reconstruction report source must be an object.")
+    asset_id = source.get("asset_id")
+    if binding.get("asset_id") != asset_id:
+        raise UsageError("Body reconstruction binding asset_id does not match its report.")
+    planned_assets = {part.get("source_asset_id") for part in plan.get("parts", [])
+                      if isinstance(part, dict)}
+    if asset_id not in planned_assets:
+        raise UsageError("Body reconstruction report asset is not among the planned source assets.")
+    workspace = resolved(binding["workspace"])
+    blockers = body_region_export_blockers(workspace, report, artifact_paths)
+    if blockers:
+        raise UsageError("Body reconstruction approval gate: " + "; ".join(blockers) + ".")
+    return []
+
+
 def export(
     plan_path: Path, config: PipelineConfig, name: str | None,
     workspaces: list[Path] | None = None,
@@ -1523,6 +1589,7 @@ def export(
     if not plan_path.is_file():
         raise UsageError(f"Plan not found: {plan_path}")
     result = read_json(plan_path)
+    body_reconstruction_export_gate(plan_path, result)
     status = result.get("status") if isinstance(result, dict) else None
     if status not in ("assembled", "validated"):
         raise UsageError(f"Only an assembled plan can be exported: {plan_path}")
@@ -1970,6 +2037,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     effective_argv = list(sys.argv[1:] if argv is None else argv)
+    if effective_argv[:1] == ["body-review"]:
+        from modularcharacter.body_review_cli import main as body_review_main
+        return body_review_main(effective_argv[1:])
     if effective_argv[:1] == ["material"]:
         from modularcharacter.material_cli import main as material_main
         return material_main(effective_argv[1:])

@@ -46,3 +46,16 @@ triangle edge incidence and directed winding:
 This is not a complete mathematical manifold proof: it does not inspect each
 vertex's link neighbourhood, detect geometric self-intersections, or validate
 face area. The Blender adapter's BVH checks and visual review remain necessary.
+
+
+## Vertex-link neighbourhood checks
+
+`validate_vertex_links` checks the local combinatorial neighbourhood around
+each vertex. A valid interior vertex has one cycle in its link graph; a valid
+boundary vertex has one path. Disconnected fans (including bow-tie vertices)
+and branching/otherwise invalid link graphs require review. This supplements
+edge-incidence checks, which alone can miss two surface fans touching only at
+one vertex.
+
+This remains a triangle-complex check. It does not detect geometric
+self-intersections, degenerate face area, or normal inversion.

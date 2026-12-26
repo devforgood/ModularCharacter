@@ -354,7 +354,7 @@
       }
     },
     "invocation": {
-      "description": "Since 1.5. How the run was given on the command line, so that `modularcharacter resume` can give it again: where the files are and which options were set. Null when the run was started by a program that did not say. These are absolute paths on the machine the run was made on; the report is a local file and nothing exported with the character contains them. The hashes the paths must still have are in `inputs`, `segmentation_labels`, `attachment_anchors` and `config.sha256`.",
+      "description": "Since 1.5. How the run was given on the command line, so that `modularcharacter resume` can give it again: where the files are and which options were set. Null when the run was started by a program that did not say. These are absolute paths on the machine the run was made on; the report is a local file and nothing exported with the character contains them. The hashes the paths must still have are in `inputs`, `segmentation_labels`, `attachment_anchors`, `body_reconstruction.sha256` and `config.sha256`.",
       "type": [
         "object",
         "null"
@@ -428,6 +428,16 @@
             "string",
             "null"
           ]
+        },
+        "body_reconstruction": {
+          "description": "Absolute path and SHA-256 of the body reconstruction binding file given with --body-reconstruction, or null.",
+          "type": ["object", "null"],
+          "required": ["path", "sha256"],
+          "properties": {
+            "path": {"type": "string"},
+            "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          },
+          "additionalProperties": false
         },
         "parts": {
           "description": "Since 1.9. Every `--part PART_ID` as given.",

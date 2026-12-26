@@ -285,3 +285,112 @@ def validate_triangle_topology(
             "requires_human_review_for_candidate_geometry",
         ],
     }
+
+
+def validate_vertex_links(
+    vertex_count: int,
+    triangles: Sequence[Sequence[int]],
+) -> dict:
+    """Check that each used vertex has one path or cycle as its triangle link.
+
+    For a 2-manifold triangle surface, an interior vertex link is one cycle
+    and a boundary vertex link is one path. Disconnected or branching links
+    expose bow-tie vertices and other non-manifold neighbourhoods that edge
+    incidence alone can miss.
+    """
+    if isinstance(vertex_count, bool) or not isinstance(vertex_count, int) or vertex_count < 3:
+        raise ValueError("vertex_count must be an integer >= 3")
+
+    links: dict[int, dict[int, set[int]]] = {index: {} for index in range(vertex_count)}
+    seen_faces: set[tuple[int, int, int]] = set()
+    for face_index, face in enumerate(triangles):
+        if isinstance(face, (str, bytes)) or len(face) != 3:
+            raise ValueError(f"triangle {face_index} must contain exactly three indices")
+        if any(isinstance(i, bool) or not isinstance(i, int) for i in face):
+            raise ValueError(f"triangle {face_index} indices must be integers")
+        a, b, c = face
+        if len({a, b, c}) != 3:
+            raise ValueError(f"triangle {face_index} contains repeated vertex indices")
+        if min(a, b, c) < 0 or max(a, b, c) >= vertex_count:
+            raise ValueError(f"triangle {face_index} contains an out-of-range index")
+        canonical = tuple(sorted((a, b, c)))
+        if canonical in seen_faces:
+            raise ValueError(f"duplicate triangle {canonical}")
+        seen_faces.add(canonical)
+        for center, left, right in ((a, b, c), (b, c, a), (c, a, b)):
+            links[center].setdefault(left, set()).add(right)
+            links[center].setdefault(right, set()).add(left)
+
+    if not seen_faces:
+        raise ValueError("at least one triangle is required")
+
+    isolated = []
+    invalid = []
+    summaries = []
+    for vertex, graph in links.items():
+        if not graph:
+            isolated.append(vertex)
+            continue
+        unseen = set(graph)
+        components = []
+        while unseen:
+            start = min(unseen)
+            stack = [start]
+            component = set()
+            unseen.remove(start)
+            while stack:
+                current = stack.pop()
+                component.add(current)
+                for neighbour in graph[current]:
+                    if neighbour in unseen:
+                        unseen.remove(neighbour)
+                        stack.append(neighbour)
+            components.append(component)
+
+        degrees = [len(graph[node]) for node in graph]
+        endpoints = sum(degree == 1 for degree in degrees)
+        is_cycle = all(degree == 2 for degree in degrees)
+        is_path = endpoints == 2 and all(1 <= degree <= 2 for degree in degrees)
+        reasons = []
+        if len(components) != 1:
+            reasons.append("disconnected_vertex_link")
+        if not (is_cycle or is_path):
+            reasons.append("vertex_link_is_not_single_path_or_cycle")
+        if reasons:
+            invalid.append({
+                "vertex_index": vertex,
+                "component_count": len(components),
+                "component_sizes": sorted(len(component) for component in components),
+                "degree_histogram": {
+                    str(degree): degrees.count(degree) for degree in sorted(set(degrees))
+                },
+                "reasons": reasons,
+            })
+        summaries.append({
+            "vertex_index": vertex,
+            "link_component_count": len(components),
+            "link_type": "cycle" if is_cycle and len(components) == 1
+                         else "path" if is_path and len(components) == 1
+                         else "invalid",
+        })
+
+    reasons = []
+    if isolated:
+        reasons.append("isolated_vertices")
+    if invalid:
+        reasons.append("invalid_vertex_links")
+    return {
+        "status": "candidate" if not reasons else "needs_review",
+        "vertex_count": vertex_count,
+        "checked_vertex_count": vertex_count - len(isolated),
+        "isolated_vertex_indices": isolated,
+        "invalid_vertex_links": invalid,
+        "vertex_link_summaries": summaries,
+        "review_reasons": reasons,
+        "limitations": [
+            "checks combinatorial triangle links only",
+            "does_not_detect_geometric_self_intersections",
+            "does_not_validate_triangle_area_or_normal_orientation",
+            "requires_human_review_for_candidate_geometry",
+        ],
+    }

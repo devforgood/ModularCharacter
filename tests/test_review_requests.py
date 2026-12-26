@@ -750,7 +750,7 @@ def test_versions_names_the_pipeline_and_what_its_commands_print(capsys) -> None
                        "run_report_version": run_cli.SCHEMA_VERSION,
                        "marker_version": running.MARKER_VERSION,
                        "stop_version": running.STOP_VERSION},
-        "commands": ["decide", "inspect", "resume", "reviews", "run", "stop", "versions"]}
+        "commands": ["body-review", "decide", "inspect", "resume", "reviews", "run", "stop", "versions"]}
     assert printed["interfaces"]["reviews_version"] == "1.2"
     assert printed["interfaces"]["result_version"] == "1.1"
     with pytest.raises(SystemExit) as refused:      # it takes no arguments
