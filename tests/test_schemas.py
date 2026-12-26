@@ -491,10 +491,10 @@ BODY_TEMPLATE = {
          "face_indices": [50, 51, 52], "vertex_indices": [60, 61, 62, 63]},
     ],
     "landmarks": [
-        {"landmark_id": "left_shoulder", "name": "Left shoulder",
+        {"landmark_id": "left_elbow", "name": "Left elbow",
          "position": [-0.2, 0.0, 1.4], "confidence": 1.0,
          "region_ids": ["left_forearm"]},
-        {"landmark_id": "right_shoulder", "name": "Right shoulder",
+        {"landmark_id": "right_elbow", "name": "Right elbow",
          "position": [0.2, 0.0, 1.4], "confidence": 1.0,
          "region_ids": ["right_forearm"]},
         {"landmark_id": "pelvis_center", "name": "Pelvis center",
