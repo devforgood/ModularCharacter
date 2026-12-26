@@ -69,7 +69,7 @@ def _document(workspace: Path, asset_id: str) -> tuple[dict[str, Any], str | Non
         and isinstance(entry.get("region_id"), str) and bool(entry["region_id"])
         and isinstance(entry.get("approved_at"), str)
         and isinstance(entry.get("files"), Mapping)
-        and isinstance(entry.get("accepted_findings"), list)
+        and isinstance(entry.get("accepted"), list)
         for entry in records)
     active_regions = [entry["region_id"] for entry in document["approvals"]
                       if isinstance(entry, Mapping)]
