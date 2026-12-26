@@ -33,10 +33,11 @@ def fixture_files(root: Path):
 def plan_binding(root: Path, paths: dict[str, Path]):
     return {"body_reconstruction": {
         "workspace": str(root / "asset-workspace"),
+        "asset_id": "asset-export-test",
         "report": str(paths["report"]),
         "artifacts": {key: str(value) for key, value in paths.items()},
         "hashes": current_artifact_hashes(paths),
-    }}
+    }, "parts": [{"source_asset_id": "asset-export-test"}]}
 
 
 def test_export_gate_blocks_until_body_region_approval_stands(tmp_path):
