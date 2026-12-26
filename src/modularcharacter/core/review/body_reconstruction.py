@@ -35,6 +35,9 @@ def body_region_request(
     regions = report.get("regions")
     if not isinstance(regions, Sequence) or isinstance(regions, (str, bytes)):
         raise ValueError("body report regions must be a sequence")
+    region_ids = [item.get("region_id") for item in regions if isinstance(item, Mapping)]
+    if len(region_ids) != len(regions) or len(set(region_ids)) != len(region_ids):
+        raise ValueError("body report region_id values must be present and unique")
     region = next((item for item in regions
                    if isinstance(item, Mapping) and item.get("region_id") == region_id), None)
     if region is None:
