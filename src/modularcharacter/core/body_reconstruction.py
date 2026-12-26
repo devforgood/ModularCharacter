@@ -95,14 +95,26 @@ def assess_region(
 
 def build_assessment_report(
     source: Mapping[str, str], reference: Mapping[str, str],
-    regions: Sequence[Mapping],
+    regions: Sequence[Mapping], *,
+    geometry_validations: Mapping[str, Mapping] | None = None,
 ) -> dict:
-    """Build the schema-1.0 report envelope from assessed regions."""
+    """Build a report; optional per-region geometry checks produce schema 1.1."""
     if not regions:
         raise ValueError("at least one assessed region is required")
     checked_regions = [dict(region) for region in regions]
     if len({region["region_id"] for region in checked_regions}) != len(checked_regions):
         raise ValueError("region_id values must be unique")
+    if geometry_validations is not None:
+        known_ids = {region["region_id"] for region in checked_regions}
+        if set(geometry_validations) - known_ids:
+            raise ValueError("geometry validation references an unknown region_id")
+        for region in checked_regions:
+            validation = geometry_validations.get(region["region_id"])
+            if validation is not None:
+                region["geometry_validation"] = dict(validation)
+                reasons = list(region.get("review_reasons", []))
+                reasons.extend(validation.get("review_reasons", []))
+                region["review_reasons"] = sorted(set(reasons))
     review_regions = [
         region for region in checked_regions
         if region["status"] not in {"complete", "intentionally_internal"}
@@ -112,7 +124,7 @@ def build_assessment_report(
         for reason in region.get("review_reasons", [])
     })
     return {
-        "schema_version": "1.0", "source": dict(source),
+        "schema_version": "1.1" if geometry_validations is not None else "1.0", "source": dict(source),
         "reference": dict(reference), "regions": checked_regions,
         "summary": {
             "region_count": len(checked_regions),
