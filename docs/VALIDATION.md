@@ -73,12 +73,14 @@ The worst pose is also described (`measurements.pose`):
 | `tears` | The largest change of length and the counts behind the verdict |
 | `edge_changes.over_limit_count`, `over_limit_fraction` | Edges over the factor, and their share of all edges |
 | `edge_changes.percentiles` | The change factor that 50%, 90%, 99% and 99.9% of edges stay within |
+| `edge_changes.edge_length_distribution.all` | The original edge-length percentiles, as fractions of skeleton height |
+| `edge_changes.edge_length_distribution.over_limit` | The same percentiles for only the edges over the stretch-factor limit; useful for distinguishing long-edge folds from short-edge outliers |
 | `edge_changes.shortened_over_limit`, `lengthened_over_limit`, `collapsed_count` | Which way the edges over the limit went |
 | `edge_changes.over_limit_region` | Box around those edges, in the rest shape |
 | `edge_changes.over_limit_by_label` | The bones those edges are weighted to most, with counts |
 | `surface_area_ratio`, `volume_ratio` | Surface area and enclosed volume in that pose, relative to rest. The volume is meaningful only for a closed mesh |
 
-The finding quotes the share and the 99th percentile. Apart from `tears`, none of these numbers changes a result.
+The finding quotes the share and the 99th percentile. The edge-length distribution uses each edge's original length divided by skeleton height; it is descriptive context for long-edge false alarms, not a verdict rule. Apart from `tears`, none of these numbers changes a result.
 
 When the bend test finds a tear, `validate` also writes `review/pose_deformation.blend` beside the plan and prints its path: the mesh that tears most, frozen in the pose that tears it, with a colour attribute `edge_change` (white where edges kept their length, yellow towards the limit, red over it). The plan lists it under `validation.review_files` with its hash. The file is for a person; nothing reads it back. Validating or assembling again deletes it.
 

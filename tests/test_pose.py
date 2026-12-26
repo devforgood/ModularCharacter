@@ -373,3 +373,48 @@ def test_distortion_and_lost_attributes_need_review_even_when_accepted() -> None
     assert lost["status"] == "needs_review"
     assert lost["validation"]["weight_integrity"] == "needs_review"
     assert "Not preserved by the conversion: uvs, weights." in lost["validation"]["reasons"]
+
+
+
+# -- deformation edge distribution --------------------------------------------
+
+
+def test_edge_change_summary_reports_normalized_edge_lengths_without_verdicts() -> None:
+    summary = summarize_edge_changes(
+        [0.01, 0.02, 0.05, 0.10],
+        [0.01, 0.06, 0.05, 0.20],
+        limit=1.5,
+        reference_size=2.0,
+        labels=["arm", "arm", "torso", "cape"],
+    )
+    assert summary["over_limit_count"] == 2
+    assert summary["edge_length_distribution"] == {
+        "unit": "fraction_of_reference_size",
+        "reference_size": 2.0,
+        "all": {"p50": 0.01, "p90": 0.05, "p99": 0.05, "p999": 0.05},
+        "over_limit": {"p50": 0.01, "p90": 0.05, "p99": 0.05, "p999": 0.05},
+    }
+    assert summary["over_limit_by_label"] == [
+        {"label": "arm", "count": 1}, {"label": "cape", "count": 1}
+    ]
+
+
+def test_edge_length_distribution_is_omitted_without_reference_size() -> None:
+    summary = summarize_edge_changes([0.01, 0.02], [0.01, 0.04], limit=1.5)
+    assert "edge_length_distribution" not in summary
+
+
+@pytest.mark.parametrize("reference_size", [0.0, -1.0, float("nan"), float("inf")])
+def test_edge_distribution_rejects_invalid_reference_size(reference_size: float) -> None:
+    with pytest.raises(ValueError, match="reference_size"):
+        summarize_edge_changes([0.01], [0.02], limit=1.5, reference_size=reference_size)
+
+
+def test_edge_distribution_rejects_mismatched_context_and_nonfinite_lengths() -> None:
+    with pytest.raises(ValueError, match="midpoints"):
+        summarize_edge_changes([0.01, 0.02], [0.01, 0.02], limit=1.5,
+                               midpoints=[(0.0, 0.0, 0.0)])
+    with pytest.raises(ValueError, match="labels"):
+        summarize_edge_changes([0.01], [0.01], limit=1.5, labels=["a", "b"])
+    with pytest.raises(ValueError, match="finite"):
+        summarize_edge_changes([float("nan")], [0.01], limit=1.5)
