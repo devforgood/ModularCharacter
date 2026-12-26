@@ -186,3 +186,57 @@ def solve_bounded_region_displacement(
             "does_not_generate_missing_surfaces",
         ],
     }
+
+
+def bind_displacement_candidate(
+    displacement_result: Mapping,
+    *,
+    asset_sha256: str,
+    topology_sha256: str,
+    expected_vertex_count: int,
+) -> dict:
+    """Adapt a core field result to the Blender displacement adapter contract.
+
+    Hashes must be computed by the caller from the exact source asset and mesh
+    topology. This function binds provenance; it does not calculate or verify
+    those hashes and does not approve the candidate.
+    """
+    import re
+
+    if not isinstance(displacement_result, Mapping):
+        raise ValueError("displacement_result must be a mapping")
+    if displacement_result.get("status") not in {"candidate", "needs_review"}:
+        raise ValueError("only candidate or needs_review fields can be bound")
+    for name, value in (
+        ("asset_sha256", asset_sha256),
+        ("topology_sha256", topology_sha256),
+    ):
+        if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise ValueError(f"{name} must be a lowercase SHA-256 hex digest")
+    if (isinstance(expected_vertex_count, bool)
+            or not isinstance(expected_vertex_count, int)
+            or expected_vertex_count < 1):
+        raise ValueError("expected_vertex_count must be a positive integer")
+    vertices = displacement_result.get("vertices")
+    if not isinstance(vertices, Sequence) or isinstance(vertices, (str, bytes)):
+        raise ValueError("displacement_result.vertices must be a sequence")
+    if len(vertices) != expected_vertex_count:
+        raise ValueError("displacement vertex count does not match source binding")
+    copied_vertices = []
+    for index, point in enumerate(vertices):
+        copied_vertices.append(list(_vector3(f"derived vertex {index}", point)))
+    return {
+        "status": displacement_result["status"],
+        "mesh_binding": {
+            "asset_sha256": asset_sha256,
+            "topology_sha256": topology_sha256,
+            "vertex_count": expected_vertex_count,
+        },
+        "derived_vertices": copied_vertices,
+        "protected_vertex_indices": list(
+            displacement_result.get("protected_vertex_indices", [])
+        ),
+        "field_method": displacement_result.get("method"),
+        "field_iterations": displacement_result.get("iterations"),
+        "field_converged": displacement_result.get("converged"),
+    }
