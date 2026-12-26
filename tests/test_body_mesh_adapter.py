@@ -97,3 +97,41 @@ def test_invalid_protected_vertex_index_is_rejected() -> None:
             {0: {"torso": 1.0}, 1: {"arm": 1.0}, 2: {"foot": 1.0}},
             protected_vertex_indices=[True],
         )
+
+
+def test_protected_vertex_indices_reject_non_sequences_and_invalid_values() -> None:
+    valid = {0: {"torso": 1.0}, 1: {"arm": 1.0}, 2: {"foot": 1.0}}
+    for invalid in ("1", b"1", 1):
+        with pytest.raises(ValueError, match="must be a sequence"):
+            _bind(valid, protected_vertex_indices=invalid)
+
+    for invalid in ([1.5], [True], ["1"], [[1]]):
+        with pytest.raises(ValueError, match="must be integers"):
+            _bind(valid, protected_vertex_indices=invalid)
+
+
+def test_protected_vertex_indices_reject_out_of_range_values() -> None:
+    valid = {0: {"torso": 1.0}, 1: {"arm": 1.0}, 2: {"foot": 1.0}}
+    with pytest.raises(ValueError, match="outside the mesh"):
+        _bind(valid, protected_vertex_indices=[3])
+
+
+def test_vertex_indices_reject_boolean_and_non_integer_keys() -> None:
+    with pytest.raises(ValueError, match="vertex indices must be integers"):
+        _bind({True: {"torso": 1.0}, 1: {"arm": 1.0}, 2: {"foot": 1.0}})
+    with pytest.raises(ValueError, match="vertex indices must be integers"):
+        _bind({0: {"torso": 1.0}, 1.0: {"arm": 1.0}, 2: {"foot": 1.0}})
+
+
+def test_manifest_vertex_count_must_be_positive_non_boolean_integer() -> None:
+    valid = {0: {"torso": 1.0}, 1: {"arm": 1.0}, 2: {"foot": 1.0}}
+    for count in (0, -1, True, 3.0):
+        with pytest.raises(ValueError, match="positive integer"):
+            bind_mesh_region_weights(
+                {**MANIFEST, "vertex_count": count},
+                expected_asset_sha256=ASSET_HASH,
+                expected_topology_sha256=TOPOLOGY_HASH,
+                region_ids=REGIONS,
+                adjacency=ADJACENCY,
+                vertex_region_influences=valid,
+            )
