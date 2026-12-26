@@ -133,3 +133,33 @@ def test_rigid_fit_recovers_arbitrary_axis_rotation_and_preserves_scale() -> Non
         for column in range(3):
             dot = sum(matrix[row][k] * matrix[column][k] for k in range(3))
             assert dot == pytest.approx(1.0 if row == column else 0.0, abs=1e-9)
+
+def test_reflection_is_not_applied_as_a_mirror_transform() -> None:
+    mirrored = {
+        name: (-point[0], point[1], point[2])
+        for name, point in TEMPLATE.items()
+    }
+    result = register_template_landmarks(
+        _landmarks(TEMPLATE), _landmarks(mirrored)
+    )
+    matrix = result["transform_source_to_template"]
+    rotation = [row[:3] for row in matrix[:3]]
+    determinant = (
+        rotation[0][0] * (rotation[1][1] * rotation[2][2] - rotation[1][2] * rotation[2][1])
+        - rotation[0][1] * (rotation[1][0] * rotation[2][2] - rotation[1][2] * rotation[2][0])
+        + rotation[0][2] * (rotation[1][0] * rotation[2][1] - rotation[1][1] * rotation[2][0])
+    )
+    assert determinant == pytest.approx(1.0, abs=1e-9)
+    assert result["rms_error"] > 0.1
+
+
+def test_scale_difference_is_reported_not_fitted() -> None:
+    scaled_source = {
+        name: tuple(component * 1.5 for component in point)
+        for name, point in TEMPLATE.items()
+    }
+    result = register_template_landmarks(
+        _landmarks(TEMPLATE), _landmarks(scaled_source)
+    )
+    assert result["scale_applied"] == 1.0
+    assert result["rms_error"] > 0.1
