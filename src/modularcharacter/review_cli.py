@@ -37,7 +37,7 @@ from modularcharacter import __version__, cli, run_cli
 from modularcharacter.core import running
 from modularcharacter.core.approval.body_reconstruction_store import (
     BODY_REGION_APPROVALS_NAME, BODY_REGION_DECISIONS_NAME,
-    decide_body_region_review, list_body_region_reviews,
+    current_artifact_hashes, decide_body_region_review, list_body_region_reviews,
 )
 from modularcharacter.core.approval.records import (
     ApprovalError, standing_approvals, without_approval,
@@ -219,6 +219,14 @@ def body_region_requests(plan_path: Path, plan: Mapping[str, Any]) -> list[dict[
     artifacts = {key: resolve(value) for key, value in binding["artifacts"].items()}
     if set(artifacts) != {"report", "source_mesh", "candidate_mesh", "topology"}:
         raise cli.UsageError("Plan body_reconstruction must bind report, source_mesh, candidate_mesh and topology.")
+    expected_hashes = binding.get("hashes")
+    if not isinstance(expected_hashes, Mapping) or set(expected_hashes) != set(artifacts):
+        raise cli.UsageError("Plan body_reconstruction must pin hashes for all four artifacts.")
+    try:
+        if current_artifact_hashes(artifacts) != expected_hashes:
+            raise ApprovalError("Body reconstruction artifacts changed after this run was planned.")
+    except ApprovalError as error:
+        raise cli.UsageError(f"Body-region review evidence is stale: {error}") from error
     if artifacts["report"] != report_path or not report_path.is_file():
         raise cli.UsageError("Plan body_reconstruction report path is missing or inconsistent.")
     try:
