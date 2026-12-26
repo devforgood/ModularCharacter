@@ -74,19 +74,6 @@ def case_thin_diagonal_lines_are_found_without_wrapping_image_edges() -> None:
     assert not thin_lines(picture(edge)).any()
 
 
-def case_thin_diagonal_lines_are_found_without_wrapping_image_edges() -> None:
-    values = numpy.full((64, 64), 100.0)
-    indices = numpy.arange(10, 50)
-    values[indices, indices] = 160.0
-    values[indices, 63 - indices] = 40.0
-    found = thin_lines(picture(values))
-    assert found[indices, indices].all()
-    assert found[indices, 63 - indices].all()
-    assert int(found.sum()) == 80
-    edge = numpy.full((64, 64), 100.0)
-    edge[:, 0] = 200.0
-    assert not thin_lines(picture(edge)).any()
-
 def case_only_lines_the_repaint_drew_inside_the_mask_count() -> None:
     before = numpy.full((64, 64), 100.0)
     before[20, 10:40] = 160.0
