@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import pytest
 from pathlib import Path
+
+import pytest
 
 from jsonschema import Draft202012Validator
 
