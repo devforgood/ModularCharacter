@@ -27,6 +27,7 @@ def test_expected_schemas_exist() -> None:
         "approvals.schema.json",
         "attachment-anchors.schema.json",
         "body-reconstruction-report.schema.json",
+        "body-template-profile.schema.json",
         "assembly-plan.schema.json",
         "export-manifest.schema.json",
         "validation-approvals.schema.json",
@@ -466,3 +467,60 @@ def test_body_reconstruction_report_contract_distinguishes_occlusion_and_missing
     assert errors("body-reconstruction-report.schema.json", report) == []
     broken = {**report, "regions": [{**report["regions"][0], "status": "probably_missing"}]}
     assert errors("body-reconstruction-report.schema.json", broken)
+
+
+# -- immutable anatomical template profile ------------------------------------
+
+BODY_TEMPLATE = {
+    "schema_version": "1.0",
+    "template_id": "human-base",
+    "template_version": "1.0.0",
+    "asset": {"asset_id": "human-base-mesh", "sha256": "a" * 64,
+              "media_type": "model/gltf-binary"},
+    "coordinate_system": COORDINATE_SYSTEM,
+    "unit_scale": 1.0,
+    "canonical_orientation": {
+        "up_axis": "Z", "forward_axis": "-Y", "handedness": "right",
+    },
+    "regions": [{
+        "region_id": "left_forearm",
+        "surface_area": 0.25,
+        "face_indices": [10, 11, 12],
+        "vertex_indices": [20, 21, 22, 23],
+    }],
+    "landmarks": [
+        {"landmark_id": "left_shoulder", "name": "Left shoulder",
+         "position": [-0.2, 0.0, 1.4], "confidence": 1.0,
+         "region_ids": ["left_forearm"]},
+        {"landmark_id": "right_shoulder", "name": "Right shoulder",
+         "position": [0.2, 0.0, 1.4], "confidence": 1.0,
+         "region_ids": ["left_forearm"]},
+        {"landmark_id": "pelvis_center", "name": "Pelvis center",
+         "position": [0.0, 0.0, 0.9], "confidence": 0.95,
+         "region_ids": ["left_forearm"]},
+    ],
+}
+
+
+def test_body_template_profile_accepts_hash_bound_regions_and_landmarks() -> None:
+    assert errors("body-template-profile.schema.json", BODY_TEMPLATE) == []
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {**BODY_TEMPLATE, "asset": {**BODY_TEMPLATE["asset"], "sha256": "bad"}},
+        {**BODY_TEMPLATE, "coordinate_system": "y_up"},
+        {**BODY_TEMPLATE, "unit_scale": 0},
+        {**BODY_TEMPLATE, "canonical_orientation": {
+            **BODY_TEMPLATE["canonical_orientation"], "forward_axis": "+Y"}},
+        {**BODY_TEMPLATE, "regions": [{**BODY_TEMPLATE["regions"][0],
+                                        "face_indices": [1, 1]}]},
+        {**BODY_TEMPLATE, "landmarks": BODY_TEMPLATE["landmarks"][:2]},
+        {**BODY_TEMPLATE, "landmarks": [{**BODY_TEMPLATE["landmarks"][0],
+                                          "confidence": 1.2},
+                                         *BODY_TEMPLATE["landmarks"][1:]]},
+    ],
+)
+def test_body_template_profile_rejects_unreproducible_or_unsafe_metadata(broken: dict) -> None:
+    assert errors("body-template-profile.schema.json", broken)
