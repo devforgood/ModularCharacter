@@ -10,7 +10,6 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from modularcharacter import __version__
 from modularcharacter.core.approval.body_reconstruction_store import (
