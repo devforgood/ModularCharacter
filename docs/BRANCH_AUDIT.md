@@ -53,3 +53,22 @@ No open PRs were found at the time of this audit. These branches remain on the r
 - Remote branches deleted: 0.
 
 Re-run this audit before cleanup. Never delete a branch solely because its ahead/behind counts are non-zero; verify its PR merge state and whether its changes are represented in the current main tree.
+
+
+## Follow-up audit — 2026-12-27
+
+Additional merged branches verified after the 2026-12-26 audit:
+
+| PR | Branch | Merge commit | Disposition |
+|---:|---|---|---|
+| #70 | `feat/body-mesh-topology-validation` | `e0e0fcbc7ebaa050c23b602f28c7fd51271489d0` | Merged; cleanup candidate |
+| #72 | `feat/body-vertex-link-validation` | `7d37bc665d6bd8d744bd8577dcc7de266e1db5cc` | Merged; cleanup candidate |
+| #73 | `feat/body-reconstruction-geometry-report` | `d0fdf19c852809a38e54b8723cb0d22e8ae747e9` | Merged; cleanup candidate |
+| #74 | `feat/body-region-human-approval-records` | `31e2390d41de89c9070ea708fe04b9b68103142c` | Merged; cleanup candidate |
+| #75 | `feat/body-region-review-requests` | `e6e0b9d51d057f92ec9adc7063d3232219d3fde5` | Merged; cleanup candidate |
+| #76 | `feat/body-region-review-integration` | `38e831f81309074a0d862878c82a328d0aea496e` | Merged; cleanup candidate |
+| #81 | `feat/body-region-review-integration` | `4842fca179ae4647916f2ba5727522b350a738e9` | Merged to main; cleanup candidate after confirming no active work depends on it |
+
+PR #79 (`docs/body-region-review-run-integration-v2`) is closed without merge. Its documentation was superseded by the more complete `docs/BODY_REGION_REVIEW_RUN_INTEGRATION.md` delivered in PR #81.
+
+Remote branch deletion remains unperformed; the available GitHub actions in this session do not expose a branch-delete operation. Re-check branch references and dependent PRs before deleting any cleanup candidate.
