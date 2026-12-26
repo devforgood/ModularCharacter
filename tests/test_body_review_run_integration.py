@@ -4,7 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from modularcharacter.core.approval.body_reconstruction_store import current_artifact_hashes\nfrom modularcharacter.review_cli import decide, list_reviews
+from modularcharacter.core.approval.body_reconstruction_store import current_artifact_hashes
+from modularcharacter.review_cli import decide, list_reviews
 
 
 def make_run(root: Path):
