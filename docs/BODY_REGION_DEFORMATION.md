@@ -36,3 +36,15 @@ preservation, deterministic output, input immutability, unsupported disconnected
 components, invalid constraints, and non-convergence review status. These tests
 use synthetic graphs and are not a substitute for licensed character visual
 validation or Blender headless geometry tests.
+
+
+## Blender adapter payload binding
+
+`bind_displacement_candidate` converts the solver's `vertices` result into the
+existing Blender adapter's `derived_vertices` + `mesh_binding` contract. The
+caller must supply SHA-256 digests computed from the exact source asset and
+topology, plus the expected source vertex count. The helper validates digest
+format and count but does not calculate or authenticate the hashes itself.
+The adapter still compares these values against the actual Blender source mesh
+before creating a duplicate. The returned payload remains a candidate and must
+pass adapter geometry checks and human approval.
