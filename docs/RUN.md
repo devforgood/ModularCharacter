@@ -49,8 +49,8 @@ Prepare a JSON binding file before starting the run:
 The binding file follows [body-reconstruction-binding.schema.json](../schemas/body-reconstruction-binding.schema.json).
 Paths are relative to the binding file unless absolute. The report must be
 schema 1.1 and its `source.sha256` must match the source mesh. The run validates
-all four artifacts before it starts, adds the resolved binding to the assembly
-plan, and includes the binding plus artifact hashes in the run ID. The same
+all four artifacts before it starts, adds the resolved paths and pinned hashes
+to the assembly plan, and includes the binding plus artifact hashes in the run ID. The same
 binding file is recorded for `resume`; changing the file or any bound artifact
 means a different run and cannot reuse the old run's approvals.
 
