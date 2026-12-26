@@ -133,13 +133,28 @@ def body_region_export_blockers(
 ) -> list[str]:
     """Fail-closed export gate: failed geometry always blocks; needs_review needs approval."""
     blockers = []
+    source = report.get("source") or {}
+    regions = report.get("regions")
+    if (report.get("schema_version") != "1.1"
+            or not isinstance(source.get("asset_id"), str) or not source.get("asset_id")
+            or not isinstance(regions, list) or not regions):
+        return ["body reconstruction report is not a complete schema 1.1 report"]
+    try:
+        hashes = current_artifact_hashes(artifact_paths)
+        stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
+    except (ApprovalError, OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return ["body reconstruction report or one of its four bound artifacts is missing or unreadable"]
+    if stored_report != report or source.get("sha256") != hashes["source_mesh"]:
+        return ["body reconstruction report or source mesh hash does not match its artifact binding"]
     standing = standing_body_region_approvals(workspace, report, artifact_paths)
-    for region in report.get("regions", []):
-        validation = region.get("geometry_validation") or {}
-        status = validation.get("status")
+    for region in regions:
         region_id = str(region.get("region_id", "<unknown>"))
+        validation = region.get("geometry_validation")
+        status = validation.get("status") if isinstance(validation, Mapping) else None
         if status == "failed":
             blockers.append(f"{region_id}: geometry validation failed and cannot be approved")
         elif status == "needs_review" and region_id not in standing:
             blockers.append(f"{region_id}: needs a standing hash-bound body-region approval")
+        elif status != "candidate" and status != "needs_review":
+            blockers.append(f"{region_id}: geometry validation is missing or unrecognized")
     return blockers
