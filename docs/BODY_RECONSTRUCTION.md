@@ -66,6 +66,12 @@ This is a data contract only. The module does not infer adjacency or distances f
 
 This adapter is Blender-independent and data-only. It does not read mesh coordinates, infer anatomical regions, compute spatial falloff, alter vertices, or write mesh attributes. Matching hashes bind the supplied metadata to an identified input but do not prove semantic correctness; geometry integration and human approval remain separate gates.
 
+## Phase 4d — bounded region displacement field
+
+src/modularcharacter/core/body_region_displacement.py applies caller-supplied region displacement vectors to a hash-bound ordered vertex array using the normalized influences from Phase 4c. It creates a derived coordinate array, preserves the input coordinates, leaves needs_review vertices unchanged, validates normalized weights and rejects any region or blended displacement beyond the caller's maximum. The output is always an unapproved candidate, needs_review or no_change report.
+
+This is the first coordinate-application step, not complete non-rigid reconstruction. It does not infer displacement vectors, generate missing surfaces, smooth from mesh adjacency, inspect faces for foldovers, detect self-intersections, or verify UV/material/rig/shape-key preservation. Those checks must occur in a Blender geometry adapter before approval.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
