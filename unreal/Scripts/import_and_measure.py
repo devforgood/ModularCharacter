@@ -138,7 +138,12 @@ def check(work):
             animation = unreal.load_asset(asset_path)
             if animation is None:
                 raise RuntimeError(f"Animation asset not found: {asset_path}")
-            track_names = unreal.AnimationLibrary.get_animation_track_names(animation)
+            animation_library = getattr(unreal, "AnimationLibrary", None)
+            if animation_library is None:
+                animation_library = getattr(unreal, "AnimationBlueprintLibrary", None)
+            if animation_library is None:
+                raise RuntimeError("Unreal Python exposes no AnimationLibrary API")
+            track_names = animation_library.get_animation_track_names(animation)
             animation_results.append({
                 "asset": asset_path,
                 "name": animation.get_name(),
