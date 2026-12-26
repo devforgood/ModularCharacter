@@ -54,6 +54,12 @@ later region-aware fitting stage. Thresholds are caller-supplied and not product
 
 The report is diagnostic only. It does not move vertices, blend neighboring regions, change topology, generate missing surfaces, or modify source assets. Thresholds remain uncalibrated and must be evaluated on representative licensed characters.
 
+## Phase 4b — explicit region influence normalization
+
+`src/modularcharacter/core/body_region_blending.py` validates and normalizes caller-supplied per-sample region influences. It requires a complete, symmetric region-adjacency graph, rejects unknown regions and invalid weights, and only permits simultaneous influence from a connected set of adjacent regions. Samples marked as protected (for example, joint or seam boundaries) are held for review; zero-evidence and disconnected samples also fail closed.
+
+This is a data contract only. The module does not infer adjacency or distances from a mesh, generate falloff weights, smooth across space, identify joints/seams, move vertices, or edit mesh attributes. A geometry adapter must supply trustworthy influences and protected-boundary IDs, and still requires independent validation and human approval.
+
 ## Phase 4c — hash-bound mesh influence adapter
 
 `src/modularcharacter/core/body_mesh_adapter.py` binds caller-supplied per-vertex region influences to an explicit mesh asset SHA-256, topology SHA-256 and vertex count. It requires complete vertex-index coverage, rejects out-of-range indices and hash mismatches, and routes protected vertices and vertices without positive evidence to review. Valid influences are normalized by the Phase 4b contract.
