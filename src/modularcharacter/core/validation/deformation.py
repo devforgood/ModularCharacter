@@ -107,15 +107,33 @@ def summarize_edge_changes(
     midpoints: Sequence[Sequence[float]] | None = None,
     labels: Sequence[str | None] | None = None,
     top: int = 5,
+    reference_size: float | None = None,
 ) -> dict[str, Any]:
     """Distribution of edge length changes between two shapes of one mesh.
 
     `midpoints` are the edges' positions in the first shape and give the box
     that holds every edge over the limit; `labels` name what each edge belongs
     to (the bone it is weighted to most) and give the count for each.
+    When `reference_size` is supplied, original edge lengths are also reported
+    as fractions of that reference (normally skeleton height), for all edges
+    and the over-limit subset. These measurements never affect a verdict.
     """
     if len(before) != len(after):
         raise ValueError("Both shapes must have the same edges.")
+    if reference_size is not None and (
+        not math.isfinite(reference_size) or reference_size <= _TINY
+    ):
+        raise ValueError("reference_size must be finite and greater than zero.")
+    if any(not math.isfinite(value) or value < 0 for value in (*before, *after)):
+        raise ValueError("Edge lengths must be finite and non-negative.")
+    if not math.isfinite(limit) or limit < 0:
+        raise ValueError("limit must be finite and non-negative.")
+    if top < 0:
+        raise ValueError("top must be non-negative.")
+    if midpoints is not None and len(midpoints) != len(before):
+        raise ValueError("midpoints must have one entry per edge.")
+    if labels is not None and len(labels) != len(before):
+        raise ValueError("labels must have one entry per edge.")
     factors = [change_factor(old, new) for old, new in zip(before, after, strict=True)]
     over = [index for index, factor in enumerate(factors) if factor > limit]
     ordered = sorted(factors)
@@ -133,6 +151,21 @@ def summarize_edge_changes(
         "over_limit_region": None,
         "over_limit_by_label": [],
     }
+    if reference_size is not None:
+        normalized = [value / reference_size for value in before]
+        over_lengths = [normalized[index] for index in over]
+        summary["edge_length_distribution"] = {
+            "unit": "fraction_of_reference_size",
+            "reference_size": round(reference_size, 9),
+            "all": {
+                name: round(percentile(sorted(normalized), fraction), 9)
+                for name, fraction in PERCENTILES
+            },
+            "over_limit": {
+                name: round(percentile(sorted(over_lengths), fraction), 9)
+                for name, fraction in PERCENTILES
+            } if over_lengths else None,
+        }
     if over and midpoints is not None:
         points = [midpoints[index] for index in over]
         summary["over_limit_region"] = {
