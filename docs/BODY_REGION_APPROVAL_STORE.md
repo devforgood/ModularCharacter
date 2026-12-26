@@ -74,7 +74,9 @@ approval may answer the same unchanged request again.
 
 The run-level `reviews` / `decide` interface and ComfyUI review panel also
 consume this contract when the assembly plan carries `body_reconstruction`.
-The plan must explicitly bind the report, workspace and four artifact paths;
-the panel does not discover arbitrary files. The body assessment is still not
-a pipeline stage: a caller must first create and bind the report and artifacts
-in the assembly plan. No report is generated automatically by `run`.
+The plan must explicitly bind the report, workspace, four artifact paths and
+four pinned hashes; the panel does not discover arbitrary files. The body
+assessment is still not a pipeline stage: a caller must create the report and
+artifacts, then supply their paths through `run --body-reconstruction FILE`.
+The run injects the resolved binding and hashes into its plan; it does not
+generate the report automatically.
