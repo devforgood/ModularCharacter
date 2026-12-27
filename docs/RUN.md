@@ -71,8 +71,10 @@ gives the run as `stale`.
 
 The plan of such a run is in `assemblies/<assembly_id>-body-<hash>/`, apart from the plan
 of the same parts without the evidence, and approvals of validation checks, which lie
-beside the plan, are given for each separately. An approval releases the export; the
-exported files hold the parts as they were extracted, not the candidate mesh.
+beside the plan, are given for each separately. The assembly stage gives the body part the
+candidate's vertex positions ([Assembly](ASSEMBLY.md#body-candidate)) and fails when the
+candidate is anything but the part with vertices moved. Validation examines the moved body,
+and an approval of the regions releases its export.
 
 This option binds a report that was generated elsewhere; it does not run the
 body reconstruction assessment itself.

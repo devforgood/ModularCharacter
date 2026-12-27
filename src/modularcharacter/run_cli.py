@@ -627,6 +627,12 @@ def assemble_stage(config: PipelineConfig, state: dict) -> dict:
     if state.get("assembled_before"):
         findings.append("Assembled before from the same parts with the same decisions and "
                         "unchanged since, not assembled again.")
+    findings += [
+        f"{part['part_id']} has the vertex positions of the body candidate: "
+        f"{part['body_candidate']['moved_vertex_count']} of "
+        f"{part['body_candidate']['vertex_count']} vertices moved, up to "
+        f"{part['body_candidate']['max_displacement']:g} units."
+        for part in result["assembly"]["parts"] if part.get("body_candidate")]
     findings += result["validation"]["category_findings"]
     return {"findings": findings, "outputs": [state["plan"], output]}
 
@@ -688,8 +694,8 @@ def export_stage(config: PipelineConfig, state: dict) -> dict:
                 f"lists the regions with their request IDs; record each with `decide "
                 f"{state['run_dir']} <request ID> --decision approve --reviewer <name>` and run "
                 "again with the same inputs.",
-                "An approval releases the export. The exported files hold the parts as they "
-                "were extracted, not the candidate mesh."], [state["plan"]])
+                "The assembled body already has the candidate's vertex positions; an approval "
+                "releases the export of it."], [state["plan"]])
     manifest, directory = cli.export(state["plan"], config, state["name"])
     # The plan too: export records itself in it, so it is not the file validation left.
     files = [state["plan"], directory / "export.json", directory / manifest["combined"]["file"],

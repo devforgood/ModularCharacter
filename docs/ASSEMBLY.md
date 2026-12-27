@@ -68,6 +68,16 @@ The file format is [`schemas/attachment-anchors.schema.json`](../schemas/attachm
 
 Meshes stay separate objects on one skeleton, which is the form Unreal's shared-skeleton and Leader Pose setups expect.
 
+## Body candidate
+
+A plan bound to body reconstruction evidence (`run --body-reconstruction`, [Run](RUN.md#body-reconstruction-review-in-a-run)) names a source mesh and a candidate mesh. The assembler takes the difference between the two and moves the vertices of the body part by it. Weights, UVs, materials and every face stay. Only positions can be carried over, so nothing here fills a surface the body never had.
+
+- The two files (`.obj`, `.fbx`, `.glb` or `.blend`) hold one mesh each, with the same vertices and faces in the same order; only positions differ.
+- The source mesh is the part: exactly one skinned part of the asset has its faces in the same place (world coordinates, within the weld tolerance). Vertices the part's file split or reordered are found by place. A part converted to another pose lies elsewhere; take the source mesh from the part file.
+- Vertices that lie in one place move together, and the part has no shape keys.
+
+Anything else fails the assembly. `assembly.parts[].body_candidate` in the plan records both hashes, how many vertices moved and the longest move; there is no limit on it, a person sees the figure. Validation then examines the moved body like any other. Moved open edges are not where the asset had them, and the seam check says so. The export still waits for the approval of the regions.
+
 ## Checks during assembly
 
 Each of these stops the run:
@@ -78,6 +88,7 @@ Each of these stops the run:
 - The mesh is not deformed by the armature in its file, or has vertices without weight on it.
 - The plan's `local_transform` of an anchored part is not what its anchor gives (exit code `2`, before Blender starts).
 - An armature deforms the mesh of an anchored part, its file does not hold the coordinates its record describes, or a vertex ends more than 0.0001 scene units from its place.
+- A body candidate does not fit ([above](#body-candidate)).
 - More than one armature remains at the end, or the shared skeleton is no longer the target skeleton.
 
 A failed run keeps no output. The plan is updated to `status: failed` with the reason under `error`; running `assemble` again retries it.

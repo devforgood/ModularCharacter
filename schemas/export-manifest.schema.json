@@ -32,7 +32,8 @@
         "1.6",
         "1.7",
         "1.8",
-        "1.9"
+        "1.9",
+        "1.10"
       ]
     },
     "assembly_id": {
@@ -572,6 +573,83 @@
       },
       "additionalProperties": false
     },
+    "body_candidate": {
+      "description": "Since 1.10. The part whose vertices were moved to a body candidate, with the hashes of the candidate and of the mesh it was made from, how many of the part's vertices moved, the longest move in scene units, and the approvals of its regions that stood. Null when the plan carried none.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "part_id",
+        "source_mesh_sha256",
+        "candidate_mesh_sha256",
+        "vertex_count",
+        "moved_vertex_count",
+        "max_displacement",
+        "approvals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "type": "string"
+        },
+        "source_mesh_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "candidate_mesh_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "vertex_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "moved_vertex_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_displacement": {
+          "type": "number",
+          "minimum": 0
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "approval_id",
+              "region_id",
+              "reviewer",
+              "approved_at",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "approval_id": {
+                "type": "string"
+              },
+              "region_id": {
+                "type": "string"
+              },
+              "reviewer": {
+                "type": "string"
+              },
+              "approved_at": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "human",
+                  "delegated",
+                  "development"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "validation_approvals": {
       "description": "Since 1.6. Approvals by a person of checks that validation sent to review, without which the plan would not have been exported; `accepted` is what validation said of the check. Empty when the checks alone validated the plan, and when it was exported as not validated. `validated` stays false for a plan that rests on these.",
       "type": "array",
@@ -647,7 +725,8 @@
             "enum": [
               "1.7",
               "1.8",
-              "1.9"
+              "1.9",
+              "1.10"
             ]
           }
         },

@@ -25,6 +25,6 @@ This module is the Core record and the rule for when an approval is stale. Built
 - `modularcharacter body-review list|decide`, and `reviews` / `decide` for a run made with `--body-reconstruction` ([Run](RUN.md#body-reconstruction-review-in-a-run));
 - the ComfyUI review panel, through the same `reviews` / `decide` ([ComfyUI Extension](COMFYUI_EXTENSION.md)).
 
-An approval releases the export of the run and **does not change what is exported**: the files hold the parts as they were extracted. The approved candidate mesh does not go into the assembly yet.
+The assembly gives the body part the candidate's vertex positions ([Assembly](ASSEMBLY.md#body-candidate)), and an approval releases the export of it. A candidate with other vertices or faces than its source mesh fails the assembly: new surface cannot be carried over yet.
 
 No Blender execution or real-character visual review is claimed by these pure-Python tests.

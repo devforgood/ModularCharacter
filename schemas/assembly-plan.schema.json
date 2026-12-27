@@ -25,7 +25,8 @@
         "1.6",
         "1.7",
         "1.8",
-        "1.9"
+        "1.9",
+        "1.10"
       ]
     },
     "assembly_id": {
@@ -876,6 +877,40 @@
           "items": {
             "type": "object",
             "properties": {
+              "body_candidate": {
+                "description": "Since 1.10, for the part that got the vertex positions of the body candidate the plan is bound to: the hashes of the two meshes, how many vertices the part has and how many moved further than the weld tolerance, and the longest move in scene units.",
+                "type": "object",
+                "required": [
+                  "source_mesh_sha256",
+                  "candidate_mesh_sha256",
+                  "vertex_count",
+                  "moved_vertex_count",
+                  "max_displacement"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "source_mesh_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "candidate_mesh_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "vertex_count": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "moved_vertex_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "max_displacement": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
               "attachment": {
                 "description": "Since 1.5, for an anchored part: the bone it was bound to, its bounds in the scene, and the vertex groups named like bones that were removed because they would have become weights.",
                 "type": "object",

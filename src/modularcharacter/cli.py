@@ -41,7 +41,7 @@ from modularcharacter.core.approval.records import (
     standing_approvals, with_approval, without_approval,
 )
 from modularcharacter.core.approval.body_reconstruction_store import (
-    body_region_open_items, current_artifact_hashes,
+    body_region_open_items, current_artifact_hashes, standing_body_region_approvals,
 )
 from modularcharacter.core.approval.validation import (
     CHECKS as APPROVABLE_CHECKS, VALIDATION_APPROVALS_NAME, check_validation,
@@ -1247,6 +1247,14 @@ def assemble(
     files = {entry["part_id"]: find_part_file(entry, roots) for entry in ordered}
     anchors = {entry["part_id"]: anchor_job(entry, files[entry["part_id"]], result)
                for entry in ordered}
+    candidate = None
+    if result.get("body_reconstruction") is not None:
+        _, _, artifacts = body_reconstruction_evidence(plan_path, result)
+        asset = result["body_reconstruction"]["asset_id"]
+        candidate = {"source_mesh": str(artifacts["source_mesh"]),
+                     "candidate_mesh": str(artifacts["candidate_mesh"]),
+                     "parts": [entry["part_id"] for entry in ordered
+                               if entry.get("source_asset_id") == asset]}
     blender = find_blender(config.blender.executable)
 
     export_format = config.assembly.export_format
@@ -1274,6 +1282,7 @@ def assemble(
                    "triangulated": recorded_triangulation(files[entry["part_id"]]),
                    "anchor": anchors[entry["part_id"]]}
                   for entry in ordered],
+        "body_candidate": candidate,
     })
     try:
         try:
@@ -1290,6 +1299,13 @@ def assemble(
             raise ValueError("the assembled file was not written")
         if [part["part_id"] for part in done["parts"]] != [e["part_id"] for e in ordered]:
             raise ValueError("the assembled parts are not the planned parts")
+        for part in done["parts"]:
+            if part.get("body_candidate"):
+                part["body_candidate"].update({
+                    f"{label}_sha256": result["body_reconstruction"]["hashes"][label]
+                    for label in ("source_mesh", "candidate_mesh")})
+        if sum("body_candidate" in part for part in done["parts"]) != (candidate is not None):
+            raise ValueError("the body candidate was not applied to one part")
         for part in done["parts"]:  # what the part was like when extracted, for validate
             record_path = files[part["part_id"]].with_suffix(".json")
             geometry = (read_json(record_path).get("geometry") or {}
@@ -1533,9 +1549,15 @@ def body_reconstruction_open_items(plan_path: Path, plan: Any) -> tuple[list[str
     """What the body evidence a plan carries still lacks for an export: what a person can
     approve and has not, and what nobody can. Both empty when the plan carries none.
     Raises when the evidence is not what the plan was bound to."""
-    binding = plan.get("body_reconstruction") if isinstance(plan, dict) else None
-    if binding is None:
+    if not isinstance(plan, dict) or plan.get("body_reconstruction") is None:
         return [], []
+    return body_region_open_items(*body_reconstruction_evidence(plan_path, plan))
+
+
+def body_reconstruction_evidence(plan_path: Path, plan: dict[str, Any]
+                                 ) -> tuple[Path, dict[str, Any], dict[str, Path]]:
+    """The workspace, the report and the four files a plan is bound to, unchanged since."""
+    binding = plan["body_reconstruction"]
     if not isinstance(binding, dict) or not isinstance(binding.get("artifacts"), dict):
         raise UsageError("Plan body_reconstruction must name workspace and artifact paths.")
     if not binding.get("workspace") or not binding.get("report"):
@@ -1582,7 +1604,26 @@ def body_reconstruction_open_items(plan_path: Path, plan: Any) -> tuple[list[str
                       if isinstance(part, dict)}
     if asset_id not in planned_assets:
         raise UsageError("Body reconstruction report asset is not among the planned source assets.")
-    return body_region_open_items(resolved(binding["workspace"]), report, artifact_paths)
+    return resolved(binding["workspace"]), report, artifact_paths
+
+
+def applied_body_candidate(plan_path: Path, plan: dict[str, Any]) -> dict[str, Any] | None:
+    """What the export manifest says of the body candidate a plan is bound to; None for a
+    plan without one. Refuses an assembly that does not hold the candidate."""
+    if plan.get("body_reconstruction") is None:
+        return None
+    hashes = plan["body_reconstruction"]["hashes"]
+    holding = [part for part in (plan.get("assembly") or {}).get("parts", [])
+               if part.get("body_candidate")]
+    if len(holding) != 1 or any(holding[0]["body_candidate"].get(f"{label}_sha256")
+                                != hashes[label] for label in ("source_mesh", "candidate_mesh")):
+        raise UsageError("The assembled file does not hold the body candidate this plan is "
+                         "bound to; assemble the plan again.")
+    standing = standing_body_region_approvals(*body_reconstruction_evidence(plan_path, plan))
+    return {"part_id": holding[0]["part_id"], **holding[0]["body_candidate"],
+            "approvals": [{key: approval.get(key) for key in (
+                "approval_id", "region_id", "reviewer", "approved_at", "kind")}
+                for _, approval in sorted(standing.items())]}
 
 
 def export(
@@ -1629,6 +1670,7 @@ def export(
             f"{result['validation'].get('result', 'not run')}). Run `validate`, or pass "
             "--allow-unvalidated to export it marked as not validated."
         )
+    body_candidate = applied_body_candidate(plan_path, result)
     assembled = plan_path.parent / result["output"]["path"]
     if not assembled.is_file() or sha256_file(assembled) != result["output"]["sha256"]:
         raise UsageError(f"Assembled file is missing or changed: {assembled}")
@@ -1760,6 +1802,8 @@ def export(
         "textures": [{**texture, "sha256": sha256_file(target / texture["file"])}
                      for texture in textures],
         "customization": customization,
+        # The part whose vertices were moved to an approved body candidate, or null.
+        "body_candidate": body_candidate,
         # Checks validation sent to review that a person approved; without them the
         # plan would not have been exported.
         "validation_approvals": [
@@ -1783,7 +1827,8 @@ def export(
         warning + (" Not a production export." if "development" in warning else "")
         for warning in approval_kind_warnings(
             [approval["kind"] for approval in manifest["approvals_used"]]
-            + [approval["kind"] for approval in manifest["validation_approvals"]])]
+            + [approval["kind"] for approval in manifest["validation_approvals"]]
+            + [approval["kind"] for approval in (body_candidate or {}).get("approvals", [])])]
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
             "A deformation profile needs review: a parameter has more than one shape key "
