@@ -360,9 +360,11 @@ Run on 2026-12-27 with Blender 5.3.0 and Unreal Engine 5.9.0. Neither file can b
 | No texture is connected | file; connected by name in the copy |
 | 28 edges of the hair end at a fold | file; `seams` needs a person |
 
-The prepared copy goes through to an export of 16 parts that Unreal takes without a finding: largest distance 0.00008 cm. The alpha of the hair has to be connected by hand. The approvals used were development stand-ins.
+The prepared copy goes through to an export of 16 parts that Unreal takes without a finding: largest distance 0.00008 cm. The alpha of the hair has to be connected by hand. The project owner approved the pose and the hair.
 
 **girl2**, an FBX file with five meshes (228,136 vertices) and no armature. `extract` cuts the five parts and says `unrigged`, pose `unknown`; `run` stops at `plan`, because there is no skeleton to assemble on. That is as intended: nothing here makes a rig. The message was not: it asked for the profile file of one of "0 skeleton profiles". It now says that the asset has no skeleton.
+
+The same file was then given a skeleton of 80 bones outside this repository, by a script that knows this model's joints, takes weights from bone heat and straightens the mid-step pose into an A-pose. With that, all five parts are accepted, the pose passes at once and every check of the validation passes but `seams`: 12 open edges of the hair end at a fold, which a person has to look at. Exported on a development stand-in, Unreal has every vertex in its place at rest, and within 0.056 cm in the bends, about what 8-bit weights cost other characters. The check fails only on two roughness textures read as colour, as on Eleanor.
 
 ## Not checked
 
