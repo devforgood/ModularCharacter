@@ -83,5 +83,5 @@ def test_unknown_region_and_protected_seed_are_rejected():
 def test_invalid_edge_lengths_and_indices_are_rejected():
     with pytest.raises(ValueError, match="edge length"):
         _run(mesh_edges=[(0, 1, 0.0)])
-    with pytest.raises(ValueError, match="indices"):
+    with pytest.raises(ValueError, match="index is outside the mesh"):
         _run(mesh_edges=[(0, 8, 1.0)])
