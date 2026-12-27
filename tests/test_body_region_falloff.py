@@ -54,7 +54,7 @@ def test_vertices_outside_radius_are_not_extrapolated():
         region_ids=["torso"],
         region_adjacency={"torso": []},
     )
-    assert result["normalized_influences"][2]["status"] == "normalized"
+    assert result["normalized_influences"][2]["status"] == "needs_review"
     assert result["normalized_influences"][3]["status"] == "needs_review"
 
 
