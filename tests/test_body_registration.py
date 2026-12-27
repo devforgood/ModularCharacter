@@ -163,3 +163,47 @@ def test_scale_difference_is_reported_not_fitted() -> None:
     )
     assert result["scale_applied"] == 1.0
     assert result["rms_error"] > 0.1
+
+
+@pytest.mark.parametrize("invalid", ["not landmarks", b"landmarks", 3, None])
+def test_landmark_collections_must_be_sequences(invalid):
+    with pytest.raises(ValueError, match="landmarks must be a sequence"):
+        register_template_landmarks(invalid, _landmarks(TEMPLATE))
+
+
+@pytest.mark.parametrize("invalid", [None, "bad", 3, object()])
+def test_landmark_entries_must_be_mappings(invalid):
+    with pytest.raises(ValueError, match="landmarks must contain mappings"):
+        register_template_landmarks([invalid], [invalid])
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"min_confidence": True}, "min_confidence"),
+    ({"min_confidence": float("nan")}, "min_confidence"),
+    ({"min_confidence": "bad"}, "min_confidence"),
+    ({"max_rms_error": True}, "max_rms_error"),
+    ({"max_rms_error": float("inf")}, "max_rms_error"),
+    ({"max_rms_error": "bad"}, "max_rms_error"),
+])
+def test_registration_rejects_invalid_numeric_thresholds(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        register_template_landmarks(
+            _landmarks(TEMPLATE), _landmarks(TEMPLATE), **kwargs
+        )
+
+
+@pytest.mark.parametrize("position", [
+    "0,0,0", (True, 0, 0), ("bad", 0, 0), (0, 0), None,
+])
+def test_registration_rejects_malformed_landmark_positions(position):
+    source = _landmarks(TEMPLATE)
+    source[0]["position"] = position
+    with pytest.raises(ValueError):
+        register_template_landmarks(_landmarks(TEMPLATE), source)
+
+
+def test_registration_rejects_boolean_landmark_confidence():
+    source = _landmarks(TEMPLATE)
+    source[0]["confidence"] = True
+    with pytest.raises(ValueError, match="invalid confidence"):
+        register_template_landmarks(_landmarks(TEMPLATE), source)
