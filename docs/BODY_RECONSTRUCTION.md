@@ -118,4 +118,3 @@ replace visual review on real licensed characters.
 No mesh is fitted or changed by Phase 3. No missing anatomy is reconstructed. No
 registration threshold is calibrated on licensed production characters. Blender
 visual verification remains owner-local.
-
