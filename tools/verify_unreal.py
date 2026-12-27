@@ -27,6 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
+from modularcharacter.core.export.unreal_materials import material_plans  # noqa: E402
 
 PROJECT = REPO_ROOT / "unreal" / "ModularCharVerify.uproject"
 BLENDER_SCRIPT = REPO_ROOT / "scripts" / "blender_unreal_check.py"
@@ -67,22 +68,46 @@ def triangle_problem(found: int, meshes: Iterable[dict]) -> str | None:
 
 
 def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_CM,
-          posed_limit: float = POSED_DISTANCE_CM, warnings: Sequence[str] = ()) -> dict:
+          posed_limit: float = POSED_DISTANCE_CM, warnings: Sequence[str] = (),
+          plans: dict | None = None) -> dict:
     """Every check with the problems it found; an empty list is a pass.
 
-    Names are compared as Unreal writes them; see `renamed` for the difference.
+    Names are compared as Unreal writes them; see `renamed` for the difference. `plans`:
+    the materials were made from the manifest, and are held to that instead of to what
+    the import takes from the FBX file.
     """
     checks: dict[str, list[str]] = {name: [] for name in (
         "bones", "bone_positions", "shared_skeleton", "triangles", "faces",
         "bone_influences", "materials", "material_assigned", "textures", "texture_colour_space",
         "morph_targets", "rest", "poses", "morph_shapes", "combined")}
     checks["import_warnings"] = list(warnings)
+    if plans is not None:
+        checks["material_inputs"] = []
+
+    def wanted_textures(name: str) -> list[dict]:
+        if plans is None or plans[name]["inputs"] is None:
+            return [texture for texture in expected.get("textures", {}).get(name, [])
+                    if texture["in_fbx"] and texture["read_by_unreal"]]
+        return [{"file": file, "srgb": kind == "colour", "inputs": sorted(
+                    key for key, entry in plans[name]["inputs"].items()
+                    if entry.get("file") == file)}
+                for file, kind in plans[name]["files"].items()]
+
+    def made(label: str, name: str, entry: dict) -> None:
+        """A material made from the manifest has every input of its plan and compiles."""
+        inputs = set(plans[name]["inputs"]) - {"Emission Strength"}  # one with its colour
+        if missing := sorted(inputs - set(entry.get("connected", []))):
+            checks["material_inputs"].append(
+                f"{label}: nothing is on {', '.join(missing)} of {name}")
+        if not entry.get("pixel_shader_instructions"):
+            checks["material_inputs"].append(f"{label}: the material for {name} does not compile")
 
     def materials(label: str, wanted: list[str], found: dict) -> None:
         """Each slot has a material of its own that samples the textures FBX carried."""
         if "material_assets" not in found:  # not measured is not passed
             why = found.get("materials_error", "the import script did not report them")
-            for check in ("material_assigned", "textures"):
+            for check in ("material_assigned", "textures",
+                          *(["material_inputs"] if plans is not None else [])):
                 checks[check].append(f"{label}: materials were not measured: {why}")
             return
         slots = {entry["slot"]: entry for entry in found["material_assets"]}
@@ -93,11 +118,11 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
                     f"{label}: {name} has " + ("no slot" if entry is None else
                                                f"the engine's {entry['material']}"))
                 continue
+            if plans is not None and plans[name]["inputs"] is not None:
+                made(label, name, entry)
             sampled = {key: texture for texture in entry["textures"]
                        for key in (texture["name"], texture.get("source_file"))}
-            for texture in expected.get("textures", {}).get(name, []):
-                if not (texture["in_fbx"] and texture["read_by_unreal"]):
-                    continue
+            for texture in wanted_textures(name):
                 file = Path(texture["file"])
                 used = sampled.get(file.name) or sampled.get(unreal_name(file.stem))
                 if used is None:
@@ -242,11 +267,15 @@ def main() -> int:
                         default=REPO_ROOT / "data" / "output" / "unreal-check")
     parser.add_argument("--high-precision-weights", action="store_true",
                         help="import with 16-bit skin weights instead of Unreal default")
+    parser.add_argument("--connect-materials", action="store_true",
+                        help="replace the imported materials by ones made from the export's "
+                             "manifest (unreal/Scripts/materials.py) and check those")
     parser.add_argument("--animation-asset", action="append", default=[],
                         help="Unreal asset path of an AnimSequence already imported in the project; repeatable")
     args = parser.parse_args()
     editor = args.engine / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
     works: dict[Path, Path] = {}
+    plans: dict[Path, dict] = {}
     for export in args.exports:
         if not (export / "export.json").is_file():
             print(f"error: {export} has no export.json", file=sys.stderr)
@@ -256,6 +285,12 @@ def main() -> int:
             print(f"error: two exports are named {work.name}", file=sys.stderr)
             return 2
         works[work] = export.resolve()
+        if args.connect_materials:
+            try:
+                plans[work] = material_plans(read(export / "export.json"))
+            except ValueError as error:
+                print(f"error: {export}: {error}", file=sys.stderr)
+                return 2
     for path in (args.blender, editor):
         if not path.is_file():
             print(f"error: {path} not found", file=sys.stderr)
@@ -285,12 +320,16 @@ def main() -> int:
         environment = {**os.environ,
                        "MODULARCHARACTER_CHECK": json.dumps([work.as_posix() for work in works]),
                        "MODULARCHARACTER_HIGH_PRECISION": str(int(args.high_precision_weights)),
+                       "MODULARCHARACTER_CONNECT_MATERIALS": str(int(args.connect_materials)),
                        "MODULARCHARACTER_ANIMATIONS": json.dumps(args.animation_asset)}
         log = args.output.resolve() / "unreal.log"
         with log.open("w", encoding="utf-8", errors="replace") as stream:
             subprocess.run(
                 f'"{editor}" "{PROJECT}" -run=pythonscript -script="{UNREAL_SCRIPT.as_posix()}" '
-                "-unattended -nosplash -nullrhi -stdout", stdout=stream,
+                "-unattended -nosplash -stdout "
+                # Materials are compiled only where something could be drawn.
+                + ("-AllowCommandletRendering" if args.connect_materials else "-nullrhi"),
+                stdout=stream,
                 stderr=subprocess.STDOUT, env=environment, check=False)
         list(pool.map(lambda work: run_blender(
             args.blender, BLENDER_SCRIPT, "compare", "--work", str(work)), works))
@@ -305,13 +344,20 @@ def main() -> int:
         unreal, compared = read(work / "unreal.json"), read(work / "compared.json")
         expected = read(work / "expected.json")
         checks = judge(expected, unreal, compared, warnings=import_warnings(
-            log.read_text(encoding="utf-8", errors="replace"), works[work]))
+            log.read_text(encoding="utf-8", errors="replace"), works[work]),
+            plans=plans.get(work))
         checks["export_files"] = changed_files(works[work], expected["export"])
+        by_hand = (texture_links_not_in_fbx(expected) + texture_links_unreal_ignores(expected)
+                   if work not in plans else sorted(
+                       f"{name}: {line}" for name, plan in plans[work].items()
+                       for line in plan["by_hand"]))
         result = {"name": work.name, "engine": unreal["engine"],
                   "export_directory": str(works[work]),
                   "export": expected["export"],
                   "texture_links_not_in_fbx": texture_links_not_in_fbx(expected),
                   "texture_links_unreal_ignores": texture_links_unreal_ignores(expected),
+                  "materials_from_manifest": args.connect_materials,
+                  "connect_by_hand": by_hand,
                   "dropped_triangles": dropped_triangles(expected, unreal),
                   "high_precision_weights": args.high_precision_weights,
                   "result": "failed" if any(checks.values()) else "passed", "checks": checks,
@@ -327,7 +373,7 @@ def main() -> int:
             print(f"  {name}: {'ok' if not problems else f'{len(problems)} problems'}")
             for problem in problems[:5]:
                 print(f"    {problem}")
-        for link in result["texture_links_not_in_fbx"] + result["texture_links_unreal_ignores"]:
+        for link in by_hand:
             print(f"  connect by hand: {link}")
         for name, count in result["dropped_triangles"].items():
             print(f"  {name}: {count} triangles fewer in Unreal")

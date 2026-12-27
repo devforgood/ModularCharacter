@@ -31,7 +31,33 @@ What Unreal's default import takes from an FBX file written by Blender, seen on 
 | Metallic, Specular IOR Level, Emission Strength | **not sampled**: Blender links them to `ReflectionFactor`, `SpecularFactor` and `EmissiveFactor`, and Unreal does not read a texture there |
 | Alpha | the link is not in the FBX; the export's manifest warns |
 
-Links that do not arrive are no failure of the export. They are listed in `result.json` as `texture_links_not_in_fbx` and `texture_links_unreal_ignores` and printed as `connect by hand`. The files are in `textures/`, and `unreal/Scripts/materials.py` builds a material with roughness and metallic from the manifest. `passed` therefore does not mean that the character looks right without that step.
+Links that do not arrive are no failure of the export. They are listed in `result.json` as `texture_links_not_in_fbx` and `texture_links_unreal_ignores` and printed as `connect by hand`. The files are in `textures/`. `passed` therefore does not mean that the character looks right as it was imported.
+
+### Materials from the manifest
+
+`unreal/Scripts/connect_materials.py` replaces the imported materials by ones made from what the export's manifest says of them (`materials`, schema 1.13; an older export has to be written again). Import the FBX files, then in the editor's Cmd console:
+
+```
+py "<repository>/unreal/Scripts/connect_materials.py" "<export dir>" /Game/Characters/Girl
+```
+
+It finds the meshes of the export in that folder by name, puts textures and materials into `<folder>/Materials`, gives the slots the new materials and saves what it touched. Run again, it makes them over. The editor needs the Python Editor Script Plugin.
+
+- Base colour, emission (colour times strength), normal, roughness, metallic, specular and alpha are connected, from the channel the manifest names and inverted where it says so; an input without a texture gets its value from Blender. A colour picture on an input that takes one number gives its luminance, as in Blender.
+- Roughness, metallic, specular and alpha pictures are read as data, normal maps with green flipped and at the strength they had.
+- A material with a picture on alpha is masked, at a clip value of 0.25, and not translucent. Every material is two-sided. Ambient occlusion is not connected, because Blender's shader has no input for it and the manifest does not name one.
+- **Nothing is guessed.** What cannot be made exactly is printed as `By hand`: a link through other nodes, an input Unreal's default shading does not have, one alpha value over a whole surface, a picture that would have to be colour and data at once, a material that is not one Principled BSDF. Such a material keeps what it had on import; such an input is left alone.
+
+`tools/verify_unreal.py --connect-materials` does the same to the imported parts and holds the materials to the manifest: every texture used and read the right way, every input connected, and shaders that compile (check `material_inputs`). It does not look at the picture on the screen. The first run compiles the shaders: about nine minutes for 21 materials, against half a minute without.
+
+Tried on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0):
+
+| Export | Result | By hand |
+|---|---|---|
+| girl2, 5 parts | passed; without the option it fails on two roughness textures | none |
+| Eidos, 16 parts | passed | none |
+| Eleanor, 8 parts | passed; without the option it fails on three roughness textures | none |
+| A generated character with packed and inverted channels, a normal map at half strength, emission, a separate alpha picture and a coat | passed | the coat |
 
 The vertices are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets. Nothing is rendered.
 

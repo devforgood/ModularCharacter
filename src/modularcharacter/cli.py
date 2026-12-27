@@ -1830,6 +1830,7 @@ def export(
                              mesh_smooth_type=settings["mesh_smooth_type"])},
         "textures": [{**texture, "sha256": sha256_file(target / texture["file"])}
                      for texture in textures],
+        "materials": done["materials"],
         "customization": customization,
         # The part whose vertices were moved to an approved body candidate, or null.
         "body_candidate": body_candidate,

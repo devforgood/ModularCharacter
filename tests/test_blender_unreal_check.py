@@ -13,6 +13,8 @@ import pytest
 from modularcharacter.cli import main
 from conftest import REPO_ROOT, run_blender
 
+from modularcharacter.core.export.unreal_materials import material_plans
+
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from verify_unreal import (  # noqa: E402
     changed_files,
@@ -89,6 +91,38 @@ def test_faces_that_look_inwards_do_not_pass_though_every_vertex_is_in_place() -
     assert failed(turned, distances()) == {"faces", "combined"}
     turned["parts"]["SK_A"]["signed_volume_cm3"] = float("nan")  # not measured, not passed
     assert "faces" in failed(turned, distances())
+
+
+def test_materials_made_from_the_manifest_are_held_to_it() -> None:
+    links = [("Base Color", "textures/T_Skin Color.png", "rgb"),
+             ("Normal", "textures/T_Skin_Normal.png", "rgb"),
+             ("Roughness", "textures/T_Skin_Gloss.png", "rgb")]
+    plans = material_plans({"materials": [{
+        "name": "Skin.001", "shader": "principled", "values": {"Metallic": 0.0},
+        "links": [{"input": key, "file": file, "channel": channel, "inverted": False}
+                  for key, file, channel in links]}]})
+
+    def problems(change) -> dict:
+        unreal = copy.deepcopy(UNREAL)
+        slot = unreal["parts"]["SK_A"]["material_assets"][0]
+        slot["textures"].append({"name": "T_Skin_Gloss", "source_file": None, "srgb": False,
+                                 "compression": "TC_MASKS"})
+        slot.update(connected=["Base Color", "Metallic", "Normal", "Roughness"],
+                    pixel_shader_instructions=90)
+        change(slot)
+        found = judge(EXPECTED, unreal, distances(), plans=plans)
+        return {name: lines for name, lines in found.items() if lines}
+
+    assert problems(lambda slot: None) == {}
+    # The roughness FBX did not carry is now asked for, and as data.
+    assert set(problems(lambda slot: slot["textures"].pop())) == {"textures"}
+    assert set(problems(lambda slot: slot["textures"][-1].update(srgb=True))) == {
+        "texture_colour_space"}
+    assert problems(lambda slot: slot["connected"].remove("Metallic")) == {
+        "material_inputs": ["SK_A: nothing is on Metallic of Skin.001"]}
+    assert problems(lambda slot: slot.update(pixel_shader_instructions=0)) == {
+        "material_inputs": ["SK_A: the material for Skin.001 does not compile"]}
+    assert set(problems(lambda slot: slot.pop("connected"))) == {"material_inputs"}
 
 
 def test_only_triangles_without_area_may_be_missing() -> None:

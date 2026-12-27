@@ -87,7 +87,7 @@ Checked in Unreal Engine 5.9.0 with `tools/verify_unreal.py` on the generated sa
 - **Root bones.** Only the first root bone of a file is kept; the others are dropped with everything below them and their vertices bound to it, without a warning. `validate` fails such an export (`engine_import`).
 - **Bind pose.** Files exported before 2026-12-27 hold a list of bind poses over which Unreal can bring a character in 100 times too large ([record](UNREAL_VERIFICATION.md#the-list-of-bind-poses)). Export such a character again; the manifest of a file without the list has `fbx_settings.bind_pose_list`.
 - **Mirrored meshes** come in with their faces inside out, also when it is the armature that is mirrored. `validate` sends them to review (`engine_import`).
-- **Textures.** Metallic, specular and emission strength maps are in the FBX but not read; roughness is read as colour, which is wrong for it; alpha is not in the FBX ([Textures](UNREAL_VERIFICATION.md#textures)). They have to be connected by hand or by a script from the manifest.
+- **Textures.** Metallic, specular and emission strength maps are in the FBX but not read; roughness is read as colour, which is wrong for it; alpha is not in the FBX ([Textures](UNREAL_VERIFICATION.md#textures)). `unreal/Scripts/connect_materials.py` makes the materials from the export's manifest instead ([Materials from the manifest](UNREAL_VERIFICATION.md#materials-from-the-manifest)); it needs an export of schema 1.13.
 - **Triangles without area** may be left out: 327 of 23,530 on one character.
 
 Not checked: how the characters look, animation playback, packaged builds, and Unreal's older FBX importer. The check needs an engine, so CI does not run it.

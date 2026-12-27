@@ -16,6 +16,7 @@ import unreal
 
 sys.path[:0] = [str(Path(__file__).resolve().parent),
                 str(Path(__file__).resolve().parents[2] / "src")]
+import materials as made_materials  # noqa: E402
 from interchange import import_fbx, skeletal_meshes  # noqa: E402
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
@@ -23,6 +24,7 @@ from modularcharacter.core.validation.animation import animation_track_coverage 
 
 ROOT = "/Game/Check"
 HIGH_PRECISION = os.environ.get("MODULARCHARACTER_HIGH_PRECISION") == "1"
+CONNECT = os.environ.get("MODULARCHARACTER_CONNECT_MATERIALS") == "1"
 library = unreal.VerifyLibrary
 assets = unreal.EditorAssetLibrary
 
@@ -64,6 +66,24 @@ def material_assets(mesh):
             "default": path is None or path.startswith("/Engine/"),
             "textures": used_textures(material) if material is not None else []})
     return slots
+
+
+def connect_materials(parts, export, folder):
+    """Replace the imported materials of the parts by ones made from the manifest, and say
+    what each slot then draws with, what is connected in it and whether it compiles."""
+    made, _ = made_materials.make(
+        export, folder, set().union(*map(made_materials.slot_names, parts.values())))
+    editing = unreal.MaterialEditingLibrary
+    compiled = {material.get_path_name(): {
+        "connected": made_materials.connected_inputs(material),
+        "pixel_shader_instructions": editing.get_statistics(material).get_editor_property(
+            "num_pixel_shader_instructions")} for material in made.values()}
+    found = {}
+    for name, mesh in parts.items():
+        made_materials.assign(mesh, made)
+        found[name] = [{**slot, **compiled.get(slot["material"], {})}
+                       for slot in material_assets(mesh)]
+    return found
 
 
 def describe(mesh):
@@ -130,6 +150,15 @@ def check(work):
             if not needed <= leading:
                 continue
             write_pose(parts[name], leader, pose, work / f"unreal_{pose['index']}_{name}.f32")
+    if CONNECT:
+        try:
+            for name, slots in connect_materials(parts, export, f"{folder}/Materials").items():
+                result["parts"][name]["material_assets"] = slots
+        except Exception:
+            for part in result["parts"].values():
+                part.pop("material_assets", None)
+                part["materials_error"] = traceback.format_exc().strip().splitlines()[-1]
+            unreal.log_error(traceback.format_exc())
     result["morph_weight_from_leader"] = {
         f"{name}: {morph}": library.get_morph_weight_through_leader(
             parts[name], leader, unreal_name(morph))

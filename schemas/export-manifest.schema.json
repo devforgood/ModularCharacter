@@ -35,7 +35,8 @@
         "1.9",
         "1.10",
         "1.11",
-        "1.12"
+        "1.12",
+        "1.13"
       ]
     },
     "assembly_id": {
@@ -404,6 +405,98 @@
         }
       }
     },
+    "materials": {
+      "description": "Since 1.13. How each material of the exported meshes is put together in the assembled file: what an engine needs to make it again, and FBX does not carry.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "shader",
+          "links",
+          "values"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "shader": {
+            "description": "`principled` when one Principled BSDF alone is the surface; null for anything else, and nothing more is then described.",
+            "enum": [
+              "principled",
+              null
+            ]
+          },
+          "links": {
+            "description": "The inputs of the shader something is connected to.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "input",
+                "file",
+                "channel",
+                "inverted"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "input": {
+                  "type": "string"
+                },
+                "file": {
+                  "description": "The exported texture that alone makes the value; null when other nodes have a part in it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^textures/[^/\\\\]+$"
+                },
+                "channel": {
+                  "description": "What of the texture is used. `rgb` on an input that takes one number is its luminance, as in Blender. Null without a file.",
+                  "enum": [
+                    "rgb",
+                    "r",
+                    "g",
+                    "b",
+                    "a",
+                    null
+                  ]
+                },
+                "inverted": {
+                  "description": "The input gets 1 minus the texture, as with a glossiness map on roughness.",
+                  "type": "boolean"
+                },
+                "strength": {
+                  "description": "Of a normal map: how far the normal goes from the surface's own (0) to the picture's (1), or beyond.",
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          },
+          "values": {
+            "description": "The inputs nothing is connected to, of those that matter for an engine: a number, or linear red, green and blue.",
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
     "customization": {
       "description": "Since 1.1. Customization parameters the exported files support, combined from the deformation profiles of the assets the parts came from; null when none of them has a profile. Every binding's morph target was found in its part file and in the combined file when they were read back. Nothing applies the parameters; this is data for the engine side.",
       "type": [
@@ -731,7 +824,8 @@
               "1.9",
               "1.10",
               "1.11",
-              "1.12"
+              "1.12",
+              "1.13"
             ]
           }
         },

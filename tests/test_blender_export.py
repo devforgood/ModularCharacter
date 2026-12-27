@@ -219,7 +219,7 @@ def test_textures_are_written_as_files_the_fbx_can_read(
     export_dir = plan_path.parent / "export"
     manifest = read(export_dir / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.12"
+    assert manifest["schema_version"] == "1.13"
     textures = {texture["image"]: texture for texture in manifest["textures"]}
     assert set(textures) == {"Skin Color", "SkinGloss"}
     color = textures["Skin Color"]
@@ -237,6 +237,16 @@ def test_textures_are_written_as_files_the_fbx_can_read(
     lost = [warning for warning in manifest["warnings"] if "T_SkinGloss.png" in warning]
     assert len(lost) == 2 and all("Roughness" in warning for warning in lost)
     assert not any("T_Skin_Color.png" in warning for warning in manifest["warnings"])
+    # What an engine needs to make the material again, the link behind the node included.
+    skin, = (material for material in manifest["materials"] if material["name"] == "Skin")
+    assert skin["shader"] == "principled"
+    assert sorted(skin["links"], key=lambda link: link["input"]) == [
+        {"input": "Base Color", "file": "textures/T_Skin_Color.png", "channel": "rgb",
+         "inverted": False},
+        {"input": "Roughness", "file": "textures/T_SkinGloss.png", "channel": "rgb",
+         "inverted": True}]
+    assert skin["values"]["Metallic"] == 0 and skin["values"]["Alpha"] == 1
+    assert "Roughness" not in skin["values"]
     # The FBX refers to the file by a path relative to itself.
     assert b"textures" in (export_dir / "SK_Hero.fbx").read_bytes()
 
