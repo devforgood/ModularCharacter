@@ -48,3 +48,12 @@ format and count but does not calculate or authenticate the hashes itself.
 The adapter still compares these values against the actual Blender source mesh
 before creating a duplicate. The returned payload remains a candidate and must
 pass adapter geometry checks and human approval.
+
+
+## Input validation hardening
+
+The solver rejects malformed container types, boolean coordinates/limits, non-finite
+numeric controls, invalid adjacency edge containers, and malformed protected-index
+metadata before attempting interpolation. Invalid public inputs consistently raise
+`ValueError` rather than leaking incidental `TypeError` exceptions. This hardening
+does not change the solver method or imply anatomical accuracy.
