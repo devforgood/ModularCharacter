@@ -68,9 +68,29 @@ Tried on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0):
 
 With `--connect-materials` they show the materials made from the manifest, without it those of Unreal's default import. The check `pictures` fails only when a view could not be drawn or shows nothing but background; the share of each view that is not background is under `pictures` in `result.json`. **What the pictures show is for a person to judge.**
 
-Looked at on 2026-12-27 for Eidos (16 parts, `--connect-materials`): shape, textures, normal maps and base colour look the same as in Blender, from the workbench for the base colour and from Eevee with the same three lights for the lit one. Thin strands of hair at the front and sides are fewer in Unreal, because the material is masked and not translucent. The pictures also showed what no check had: her eyes were white, in Blender as in Unreal. The downloaded file has the see-through layers of the game's eye shader (reflection, tear film, shadow) opaque and without a texture, and they covered the eyes; the brows and lashes were white for want of a material. That is put right in the copy the pipeline is given, and with it (11 parts) the eyes show and every check passes. The generated character has one colour a texture and shows only that something is drawn. Not looked at: the other characters, poses in motion, packaged builds, translucency, and Lumen or a level's own light.
+Looked at on 2026-12-27 for Eidos (16 parts, `--connect-materials`): shape, textures, normal maps and base colour look the same as in Blender, from the workbench for the base colour and from Eevee with the same three lights for the lit one. Thin strands of hair at the front and sides are fewer in Unreal, because the material is masked and not translucent. The pictures also showed what no check had: her eyes were white, in Blender as in Unreal. The downloaded file has the see-through layers of the game's eye shader (reflection, tear film, shadow) opaque and without a texture, and they covered the eyes; the brows and lashes were white for want of a material. That is put right in the copy the pipeline is given, and with it (11 parts) the eyes show and every check passes. The generated character has one colour a texture and shows only that something is drawn. Not looked at: the other characters, packaged builds, translucency, and Lumen or a level's own light.
 
-The comparison of vertices does not depend on any of this: they are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets.
+### In motion
+
+`--motion motion.json` also puts animation clips on the character and compares it while it moves. The file is the one `tools/try_cape.py` takes ([form](../scripts/blender_clip_motion.py)). Blender lays the clips on the character's skeleton and writes them to an FBX file; Unreal imports that for the Skeleton of the parts and plays it on the first part, which the others follow. At two moments of each clip every vertex is held against the assembled `.blend` in the pose Blender reads from the same file (check `motion`, at most 0.1 cm). With `--pictures` one of these moments of each clip is drawn too (`unreal_motion_<clip>_lit.png`).
+
+Run on 2026-12-27 with Mixamo's Longbow Locomotion Pack, which is not in the repository: standing, walking, running, turning by 90 degrees and a crouched walk, 10 moments.
+
+| Character | Result | Largest distance | Added by Unreal's compression |
+|---|---|---|---|
+| Eidos, 266 bones, 11 parts | passed | 0.016 cm | 0.31 cm |
+| girl2, 53 bones, 5 parts, 8-bit weights | **failed** on `motion` | 0.143 cm | 0.35 cm |
+| girl2, `--high-precision-weights` | passed | 0.0008 cm | 0.35 cm |
+
+- **Compression.** Unreal compresses an animation on import, and that alone moved a vertex by up to 0.35 cm. It belongs to the animation and not to the character, so the check reads the keys as they were imported, and the result gives the other number beside it (`moved_by_animation_compression_cm`) without judging it.
+- **Weights.** girl2 bends further here than the 30 degrees of the ordinary check, and 8 bits are no longer enough for the limit. Import such a character with "Use High Precision Skin Weights".
+- **Bounds.** Without a physics asset the bounds of a mesh stay with its root bone. In a clip that travels in the hips the head, a part of its own, left them and was not drawn while the body was. The pictures use enlarged bounds. In a game, move the actor or the root bone, or give the parts a physics asset; following a leader does not help by itself, the leader needs one.
+- **Helper bones.** A clip moves only the bones it names; the others follow their parents. In the game Eidos comes from, helper bones have a motion of their own. Without it the ornaments behind her shoulders stand up to 2.2 cm further off the body than at rest; the 14 pieces that open most are all theirs. This was measured by hand in Blender and is not a check.
+- In the pictures of Eidos and, drawn in Blender with clothes that are not part of the export, of girl2, shoulders, hips and knees bend without collapsing.
+
+Not tried: animation made for the character's own skeleton, Unreal's own retargeting, root motion, a packaged game.
+
+The comparison of vertices does not depend on any of the pictures: they are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets.
 
 ## Results
 
@@ -152,7 +172,7 @@ The generated 19-influence sample is deliberately invalid under the pipeline's d
 - g1 to g3 with [cape bones](POSE_CONVERSION.md#cape-bones) (85 bones): passed, 0.0014 cm with 16-bit weights.
 - g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".
 
-Not checked: materials and textures by eye but for [one character](#pictures), animation (check 18 below), packaged builds, and the older FBX importer.
+Not checked: materials and textures by eye but for [one character](#pictures), animation in a game (check 18 below), packaged builds, and the older FBX importer.
 
 ## Animation track coverage
 

@@ -18,6 +18,7 @@ from modularcharacter.core.export.unreal_materials import material_plans
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from verify_unreal import (  # noqa: E402
     changed_files,
+    compression,
     import_warnings,
     judge,
     picture_problems,
@@ -290,6 +291,27 @@ def test_blender_measures_and_compares(blender: str, assets: Path, tmp_path: Pat
     assert compared["SK_Hero_Body01"]["morph Wide"]["largest_distance_cm"] < 1e-3
     assert compared["SK_Hero_Body01"]["morph Wide"]["bounds_unreal_cm"][1][0] == pytest.approx(20)
     assert compared["SK_Hero_Clothing01"]["rest"]["largest_distance_cm"] < 1e-3
+
+
+def test_a_character_is_held_to_its_place_while_it_moves() -> None:
+    expected = {**EXPECTED, "motion": [
+        {"name": "walk at 1.00 s", "clip": "walk", "meshes": ["SK_A"]}]}
+
+    def verdict(**measured) -> dict:
+        compared = distances()
+        compared["SK_A"].update(measured)
+        return {name: problems for name, problems in judge(expected, UNREAL, compared).items()
+                if problems}
+
+    def at(away: float) -> dict:
+        return {"walk at 1.00 s": {"largest_distance_cm": away, "vertices_over_0.01_cm": 1,
+                                   "moved_by_compression_cm": 0.3}}
+
+    assert verdict(**at(0.06)) == {}
+    assert set(verdict(**at(0.2))) == {"motion"}
+    assert verdict() == {"motion": ["SK_A: walk at 1.00 s was not measured"]}
+    assert "motion" not in judge(EXPECTED, UNREAL, distances())
+    assert compression({"SK_A": at(0.0)}) == 0.3 and compression(distances()) is None
 
 
 def test_a_picture_that_shows_nothing_is_a_problem(tmp_path: Path) -> None:

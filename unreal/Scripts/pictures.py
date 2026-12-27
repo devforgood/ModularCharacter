@@ -77,17 +77,28 @@ def write_png(path, shots):
         for name, data in ((b"IHDR", header), (b"IDAT", zlib.compress(rows)), (b"IEND", b""))))
 
 
-def draw(meshes, at_rest, folder, directory, stem="unreal"):
+def draw(meshes, at_rest, folder, directory, stem="unreal", motion=None):
     """Draw the meshes together at rest, where the files `at_rest` have their vertices; return each picture written (front, side and back
-    in one) with the share of every view that is not background: 0 means nothing was drawn."""
+    in one) with the share of every view that is not background: 0 means nothing was drawn.
+    With `motion`, an animation and a time in it, they are in that pose, the files say
+    where their vertices are then, and only the lit picture is made."""
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     actors, written = [], {}
+    middle, size = bounds_of(at_rest)
     try:
         for mesh in meshes:
             actor = spawn(unreal.SkeletalMeshActor)
             actors.append(actor)
             actor.skeletal_mesh_component.set_skinned_asset_and_update(mesh)
-        middle, size = bounds_of(at_rest)
+            # The bounds stay with the root bone. A part that a motion carries out of its own
+            # would not be drawn, so they are made to reach from there past the character.
+            half = mesh.get_bounds().box_extent
+            actor.skeletal_mesh_component.set_editor_property(
+                "bounds_scale", 1 + 2 * (middle.length() + size.length())
+                / max(min(half.x, half.y, half.z), 0.1))
+            if motion and not unreal.VerifyLibrary.pose_by_animation(
+                    actor.skeletal_mesh_component, *motion):
+                raise RuntimeError(f"{mesh.get_name()} could not be posed by the animation")
         across = max(size.x, size.y)
         distance = 2 * max(size.x, size.y, size.z)
         lights = []
@@ -124,6 +135,8 @@ def draw(meshes, at_rest, folder, directory, stem="unreal"):
             settings.set_editor_property(key, value)
         capture.set_editor_property("post_process_settings", settings)
         for kind, (source, form) in SOURCES.items():
+            if motion and kind != "lit":
+                continue
             target = rendering.create_render_target2d(
                 world, WIDTH, HEIGHT, form)
             if kind == "lit":

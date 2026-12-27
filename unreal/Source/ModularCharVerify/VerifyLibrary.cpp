@@ -4,6 +4,7 @@
 #include "ShaderCompiler.h"
 #include "SkinVertices.h"
 
+#include "Animation/AnimSequence.h"
 #include "Animation/MorphTarget.h"
 #include "AssetCompilingManager.h"
 #include "Components/PoseableMeshComponent.h"
@@ -214,6 +215,47 @@ bool UVerifyLibrary::WritePosedVertices(USkeletalMesh* Mesh, USkeletalMesh* Lead
 			Component->MorphTargetWeights[Index] = Morph.Value;
 		}
 	}
+	TArray<FVector3f> Vertices;
+	return SkinVertices(Component, Vertices)
+		&& FFileHelper::SaveArrayToFile(TArrayView<const uint8>(
+			reinterpret_cast<const uint8*>(Vertices.GetData()), Vertices.Num() * sizeof(FVector3f)), *File);
+}
+
+bool UVerifyLibrary::PoseByAnimation(USkeletalMeshComponent* Component, UAnimSequence* Animation, float Time)
+{
+	if (!Component || !Animation || Time < 0.f || Time > Animation->GetPlayLength() + UE_KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	Component->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Component->SetUpdateAnimationInEditor(true);
+	Component->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	Component->SetAnimation(Animation);
+	Component->SetPosition(Time, false);
+	Component->TickAnimation(0.f, false);
+	Component->RefreshBoneTransforms();
+	Component->UpdateBounds();
+	Component->MarkRenderTransformDirty();
+	Component->MarkRenderDynamicDataDirty();
+	Component->DoDeferredRenderUpdates_Concurrent();
+	return true;
+}
+
+bool UVerifyLibrary::WriteAnimatedVertices(USkeletalMesh* Mesh, USkeletalMesh* Leader, UAnimSequence* Animation, float Time, const FString& File)
+{
+	if (!GetLod(Mesh) || !GetLod(Leader))
+	{
+		return false;
+	}
+	FScopedActor Scope;
+	USkeletalMeshComponent* Pose = Scope.Add<USkeletalMeshComponent>(Leader);
+	if (!PoseByAnimation(Pose, Animation, Time))
+	{
+		return false;
+	}
+	USkeletalMeshComponent* Component = Scope.Add<USkeletalMeshComponent>(Mesh);
+	Component->SetLeaderPoseComponent(Pose, true);
 	TArray<FVector3f> Vertices;
 	return SkinVertices(Component, Vertices)
 		&& FFileHelper::SaveArrayToFile(TArrayView<const uint8>(

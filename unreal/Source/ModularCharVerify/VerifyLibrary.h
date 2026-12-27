@@ -4,7 +4,9 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "VerifyLibrary.generated.h"
 
+class UAnimSequence;
 class USkeletalMesh;
+class USkeletalMeshComponent;
 
 /** What the import check needs from a skeletal mesh and Unreal's Python API does not give. */
 UCLASS()
@@ -37,6 +39,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Verify")
 	static bool WritePosedVertices(USkeletalMesh* Mesh, USkeletalMesh* Leader, const TMap<FName, float>& Morphs,
 		const TArray<FName>& Bones, const TArray<FVector>& Offsets, const TArray<FQuat>& Rotations, const FString& File);
+
+	/** Put a component into the pose an animation has at a time in seconds, bones and picture both. */
+	UFUNCTION(BlueprintCallable, Category = "Verify")
+	static bool PoseByAnimation(USkeletalMeshComponent* Component, UAnimSequence* Animation, float Time);
+
+	/** As WritePosedVertices, with the Leader in the pose an animation has at a time in seconds. */
+	UFUNCTION(BlueprintCallable, Category = "Verify")
+	static bool WriteAnimatedVertices(USkeletalMesh* Mesh, USkeletalMesh* Leader, UAnimSequence* Animation, float Time, const FString& File);
 
 	/** Wait for shaders and assets that are still compiling, so that a picture shows them. */
 	UFUNCTION(BlueprintCallable, Category = "Verify")

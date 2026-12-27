@@ -266,7 +266,7 @@ def compare(work: Path) -> None:
     """Distances in centimetres, both ways: nothing missing and nothing extra."""
     expected = read(work / "expected.json")
     result = {}
-    for pose in expected["poses"]:
+    for pose in expected["poses"] + expected.get("motion", []):
         for name in pose["meshes"]:
             found_file = work / f"unreal_{pose['index']}_{name}.f32"
             if not found_file.is_file():
@@ -285,6 +285,11 @@ def compare(work: Path) -> None:
                 "bounds_unreal_cm": [found.min(0).round(3).tolist(),
                                      found.max(0).round(3).tolist()],
             }
+            played = work / f"unreal_{pose['index']}_{name}_compressed.f32"
+            if played.is_file():  # the same vertices in the same order
+                moved = numpy.fromfile(played, dtype=numpy.float32).reshape(-1, 3) - found
+                result[name][pose["name"]]["moved_by_compression_cm"] = round(
+                    float(numpy.linalg.norm(moved, axis=1).max()), 5)
     (work / "compared.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
 
 
