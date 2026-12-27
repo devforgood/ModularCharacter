@@ -191,6 +191,8 @@ REPEAT_BEFORE_FLOOR = 10.0
 REPEAT_AFTER_CEILING = 6.0
 REPEAT_IMPROVEMENT = 8.0
 REPEAT_MIN_SAMPLES = 64
+REPEAT_CONTRAST = 4.0       # texels less than a period apart must differ by this much,
+REPEAT_CONTRAST_RATIO = 2.0 # and by this many times what texels a period apart do
 
 
 def repeated_motifs(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.ndarray) -> dict:
@@ -198,7 +200,10 @@ def repeated_motifs(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.nda
 
     Compare texels separated by periods 2..16 in horizontal, vertical and
     diagonal directions. A tile is a candidate only when the repaint makes
-    separated texels much more alike than they were in the source. This is a
+    separated texels much more alike than they were in the source, and they are
+    also much more alike than texels less than a period apart: where every texel
+    is like every other, as on a flat or faintly noisy area, nothing repeats, and
+    `tile_detail` is what tells of the lost detail. This is a
     reviewer hint, not a verdict; thresholds are deliberately uncalibrated.
     """
     was, now = luma(before), luma(after)
@@ -214,8 +219,10 @@ def repeated_motifs(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.nda
             if not active.any():
                 continue
             best = None
-            for period in range(2, 17):
-                for dy, dx in ((0, period), (period, 0), (period, period), (period, -period)):
+            nearer: dict[tuple[int, int], float] = {}    # per direction, so far
+            for period in range(1, 17):
+                for direction in ((0, 1), (1, 0), (1, 1), (1, -1)):
+                    dy, dx = direction[0] * period, direction[1] * period
                     ay0, ay1 = max(0, -dy), min(TILE, TILE - dy)
                     ax0, ax1 = max(0, -dx), min(TILE, TILE - dx)
                     a_y, b_y = slice(ay0, ay1), slice(ay0 + dy, ay1 + dy)
@@ -227,7 +234,11 @@ def repeated_motifs(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.nda
                     before_delta = float(numpy.abs(old[a_y, a_x] - old[b_y, b_x])[valid].mean())
                     after_delta = float(numpy.abs(new[a_y, a_x] - new[b_y, b_x])[valid].mean())
                     improvement = before_delta - after_delta
-                    if (before_delta < REPEAT_BEFORE_FLOOR
+                    contrast = nearer.get(direction, 0.0)
+                    nearer[direction] = max(contrast, after_delta)
+                    if (contrast < REPEAT_CONTRAST      # none yet at a period of 1
+                            or contrast < REPEAT_CONTRAST_RATIO * after_delta
+                            or before_delta < REPEAT_BEFORE_FLOOR
                             or after_delta > REPEAT_AFTER_CEILING
                             or improvement < REPEAT_IMPROVEMENT):
                         continue
@@ -254,6 +265,8 @@ def repeated_motifs(before: numpy.ndarray, after: numpy.ndarray, mask: numpy.nda
         "before_floor": REPEAT_BEFORE_FLOOR,
         "after_ceiling": REPEAT_AFTER_CEILING,
         "improvement": REPEAT_IMPROVEMENT,
+        "contrast": REPEAT_CONTRAST,
+        "contrast_ratio": REPEAT_CONTRAST_RATIO,
         "tiles_measured": measured,
         "repeated_tiles": len(candidates),
         "worst": candidates[:WORST],

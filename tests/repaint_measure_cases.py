@@ -103,6 +103,21 @@ def case_repainted_periodic_motif_is_reported_but_original_is_not() -> None:
     assert repeated_motifs(picture(after), picture(after), mask)["repeated_tiles"] == 0
 
 
+def case_noise_painted_flat_or_smooth_is_not_a_repeated_motif() -> None:
+    rng = numpy.random.default_rng(23)
+    before = picture(rng.uniform(0.0, 255.0, (64, 64)))
+    mask = numpy.ones((64, 64))
+    slope = numpy.tile(numpy.linspace(60.0, 190.0, 64), (64, 1))
+    for after in (numpy.full((64, 64), 128.0),                    # one colour
+                  rng.normal(128.0, 3.0, (64, 64)),               # and with faint noise
+                  slope, slope.T):                                # one colour into another
+        assert repeated_motifs(before, picture(after), mask)["repeated_tiles"] == 0
+    # Stripes repeat across themselves, whatever is alike along them.
+    stripes = numpy.tile(numpy.repeat([90.0, 160.0], 3), (64, 11))[:, :64]
+    found = repeated_motifs(before, picture(stripes), mask)
+    assert found["repeated_tiles"] == 4 and found["worst"][0]["period"][1] != 0
+
+
 def case_uniform_or_unmasked_texture_is_not_a_repeated_motif() -> None:
     flat = picture(numpy.full((64, 64), 100.0))
     assert repeated_motifs(flat, flat, numpy.ones((64, 64)))["repeated_tiles"] == 0

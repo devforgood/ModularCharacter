@@ -57,7 +57,7 @@ The second row is what approving `bone_influences` means: the approval lets the 
 
 At rest every vertex is within 0.0001 cm in all five of the first table. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
 
-The generated 19-influence sample is deliberately invalid under the pipeline's default Unreal limit: `validate` must return `needs_review`. The sample builder exports it with `--allow-unvalidated` solely so the Unreal import check can demonstrate the engine's truncation from 19 influences to 8. Its manifest is not a production-validated export. Ordinary pipeline fixtures use at most 3 influences per vertex while still exercising all 19 bones across the mesh; the dedicated high-influence fixture tests the review gate.
+The generated 19-influence sample is deliberately invalid under the pipeline's default Unreal limit: `validate` must return `needs_review`. The sample builder exports it with `--allow-unvalidated` solely so the Unreal import check can demonstrate the engine's truncation from 19 influences to 8. Its manifest is not a production-validated export. The ordinary fixture is a box that follows three bones (hips, spine and chest) with 3 influences per vertex; `humanoid_a_every_bone` has a box along each of the 19 bones, for the bend check; the dedicated high-influence fixtures test the review gate.
 
 - **Axes and scale:** 1 Blender unit is 100 cm, X stays, Y flips, Z stays up.
 - **Skeleton:** no extra `Armature` bone; every part file is accepted on the Skeleton made by the first. The combined file becomes one skeletal mesh.

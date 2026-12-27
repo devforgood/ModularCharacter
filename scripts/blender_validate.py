@@ -110,6 +110,11 @@ def world_positions(obj, evaluated: bool) -> numpy.ndarray:
     return (local @ numpy.array(obj.matrix_world).T)[:, :3]
 
 
+def storable(value: float) -> float:
+    """A number JSON can hold: one that is none becomes one no tolerance lets pass."""
+    return round(value, 6) if math.isfinite(value) else 1e9
+
+
 def edges_of(obj) -> numpy.ndarray:
     flat = numpy.empty(len(obj.data.edges) * 2, dtype=numpy.int64)
     obj.data.edges.foreach_get("vertices", flat)
@@ -251,7 +256,7 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
         moved = world_positions(obj, evaluated=True)
         finite &= bool(numpy.isfinite(moved).all())
         error = numpy.linalg.norm(moved - rest[obj.name] - numpy.array(FOLLOW_OFFSET), axis=1)
-        follow[obj.name] = round(float(error.max()), 6) if len(error) else 0.0
+        follow[obj.name] = storable(float(error.max())) if len(error) else 0.0
     reset()
 
     # 2. Turn each bone that carries weight about its own X axis.
@@ -287,7 +292,9 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
         bpy.context.view_layer.update()
         for obj in meshes:
             bent = world_positions(obj, evaluated=True)
-            finite &= bool(numpy.isfinite(bent).all())
+            if not (numpy.isfinite(bent).all() and numpy.isfinite(rest[obj.name]).all()):
+                finite = False      # it fails for that; there are no lengths to compare
+                continue
             before, after = rest_lengths[obj.name], edge_lengths(bent, edges[obj.name])
             usable = (before > 1e-9) & (after > 1e-9)
             collapsed = bool(((before > 1e-9) & (after <= 1e-9)).any())
@@ -381,7 +388,12 @@ def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dic
         finite, per_mesh, solids = True, {}, []
         for obj in meshes:
             bent = world_positions(obj, evaluated=True)
-            finite &= bool(numpy.isfinite(bent).all())
+            if not (numpy.isfinite(bent).all() and numpy.isfinite(rest[obj.name]).all()):
+                finite = False
+                per_mesh[obj.name] = {"max_edge_stretch": 1e9, "tears": find_tears(
+                    [], [], [], size=size, edge_count=len(edges[obj.name]),
+                    stretch_limit=limit, limits=tear_limits)}
+                continue
             before, after = rest_lengths[obj.name], edge_lengths(bent, edges[obj.name])
             usable = (before > 1e-9) & (after > 1e-9)
             collapsed = bool(((before > 1e-9) & (after <= 1e-9)).any())
@@ -396,8 +408,7 @@ def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dic
                 .min(axis=1).tolist(),
                 size=size, edge_count=len(before), stretch_limit=limit, limits=tear_limits)
             per_mesh[obj.name] = {"max_edge_stretch": round(stretch, 6), "tears": tears}
-            if numpy.isfinite(bent).all():
-                solids.append(Solid(obj, bent))
+            solids.append(Solid(obj, bent))
         found, _ = measure_crossings(sorted(solids + still, key=lambda solid: solid.obj.name))
         for pair in found:
             pair["face_pairs_at_rest"] = crossing_at_rest.get((pair["a"], pair["b"]), 0)
@@ -459,8 +470,7 @@ def attachment_tests(armature, meshes, anchored: dict, bend_degrees: float) -> d
         found[obj.name] = {
             "bone": only_bone(obj, armature),
             "bounds_world": bounds_of(world_positions(obj, evaluated=False).tolist()),
-            # A number JSON can hold, and one no tolerance lets pass.
-            "rigid_error": round(float(error), 6) if numpy.isfinite(error) else 1e9}
+            "rigid_error": storable(float(error))}
     return found
 
 

@@ -51,8 +51,11 @@ Paths are relative to the binding file unless absolute. The report must be
 schema 1.1, its `source.sha256` must match the source mesh, and its `source.asset_id`
 must be one of the source asset IDs in the assembly plan. The run validates
 all four artifacts before it starts, adds the resolved paths and pinned hashes
-to the assembly plan, and includes the binding plus artifact hashes in the run ID. The same
-binding file is recorded for `resume`; changing the file or any bound artifact
+to the assembly plan, and includes the hashes of the four artifacts in the run ID; where
+the files lie does not count, so the same evidence in a moved folder is the same run. (Runs
+made with a body reconstruction before run report 1.10 counted the paths as well: `resume`
+refuses them, and giving the `run` command again makes a new run.) The binding file is
+recorded for `resume`, which refuses one that changed since; changing any bound artifact
 means a different run and cannot reuse the old run's approvals.
 
 After the run, `reviews <run>` lists each `needs_review` region and
@@ -228,7 +231,7 @@ Not guaranteed:
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.9; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.10; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`, 1.9 no `body_reconstruction` in `invocation`):
 
 | Field | Meaning |
 |---|---|
@@ -244,7 +247,7 @@ Not guaranteed:
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, the logs of the programs it started (`logs`: path and hash; [Development](DEVELOPMENT.md)), start time and seconds |
 | `next_steps` | What a person can do when the run stopped. For a cancelled run: who asked, and the command that gives it again |
 | `stop_request` | Null, or the request to stop this run found in its folder: `requested_by`, `requested_at`, `note`, and `honoured` (true: the run ended because of it; false: it came while the last stage worked and stopped nothing) |
-| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `parts` (each `--part`, as given; since 1.9), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
+| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `parts` (each `--part`, as given; since 1.9), `body_reconstruction` (absolute path and SHA-256 of the binding file, or null; since 1.10), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
 
 **`invocation` holds paths of the machine the run was made on**, which can contain a user name or a project name. The report is a local file under the output root, like the workspaces; nothing that is exported with the character reads it, and the export manifest (`export.json`) has no such field. Look at it before sending a run folder to somebody else. Before 1.5 the report named the inputs by file name and hash only; absolute paths were, and are, also in the sentences of `next_steps` and in the path of an output a stage wrote outside the output root. The review page shows none of `invocation`.
 

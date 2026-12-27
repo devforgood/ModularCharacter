@@ -65,6 +65,20 @@ def test_body_binding_is_resolved_and_changes_run_identity_with_artifact_hashes(
         ["input"], None, "objects", body_binding_fingerprint=second)
 
 
+def test_the_same_files_in_a_folder_that_was_moved_are_the_same_run(tmp_path):
+    (tmp_path / "before").mkdir()
+    config_path, binding, _ = make_binding(tmp_path / "before")
+    _, first = load_body_reconstruction_binding(config_path)
+    before, after = str(tmp_path / "before"), str(tmp_path / "after")
+    moved = json.loads(json.dumps(binding).replace(json.dumps(before)[1:-1],
+                                                   json.dumps(after)[1:-1]))
+    (tmp_path / "before").rename(tmp_path / "after")
+    config_path = tmp_path / "after" / config_path.name
+    config_path.write_text(json.dumps(moved), encoding="utf-8")
+    resolved, second = load_body_reconstruction_binding(config_path)
+    assert resolved["workspace"].startswith(after) and second == first
+
+
 def test_body_binding_refuses_source_mesh_changed_without_new_report_hash(tmp_path):
     config_path, _, artifacts = make_binding(tmp_path)
     artifacts["source_mesh"].write_text("changed source", encoding="utf-8")

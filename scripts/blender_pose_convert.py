@@ -482,6 +482,8 @@ def main():
                             and was["weights"] == now["weights"])
         stretch = 1.0
         new_lengths = edge_lengths(obj)
+        if not all(map(math.isfinite, (*old_lengths, *new_lengths))):
+            raise RuntimeError(f"{obj.name}: a vertex position is not a finite number.")
         for old, new in zip(old_lengths, new_lengths, strict=True):
             if old > 1e-9 and new > 1e-9:
                 stretch = max(stretch, new / old, old / new)

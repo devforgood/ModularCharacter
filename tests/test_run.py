@@ -120,7 +120,7 @@ def report_of(root: Path) -> tuple[dict, Path]:
 def test_the_report_says_how_the_run_was_given(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
-    assert report["schema_version"] == "1.9" and report["stopped_at"] == "extract"
+    assert report["schema_version"] == "1.10" and report["stopped_at"] == "extract"
     assert report["stop_request"] is None
     assert report["invocation"] == {
         "inputs": [str(given["source"].resolve())], "name": "Hero", "mode": "objects",

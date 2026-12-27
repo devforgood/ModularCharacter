@@ -31,11 +31,12 @@
         "1.6",
         "1.7",
         "1.8",
-        "1.9"
+        "1.9",
+        "1.10"
       ]
     },
     "run_id": {
-      "description": "Derived from the hashes of the inputs, the name, the extraction mode and, when given, the label file, the material profiles, the anchor file and the chosen parts: the same run again has the same ID and replaces the report.",
+      "description": "Derived from the hashes of the inputs, the name, the extraction mode and, when given, the label file, the material profiles, the anchor file, the chosen parts and the files of the body reconstruction: the same run again has the same ID and replaces the report.",
       "type": "string",
       "pattern": "^run-[0-9a-f]{16}$"
     },
@@ -430,7 +431,7 @@
           ]
         },
         "body_reconstruction": {
-          "description": "Absolute path and SHA-256 of the body reconstruction binding file given with --body-reconstruction, or null.",
+          "description": "Since 1.10. Absolute path and SHA-256 of the body reconstruction binding file given with --body-reconstruction, or null.",
           "type": ["object", "null"],
           "required": ["path", "sha256"],
           "properties": {

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -106,6 +107,55 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
         ["assembly-plan.json", output.name, "logs", "seam-baseline.json"])
     assert set(plan["logs"]) == {"assemble", "validate"}
     assert all((plan_path.parent / log["path"]).is_file() for log in plan["logs"].values())
+
+
+def test_every_bone_of_the_skeleton_is_turned(setup: Setup) -> None:
+    """The base fixture follows three bones; here each of the 19 carries a part of the body."""
+    source = setup.assets / "humanoid_a_every_bone.fbx"
+    assert main(["extract", str(source), "--output-root", str(setup.root),
+                 "--blender", setup.blender, "--config", str(setup.config)]) == 0
+    setup.workspaces["every_bone"] = setup.root / (
+        "asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16])
+    code, plan = setup.validate(setup.assembled("every-bone", "every_bone"))
+    checks = plan["validation"]
+    assert code == 0 and checks["result"] == "passed", checks["findings"]
+    assert checks["bones_tested"] == 19
+    pose = checks["measurements"]["pose"]
+    assert pose["finite"] and pose["torn_poses"] == [] and pose["max_edge_stretch"] > 1.0
+
+
+OUT_OF_RANGE = """
+import sys
+import bpy
+source, out = sys.argv[sys.argv.index("--") + 1:]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.fbx(filepath=source)
+[body] = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+body.data.vertices[0].co = (3e38, 3e38, 3e38)    # a number at rest, too large for one once turned
+bpy.ops.wm.save_as_mainfile(filepath=out)
+"""
+
+
+def test_a_position_that_stops_being_a_number_is_a_verdict_and_not_a_script_error(
+        setup: Setup, tmp_path: Path) -> None:
+    script, broken = tmp_path / "break.py", tmp_path / "broken.blend"
+    script.write_text(OUT_OF_RANGE, encoding="utf-8")
+    result = tmp_path / "result.json"
+    for command in (
+            ["--python", str(script), "--", str(setup.assets / "humanoid_a.fbx"), str(broken)],
+            [str(broken), "--python", str(REPO_ROOT / "scripts" / "blender_validate.py"), "--",
+             "--result", str(result)]):
+        ran = subprocess.run(
+            [setup.blender, "--background", "--factory-startup", "--python-exit-code", "1",
+             *command], capture_output=True, text=True, timeout=300, check=False)
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+
+    def refuse(token: str) -> None:
+        raise AssertionError(f"{token} is not JSON")
+
+    measured = json.loads(result.read_text(encoding="utf-8"), parse_constant=refuse)
+    assert measured["pose"]["finite"] is False
+    assert any(pose["finite"] is False for pose in measured["compound_poses"]["poses"])
 
 
 def test_eight_influences_remain_valid_for_unreal(setup: Setup) -> None:

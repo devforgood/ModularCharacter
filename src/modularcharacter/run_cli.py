@@ -55,7 +55,7 @@ from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.9"
+SCHEMA_VERSION = "1.10"
 STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -1101,9 +1101,9 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
 
 
 def body_fingerprint(binding: dict[str, Any]) -> str:
-    """What tells one resolved body reconstruction binding from another."""
-    data = json.dumps({"binding": binding, "hashes": binding["hashes"]},
-                      sort_keys=True, separators=(",", ":"))
+    """What tells one body reconstruction from another: its files, not where they lie.
+    The same files in a folder that was moved are the same run."""
+    data = json.dumps(binding["hashes"], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 

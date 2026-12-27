@@ -127,6 +127,26 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
     bpy.context.scene.frame_set(1)
 
 
+def box_over_every_bone(body, armature) -> None:
+    """Replace the mesh by one closed box per deform bone: four corners at the bone's
+    head, then four at its tail, in the order of the bones."""
+    points, faces = [], []
+    for item in (bone for bone in armature.bones if bone.use_deform):
+        head, tail = Vector(item.head_local), Vector(item.tail_local)
+        side = (tail - head).orthogonal().normalized() * 0.03
+        up = (tail - head).normalized().cross(side)
+        first = len(points)
+        for middle in (head.lerp(tail, 0.1), head.lerp(tail, 0.9)):
+            points += [middle + side + up, middle - side + up,
+                       middle - side - up, middle + side - up]
+        faces += [tuple(first + corner for corner in face) for face in (
+            (3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))]
+    body.data.clear_geometry()
+    body.data.from_pydata([point - body.location for point in points], [], faces)
+    body.data.update()
+    body.data.uv_layers.new(name="UVMap")
+
+
 def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    clavicles: bool = True, body_size: float = 0.3, sleeve: bool = False,
                    body_x: float = 0.0, morph: bool = False, band: bool | str = False, cape: bool | str = False,
@@ -134,7 +154,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False,
                    all_influences: bool = False,
-                   max_influences: int | None = None) -> None:
+                   max_influences: int | None = None, every_bone: bool = False) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -196,6 +216,8 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     bpy.ops.mesh.primitive_cube_add(size=body_size, location=(body_x, 0.0, 1.2))
     body = bpy.context.active_object
     body.name = "Body"
+    if every_bone:  # a box along each bone instead of the one across the torso
+        box_over_every_bone(body, armature)
     material = bpy.data.materials.new("Skin")
     material.use_nodes = True
     body.data.materials.append(material)
@@ -246,7 +268,11 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
             return (point - (head + factor * segment)).length
 
         for vertex in body.data.vertices:
-            if all_influences:
+            if every_bone:  # as a limb is: its near end moves halfway with the bone above
+                item = deform_bones[vertex.index // 8]
+                near = vertex.index % 8 < 4 and item.parent is not None
+                selected = [item.name, item.parent.name] if near else [item.name]
+            elif all_influences:
                 selected = names
             elif max_influences is not None:
                 if not 1 <= max_influences <= len(deform_bones):
@@ -434,6 +460,7 @@ def main() -> None:
         "humanoid_a_morph_many_influences": {
             "left_arm": 45.0, "sleeve": True, "morph": True, "all_influences": True},
         "humanoid_a_all_influences": {"left_arm": 45.0, "all_influences": True},
+        "humanoid_a_every_bone": {"left_arm": 45.0, "every_bone": True},
         "humanoid_a_unreal_eight_influences": {"left_arm": 45.0, "max_influences": 8},
         "humanoid_a_band": {"left_arm": 45.0, "band": True},
         "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},

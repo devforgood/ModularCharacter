@@ -79,7 +79,9 @@ separate object and mesh datablock from those derived coordinates. It rejects
 shape-key meshes, verifies topology identity, protected-boundary preservation,
 face inversion, degenerate faces and optional edge displacement discontinuity.
 A triangle BVH detects intersections between non-adjacent triangles; topological
-neighbours are excluded to avoid treating shared edges as collisions. Coplanar or
+neighbours are excluded to avoid treating shared edges as collisions. Triangles that
+cross in the source already are counted (`source_self_intersection_pair_count`) and not
+held against the candidate; a pair that crosses only in the candidate fails it. Coplanar or
 near-tangent intersections may require manual review. The focused Blender fixture
 also checks that source geometry, UV coordinates and vertex-group weights remain
 unchanged/preserved on the candidate.

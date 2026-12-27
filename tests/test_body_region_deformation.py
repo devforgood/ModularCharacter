@@ -84,13 +84,55 @@ def test_duplicate_indices_edges_and_non_finite_values_are_rejected() -> None:
 
 
 def test_iteration_limit_returns_needs_review_not_approval() -> None:
-    vertices, region, edges = _line()
+    vertices, region, edges = _grid(6)
     result = solve_bounded_region_displacement(
-        vertices, region, edges, {2: (0.02, 0, 0)},
-        protected_vertex_indices=[0, 4], tolerance=1e-15, max_iterations=1,
+        vertices, region, edges, {35: (0.02, 0, 0)},
+        protected_vertex_indices=[0], max_iterations=1,
     )
     assert result["status"] == "needs_review"
-    assert result["converged"] is False
+    assert result["converged"] is False and result["iterations"] == 1
+    assert result["max_displacement"] <= 0.05
+
+
+def _grid(side: int):
+    """A square sheet of side x side vertices, joined along its rows and columns."""
+    vertices = [(float(x), float(y), 0.0) for y in range(side) for x in range(side)]
+    edges = [(y * side + x, y * side + x + 1) for y in range(side) for x in range(side - 1)]
+    edges += [(y * side + x, (y + 1) * side + x) for y in range(side - 1) for x in range(side)]
+    return vertices, list(range(side * side)), edges
+
+
+@pytest.mark.parametrize("side", [15, 30, 60])
+def test_a_sheet_of_any_size_converges_to_the_known_field(side) -> None:
+    """Held at one edge and moved at the other, a sheet follows in a straight line: the
+    solution is known, and 900 vertices were already too many for plain averaging."""
+    vertices, region, edges = _grid(side)
+    last = side - 1
+    result = solve_bounded_region_displacement(
+        vertices, region, edges,
+        {y * side + last: (0.0, 0.01, 0.03) for y in range(side)},
+        protected_vertex_indices=[y * side for y in range(side)],
+    )
+    assert result["status"] == "candidate" and result["converged"] is True
+    for y in range(side):
+        for x in range(side):
+            share = x / last
+            assert result["vertices"][y * side + x] == pytest.approx(
+                [x, y + 0.01 * share, 0.03 * share], abs=1e-7)
+
+
+def test_one_moved_vertex_in_a_large_region_converges_within_its_bounds() -> None:
+    vertices, region, edges = _grid(60)
+    middle = 30 * 60 + 30
+    result = solve_bounded_region_displacement(
+        vertices, region, edges, {middle: (0.0, 0.0, 0.05)},
+        protected_vertex_indices=[index for index in region
+                                  if min(index % 60, index // 60) == 0
+                                  or max(index % 60, index // 60) == 59],
+    )
+    assert result["status"] == "candidate"
+    heights = [point[2] for point in result["vertices"]]
+    assert min(heights) >= -1e-9 and max(heights) == heights[middle] == 0.05
 
 
 def test_candidate_binding_matches_blender_adapter_payload_contract() -> None:
