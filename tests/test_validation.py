@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import copy
 
-from modularcharacter.core.validation.assembly import CHECKS, engine_notes, evaluate_assembly
+from modularcharacter.core.validation.assembly import (
+    CHECKS,
+    engine_notes,
+    evaluate_assembly,
+    evaluate_engine_import,
+)
 
 PRINTS = ("sha256:" + "a" * 64, "sha256:" + "b" * 64)
 
@@ -19,11 +24,15 @@ def mesh(name: str, **overrides) -> dict:
             "non_manifold_edge_count": 0, "materials": ["Skin"], **overrides}
 
 
+ONE_ROOT = {"bones": ["Hip", "Spine"], "root_bones": ["Hip"], "deform_root_bones": ["Hip"],
+            "scale": [1, 1, 1], "scale_findings": []}
+
+
 def measured(**overrides) -> dict:
     base = {
         "armature_count": 1, "other_objects": [],
         "meshes": [mesh("part-a"), mesh("part-b")],
-        "missing_images": [],
+        "missing_images": [], "skeleton": ONE_ROOT,
         "skeleton_fingerprint": PRINTS[0], "bind_pose_fingerprint": PRINTS[1],
         "pose": {"finite": True, "follow_error": {"part-a": 0.0, "part-b": 0.0},
                  "bones_tested": 3, "max_edge_stretch": 1.2, "worst_bone": "b1",
@@ -112,9 +121,8 @@ def test_engine_notes_on_roots_scale_and_names_that_become_one() -> None:
     notes = engine_notes([body, mesh("part-b")], skeleton)
     assert notes == [
         "The skeleton has 2 root bones (Hip, Prop), 1 of them with deform bones (Hip). "
-        "The import into Unreal Engine was checked with one root only.",
-        "The armature is mirrored (an odd number of its scale's axes is negative): its faces "
-        "can come out inside out in an FBX file.",
+        "Unreal Engine keeps only the first of those that are exported.",
+        "The armature is mirrored (an odd number of its scale's axes is negative).",
         *(f"The bones {pair} would be one name in Unreal Engine, which drops what stands "
           "before a colon, replaces characters a name cannot hold and does not tell upper "
           "from lower case." for pair in ("Hand L and Hand-L", "Hip and rig:Hip",
@@ -130,6 +138,38 @@ def test_engine_notes_on_roots_scale_and_names_that_become_one() -> None:
     sound = {"bones": ["Hip", "Spine"], "root_bones": ["Hip"], "deform_root_bones": ["Hip"],
              "scale": [0.01] * 3, "scale_findings": []}
     assert engine_notes([mesh("part-a"), mesh("part-b")], sound) == []
+
+
+def test_an_export_with_several_roots_fails_whatever_hangs_on_them() -> None:
+    two = {**ONE_ROOT, "root_bones": ["Hip", "Prop"], "deform_root_bones": ["Hip", "Prop"]}
+    verdict = judge(measured(skeleton=two))
+    assert verdict["results"]["engine_import"] == verdict["overall"] == "failed"
+    [said] = verdict["findings"]["engine_import"]
+    assert "2 root bones (Hip, Prop)" in said and "keeps the first one" in said
+    # A root without deform bones is written only when the export writes every bone.
+    helper = measured(skeleton={**two, "deform_root_bones": ["Hip"]})
+    assert judge(helper)["results"]["engine_import"] == "passed"
+    assert judge(helper, deform_bones_only=False)["results"]["engine_import"] == "failed"
+
+
+def test_a_mesh_mirrored_in_the_scene_needs_review_and_its_own_scale_decides_nothing() -> None:
+    def result(**mesh_values):
+        return judge(measured(meshes=[mesh("part-a", **mesh_values), mesh("part-b")]))
+
+    turned = result(mirrored_in_scene=True, scale_findings=[])   # by the armature above it
+    assert turned["results"]["engine_import"] == turned["overall"] == "needs_review"
+    assert turned["findings"]["engine_import"] == [
+        "part-a is mirrored in the scene: Unreal Engine imports it with its faces inside out."]
+    assert result(mirrored_in_scene=False,   # mirrored twice is a rotation
+                  scale_findings=["mirrored"])["overall"] == "passed"
+    assert result(mirrored_in_scene=False, scale_findings=["non_uniform"])["overall"] == "passed"
+    # Measured before the place in the scene was: its scale is all there is.
+    assert result(scale_findings=["mirrored"])["overall"] == "needs_review"
+
+
+def test_a_skeleton_that_was_not_measured_has_not_passed() -> None:
+    assert evaluate_engine_import([], None)[0] == "not_run"
+    assert judge(measured(skeleton=None))["overall"] == "needs_review"
 
 
 def test_engine_notes_say_what_an_engine_will_change_and_decide_nothing() -> None:

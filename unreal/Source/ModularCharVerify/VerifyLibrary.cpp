@@ -153,6 +153,27 @@ bool UVerifyLibrary::GetMeshCounts(USkeletalMesh* Mesh, int32& Triangles, int32&
 	return true;
 }
 
+double UVerifyLibrary::GetSignedVolume(USkeletalMesh* Mesh)
+{
+	const FSkeletalMeshLODRenderData* Lod = GetLod(Mesh);
+	if (!Lod)
+	{
+		return 0.0;
+	}
+	const FPositionVertexBuffer& Positions = Lod->StaticVertexBuffers.PositionVertexBuffer;
+	TArray<uint32> Indices;
+	Lod->MultiSizeIndexContainer.GetIndexBuffer(Indices);
+	double Sum = 0.0;
+	for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+	{
+		const FVector A(Positions.VertexPosition(Indices[Index]));
+		const FVector B(Positions.VertexPosition(Indices[Index + 1]));
+		const FVector C(Positions.VertexPosition(Indices[Index + 2]));
+		Sum += FVector::DotProduct(A, FVector::CrossProduct(B, C));
+	}
+	return Sum / 6.0;
+}
+
 bool UVerifyLibrary::WritePosedVertices(USkeletalMesh* Mesh, USkeletalMesh* Leader, const TMap<FName, float>& Morphs,
 	const TArray<FName>& Bones, const TArray<FVector>& Offsets, const TArray<FQuat>& Rotations, const FString& File)
 {

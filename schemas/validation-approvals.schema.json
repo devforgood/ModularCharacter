@@ -15,7 +15,8 @@
     "schema_version": {
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "assembly_id": {
@@ -54,9 +55,10 @@
               "seams",
               "intersections",
               "pose_deformation",
-              "bone_influences"
+              "bone_influences",
+              "engine_import"
             ],
-            "description": "The check that was reviewed; bone_influences since 1.1. A check that failed, and any other check, cannot be approved."
+            "description": "The check that was reviewed; bone_influences since 1.1, engine_import since 1.2. A check that failed, and any other check, cannot be approved."
           },
           "kind": {
             "enum": [
@@ -176,9 +178,10 @@
               "seams",
               "intersections",
               "pose_deformation",
-              "bone_influences"
+              "bone_influences",
+              "engine_import"
             ],
-            "description": "The check that was reviewed; bone_influences since 1.1. A check that failed, and any other check, cannot be approved."
+            "description": "The check that was reviewed; bone_influences since 1.1, engine_import since 1.2. A check that failed, and any other check, cannot be approved."
           },
           "kind": {
             "enum": [

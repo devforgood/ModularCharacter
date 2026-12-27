@@ -14,7 +14,7 @@ The plan of the issue in one sentence: the pipeline stays a standalone program t
 |---|---|---|---|
 | `pose` | `plan` rejects the asset's parts with `pose_not_validated` | A pose profile with status `needs_review` that rests in the target pose | `approvals.json` in the asset's workspace ([schema](../schemas/approvals.schema.json) 1.1) |
 | `segmentation` | `plan` rejects the parts with `segmentation_needs_review` | A segmentation with status `needs_review`, parts made, nothing lost, none of the hard reasons | the same file |
-| `validation`, check `seams`, `intersections`, `pose_deformation` or `bone_influences` | `validate` ends `needs_review`; `export` refuses | The check's `needs_review`, with the sentences validation wrote | `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json) 1.1) |
+| `validation`, check `seams`, `intersections`, `pose_deformation`, `bone_influences` or `engine_import` | `validate` ends `needs_review`; `export` refuses | The check's `needs_review`, with the sentences validation wrote | `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json) 1.2) |
 | `body_reconstruction`, one region | An assembly plan explicitly binds a schema 1.1 body report and its four artifacts | The region's geometry `needs_review`, bound to report/source/candidate/topology hashes | `body-region-approvals.json`; non-approval decisions in `body-region-decisions.json` |
 
 Details: [Compatibility Gate, Approvals](COMPATIBILITY.md#approvals) and [Validation, Approving a check](VALIDATION.md#approving-a-check-that-needs-review). Code: `core/approval/records.py`, `core/approval/validation.py`, the `approve` command in `cli.py`.

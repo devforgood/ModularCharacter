@@ -19,13 +19,14 @@ A check **fails** when the file is not what the plan says, or would not work as 
 | `structure` | One armature that is the target skeleton (structure exactly, bind pose within the [file round-trip tolerance](SKELETON_FINGERPRINT.md#re-verifying-a-skeleton-read-back-from-a-file)); exactly the planned parts as meshes, each deformed by that armature and non-empty; no other objects | `failed` |
 | `weight_integrity` | Every vertex has weight on the skeleton, and each vertex's weights add up to 1 within `weight_sum_tolerance` | `failed` for unweighted vertices; `needs_review` for sums off 1 |
 | `bone_influences` | No vertex follows more than 8 bones, the number Unreal Engine keeps by default | `needs_review`, with how many vertices and the most bones on one. A person can [approve it](#approving-a-check-that-needs-review): the weights are sound, and whether the engine's cut shows depends on them and on the project's import limit. Weights are never cut or normalized. Assembly plan 1.9; before, it was part of `weight_integrity` and could not be approved |
+| `engine_import` | The export writes one root bone, and no mesh is mirrored in the scene (its own scale and that of the armature together) | `failed` for several root bones: Unreal Engine keeps the first in the file and drops the others with everything below them. `needs_review` for a mirrored mesh: it is imported with its faces inside out, which shows or not by its material; a person can [approve it](#approving-a-check-that-needs-review). Both were [seen in Unreal 5.9](UNREAL_VERIFICATION.md#several-root-bones-and-mirrored-meshes), neither with a warning. Nothing is reparented or mirrored back. Which bones are written depends on `export.deform_bones_only`, so `export` judges this again with its own configuration and refuses what validation did not see. Assembly plan 1.11 |
 | `materials` | Every face has a material; every image texture is packed or on disk | `needs_review` for a face without material; `failed` for a missing texture |
 | `pose_deformation` | See below | `failed` or `needs_review` |
 | `intersections` | No face of one part crosses a face of another, and no part is the surface of another a second time | `needs_review` |
 | `seams` | Every open boundary edge of a part (after welding by position) lies where the asset as it was given has one, and no part has more or fewer than when it was extracted | `needs_review`; the finding says where the edges come from |
 | `attachments` | Only when a part has an [anchor](ASSEMBLY.md#anchors-for-rigid-parts): every such part is bound to its bone alone, with its whole weight; its bounds are where assembly put them; and with the bone and all bones above it turned at once, every vertex is where the bone takes it. All within `follow_tolerance` | `failed` |
 
-Three results from assembly are carried along and count too: `shared_skeleton`, `categories` and `pose_profiles` ([Assembly](ASSEMBLY.md)). A plan is `validated` only when all nine are `passed`, and `attachments` where there is one. A plan assembled through the experimental pose override has `pose_profiles: not_run` and can never be validated.
+Three results from assembly are carried along and count too: `shared_skeleton`, `categories` and `pose_profiles` ([Assembly](ASSEMBLY.md)). A plan is `validated` only when all ten are `passed`, and `attachments` where there is one. A plan assembled through the experimental pose override has `pose_profiles: not_run` and can never be validated.
 
 ### Pose deformation
 
@@ -152,7 +153,7 @@ Measured on the one real character at hand (a single mesh in T-pose, converted t
 
 ## Approving a check that needs review
 
-Four checks ask a person to look, and a person can let each of them pass: `seams`, `intersections`, `pose_deformation` and `bone_influences`.
+Five checks ask a person to look, and a person can let each of them pass: `seams`, `intersections`, `pose_deformation`, `bone_influences` and `engine_import`.
 
 ```powershell
 python -m modularcharacter approve <plan or its folder> --subject validation --check seams --reviewer "<name>" --note "<what was looked at>"
@@ -160,9 +161,9 @@ python -m modularcharacter approve <plan> --subject validation --check pose_defo
 python -m modularcharacter approve <plan> --subject validation --check seams --withdraw
 ```
 
-- The record goes to `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json), 1.1; 1.0 had no `bone_influences`): who, what kind of approval (`--kind`, as for [approvals of a pose or a segmentation](COMPATIBILITY.md#approvals)), when, the note, the check, the sentences validation had written about it (`accepted`), and the SHA-256 of the assembled file and of `seam-baseline.json`.
+- The record goes to `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json), 1.2; 1.0 had no `bone_influences`, 1.1 no `engine_import`): who, what kind of approval (`--kind`, as for [approvals of a pose or a segmentation](COMPATIBILITY.md#approvals)), when, the note, the check, the sentences validation had written about it (`accepted`), and the SHA-256 of the assembled file and of `seam-baseline.json`.
 - **It holds for that assembly and that finding only.** It applies while both files have those hashes, the check still needs review, and validation says of it word for word what was accepted. Validating again changes nothing when the result is the same. Assembling again makes another file, and the approval no longer applies; `run` therefore keeps an assembly it made before from the same parts under the same decisions ([Run](RUN.md)).
-- **Only "needs review" of these four can be approved.** A check that failed or was not run cannot, and neither can any other check: `weight_integrity` (weights that do not add up to 1), `categories` (two bodies, say) and `pose_profiles` (a plan made with `--allow-unknown-pose`) keep a plan from being exported whatever was approved. Exit code `2`, nothing written.
+- **Only "needs review" of these five can be approved.** A check that failed or was not run cannot, and neither can any other check: `weight_integrity` (weights that do not add up to 1), `categories` (two bodies, say) and `pose_profiles` (a plan made with `--allow-unknown-pose`) keep a plan from being exported whatever was approved. Exit code `2`, nothing written.
 - **A tear is not approved unseen.** `--check pose_deformation` needs `--reviewed` with the pictures that were looked at; their names and hashes are recorded. Of five torn meshes of real characters looked at, four were damaged ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)). The other checks take pictures and do not require them. `run` draws the pictures when it stops at validation ([Run](RUN.md#the-review-page)); after `validate` alone there are only the review files, `.blend` files to open and look at, which `tools/render_views.py --color-attribute` draws.
 - **The plan does not change.** The check still says `needs_review`, the plan stays `assembled` and is not `validated`. `export` takes it when every check that is not `passed` is one of the four and has an approval that applies; the export manifest then has `validated: false`, lists the approvals under `validation_approvals` with what each accepted, and carries a warning. An export that rests on a `development` approval is marked as no production export.
 - One approval per check and assembly. A new one replaces the old; replaced and withdrawn approvals stay in `superseded`. Nothing approves by itself, and the reviewer's name is free text that nothing verifies.
@@ -224,13 +225,13 @@ Two numbers are measured for every mesh and decide no check, because nothing is 
 - `max_bone_influences` and `bone_influence_counts`: how many bones a vertex is weighted to, and how many vertices are weighted to each number of bones.
 - `small_weight_count`: weights above 0 and below 1/255, one step of a weight stored in 8 bits.
 
-Measured the same way, and deciding no check either:
+Measured the same way:
 
-- the skeleton's root bones, all of them and those an export with deform bones only would write (`measurements.skeleton`); a note says so when there is more than one, because the import into Unreal Engine was checked with one root only;
-- an armature or mesh that is mirrored (an odd number of negative scale axes) or scaled differently on each axis;
+- the skeleton's root bones, all of them and those an export with deform bones only would write (`measurements.skeleton`); a note says so when there is more than one, and more than one in the export fails the check `engine_import`;
+- an armature or mesh that is mirrored (an odd number of negative scale axes) or scaled differently on each axis, and whether a mesh is mirrored in the scene (`mirrored_in_scene`), which its own scale does not tell when the armature is mirrored. Mirrored in the scene sends `engine_import` to review; different scales on the axes decide nothing, because Unreal Engine imported such a mesh correctly;
 - bones, a mesh's materials or a mesh's morph targets that Unreal Engine would take for one name: it drops what stands before a colon, replaces characters a name cannot hold, and does not tell upper from lower case.
 
-`inspect` warns of the scale and the root bones of a source in its report as well. What Unreal Engine makes of several roots or of a mirrored mesh has not been tried.
+`inspect` warns of the scale and the root bones of a source in its report as well.
 
 They are in `validation.measurements.meshes`. Where a mesh has vertices on more than 8 bones, or weights below 1/255, `validation.engine_notes` says so in a sentence, and `export` copies those sentences into the warnings of the export manifest. More than 8 influences on a vertex also makes the check `bone_influences` `needs_review`, because Unreal Engine keeps at most 8 by default and changes the deformation; a person can approve it. This is a review gate, not a repair: weights are never cut or normalized. Weights below 1/255 remain an engine note rather than a verdict, because their survival depends on the 8-bit or high-precision import setting. The ordinary pipeline fixture uses at most 3 influences per vertex; a dedicated 19-influence fixture tests the review gate, and the Unreal import sample is exported as unvalidated for that diagnostic only.
 

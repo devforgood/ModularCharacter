@@ -154,6 +154,19 @@ def collapsible_triangles(obj) -> int:
                for triangle in mesh.loop_triangles)
 
 
+def signed_volume(obj) -> float:
+    """The volume a mesh encloses in cm3, negative when its faces look inwards.
+
+    As Blender shows them: under a mirrored scale it turns the faces back. For an open
+    mesh the number is no volume, but it still changes its sign when the faces turn.
+    """
+    obj.data.calc_loop_triangles()
+    points = [obj.matrix_world @ vertex.co * 100 for vertex in obj.data.vertices]
+    total = sum(points[a].dot(points[b].cross(points[c]))
+                for a, b, c in (triangle.vertices for triangle in obj.data.loop_triangles)) / 6
+    return -total if obj.matrix_world.determinant() < 0 else total
+
+
 def measure(export: Path, work: Path) -> None:
     manifest = read(export / "export.json")
     files = exported_files(export, manifest)
@@ -184,6 +197,7 @@ def measure(export: Path, work: Path) -> None:
             "triangles": len(obj.data.loop_triangles),
             "collapsible_triangles": collapsible_triangles(obj),
             "bone_influences": influences,
+            "signed_volume_cm3": signed_volume(obj),
             "materials": sorted(slot.material.name for index, slot in enumerate(obj.material_slots)
                                 if slot.material and index in used_materials),
             "morph_targets": [key.name for key in obj.data.shape_keys.key_blocks[1:]]

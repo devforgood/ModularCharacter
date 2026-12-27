@@ -154,7 +154,9 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    centimetres: bool = False, textured: bool = False,
                    texture_dir: Path | None = None, folded: bool = False,
                    all_influences: bool = False,
-                   max_influences: int | None = None, every_bone: bool = False) -> None:
+                   max_influences: int | None = None, every_bone: bool = False,
+                   extra_roots: int = 0, helper_root: bool = False, extra_props: int = 0,
+                   prop_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
     Bones are named Bone01, Bone02, ... on purpose: nothing may depend on names.
@@ -208,6 +210,13 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         shin = bone((0.1 * side, 0, 0.55), (0.1 * side, 0, 0.1), thigh)
         leg_names[side] = thigh.name, shin.name
         bone((0.1 * side, 0, 0.1), (0.1 * side, -0.15, 0.0), shin)
+    props = []  # chains of two bones beside the character, the first ones under no bone of it
+    for number in range(extra_roots + extra_props):
+        x = 0.8 + 0.3 * number
+        low = bone((x, 0, 1.0), (x, 0, 1.2), None if number < extra_roots else hips)
+        props.append((x, low.name, bone((x, 0, 1.2), (x, 0, 1.4), low).name))
+    if helper_root:  # a root that deforms nothing and has nothing below it
+        bone((0, 0.5, 0), (0, 0.5, 0.2)).use_deform = False
     names = [b.name for b in armature.edit_bones]
     # Taken here: an edit bone is freed when edit mode ends and must not be read after.
     torso_names = [hips.name, spine.name, chest.name]
@@ -308,6 +317,25 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
     body.parent = rig
     bpy.context.view_layer.update()
     body.matrix_parent_inverse = rig.matrix_world.inverted()  # stay put under a scaled rig
+
+    for number, (x, low, high) in enumerate(props):  # a box along each of these chains
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, 0.0, 1.2))
+        prop = bpy.context.active_object
+        prop.name = f"Prop{number}"
+        for vertex in prop.data.vertices:  # the scale is made up for in the vertices
+            vertex.co = [value * size / scale for value, size, scale in zip(
+                vertex.co, (0.1 + 0.05 * (vertex.co.x > 0), 0.1, 0.36), prop_scale, strict=True)]
+        prop.scale = prop_scale
+        if prop_scale[0] * prop_scale[1] * prop_scale[2] < 0:
+            prop.data.flip_normals()  # so that Blender shows the outside, mirrored as it is
+        wood = bpy.data.materials.new(f"Wood{number}")
+        wood.use_nodes = True
+        prop.data.materials.append(wood)
+        for name, top in ((low, False), (high, True)):
+            prop.vertex_groups.new(name=name).add(
+                [v.index for v in prop.data.vertices if (v.co.z > 0) == top], 1.0, "REPLACE")
+        prop.modifiers.new("Armature", "ARMATURE").object = rig
+        prop.parent = rig
 
     if band:  # a box across the left shoulder: its inner half follows the chest.
         # "hip": a box across the body's lower corner instead, all of it following
@@ -461,6 +489,9 @@ def main() -> None:
             "left_arm": 45.0, "sleeve": True, "morph": True, "all_influences": True},
         "humanoid_a_all_influences": {"left_arm": 45.0, "all_influences": True},
         "humanoid_a_every_bone": {"left_arm": 45.0, "every_bone": True},
+        "humanoid_a_two_roots": {"left_arm": 45.0, "extra_roots": 1},
+        "humanoid_a_mirrored_prop": {
+            "left_arm": 45.0, "extra_props": 1, "prop_scale": (-1.0, 1.0, 1.0)},
         "humanoid_a_unreal_eight_influences": {"left_arm": 45.0, "max_influences": 8},
         "humanoid_a_band": {"left_arm": 45.0, "band": True},
         "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},

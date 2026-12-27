@@ -78,6 +78,7 @@ def describe(mesh):
         "asset": mesh.get_path_name(),
         "skeleton": mesh.get_editor_property("skeleton").get_path_name(),
         "triangles": triangles, "vertices": vertices, "bone_influences": influences,
+        "signed_volume_cm3": library.get_signed_volume(mesh),
         "materials": [str(slot.get_editor_property("material_slot_name"))
                       for slot in mesh.get_editor_property("materials")],
         "morph_targets": sorted(str(name) for name in mesh.get_all_morph_target_names()),
@@ -120,8 +121,14 @@ def check(work):
         result["parts"][name] = {
             **describe(meshes[0]),
             "assets": sorted(f"{type(asset).__name__} {asset.get_name()}" for asset in made)}
+    # A bone Unreal left out cannot be turned. The pose is then missing from the
+    # comparison, which fails the check, and the bones and other poses are still told.
+    leading = set(result["parts"][next(iter(expected["meshes"]))]["bones"])
     for pose in expected["poses"]:
+        needed = {unreal_name(move["bone"], bone=True) for move in pose["moves"]}
         for name in pose["meshes"]:
+            if not needed <= leading:
+                continue
             write_pose(parts[name], leader, pose, work / f"unreal_{pose['index']}_{name}.f32")
     result["morph_weight_from_leader"] = {
         f"{name}: {morph}": library.get_morph_weight_through_leader(

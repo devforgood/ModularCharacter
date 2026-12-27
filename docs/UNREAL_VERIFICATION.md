@@ -15,7 +15,7 @@ An export dir is the `export/` directory `modularcharacter export` wrote. The to
 3. has Unreal import the part files on one shared Skeleton and the combined file on its own, using Interchange's default settings, and skin the parts in the same poses, following the first part by Leader Pose;
 4. compares the two vertex by vertex, both ways.
 
-It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, that every slot has a material of the character and not one of the engine, that this material samples each exported texture whose link the FBX carries and Unreal reads ([Textures](#textures)), that a texture feeding base colour is read as colour and one feeding normal, metallic or roughness as data, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores. The material and texture checks and the tie of a result to the export's file hashes (issue #24) were first run in Unreal on 2026-12-23. When the engine-side code for the materials fails, the skinning comparison still runs and the material checks fail as not measured.
+It checks bones, parents and bone positions, the shared Skeleton, triangles, the side the faces look to (by the sign of the volume they enclose; since 2026-12-27), influences per vertex, material and morph target names, that every slot has a material of the character and not one of the engine, that this material samples each exported texture whose link the FBX carries and Unreal reads ([Textures](#textures)), that a texture feeding base colour is read as colour and one feeding normal, metallic or roughness as data, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores. The material and texture checks and the tie of a result to the export's file hashes (issue #24) were first run in Unreal on 2026-12-23. When the engine-side code for the materials fails, the skinning comparison still runs and the material checks fail as not measured.
 
 Unreal may have fewer triangles than the export only by those that collapse: its skeletal mesh build joins corners in the same place (0.00002 cm) whose UVs differ by no more than 1/1024 and whose tangents and weights agree, and leaves out a triangle that is left with two corners. Blender counts the triangles this can happen to, without looking at tangents and weights, so the count is an upper bound; none of them has an area. Fewer than that, or more than were exported, fails. The number missing is in `dropped_triangles`.
 
@@ -54,6 +54,34 @@ Run again on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0, after the changes o
 | Eleanor, 8 parts | **failed** on one check: three roughness textures are read as colour ([Textures](#textures)); shape, skeleton, influences and poses passed | 0.064 cm |
 
 The second row is what approving `bone_influences` means: the approval lets the file out and does not change what Unreal does with it. The box of the fixture is 1 m wide and follows all bones equally, which is as bad as it gets; for a real character look at the pose distances before relying on such an approval. Eleanor passed on 2026-12-21, before the texture check existed.
+
+### Several root bones and mirrored meshes
+
+Tried on 2026-12-27 for issue #32 (Unreal Engine 5.9.0, Blender 5.3.0). Every case is the generated humanoid with 19 bones under one root, exported by the pipeline from an FBX source; a prop is a box on two bones of its own.
+
+| Case | What Unreal made of it |
+|---|---|
+| One root; the same with a prop under it | passed |
+| A second root with a prop on it | **failed**: the second root and the bone below it are missing in every part and in the combined file. The prop is there and is bound to the first root: turning that moves its vertices by 19.8 cm where they should stay |
+| Three roots, a prop on each of the two others | **failed** the same way for both |
+| A second root that no vertex follows | **failed**: that bone is missing, everything else is right |
+| The same root as the first bone of the file | **failed**: all 19 bones of the character are missing, and its body is bound to the helper |
+| A prop with scale (-1, 1, 1) | **failed**: every vertex is in its place and the faces are inside out |
+| The armature with scale (-1, 1, 1) | **failed**: the faces of every part are inside out |
+| A prop with scale (1, 2, 1) | passed |
+
+- Unreal keeps the first root of the file and says nothing: Interchange gave no warning in any case, each file became one skeletal mesh, and the parts shared one Skeleton.
+- So `validate` fails an export with several root bones and sends a mirrored mesh to review (the check `engine_import`, [Validation](VALIDATION.md#checks)). A helper root fails too although no vertex is lost: which root is kept hangs on the order in the file.
+- Blender's FBX import marks every bone as a deform bone, so a helper root of an FBX source counts as one that is exported. In a `.blend` with the flag off it is not written.
+- Not tried: saving and opening the imported assets again, and Unreal's older FBX importer.
+
+### Named FBX options and the exporter's defaults
+
+For issue #26, on Blender 5.3.0: every option the export names has the value the exporter has by default, but for the project's own choices ([Export](EXPORT.md#fbx-settings)). The options left unnamed concern animation, batches and the file dialog. The generated humanoid with a prop and Eleanor were each exported twice from one assembled file, once with the 24 other options named and once without them. What Unreal made of both, and all vertex distances, are identical. The FBX files are not byte for byte: Blender writes the time and new IDs into each.
+
+### A body candidate on a real character
+
+For Eleanor, whose body part has 65,594 vertices, a [body candidate](ASSEMBLY.md#body-candidate) was made by moving the skin of the torso outwards by up to 1 cm (a test shape, not a reconstruction). 4,045 vertices were moved in the assembly; the crossings with hair and clothing this made were sent to review, and the export was refused until they, the open edges and the region were approved (approvals of the kind `development`: nobody judged the character). In Unreal the body has the candidate's shape and every check passed but the three roughness textures.
 
 At rest every vertex is within 0.0001 cm in all five of the first table. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
 

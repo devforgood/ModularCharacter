@@ -22,7 +22,7 @@ from modularcharacter.core.rigging.fingerprint import (
     structure_difference,
 )
 
-PLAN_SCHEMA_VERSION = "1.10"
+PLAN_SCHEMA_VERSION = "1.11"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"

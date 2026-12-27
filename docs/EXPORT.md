@@ -52,7 +52,7 @@ Running `export` again replaces the directory. Assembling the plan again deletes
 | Meshes | modifiers applied, no tangent space, not triangulated, no loose edges, vertex colours as sRGB |
 | Textures | relative paths to the files beside the FBX, nothing embedded |
 
-The options below are the Blender 4.5.18 values passed to the exporter. Values marked **project choice** are intentional overrides; the others match the 4.5.18 defaults read from the exporter RNA properties.
+The options below are the Blender 4.5.18 values passed to the exporter. Values marked **project choice** are intentional overrides; the others match the 4.5.18 defaults read from the exporter RNA properties, and those of 5.3.0. Unreal makes the same of a file written with them named and left out ([tried](UNREAL_VERIFICATION.md#named-fbx-options-and-the-exporters-defaults)).
 
 | Group | FBX option | Value |
 |---|---|---|
@@ -128,7 +128,7 @@ This is data for the engine side. Nothing applies the parameters, and Unreal imp
 
 ## Manifest
 
-`export.json` (schema 1.10; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`, 1.0 to 1.2 no `approvals_used`, 1.0 to 1.3 no `kind` in it, 1.0 to 1.4 no `anchor`; since 1.7 the complete, typed `fbx_settings.options` table is required, 1.8 added the bone influence figures, 1.9 approvals of the check `bone_influences`, 1.10 `body_candidate`: the part that got the vertex positions of a [body candidate](ASSEMBLY.md#body-candidate), both meshes' hashes, how many vertices moved and how far, and the region approvals; null without one) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the approvals of reviewed poses or segmentations the plan rested on (`approvals_used`: approval ID, subject, reviewer, time and kind; an export resting on a `development` approval carries a warning that it is not a production export; empty when the checks alone accepted every part; `export` prints each), the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, the bone and place of an anchored part (`anchor`, null for a skinned one), mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
+`export.json` (schema 1.11; 1.0 manifests have no `customization`, 1.0 and 1.1 no `textures`, 1.0 to 1.2 no `approvals_used`, 1.0 to 1.3 no `kind` in it, 1.0 to 1.4 no `anchor`; since 1.7 the complete, typed `fbx_settings.options` table is required, 1.8 added the bone influence figures, 1.9 approvals of the check `bone_influences`, 1.10 `body_candidate`: the part that got the vertex positions of a [body candidate](ASSEMBLY.md#body-candidate), both meshes' hashes, how many vertices moved and how far, and the region approvals; null without one, 1.11 approvals of the check `engine_import`) records the assembly ID and name, whether the plan was validated and with what result, the compatibility policy version and whether the experimental pose override was used, the approvals of reviewed poses or segmentations the plan rested on (`approvals_used`: approval ID, subject, reviewer, time and kind; an export resting on a `development` approval carries a warning that it is not a production export; empty when the checks alone accepted every part; `export` prints each), the skeleton profile ID with both fingerprints, the hash of the assembled file it was made from, the FBX settings, and for each part its part ID, source asset ID, category, pose profile ID, the bone and place of an anchored part (`anchor`, null for a skinned one), mesh name, file, SHA-256, vertex and polygon counts and material names, and for each texture its file, SHA-256, size and the materials and shader inputs that use it.
 
 ## Unreal Engine
 
@@ -142,7 +142,7 @@ Use with a shared skeleton and Leader Pose:
 
 `SK_<Name>.fbx` is there for cases where one combined skeletal mesh is wanted instead.
 
-Tried in Unreal 5.9: size and orientation need no correction, no extra root bone appears, and part files are accepted on the Skeleton created from another. Turn on "Use High Precision Skin Weights" for a character with many small weights. How materials with equal names in different part files are merged has not been looked at.
+Tried in Unreal 5.9: size and orientation need no correction, no extra root bone appears, and part files are accepted on the Skeleton created from another. Turn on "Use High Precision Skin Weights" for a character with many small weights. A character with several root bones loses all but the first, and a mirrored mesh comes in inside out ([tried](UNREAL_VERIFICATION.md#several-root-bones-and-mirrored-meshes)); `validate` stops both. How materials with equal names in different part files are merged has not been looked at.
 
 ## Limits
 

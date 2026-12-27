@@ -26,7 +26,8 @@
         "1.7",
         "1.8",
         "1.9",
-        "1.10"
+        "1.10",
+        "1.11"
       ]
     },
     "assembly_id": {
@@ -523,6 +524,17 @@
         },
         "bone_influences": {
           "description": "Since 1.9. Whether any vertex follows more bones than Unreal Engine keeps by default (8). needs_review can be approved by a person; before 1.9 it was part of weight_integrity.",
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "engine_import": {
+          "description": "Since 1.11. Whether Unreal Engine is known to break the file on import: failed for more than one exported root bone, needs_review, which can be approved by a person, for a mesh that is mirrored in the scene.",
           "type": "string",
           "enum": [
             "not_run",

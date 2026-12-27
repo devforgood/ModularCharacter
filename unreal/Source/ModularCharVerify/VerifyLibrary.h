@@ -21,6 +21,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Verify")
 	static bool GetMeshCounts(USkeletalMesh* Mesh, int32& Triangles, int32& Vertices, int32& BoneInfluences);
 
+	/** The volume the triangles of LOD 0 enclose at rest, in cm3. Its sign says which way the faces look: negative is outwards in these axes. */
+	UFUNCTION(BlueprintCallable, Category = "Verify")
+	static double GetSignedVolume(USkeletalMesh* Mesh);
+
 	/**
 	 * Put a mesh on a component, pose it and write the skinned LOD 0 vertices (component space,
 	 * three 32-bit floats each) to a file.

@@ -73,8 +73,8 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
     Names are compared as Unreal writes them; see `renamed` for the difference.
     """
     checks: dict[str, list[str]] = {name: [] for name in (
-        "bones", "bone_positions", "shared_skeleton", "triangles", "bone_influences",
-        "materials", "material_assigned", "textures", "texture_colour_space",
+        "bones", "bone_positions", "shared_skeleton", "triangles", "faces",
+        "bone_influences", "materials", "material_assigned", "textures", "texture_colour_space",
         "morph_targets", "rest", "poses", "morph_shapes", "combined")}
     checks["import_warnings"] = list(warnings)
 
@@ -136,6 +136,10 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
         bones(name, found["bones"])
         if problem := triangle_problem(found["triangles"], [wanted]):
             checks["triangles"].append(f"{name}: {problem}")
+        # Y flips between the two programs, and the sign of a volume with it. Positions
+        # alone do not tell: a mesh turned inside out has every vertex in its place.
+        if not found["signed_volume_cm3"] * wanted["signed_volume_cm3"] < 0:
+            checks["faces"].append(f"{name}: the faces are inside out")
         if found["bone_influences"] != wanted["bone_influences"]:
             checks["bone_influences"].append(
                 f"{name}: {found['bone_influences']} instead of {wanted['bone_influences']}")
@@ -161,6 +165,9 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
         bones("combined", combined["bones"])
         if problem := triangle_problem(combined["triangles"], expected["meshes"].values()):
             checks["combined"].append(f"triangles: {problem}")
+        volumes = [mesh["signed_volume_cm3"] for mesh in expected["meshes"].values()]
+        if not abs(combined["signed_volume_cm3"] + sum(volumes)) <= 0.01 * sum(map(abs, volumes)):
+            checks["combined"].append("the faces of a part are inside out")
         morphs = sorted({unreal_name(key) for mesh in expected["meshes"].values()
                          for key in mesh["morph_targets"]})
         if combined["morph_targets"] != morphs:

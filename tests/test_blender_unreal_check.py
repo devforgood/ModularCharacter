@@ -27,6 +27,7 @@ EXPECTED = {
     "bones": {"rig:Root": {"parent": None, "head": [0, 0, 1]},
               "rig:Tip": {"parent": "rig:Root", "head": [0, 0.5, 1]}},
     "meshes": {"SK_A": {"triangles": 2, "collapsible_triangles": 0, "bone_influences": 2, "materials": ["Skin.001"],
+                        "signed_volume_cm3": 5.0,
                         "morph_targets": ["Wide"]}},
     "poses": [{"name": "rest", "moves": [], "morphs": [], "meshes": ["SK_A"]},
               {"name": "turn", "moves": [{}], "morphs": [], "meshes": ["SK_A"]},
@@ -42,6 +43,7 @@ EXPECTED = {
          "read_by_unreal": False, "srgb": False}]},
 }
 FOUND = {"skeleton": "S", "triangles": 2, "bone_influences": 2, "materials": ["Skin_001"],
+         "signed_volume_cm3": -5.0,
          "morph_targets": ["Wide"],
          "material_assets": [{
              "slot": "Skin_001", "material": "/Game/Check/A/Skin_001.Skin_001", "default": False,
@@ -80,6 +82,15 @@ def test_verdicts() -> None:
                                  "materials": {"Skin.001": "Skin_001"}, "morph_targets": {}}
 
 
+def test_faces_that_look_inwards_do_not_pass_though_every_vertex_is_in_place() -> None:
+    turned = {"parts": {"SK_A": {**FOUND, "signed_volume_cm3": 5.0}}, "combined": [dict(FOUND)]}
+    assert failed(turned, distances()) == {"faces"}
+    turned["combined"][0]["signed_volume_cm3"] = 5.0
+    assert failed(turned, distances()) == {"faces", "combined"}
+    turned["parts"]["SK_A"]["signed_volume_cm3"] = float("nan")  # not measured, not passed
+    assert "faces" in failed(turned, distances())
+
+
 def test_only_triangles_without_area_may_be_missing() -> None:
     def with_counts(collapsible: int, found: int) -> set[str]:
         expected, unreal = copy.deepcopy(EXPECTED), copy.deepcopy(UNREAL)
@@ -98,7 +109,7 @@ COLLAPSIBLE = """
 import sys
 sys.path.insert(0, {scripts!r})
 import bpy
-from blender_unreal_check import collapsible_triangles
+from blender_unreal_check import collapsible_triangles, signed_volume
 mesh = bpy.data.meshes.new("M")
 # one with an area; one drawn to an edge with equal UVs; the same with UVs apart
 mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 0)], [], [(0, 1, 2), (0, 3, 1), (0, 3, 2)])
@@ -110,6 +121,14 @@ obj = bpy.data.objects.new("O", mesh)
 bpy.context.scene.collection.objects.link(obj)
 bpy.context.view_layer.update()
 assert collapsible_triangles(obj) == 1, collapsible_triangles(obj)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(3, 0, 0))
+cube = bpy.context.active_object
+assert abs(signed_volume(cube) - 1e6) < 1, signed_volume(cube)
+cube.scale = (-1, 1, 1)  # Blender goes on showing the outside of a mirrored mesh
+bpy.context.view_layer.update()
+assert abs(signed_volume(cube) - 1e6) < 1, signed_volume(cube)
+cube.data.flip_normals()
+assert abs(signed_volume(cube) + 1e6) < 1, signed_volume(cube)
 """
 
 

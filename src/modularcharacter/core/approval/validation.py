@@ -1,8 +1,9 @@
 """Approvals of what validation sent to review in an assembly.
 
 `validate` asks a person to look when parts cut into each other, when a mesh has
-open edges that are not plainly the asset's own, when a bend tears a mesh, or when
-vertices follow more bones than an engine keeps by default. An approval here is the
+open edges that are not plainly the asset's own, when a bend tears a mesh, when
+vertices follow more bones than an engine keeps by default, or when the engine is known
+to import a mesh differently. An approval here is the
 record that somebody looked at one of these checks and let it pass: who, when, the
 sentences validation had written about it, and the hash of the files it was about. It
 holds while those files are as they were and validation still says the same of the
@@ -19,11 +20,11 @@ from typing import Any
 
 from modularcharacter.core.approval.records import KINDS, ApprovalError, check_reviewed
 
-VALIDATION_APPROVALS_SCHEMA_VERSION = "1.1"   # 1.1: the check bone_influences
+VALIDATION_APPROVALS_SCHEMA_VERSION = "1.2"   # 1.1: bone_influences, 1.2: engine_import
 VALIDATION_APPROVALS_NAME = "validation-approvals.json"
 SUBJECT = "validation"
 # The checks whose "needs review" a person can let pass.
-CHECKS = ("seams", "intersections", "pose_deformation", "bone_influences")
+CHECKS = ("seams", "intersections", "pose_deformation", "bone_influences", "engine_import")
 # A tear was damage in four of five real cases looked at: it is not approved
 # without naming the pictures that were looked at.
 PICTURES_REQUIRED = ("pose_deformation",)

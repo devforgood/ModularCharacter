@@ -162,6 +162,8 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
         "small_weight_count": small_weights,
         "scale": [round(value, 6) for value in obj.scale],
         "scale_findings": scale_findings(obj.scale),
+        # Its own scale and that of everything above it, the armature's too.
+        "mirrored_in_scene": obj.matrix_world.is_negative,
         "morph_targets": ([key.name for key in mesh.shape_keys.key_blocks[1:]]
                           if mesh.shape_keys else []),
         "boundary_edge_count": welded["boundary_edge_count"],

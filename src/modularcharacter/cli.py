@@ -97,7 +97,11 @@ from modularcharacter.core.rigging.fingerprint import (
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.adapters.blender.baseline import measure_parts
-from modularcharacter.core.validation.assembly import engine_notes, evaluate_assembly
+from modularcharacter.core.validation.assembly import (
+    engine_notes,
+    evaluate_assembly,
+    evaluate_engine_import,
+)
 from modularcharacter.core.validation.baseline import (
     BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
 )
@@ -1357,6 +1361,7 @@ def assemble(
             "shared_skeleton": "passed",
             "weight_integrity": "passed",
             "bone_influences": "not_run",
+            "engine_import": "not_run",
             "categories": "needs_review" if findings else "passed",
             "category_findings": findings,
             "seams": "not_run",
@@ -1451,6 +1456,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
              for entry in result["assembly"]["intersection_baselines"]}
             if "intersection_baselines" in result.get("assembly", {}) else None),
         limits=limits, attachments=attachments,
+        deform_bones_only=config.export.deform_bones_only,
     )
     kept = {key: result["validation"][key] for key in
             ("shared_skeleton", "categories", "category_findings", "pose_profiles")
@@ -1670,6 +1676,21 @@ def export(
             f"{result['validation'].get('result', 'not run')}). Run `validate`, or pass "
             "--allow-unvalidated to export it marked as not validated."
         )
+    # Which bones are written is a setting of the export, so it can differ from the one
+    # validation judged by, and a plan validated before this check existed has none.
+    if validated or reviews:
+        measured = result["validation"].get("measurements") or {}
+        engine, said = evaluate_engine_import(
+            measured.get("meshes", []), measured.get("skeleton"),
+            deform_bones_only=config.export.deform_bones_only)
+        if engine != "passed" and said != (
+                result["validation"].get("findings") or {}).get("engine_import"):
+            if config.export.require_validated:
+                raise UsageError(
+                    f"Validation did not judge what this export writes: {' '.join(said)} Run "
+                    "`validate` again with the same configuration, or pass "
+                    "--allow-unvalidated to export it marked as not validated.")
+            validated, reviews = False, []
     body_candidate = applied_body_candidate(plan_path, result)
     assembled = plan_path.parent / result["output"]["path"]
     if not assembled.is_file() or sha256_file(assembled) != result["output"]["sha256"]:

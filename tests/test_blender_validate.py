@@ -22,7 +22,8 @@ pytestmark = pytest.mark.blender
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 RULES = ("extraction:\n  category_rules:\n"
          "    - {match: body, category: body, applies_to: object}\n"
-         "    - {match: sleeve, category: body, applies_to: object}\n")
+         "    - {match: sleeve, category: body, applies_to: object}\n"
+         "    - {match: prop0, category: accessory, applies_to: object}\n")
 
 
 def read(path: Path) -> dict:
@@ -213,6 +214,65 @@ def test_more_than_eight_influences_requires_review(setup: Setup) -> None:
     assert [error.message for error in Draft202012Validator(schema).iter_errors(manifest)] == []
     assert manifest["validated"] is False
     assert [entry["check"] for entry in manifest["validation_approvals"]] == ["bone_influences"]
+
+
+def test_what_unreal_breaks_on_import_does_not_pass(
+        setup: Setup, capsys: pytest.CaptureFixture) -> None:
+    def assembled(name: str) -> tuple[Path, list[str]]:
+        source = setup.assets / f"{name}.fbx"
+        assert main(["extract", str(source), "--output-root", str(setup.root),
+                     "--blender", setup.blender, "--config", str(setup.config)]) == 0
+        setup.workspaces[name] = setup.root / (
+            "asset-" + hashlib.sha256(source.read_bytes()).hexdigest()[:16])
+        plan_path = setup.assembled(name, name, export_format="blend")
+        return plan_path, ["export", str(plan_path), "--output-root", str(setup.root),
+                           "--blender", setup.blender, "--config", str(setup.config)]
+
+    # A second root bone would be dropped with everything on it: nobody can approve that.
+    plan_path, export = assembled("humanoid_a_two_roots")
+    code, plan = setup.validate(plan_path)
+    assert code == 1 and plan["validation"]["engine_import"] == "failed"
+    assert set(plan["validation"]["findings"]) == {"engine_import"}
+    assert "Bone01, Bone20" in plan["validation"]["findings"]["engine_import"][0]
+    assert main(["approve", str(plan_path), "--subject", "validation",
+                 "--check", "engine_import", "--reviewer", "Kim"]) == 2
+    assert main(export) == 2
+
+    # A mirrored mesh is whole; whether its faces show the wrong way is for a person.
+    plan_path, export = assembled("humanoid_a_mirrored_prop")
+    code, plan = setup.validate(plan_path)
+    assert code == 1 and plan["validation"]["engine_import"] == "needs_review"
+    assert set(plan["validation"]["findings"]) == {"engine_import"}
+    assert sorted(mesh["mirrored_in_scene"]
+                  for mesh in plan["validation"]["measurements"]["meshes"]) == [False, True]
+    assert main(export) == 2
+    assert main(["approve", str(plan_path), "--subject", "validation",
+                 "--check", "engine_import", "--reviewer", "Kim"]) == 0
+    assert main(export) == 0
+    manifest = read(plan_path.parent / "export" / "export.json")
+    schema = read(SCHEMAS / "export-manifest.schema.json")
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(manifest)] == []
+    assert [entry["check"] for entry in manifest["validation_approvals"]] == ["engine_import"]
+
+    # The export's own settings decide which bones are written: a plan that was
+    # validated for other settings, or before the check existed, is not let through.
+    plan_path = setup.assembled("one-root", "humanoid_a", export_format="blend")
+    code, plan = setup.validate(plan_path)
+    assert code == 0
+    plan["validation"]["measurements"]["skeleton"]["root_bones"].append("Helper")
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+    every_bone = setup.root / "every-bone.yaml"
+    every_bone.write_text(setup.config.read_text(encoding="utf-8")
+                          + "export:\n  deform_bones_only: false\n", encoding="utf-8")
+    export = ["export", str(plan_path), "--output-root", str(setup.root),
+              "--blender", setup.blender, "--config"]
+    capsys.readouterr()
+    assert main([*export, str(every_bone)]) == 2
+    assert "2 root bones (Bone01, Helper)" in capsys.readouterr().err
+    assert main([*export, str(every_bone), "--allow-unvalidated"]) == 0
+    assert read(plan_path.parent / "export" / "export.json")["validated"] is False
+    assert main([*export, str(setup.config)]) == 0
+    assert read(plan_path.parent / "export" / "export.json")["validated"] is True
 
 
 def test_duplicate_category_keeps_the_plan_from_being_validated(
