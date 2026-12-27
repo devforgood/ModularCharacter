@@ -14,8 +14,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from modularcharacter.core.rigging.fingerprint import deform_parents
+from modularcharacter.core.validation.deformation import measured_bones
 
-ALGORITHM_VERSION = "rest-pose-v4"
+ALGORITHM_VERSION = "rest-pose-v5"
 
 # Uncalibrated defaults; override through the `pose` section of the configuration.
 DEFAULT_PARAMETERS = {
@@ -58,25 +59,55 @@ def _unknown(reason: str, **extra: Any) -> dict[str, Any]:
 
 
 def _limb(start: str, positions: Mapping[str, Vector],
-          children: Mapping[str, list[str]], by_reach: bool = False) -> list[str]:
+          children: Mapping[str, list[str]]) -> list[str]:
     """Follow a limb from its first bone to its end.
 
     Where a bone has several children (twist bones along it, fingers on a hand),
-    the child whose head lies farthest away continues the limb. With `by_reach` it is
-    the child under which any bone lies farthest away: a helper bone at the knee or
-    behind the shoulder can lie as far as the joint itself, but no foot hangs on it.
+    the child whose head lies farthest away continues the limb.
     """
-    def distance(name: str, here: Vector) -> float:
-        own = _length(_sub(positions[name], here))
-        if not by_reach:
-            return own
-        return max([own, *(distance(child, here) for child in children.get(name, ()))])
-
     chain = [start]
     while children.get(chain[-1]):
         here = positions[chain[-1]]
-        chain.append(max(children[chain[-1]], key=lambda name: (distance(name, here), name)))
+        chain.append(max(children[chain[-1]],
+                         key=lambda name: (_length(_sub(positions[name], here)), name)))
     return chain
+
+
+def _limb_pair(left: str, right: str, positions: Mapping[str, Vector],
+               children: Mapping[str, list[str]], tolerance: float
+               ) -> tuple[float, list[str], list[str]]:
+    """Follow two limbs at once along the bones that both have, and how far they reach.
+
+    Two bones match when they lie equally far from the bones above them, however the
+    limbs are posed. A weapon in one hand has no match. Among those that match, the limb
+    goes on to the one under which a match lies farthest away: a helper bone at the knee
+    can lie as far as the joint itself, but no foot hangs on it.
+    """
+    matches: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    ends: dict[tuple[str, str], set[tuple[str, str]]] = {}
+
+    def below(pair: tuple[str, str]) -> set[tuple[str, str]]:
+        """`pair` and every pair of matching bones under it."""
+        if pair not in ends:
+            matches[pair] = [
+                (one, other) for one in sorted(children.get(pair[0], ()))
+                for other in sorted(children.get(pair[1], ()))
+                if abs(_length(_sub(positions[one], positions[pair[0]]))
+                       - _length(_sub(positions[other], positions[pair[1]]))) <= tolerance]
+            ends[pair] = {pair}.union(*(below(match) for match in matches[pair]))
+        return ends[pair]
+
+    def reach(pair: tuple[str, str], here: tuple[str, str]) -> float:
+        return max(min(_length(_sub(positions[end[side]], positions[here[side]]))
+                       for side in (0, 1)) for end in below(pair))
+
+    pair = (left, right)
+    chain = [pair]
+    far = reach(pair, pair)
+    while matches[chain[-1]]:
+        here = chain[-1]
+        chain.append(max(matches[here], key=lambda match: reach(match, here)))
+    return far, [one for one, _ in chain], [other for _, other in chain]
 
 
 def _joints(chain: Sequence[str], positions: Mapping[str, Vector]) -> list[str]:
@@ -109,24 +140,46 @@ def classify_rest_pose(
     joint landmarks, the measured arm angles, the reasons for the verdict, and
     whether turning the upper arms alone would bring it to A-pose.
 
-    A rig whose limbs are not found is looked at once more with the limbs followed by
-    reach, which helper bones do not mislead. A rig that is found without that keeps its
-    verdict: something long that hangs on a limb, a cape on the clavicles say, misleads
-    the second way and not the first.
+    A rig whose limbs are not found, or whose arms seem to hang from the bone the legs
+    hang from, as weapons at a belt do, is looked at once more: without the bones far
+    from the body, and following what both sides have alike (`_limb_pair`). Anything
+    else keeps its verdict: something long that hangs on both sides, a cape on the
+    clavicles say, misleads the second way and not the first.
     """
-    found = _classify(bones, parameters, by_reach=False)
-    if found["label"] != "unknown":
+    found = _classify(bones, parameters, matched=False)
+    if found["label"] != "unknown" and not _arms_at_the_hips(bones, found):
         return found
-    again = _classify(bones, parameters, by_reach=True)
-    if again["label"] == "unknown":
+    again = _classify(bones, parameters, matched=True)
+    if again["label"] == "unknown" or _arms_at_the_hips(bones, again):
         return found
-    again["reasons"].append("Helper bones hid the limbs; each was followed to the bones "
-                            "that lie farthest from it.")
+    again["reasons"].append("Helper bones or weapons hid the limbs; what both sides have "
+                            "alike was followed.")
     return again
 
 
+def _arms_at_the_hips(bones: Sequence[Mapping[str, Any]], found: Mapping[str, Any]) -> bool:
+    """Whether the arms and the legs that were found meet at the same bone."""
+    parents = deform_parents([{"name": bone["name"], "parent": bone.get("parent_name"),
+                               "use_deform": bone["use_deform"]} for bone in bones])
+
+    def meet(pair: Mapping[str, str]) -> str | None:
+        above: list[list[str]] = []
+        for name in pair.values():
+            line, parent = [], parents.get(name)
+            while parent is not None:
+                line.append(parent)
+                parent = parents.get(parent)
+            above.append(line)
+        return next((name for name in above[0] if name in above[1]), None)
+
+    if not found["arm_bones"] or not found["leg_bones"]:
+        return False
+    arms = meet(found["arm_bones"])
+    return arms is not None and arms == meet(found["leg_bones"])
+
+
 def _classify(bones: Sequence[Mapping[str, Any]], parameters: Mapping[str, float] | None,
-              *, by_reach: bool) -> dict[str, Any]:
+              *, matched: bool) -> dict[str, Any]:
     settings = {**DEFAULT_PARAMETERS, **(parameters or {})}
     plain = [{"name": bone["name"], "parent": bone.get("parent_name"),
               "use_deform": bone["use_deform"]} for bone in bones]
@@ -135,6 +188,16 @@ def _classify(bones: Sequence[Mapping[str, Any]], parameters: Mapping[str, float
         bone["name"]: tuple(bone["rest_matrix"][row][3] for row in range(3))
         for bone in bones if bone["name"] in parents
     }
+    if matched:
+        near = measured_bones(parents, (), positions)
+        for name in list(parents):              # a far bone goes with all that hangs on it
+            line: str | None = name
+            while line is not None and line in near:
+                line = parents.get(line)
+            if line is not None:
+                near.discard(name)
+        parents = {name: parent for name, parent in parents.items() if name in near}
+        positions = {name: positions[name] for name in parents}
     if len(positions) < 5:
         return _unknown("Too few deform bones to be a humanoid skeleton.")
     heights = [position[2] for position in positions.values()]
@@ -160,7 +223,11 @@ def _classify(bones: Sequence[Mapping[str, Any]], parameters: Mapping[str, float
         mirrored = (-positions[left][0], positions[left][1], positions[left][2])
         partners = [name for name in right_starts
                     if _length(_sub(positions[name], mirrored)) <= 2 * tolerance]
-        if partners:
+        if partners and matched:
+            # Helper bones share the place of a thigh; the partner is the one with a leg.
+            pairs.append((left, max(sorted(partners), key=lambda name: _limb_pair(
+                left, name, positions, children, tolerance)[0])))
+        elif partners:
             pairs.append((left, min(partners, key=lambda name: (
                 _length(_sub(positions[name], mirrored)), name))))
     # The middle of a rig need not be exactly at X = 0, and clavicles can start close
@@ -178,8 +245,9 @@ def _classify(bones: Sequence[Mapping[str, Any]], parameters: Mapping[str, float
     limbs = []
     first_bones: dict[int, tuple[str, str]] = {}  # limb -> the bones at its first joints
     for left, right in pairs:
-        names = [_joints(_limb(start, positions, children, by_reach), positions)
-                 for start in (left, right)]
+        chains = (_limb_pair(left, right, positions, children, tolerance)[1:] if matched
+                  else [_limb(start, positions, children) for start in (left, right)])
+        names = [_joints(chain, positions) for chain in chains]
         if any(len(joints) < 2 for joints in names):
             continue
         sides = [[positions[name] for name in joints] for joints in names]

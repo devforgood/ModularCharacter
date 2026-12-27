@@ -95,6 +95,37 @@ def test_the_forearm_and_calf_turn_and_not_a_helper_at_the_same_joint() -> None:
         assert found["joints"][plain["forearm"][side]]["direction"][0] * sign > 0.1
 
 
+def test_knees_bend_forward_on_a_character_that_faces_the_other_way() -> None:
+    """Two of nine game rigs face +Y, as their toes show."""
+    def knee_and_shin(toe: float) -> tuple[float, float]:
+        legs = [[(side * 0.09, 0, 1.0), (side * 0.09, 0, 0.55), (side * 0.09, 0, 0.1),
+                 (side * 0.09, toe, 0.03)] for side in (1, -1)]
+        arms = [[(side * 0.18, 0, 1.45), (side * 0.38, 0, 1.25), (side * 0.56, 0, 1.07)]
+                for side in (1, -1)]
+        bones = joints_only(*arms, *legs)
+        crouch = next(pose for pose in compound_poses(bones, classify_rest_pose(bones))["poses"]
+                      if pose["name"] == "crouch")
+        turns = {turn["role"]: turn for turn in crouch["turns"]}
+        return tuple(turned((0, 0, -1), turns[role]["axis"], turns[role]["degrees"])[1]
+                     for role in ("left_thigh", "left_calf"))
+    knee, shin = knee_and_shin(-0.12)
+    assert knee < 0 < shin
+    assert knee_and_shin(0.12) == pytest.approx((-knee, -shin))
+    assert knee_and_shin(0.0) == pytest.approx((knee, shin))        # no toes to go by
+
+
+def test_a_spine_beside_the_pelvis_is_found() -> None:
+    bones = humanoid()
+    above = with_bones([dict(bone) for bone in bones], ("middle", None, (0, 0, 1.0)))
+    spine = next(bone["name"] for bone in bones if head(bones, bone["name"]) == (0, 0, 1.2))
+    for bone in above:
+        if bone["name"] == spine or (bone["parent_name"] is None and bone["name"] != "middle"):
+            bone["parent_name"] = "middle"
+    found = limb_roles(above, classify_rest_pose(above))
+    assert [head(above, name)[2] for name in found["roles"]["spine"]] == [1.2, 1.4]
+    assert found["missing"] == []
+
+
 def test_what_hangs_at_the_belt_is_not_posed_as_arms() -> None:
     """As on a rig whose arms were not found: the weapons at its hips were raised."""
     weapons = [[(side * 0.21, 0, 1.11), (side * 0.21, -0.1, 1.31), (side * 0.21, -0.2, 1.13)]

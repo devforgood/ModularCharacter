@@ -179,7 +179,7 @@ All seven end `needs_review` in validation for other reasons: open edges in the 
 
 ## The compound poses on real characters
 
-Run on 2026-12-28 with Blender 5.3.0 (issue #8), to decide whether the [compound poses](VALIDATION.md#compound-poses) should be judged. Twenty-two characters: the seven above, g1 to g3, the three that went through to an export (Eleanor, Eidos, girl2), the HIT2 swordswoman and eight game rigs not measured before. The game rigs were measured as they are in their files, back in their rest pose. Pictures of eleven of them in all four poses were looked at by the assistant, not by the project owner; g1 to g3, Eleanor, Eidos and girl2 are as judged before. Largest change of an edge's length as a share of the height, over all meshes:
+Run on 2026-12-28 with Blender 5.3.0 (issue #8), to decide whether the [compound poses](VALIDATION.md#compound-poses) should be judged. Twenty-two characters: the seven above, g1 to g3, the three that went through to an export (Eleanor, Eidos, girl2), the HIT2 swordswoman and eight game rigs not measured before. The game rigs were measured as they are in their files, back in their rest pose. Pictures of fourteen of them in all four poses were looked at by the assistant, not by the project owner; g1 to g3, Eleanor, Eidos and girl2 are as judged before. Largest change of an edge's length as a share of the height, over all meshes:
 
 | Character | Bend test | Arms raised | Arms forward | Crouch | Spine twist | By eye |
 |---|---|---|---|---|---|---|
@@ -198,10 +198,15 @@ Run on 2026-12-28 with Blender 5.3.0 (issue #8), to decide whether the [compound
 | g1, g2, g3 (weights as they were) | **0.25 to 0.28** | **0.08 to 0.09** | **0.19 to 0.21** | **0.33 to 0.36** | **0.21 to 0.24** | cape torn, as in the bend test |
 | Game rig B | 0.018, torn far away | 0.011 | 0.011 | **0.056** | 0.005 | four edges at the front of the skirt, folded in |
 | Game rig C | **0.047** | 0.015 | 0.010 | **0.051** | 0.003 | the low crotch of wide trousers, pulled between the knees |
+| Game rig D | 0.028, torn far away | **0.044** | **0.039** | **0.040** | 0.007 | a few edges of the fur cloak and in the cuffs of the boots |
+| Game rig E | 0.012, torn far away | 0.025 | 0.030 | 0.027 | 0.007 | sound |
+| Game rig F | 0.025 | 0.017 | 0.017 | 0.014 | 0.007 | sound |
+| Game rig G | 0.012 | 0.014 | 0.017 | 0.008 | 0.004 | no picture |
+| Game rig H, head and hands only | 0.004 | 0 | 0 | 0 | 0 | no picture |
 
-Bold is over the limit of 0.03. Five more game rigs have no compound poses, because their arms or legs were not found. The bend test holds two of them; nobody looked at pictures of these five.
+Bold is over the limit of 0.03. The arms or legs of game rigs D to H were not found at first; the last five rows were added once they were ([rest-pose-v5](POSE_CLASSIFICATION.md)).
 
-- **The compound poses stay unjudged.** With the limits of the bend test they would hold ten of these seventeen. Eight of the ten are held by the bend test already; the two they would add, Castle Guard 01 and Peasant Man, are sound. No character was found damaged by them alone. A limit high enough to leave the sound ones alone (0.055) finds only what the bend test finds.
+- **The compound poses stay unjudged.** With the limits of the bend test they would hold eleven of these twenty-two. Nine of the eleven are held by the bend test already; the two they would add, Castle Guard 01 and Peasant Man, are sound. No character was found damaged by them alone. A limit high enough to leave the sound ones alone (0.055) finds only what the bend test finds.
 - **The limit of 0.03 stays.** In the bend test every mesh judged sound is at 0.026 or below and the least damaged one at 0.033.
 - Characters with chains of skirt or cape bones are held when one chain is turned alone (game rig B by 6 bones, two others by 3 and 14). No animation does that; it costs a look at the picture.
 
@@ -210,7 +215,9 @@ Bold is over the limit of 0.03. Five more game rigs have no compound poses, beca
 | Finding | Now |
 |---|---|
 | On four of five biped game rigs a compound pose turned another bone than its name says: a twist or knee bone at the same place as the calf, sleeve bones for the forearm, skirt chains for the thighs. On game rig C it left the feet behind and showed 0.123 on a sound character | The bone that carries the hand or foot is turned, and the legs are the pair that reaches lowest ([rest-pose-v4](POSE_CLASSIFICATION.md)). The table above is measured with this |
-| On one rig a pair of weapons at the belt was raised as arms | No poses, with the reason |
+| On one rig a pair of weapons at the belt was raised as arms | The arms are found; where they are not, there are no poses, with the reason |
+| No arms or legs were found on four of nine game rigs, and the wrong arms on a fifth: weapon bones in one hand, a hip bone in the place of the thigh, and a height made too large by far bones. Their pose was `unknown`, or `other` for the wrong reason | All five are read: four A-poses at 48.6 to 60.4 degrees, two of them (0.73) for a person to look at, and one with its arms along the body. The other rigs keep their verdict |
+| Two rigs face the other way, so a crouch would have bent the knees backwards | Forward is where the toes point |
 | On two rigs a point for gunfire hangs 22 metres under the floor. Their height came out as 24 metres, so the largest change was 0.001 and no tear could have been found, in validation or conversion. On two others weapons made the height 1.1 and 1.9 times too large | Bones far from the body that have nothing to do with the mesh [do not count](VALIDATION.md#folds-and-tears). The height is the same as before on the sixteen others compared |
 
 ### Long edges
