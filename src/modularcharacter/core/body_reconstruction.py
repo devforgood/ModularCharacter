@@ -15,6 +15,12 @@ REGION_STATUSES = (
 )
 
 
+# What a report's own thresholds may not go below where it releases an export.
+MIN_COVERAGE = 0.95
+MIN_CONFIDENCE = 0.75
+GEOMETRY_CHECKS = ("geometry", "topology", "vertex_links")
+
+
 def _finite_non_negative(name: str, value: float) -> float:
     number = float(value)
     if not math.isfinite(number) or number < 0.0:
@@ -27,7 +33,7 @@ def assess_region(
     clothing_occluded_area: float = 0.0,
     intentionally_internal_area: float = 0.0,
     confidence: float | None, evidence: Sequence[Mapping[str, str]],
-    min_coverage: float = 0.95, min_confidence: float = 0.75,
+    min_coverage: float = MIN_COVERAGE, min_confidence: float = MIN_CONFIDENCE,
 ) -> dict:
     """Classify one region from explicit, non-overlapping area evidence.
 
@@ -97,7 +103,7 @@ def assess_candidate_region(
     region: Mapping, candidate_mesh_sha256: str, *, observed_area: float,
     clothing_occluded_area: float = 0.0, intentionally_internal_area: float = 0.0,
     confidence: float | None, evidence: Sequence[Mapping[str, str]],
-    min_coverage: float = 0.95, min_confidence: float = 0.75,
+    min_coverage: float = MIN_COVERAGE, min_confidence: float = MIN_CONFIDENCE,
 ) -> dict:
     """Assess anatomical coverage on the exact derived candidate mesh.
 
@@ -128,7 +134,10 @@ def assess_candidate_region(
 def validate_candidate_assessment(
     region: Mapping, assessment: Mapping, candidate_mesh_sha256: str,
 ) -> dict:
-    """Recompute a candidate assessment and reject stale or inconsistent evidence."""
+    """Recompute a candidate assessment and reject stale or inconsistent evidence.
+
+    The assessment names the thresholds it was made with. They may be stricter than
+    MIN_COVERAGE and MIN_CONFIDENCE and not looser: evidence does not set its own bar."""
     if not isinstance(assessment, Mapping):
         raise ValueError("candidate_assessment must be an object")
     if assessment.get("candidate_mesh_sha256") != candidate_mesh_sha256:
@@ -136,6 +145,9 @@ def validate_candidate_assessment(
     if assessment.get("expected_area") != region.get("expected_area"):
         raise ValueError("candidate_assessment expected_area differs from the source region")
     try:
+        for name, least in (("min_coverage", MIN_COVERAGE), ("min_confidence", MIN_CONFIDENCE)):
+            if not assessment[name] >= least:
+                raise ValueError(f"{name} is below the required {least}")
         result = assess_candidate_region(
             region, candidate_mesh_sha256,
             observed_area=assessment["observed_area"],
@@ -188,6 +200,23 @@ def summarize_geometry_checks(
         "needs_review" if "needs_review" in statuses else "candidate"
     )
     return {"status": status, "checks": checks, "review_reasons": sorted(reasons)}
+
+
+def validate_geometry_validation(validation: Mapping) -> dict:
+    """Recompute a combined geometry result from its checks; reject one that lacks a
+    check or says something else than its checks do."""
+    if not isinstance(validation, Mapping) or not isinstance(validation.get("checks"), Mapping):
+        raise ValueError("geometry_validation must hold its checks")
+    checks = validation["checks"]
+    if set(checks) != set(GEOMETRY_CHECKS):
+        raise ValueError("geometry_validation needs exactly the checks "
+                         + ", ".join(GEOMETRY_CHECKS))
+    result = summarize_geometry_checks(**checks)
+    if dict(validation) != result:
+        raise ValueError("geometry_validation does not match its checks")
+    if (result["status"] == "candidate") == bool(result["review_reasons"]):
+        raise ValueError("geometry_validation must give reasons exactly when it did not pass")
+    return result
 
 
 def build_assessment_report(

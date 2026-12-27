@@ -48,6 +48,20 @@ def test_a_check_that_needs_review_can_be_approved_and_no_other() -> None:
             check_validation(validation(**changes), check)
 
 
+def test_too_many_bones_on_a_vertex_can_be_approved_and_loose_weights_cannot() -> None:
+    said = ["part-a: 1 of 8 vertices use more than 8 bone influences (up to 9)."]
+    found = validation(seams="passed", bone_influences="needs_review",
+                       findings={"bone_influences": said})
+    assert open_reviews(found, {}) == (["bone_influences"], [])
+    made = approval("bone_influences", check_validation(found, "bone_influences"))
+    document = with_validation_approval(None, "assembly-1", made)
+    assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(document)] == []
+    standing = standing_validation_approvals(document, "assembly-1", FILES, found)
+    assert open_reviews(found, standing) == ([], [])
+    loose = {**found, "weight_integrity": "needs_review"}
+    assert open_reviews(loose, standing) == ([], ["weight_integrity"])
+
+
 def test_an_approval_names_who_which_check_what_was_said_and_which_files() -> None:
     made = approval()
     assert made["subject"] == "validation" and made["check"] == "seams"

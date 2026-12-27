@@ -75,7 +75,7 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     code, plan = setup.validate(plan_path)
     checks = plan["validation"]
     assert code == 0 and plan["status"] == "validated" and checks["result"] == "passed"
-    for check in ("structure", "weight_integrity", "materials", "pose_deformation",
+    for check in ("structure", "weight_integrity", "bone_influences", "materials", "pose_deformation",
                   "intersections", "seams", "shared_skeleton", "categories", "pose_profiles"):
         assert checks[check] == "passed", check
     assert checks["findings"] == {}
@@ -121,7 +121,7 @@ def test_eight_influences_remain_valid_for_unreal(setup: Setup) -> None:
     assert main(["assemble", str(plan_path), "--output-root", str(setup.root),
                  "--blender", setup.blender]) == 0
     code, plan = setup.validate(plan_path)
-    assert code == 0 and plan["validation"]["weight_integrity"] == "passed"
+    assert code == 0 and plan["validation"]["bone_influences"] == "passed"
     [mesh] = plan["validation"]["measurements"]["meshes"]
     assert mesh["max_bone_influences"] == 8
     assert mesh["bone_influence_counts"] == {"8": mesh["vertex_count"]}
@@ -130,7 +130,8 @@ def test_eight_influences_remain_valid_for_unreal(setup: Setup) -> None:
 def test_more_than_eight_influences_requires_review(setup: Setup) -> None:
     # This intentionally invalid asset is kept separate from normal pipeline fixtures.
     # The session fixture generated this intentionally invalid source beside the others.
-    many_source = setup.assets / "humanoid_a_morph_many_influences.fbx"
+    # It has one part: two bodies would keep it from export whatever was approved.
+    many_source = setup.assets / "humanoid_a_all_influences.fbx"
     assert many_source.is_file()
     code = main(["extract", str(many_source), "--output-root", str(setup.root),
                  "--blender", setup.blender, "--config", str(setup.config)])
@@ -144,10 +145,24 @@ def test_more_than_eight_influences_requires_review(setup: Setup) -> None:
                  "--blender", setup.blender]) == 0
     code, plan = setup.validate(plan_path)
     assert code == 1 and plan["status"] == "assembled"
-    assert plan["validation"]["weight_integrity"] == "needs_review"
-    finding = " ".join(plan["validation"]["findings"]["weight_integrity"])
+    assert plan["validation"]["bone_influences"] == "needs_review"
+    assert plan["validation"]["weight_integrity"] == "passed"
+    finding = " ".join(plan["validation"]["findings"]["bone_influences"])
     assert "more than 8 bone influences" in finding
     assert "19" in finding
+
+    # A person decides: without an approval it is not exported, with one it is.
+    export = ["export", str(plan_path), "--output-root", str(setup.root),
+              "--blender", setup.blender, "--config", str(setup.config)]
+    assert main(export) == 2
+    assert main(["approve", str(plan_path), "--subject", "validation",
+                 "--check", "bone_influences", "--reviewer", "Kim"]) == 0
+    assert main(export) == 0
+    manifest = read(plan_path.parent / "export" / "export.json")
+    schema = json.loads((SCHEMAS / "export-manifest.schema.json").read_text(encoding="utf-8"))
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(manifest)] == []
+    assert manifest["validated"] is False
+    assert [entry["check"] for entry in manifest["validation_approvals"]] == ["bone_influences"]
 
 
 def test_duplicate_category_keeps_the_plan_from_being_validated(
@@ -305,5 +320,5 @@ def test_several_bones_posed_at_once_are_measured_and_not_judged(setup: Setup) -
     # None of it is judged: the verdict is what it was without these measurements.
     checks = plan["validation"]
     assert checks["pose_deformation"] == "passed" and code == 1
-    assert checks["weight_integrity"] == "needs_review"
-    assert set(checks["findings"]) == {"intersections", "weight_integrity"}
+    assert checks["bone_influences"] == "needs_review"
+    assert set(checks["findings"]) == {"intersections", "bone_influences"}

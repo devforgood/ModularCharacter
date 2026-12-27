@@ -22,7 +22,8 @@ STAGE_WORDS = {"materials": "머티리얼 정제", "extract": "추출", "segment
                "plan": "계획 (호환성 게이트)", "assemble": "조립", "validate": "검증",
                "export": "내보내기"}
 CHECK_WORDS = {"seams": "열린 edge", "intersections": "파츠 간 교차",
-               "pose_deformation": "포즈 변형 (찢어짐)"}
+               "pose_deformation": "포즈 변형 (찢어짐)",
+               "bone_influences": "정점당 뼈 개수 (8개 초과)"}
 KIND_WORDS = {"human": "사람", "delegated": "위임", "development": "개발용 (승인 아님)",
               "unrecorded": "기록 없음"}
 

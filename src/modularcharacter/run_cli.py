@@ -46,7 +46,7 @@ from modularcharacter.config import ConfigError, PipelineConfig, load_config
 from modularcharacter.core import running
 from modularcharacter.core.compatibility.gate import difference_text
 from modularcharacter.core.approval.body_reconstruction_store import (
-    current_artifact_hashes, list_body_region_reviews,
+    body_region_open_items, current_artifact_hashes, list_body_region_reviews,
 )
 from modularcharacter.core.approval.records import ApprovalError
 from modularcharacter.core.approval.validation import CHECKS as APPROVABLE, open_reviews, results_of
@@ -522,21 +522,25 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         raise cli.UsageError(f"Anchor file {anchors[0].name} was changed or removed while the "
                              "run was going; it is not the file this run was given")
     chosen = state.get("parts")
+    body = state.get("body_reconstruction")
     try:
         result, path = cli.plan(workspaces, state["workspaces"][0], config, None, chosen,
-                                anchor_file=anchors[0] if anchors else None, keep_assembled=True)
+                                anchor_file=anchors[0] if anchors else None, keep_assembled=True,
+                                # Its own folder: runs of these parts without the evidence
+                                # share the plain plan, and must neither get nor lose it.
+                                variant=f"body-{body_fingerprint(body)[:16]}" if body else None)
     except cli.UnknownPartError as error:
         raise Stopped("failed", [str(error)], [
             "Run again with the same inputs and `--part` for each part to use, by the IDs "
             "listed."]) from error
-    if state.get("body_reconstruction") is not None:
-        body_asset_id = state["body_reconstruction"]["asset_id"]
+    if body is not None:
+        body_asset_id = body["asset_id"]
         planned_assets = {entry.get("source_asset_id") for entry in result.get("parts", [])
                           if isinstance(entry, dict)}
         if body_asset_id not in planned_assets:
             raise cli.UsageError(
                 f"Body reconstruction report asset {body_asset_id!r} is not among the planned source assets.")
-        result["body_reconstruction"] = state["body_reconstruction"]
+        result["body_reconstruction"] = body
         cli.write_json(path, result)
     state["plan"] = path
     state["assembled_before"] = result["status"] in ("assembled", "validated")
@@ -675,6 +679,17 @@ def validate_stage(config: PipelineConfig, state: dict) -> dict:
 
 
 def export_stage(config: PipelineConfig, state: dict) -> dict:
+    if state.get("body_reconstruction"):
+        waiting, closed = cli.body_reconstruction_open_items(
+            state["plan"], cli.read_json(state["plan"]))
+        if waiting and not closed:      # anything else is refused by the export itself
+            raise Stopped("needs_review", waiting, [
+                f"Look at the candidate mesh of each body region. `reviews {state['run_dir']}` "
+                f"lists the regions with their request IDs; record each with `decide "
+                f"{state['run_dir']} <request ID> --decision approve --reviewer <name>` and run "
+                "again with the same inputs.",
+                "An approval releases the export. The exported files hold the parts as they "
+                "were extracted, not the candidate mesh."], [state["plan"]])
     manifest, directory = cli.export(state["plan"], config, state["name"])
     # The plan too: export records itself in it, so it is not the file validation left.
     files = [state["plan"], directory / "export.json", directory / manifest["combined"]["file"],
@@ -1071,6 +1086,9 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
             raise ApprovalError("The body reconstruction report must be a JSON object.")
         hashes = current_artifact_hashes(artifacts)
         list_body_region_reviews(workspace, report, artifacts)
+        _, closed = body_region_open_items(workspace, report, artifacts)
+        if closed:      # no approval releases it: said now, not after every stage has run
+            raise ApprovalError("no approval can release it: " + "; ".join(closed))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError, ApprovalError, ValueError) as error:
         raise cli.UsageError(f"Body reconstruction evidence is invalid: {error}") from error
     binding = {
@@ -1079,9 +1097,14 @@ def load_body_reconstruction_binding(path: Path) -> tuple[dict[str, Any], str]:
         "artifacts": {key: str(value) for key, value in artifacts.items()},
         "hashes": hashes,
     }
-    fingerprint_data = json.dumps(
-        {"binding": binding, "hashes": hashes}, sort_keys=True, separators=(",", ":"))
-    return binding, hashlib.sha256(fingerprint_data.encode("utf-8")).hexdigest()
+    return binding, body_fingerprint(binding)
+
+
+def body_fingerprint(binding: dict[str, Any]) -> str:
+    """What tells one resolved body reconstruction binding from another."""
+    data = json.dumps({"binding": binding, "hashes": binding["hashes"]},
+                      sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
 def issue(argv: list[str] | None = None, *, must_be: str | None = None,

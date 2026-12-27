@@ -31,7 +31,8 @@
         "1.5",
         "1.6",
         "1.7",
-        "1.8"
+        "1.8",
+        "1.9"
       ]
     },
     "assembly_id": {
@@ -591,7 +592,8 @@
             "enum": [
               "seams",
               "intersections",
-              "pose_deformation"
+              "pose_deformation",
+              "bone_influences"
             ]
           },
           "reviewer": {
@@ -642,7 +644,11 @@
       "if": {
         "properties": {
           "schema_version": {
-            "const": "1.7"
+            "enum": [
+              "1.7",
+              "1.8",
+              "1.9"
+            ]
           }
         },
         "required": [

@@ -104,16 +104,18 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `skeleton-profile` | 1.0 | `modularcharacter inspect` / `extract` (source profiles) |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
 | `attachment-anchors` | 1.0 | a person; read by `modularcharacter plan --anchors` and `run --anchors` |
-| `assembly-plan` | 1.8 (1.0 to 1.7 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
+| `assembly-plan` | 1.9 (1.0 to 1.8 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
 | `approvals` | 1.1 (1.0 still accepted) | `modularcharacter approve` |
-| `validation-approvals` | 1.0 | `modularcharacter approve --subject validation` |
+| `validation-approvals` | 1.1 (1.0 still accepted) | `modularcharacter approve --subject validation` |
 | `review-decisions` | 1.0 | `modularcharacter decide` (rejections and requests for changes; never an approval; [ComfyUI Extension](COMFYUI_EXTENSION.md)) |
 | `intersection-baseline` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter extract` / `segment --separate` |
 | `run-report` | 1.9 (1.0 to 1.8 still accepted) | `modularcharacter run` / `resume` |
-| `export-manifest` | 1.6 (1.0 to 1.5 still accepted) | `modularcharacter export` |
+| `export-manifest` | 1.9 (1.0 to 1.8 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |
 | `deformation-profile` | 1.1 (1.0 still accepted) | `modularcharacter parameters` |
-| `body-reconstruction-report` | 1.0 | `core.body_reconstruction` assessment core (measurements supplied by an adapter) |
+| `body-reconstruction-report` | 1.1 (1.0 still accepted) | `core.body_reconstruction` assessment core (measurements supplied by an adapter) |
+| `body-region-approvals` | 1.0 | `modularcharacter decide --decision approve` on a body region ([Body Region Approval Store](BODY_REGION_APPROVAL_STORE.md)) |
+| `body-region-decisions` | 1.0 | `modularcharacter decide` on a body region: rejections and requests for changes |
 | `customization-preset` | 1.0 | `modularcharacter customize` |
 | `customization-result` | 1.0 | `modularcharacter customize` |
 

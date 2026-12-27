@@ -196,6 +196,10 @@ def plan_as_reported(report: dict[str, Any], root: Path) -> tuple[Path | None, s
     return path, recorded
 
 
+class BodyEvidenceChanged(cli.UsageError):
+    """The files a plan's body reconstruction binding names are not the ones it was made with."""
+
+
 def body_region_requests(plan_path: Path, plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The body-region requests explicitly bound by an assembly plan, if any."""
     binding = plan.get("body_reconstruction")
@@ -226,7 +230,7 @@ def body_region_requests(plan_path: Path, plan: Mapping[str, Any]) -> list[dict[
         if current_artifact_hashes(artifacts) != expected_hashes:
             raise ApprovalError("Body reconstruction artifacts changed after this run was planned.")
     except ApprovalError as error:
-        raise cli.UsageError(f"Body-region review evidence is stale: {error}") from error
+        raise BodyEvidenceChanged(f"Body-region review evidence is stale: {error}") from error
     if artifacts["report"] != report_path or not report_path.is_file():
         raise cli.UsageError("Plan body_reconstruction report path is missing or inconsistent.")
     try:
@@ -312,11 +316,18 @@ def list_reviews(run: Path) -> dict[str, Any]:
             if "result" in checks:
                 listing["validation"] = {"result": checks["result"],
                                          "checks": dict(sorted(results_of(checks).items()))}
-            listing["requests"] = [
-                *(gate_request(root, run_dir, report, subject, asset)
-                  for subject, asset in gate_reviews(plan)),
-                *validation_requests(plan_path, plan, run_dir),
-                *body_region_requests(plan_path, plan)]
+            try:
+                bodies = body_region_requests(plan_path, plan)
+            except BodyEvidenceChanged as changed:
+                # The run is of evidence that is gone: a new run has to be given.
+                listing["stale"] = (f"{changed} Give `run` again with the body reconstruction "
+                                    "as it is now; that is another run.")
+                listing["validation"] = None
+            else:
+                listing["requests"] = [
+                    *(gate_request(root, run_dir, report, subject, asset)
+                      for subject, asset in gate_reviews(plan)),
+                    *validation_requests(plan_path, plan, run_dir), *bodies]
     listing["state"] = ("interrupted" if seen is not None else
                         "stale" if listing["stale"] else
                         run_state(str(report.get("status")), listing["requests"]))

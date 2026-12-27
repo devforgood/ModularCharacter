@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from body_region_cases import geometry
 
 from modularcharacter.cli import UsageError, body_reconstruction_export_gate
 from modularcharacter.core.approval.body_reconstruction_store import (
@@ -24,8 +25,7 @@ def fixture_files(root: Path):
               "source": {"asset_id": "asset-export-test",
                          "sha256": hashlib.sha256(paths["source_mesh"].read_bytes()).hexdigest()},
               "regions": [{"region_id": "left_hand", "status": "complete", "expected_area": 1.0,
-                  "geometry_validation": {
-                      "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
+                  "geometry_validation": geometry("needs_review", "boundary_gap")}]}
     report["regions"][0]["candidate_assessment"] = assess_candidate_region(
         report["regions"][0], hashlib.sha256(paths["candidate_mesh"].read_bytes()).hexdigest(),
         observed_area=0.98, confidence=0.98,
@@ -123,3 +123,37 @@ def test_export_gate_requires_candidate_assessment_for_every_region(tmp_path):
     plan = plan_binding(tmp_path, paths)
     with pytest.raises(UsageError, match="hash-bound anatomical coverage assessment"):
         body_reconstruction_export_gate(tmp_path / "plan.json", plan)
+
+
+@pytest.mark.parametrize("thresholds", [
+    {"min_coverage": 0.0}, {"min_confidence": 0.0}, {"min_coverage": 0.9499}])
+def test_export_gate_does_not_let_a_report_set_its_own_bar(tmp_path, thresholds):
+    report, paths = fixture_files(tmp_path)
+    region = report["regions"][0]
+    region["geometry_validation"] = geometry()
+    region["candidate_assessment"] = assess_candidate_region(
+        region, hashlib.sha256(paths["candidate_mesh"].read_bytes()).hexdigest(),
+        observed_area=1.0, confidence=1.0,
+        evidence=[{"kind": "x", "source": "y"}], **thresholds)
+    assert region["candidate_assessment"]["status"] == "complete"
+    paths["report"].write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(UsageError, match="coverage assessment"):
+        body_reconstruction_export_gate(tmp_path / "plan.json", plan_binding(tmp_path, paths))
+
+
+@pytest.mark.parametrize("broken", [
+    {"status": "candidate", "review_reasons": []},
+    {"status": "candidate", "review_reasons": [], "checks": {}},
+    {**geometry(), "checks": geometry("failed", "face_flip")["checks"]},
+    {**geometry(), "checks": {"geometry": {"status": "candidate", "review_reasons": []}}},
+    {**geometry("needs_review", "a"), "review_reasons": ["b"]}])
+def test_export_gate_reads_the_checks_behind_a_geometry_result(tmp_path, broken):
+    report, paths = fixture_files(tmp_path)
+    report["regions"][0]["geometry_validation"] = broken
+    paths["report"].write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(UsageError, match="geometry validation is missing or unusable"):
+        body_reconstruction_export_gate(tmp_path / "plan.json", plan_binding(tmp_path, paths))
+
+
+def test_a_plan_that_is_no_object_is_left_to_the_export_to_refuse(tmp_path):
+    assert body_reconstruction_export_gate(tmp_path / "plan.json", []) == []

@@ -14,7 +14,7 @@ The plan of the issue in one sentence: the pipeline stays a standalone program t
 |---|---|---|---|
 | `pose` | `plan` rejects the asset's parts with `pose_not_validated` | A pose profile with status `needs_review` that rests in the target pose | `approvals.json` in the asset's workspace ([schema](../schemas/approvals.schema.json) 1.1) |
 | `segmentation` | `plan` rejects the parts with `segmentation_needs_review` | A segmentation with status `needs_review`, parts made, nothing lost, none of the hard reasons | the same file |
-| `validation`, check `seams`, `intersections` or `pose_deformation` | `validate` ends `needs_review`; `export` refuses | The check's `needs_review`, with the sentences validation wrote | `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json) 1.0) |
+| `validation`, check `seams`, `intersections`, `pose_deformation` or `bone_influences` | `validate` ends `needs_review`; `export` refuses | The check's `needs_review`, with the sentences validation wrote | `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json) 1.1) |
 | `body_reconstruction`, one region | An assembly plan explicitly binds a schema 1.1 body report and its four artifacts | The region's geometry `needs_review`, bound to report/source/candidate/topology hashes | `body-region-approvals.json`; non-approval decisions in `body-region-decisions.json` |
 
 Details: [Compatibility Gate, Approvals](COMPATIBILITY.md#approvals) and [Validation, Approving a check](VALIDATION.md#approving-a-check-that-needs-review). Code: `core/approval/records.py`, `core/approval/validation.py`, the `approve` command in `cli.py`.
@@ -28,7 +28,7 @@ Other stops for review are not approvals and have no record: shells that the loc
 - The SHA-256 of every file the decision was about: `pose-profile.json`; or the segmentation report with every part file and part record; or the assembled file and `seam-baseline.json`.
 - For a validation check also the assembly ID and the findings, word for word.
 - When one of these differs, the approval does not apply. Nothing deletes it; it just no longer counts.
-- A failed result, a check that was not run, and any check other than the three cannot be approved. A tear (`pose_deformation`) is not approved without naming the pictures looked at.
+- A failed result, a check that was not run, and any check other than the four cannot be approved. A tear (`pose_deformation`) is not approved without naming the pictures looked at.
 - An approval says who (`reviewer`, free text, not verified), of what kind (`human`, `delegated`, `development`), when, with what note. One per subject and asset, or per check and assembly; replaced and withdrawn ones are kept in `superseded`.
 - Nothing approves by itself.
 
@@ -85,7 +85,7 @@ prints one JSON object (`reviews_version` 1.2; 1.0 had no `running`, no `resume_
 |---|---|
 | `run_id`, `report`, `run_status`, `stopped_at`, `next_steps` | From the run report |
 | `state` | The state of the run, as in the table above, or `stale` |
-| `stale` | Null, or why the report can no longer be used (the plan was changed or is gone). No requests are given then |
+| `stale` | Null, or why the report can no longer be used (the plan was changed or is gone, or the files its body reconstruction names were). No requests are given then |
 | `running` | Null, or what `running.json` says: `marker` (its path), `run_id`, `pid`, `host`, `started_at`, `stage`, `updated_at`, `alive` (true: the process lives on this host; false: it is gone; null: it cannot be known), `problem` (why it cannot be known), `stages` (marker 1.2: every stage of the run that is going with where it stands, as of `updated_at`; null from an older marker), and `stop_request` (who asked this very run to stop and when, or null) |
 | `finished_at`, `stages` | From the run report: when it was written, and for each stage its `status`, `started_at`, `seconds` and `findings`, without the files it wrote. Null without a report. While the state is `running` they are of the report on disk, which is of the run before |
 | `stop_request` | From the run report: the request to stop that the run found (`requested_by`, `requested_at`, `note`, `honoured`), or null |

@@ -147,15 +147,17 @@ def test_engine_notes_say_what_an_engine_will_change_and_decide_nothing() -> Non
     assert notes[1].startswith("part-b: 7 weights are smaller than 1/255")
     assert engine_notes([mesh("measured-before")]) == []  # a record without the numbers
     verdict = judge(measured(meshes=[{**many, "name": "part-a"}, mesh("part-b")]))
-    assert verdict["results"]["weight_integrity"] == "needs_review"
+    assert verdict["results"]["bone_influences"] == "needs_review"
+    assert verdict["results"]["weight_integrity"] == "passed"
     assert verdict["overall"] == "needs_review"
-    assert "4 of 8 vertices use more than 8 bone influences" in verdict["findings"]["weight_integrity"][0]
+    assert "4 of 8 vertices use more than 8 bone influences" in verdict["findings"]["bone_influences"][0]
 
 
 def test_more_than_eight_influences_needs_review() -> None:
     many = mesh("part-a", max_bone_influences=9, bone_influence_counts={"8": 7, "9": 1})
     verdict = judge(measured(meshes=[many, mesh("part-b")]))
-    assert verdict["results"]["weight_integrity"] == "needs_review"
+    assert verdict["results"]["bone_influences"] == "needs_review"
+    assert verdict["results"]["weight_integrity"] == "passed"
     assert verdict["overall"] == "needs_review"
     assert many["bone_influence_counts"] == {"8": 7, "9": 1}
 

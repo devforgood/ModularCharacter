@@ -16,7 +16,9 @@ from modularcharacter.core.approval.body_reconstruction import (
 )
 from modularcharacter.core.approval.records import ApprovalError, KINDS
 from modularcharacter.core.review.body_reconstruction import body_region_request
-from modularcharacter.core.body_reconstruction import validate_candidate_assessment
+from modularcharacter.core.body_reconstruction import (
+    validate_candidate_assessment, validate_geometry_validation,
+)
 from modularcharacter.core.jsonfile import read_json_guarded, replace_json
 
 BODY_REGION_APPROVALS_NAME = "body-region-approvals.json"
@@ -161,7 +163,17 @@ def body_region_export_blockers(
     workspace: Path, report: Mapping[str, Any], artifact_paths: Mapping[str, Path],
 ) -> list[str]:
     """Require complete candidate coverage and standing approval for review geometry."""
-    blockers = []
+    waiting, closed = body_region_open_items(workspace, report, artifact_paths)
+    return closed + waiting
+
+
+def body_region_open_items(
+    workspace: Path, report: Mapping[str, Any], artifact_paths: Mapping[str, Path],
+) -> tuple[list[str], list[str]]:
+    """What stands between a report and an export: what a person can approve and has
+    not, and what no approval can release."""
+    waiting: list[str] = []
+    closed: list[str] = []
     source = report.get("source")
     regions = report.get("regions")
     if (not isinstance(source, Mapping)
@@ -169,18 +181,18 @@ def body_region_export_blockers(
             or not isinstance(source.get("asset_id"), str) or not source.get("asset_id")
             or not isinstance(regions, list) or not regions
             or any(not isinstance(region, Mapping) for region in regions)):
-        return ["body reconstruction report is not a complete schema 1.1 report"]
+        return [], ["body reconstruction report is not a complete schema 1.1 report"]
     region_ids = [region.get("region_id") for region in regions]
     if (any(not isinstance(region_id, str) or not region_id for region_id in region_ids)
             or len(set(region_ids)) != len(region_ids)):
-        return ["body reconstruction report has missing or duplicate region IDs"]
+        return [], ["body reconstruction report has missing or duplicate region IDs"]
     try:
         hashes = current_artifact_hashes(artifact_paths)
         stored_report = json.loads(Path(artifact_paths["report"]).read_text(encoding="utf-8"))
     except (ApprovalError, OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return ["body reconstruction report or one of its four bound artifacts is missing or unreadable"]
+        return [], ["body reconstruction report or one of its four bound artifacts is missing or unreadable"]
     if stored_report != report or source.get("sha256") != hashes["source_mesh"]:
-        return ["body reconstruction report or source mesh hash does not match its artifact binding"]
+        return [], ["body reconstruction report or source mesh hash does not match its artifact binding"]
     standing = standing_body_region_approvals(workspace, report, artifact_paths)
     for region in regions:
         region_id = str(region.get("region_id", "<unknown>"))
@@ -190,24 +202,28 @@ def body_region_export_blockers(
                 region, candidate_assessment, hashes["candidate_mesh"]
             )
         except (TypeError, ValueError):
-            blockers.append(
+            closed.append(
                 f"{region_id}: candidate mesh lacks a valid hash-bound anatomical coverage assessment"
             )
         else:
             if candidate_result["status"] not in {"complete", "intentionally_internal"}:
-                blockers.append(
+                closed.append(
                     f"{region_id}: candidate mesh assessment is {candidate_result['status']!r}; "
                     "reconstruction coverage is not complete"
                 )
         validation = region.get("geometry_validation")
         status = validation.get("status") if isinstance(validation, Mapping) else None
         if status == "failed":
-            blockers.append(f"{region_id}: geometry validation failed and cannot be approved")
-        elif status == "needs_review" and region_id not in standing:
-            blockers.append(f"{region_id}: needs a standing hash-bound body-region approval")
-        elif status != "candidate" and status != "needs_review":
-            blockers.append(f"{region_id}: geometry validation is missing or unrecognized")
-    return blockers
+            closed.append(f"{region_id}: geometry validation failed and cannot be approved")
+            continue
+        try:
+            validate_geometry_validation(validation)
+        except (TypeError, ValueError) as error:
+            closed.append(f"{region_id}: geometry validation is missing or unusable ({error})")
+            continue
+        if status == "needs_review" and region_id not in standing:
+            waiting.append(f"{region_id}: needs a standing hash-bound body-region approval")
+    return waiting, closed
 
 
 def _decisions(workspace: Path, asset_id: str) -> tuple[dict[str, Any], str | None, Path]:

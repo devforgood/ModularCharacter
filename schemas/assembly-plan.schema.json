@@ -24,7 +24,8 @@
         "1.5",
         "1.6",
         "1.7",
-        "1.8"
+        "1.8",
+        "1.9"
       ]
     },
     "assembly_id": {
@@ -400,6 +401,88 @@
         }
       }
     },
+    "body_reconstruction": {
+      "description": "Since 1.9. The body reconstruction evidence `run --body-reconstruction` bound to this plan; `export` refuses the plan while it is not approved. Absent when none was given. Paths are absolute or relative to the plan.",
+      "type": "object",
+      "required": [
+        "workspace",
+        "report",
+        "asset_id",
+        "artifacts",
+        "hashes"
+      ],
+      "properties": {
+        "workspace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "report": {
+          "type": "string",
+          "minLength": 1
+        },
+        "asset_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifacts": {
+          "type": "object",
+          "required": [
+            "report",
+            "source_mesh",
+            "candidate_mesh",
+            "topology"
+          ],
+          "properties": {
+            "report": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source_mesh": {
+              "type": "string",
+              "minLength": 1
+            },
+            "candidate_mesh": {
+              "type": "string",
+              "minLength": 1
+            },
+            "topology": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "hashes": {
+          "type": "object",
+          "required": [
+            "report",
+            "source_mesh",
+            "candidate_mesh",
+            "topology"
+          ],
+          "properties": {
+            "report": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "source_mesh": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "candidate_mesh": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "topology": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -428,6 +511,17 @@
           ]
         },
         "weight_integrity": {
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "bone_influences": {
+          "description": "Since 1.9. Whether any vertex follows more bones than Unreal Engine keeps by default (8). needs_review can be approved by a person; before 1.9 it was part of weight_integrity.",
           "type": "string",
           "enum": [
             "not_run",

@@ -1263,4 +1263,4 @@ def test_comfyui_review_service_can_decide_body_region_requests(tmp_path):
     assert answer["decision"] == "approved"
     updated = service.reviews(settings, run, in_process, pictures)
     assert updated["requests"][0]["state"] == "approved"
-    assert "asset-workspace/body-region-approvals.json" in records(run.parent.parent)
+    assert str(Path("asset-workspace") / "body-region-approvals.json") in records(run.parent.parent)

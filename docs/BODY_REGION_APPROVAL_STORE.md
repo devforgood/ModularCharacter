@@ -17,6 +17,11 @@ Core APIs:
   completeness. Incomplete or uncertain assessments remain blocked pending a
   new assessment/report; they cannot be cleared by a geometry-only approval.
 
+A report does not set its own bar: a candidate assessment made with `min_coverage`
+below 0.95 or `min_confidence` below 0.75 is refused, and a geometry result counts only
+when it holds all three checks (`geometry`, `topology`, `vertex_links`) and says exactly
+what they do. These, like `failed` geometry, are nothing an approval can release.
+
 The caller must supply explicit paths for all four artifacts. Missing files,
 wrong report schema, unknown regions and malformed evidence fail closed.
 The FBX exporter calls the gate when an assembly plan carries an explicit

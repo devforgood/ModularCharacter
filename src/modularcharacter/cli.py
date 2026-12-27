@@ -41,7 +41,7 @@ from modularcharacter.core.approval.records import (
     standing_approvals, with_approval, without_approval,
 )
 from modularcharacter.core.approval.body_reconstruction_store import (
-    body_region_export_blockers, current_artifact_hashes,
+    body_region_open_items, current_artifact_hashes,
 )
 from modularcharacter.core.approval.validation import (
     CHECKS as APPROVABLE_CHECKS, VALIDATION_APPROVALS_NAME, check_validation,
@@ -962,13 +962,16 @@ def part_name(part: dict[str, Any]) -> str:
 def plan(
     workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
     only: list[str] | None = None, anchor_file: Path | None = None,
-    keep_assembled: bool = False,
+    keep_assembled: bool = False, variant: str | None = None,
 ) -> tuple[dict[str, Any], Path]:
     """Run the compatibility gate over the parts of some workspaces; write the plan.
 
     With `keep_assembled`, a plan that was already assembled from the same parts with
     the same decisions, and whose assembled file is unchanged, is left as it is and
-    returned: what was decided about that assembly then still holds."""
+    returned: what was decided about that assembly then still holds.
+
+    `variant` keeps a plan that carries more than its parts (a body reconstruction
+    binding) in a folder of its own, away from the plan of the same parts without it."""
     profile = load_target_profile(target)
     anchors, anchor_source = (load_anchors(anchor_file, profile) if anchor_file is not None
                               else ({}, None))
@@ -1006,7 +1009,8 @@ def plan(
         result["anchor_source"] = anchor_source
     result["tool"] = {"name": "modularcharacter", "version": __version__}
     if output is None:
-        output = config.output_root / ASSEMBLIES_DIR / result["assembly_id"] / PLAN_NAME
+        folder = result["assembly_id"] + (f"-{variant}" if variant else "")
+        output = config.output_root / ASSEMBLIES_DIR / folder / PLAN_NAME
     output = output.expanduser().resolve()
     if keep_assembled and (standing := assembly_stands(output, result, config)):
         return standing, output
@@ -1336,6 +1340,7 @@ def assemble(
         validation={
             "shared_skeleton": "passed",
             "weight_integrity": "passed",
+            "bone_influences": "not_run",
             "categories": "needs_review" if findings else "passed",
             "category_findings": findings,
             "seams": "not_run",
@@ -1518,9 +1523,19 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
     four artifact paths and their pinned hashes. Paths are relative to the plan
     folder unless absolute; the report asset must occur in plan.parts.
     """
-    binding = plan.get("body_reconstruction")
+    waiting, closed = body_reconstruction_open_items(plan_path, plan)
+    if waiting or closed:
+        raise UsageError("Body reconstruction approval gate: " + "; ".join(closed + waiting) + ".")
+    return []
+
+
+def body_reconstruction_open_items(plan_path: Path, plan: Any) -> tuple[list[str], list[str]]:
+    """What the body evidence a plan carries still lacks for an export: what a person can
+    approve and has not, and what nobody can. Both empty when the plan carries none.
+    Raises when the evidence is not what the plan was bound to."""
+    binding = plan.get("body_reconstruction") if isinstance(plan, dict) else None
     if binding is None:
-        return []
+        return [], []
     if not isinstance(binding, dict) or not isinstance(binding.get("artifacts"), dict):
         raise UsageError("Plan body_reconstruction must name workspace and artifact paths.")
     if not binding.get("workspace") or not binding.get("report"):
@@ -1567,11 +1582,7 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
                       if isinstance(part, dict)}
     if asset_id not in planned_assets:
         raise UsageError("Body reconstruction report asset is not among the planned source assets.")
-    workspace = resolved(binding["workspace"])
-    blockers = body_region_export_blockers(workspace, report, artifact_paths)
-    if blockers:
-        raise UsageError("Body reconstruction approval gate: " + "; ".join(blockers) + ".")
-    return []
+    return body_region_open_items(resolved(binding["workspace"]), report, artifact_paths)
 
 
 def export(

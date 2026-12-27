@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from body_region_cases import geometry
 
 from jsonschema import Draft202012Validator
 
@@ -16,8 +17,7 @@ from modularcharacter.core.approval.body_reconstruction_store import (
 )
 
 BASE_REPORT = {"schema_version": "1.1", "source": {"asset_id": "asset-123"},
-               "regions": [{"region_id": "left_forearm", "expected_area": 1.0, "geometry_validation": {
-                   "status": "needs_review", "review_reasons": ["triangle_flip"]}}]}
+               "regions": [{"region_id": "left_forearm", "expected_area": 1.0, "geometry_validation": geometry("needs_review", "triangle_flip")}]}
 
 
 def artifacts(folder: Path):
@@ -63,8 +63,7 @@ def test_failed_geometry_never_passes_export_even_if_approval_record_exists(tmp_
 
 def test_candidate_does_not_require_human_approval(tmp_path):
     paths, report = artifacts(tmp_path)
-    candidate = {**report, "regions": [{**report["regions"][0], "geometry_validation": {
-        "status": "candidate", "review_reasons": []}}]}
+    candidate = {**report, "regions": [{**report["regions"][0], "geometry_validation": geometry()}]}
     paths["report"].write_text(json.dumps(candidate), encoding="utf-8")
     assert body_region_export_blockers(tmp_path, candidate, paths) == []
 

@@ -56,7 +56,7 @@ Set with the project owner on 2026-12-24. The phases below stay the full checkli
 
 **Stage 1 — make what exists hold**
 1. Close the issues whose work is on main, after checking each. Checked on 2026-12-24: #22 (atomic writes) met its conditions and is closed. The other six have their code on main and a condition of the issue still open, so they stay open:
-   - #21: vertices with more than eight bone influences now set `weight_integrity` to `needs_review`; weights are not truncated or renormalized. Weights below `1/255` remain engine notes until the Unreal import precision profile is fixed. Fresh Unreal 5.9 verification is still open.
+   - #21: vertices with more than eight bone influences now set the check `bone_influences` to `needs_review`, which a person can approve (decided with the project owner on 2026-12-27); weights are not truncated or renormalized. Weights below `1/255` remain engine notes until the Unreal import precision profile is fixed. Fresh Unreal 5.9 verification is still open.
    - #23: Closed 2026-12-25 — `segment`, face, material and contamination commands and model processes keep logs; the run report names each stage's logs (schema 1.8). Timeout output is also preserved by `run_program`.
    - #26: the same check result in Unreal before and after naming the options was not recorded.
    - #29, #31: the rule file and the extra views exist; neither was measured on the four reference characters, and no rule value is set.

@@ -59,6 +59,18 @@ After the run, `reviews <run>` lists each `needs_review` region and
 `decide <run> <request-id>` records an approval, rejection or request for
 changes. The ComfyUI review panel uses the same request list. Export refuses
 `failed` geometry and `needs_review` regions without a current approval.
+A run whose regions still wait for that approval ends `needs_review` at `export` and
+says how to record it; run again with the same inputs and it goes on. Evidence no
+approval could release (failed or incomplete geometry checks, a candidate assessment
+that is missing, incomplete or made with looser thresholds than 0.95 coverage and 0.75
+confidence) is refused before the run starts. When a bound file changes later, `reviews`
+gives the run as `stale`.
+
+The plan of such a run is in `assemblies/<assembly_id>-body-<hash>/`, apart from the plan
+of the same parts without the evidence, and approvals of validation checks, which lie
+beside the plan, are given for each separately. An approval releases the export; the
+exported files hold the parts as they were extracted, not the candidate mesh.
+
 This option binds a report that was generated elsewhere; it does not run the
 body reconstruction assessment itself.
 

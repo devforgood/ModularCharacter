@@ -189,6 +189,8 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         leg_names[side] = thigh.name, shin.name
         bone((0.1 * side, 0, 0.1), (0.1 * side, -0.15, 0.0), shin)
     names = [b.name for b in armature.edit_bones]
+    # Taken here: an edit bone is freed when edit mode ends and must not be read after.
+    torso_names = [hips.name, spine.name, chest.name]
     bpy.ops.object.mode_set(mode="OBJECT")
 
     bpy.ops.mesh.primitive_cube_add(size=body_size, location=(body_x, 0.0, 1.2))
@@ -257,7 +259,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                 # Keep the original torso-only fixture stable for pose, deformation,
                 # intersection and customization regression tests. The full set of
                 # vertex groups still exists, but only these three bones affect it.
-                selected = [hips.name, spine.name, chest.name]
+                selected = torso_names
             weight = 1.0 / len(selected)
             for name in selected:
                 groups[name].add([vertex.index], weight, "REPLACE")

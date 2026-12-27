@@ -33,7 +33,7 @@ DEFAULT_LIMITS = {
     "intersection_growth_tolerance": 0.01,
     **DEFAULT_TEAR_LIMITS,
 }
-CHECKS = ("structure", "weight_integrity", "materials", "pose_deformation",
+CHECKS = ("structure", "weight_integrity", "bone_influences", "materials", "pose_deformation",
           "intersections", "seams")
 ATTACHMENTS = "attachments"  # judged besides these when a part is attached by an anchor
 _ORDER = {"passed": 0, "not_run": 1, "needs_review": 2, "failed": 3}
@@ -197,19 +197,24 @@ def evaluate_assembly(
                 f"{mesh['max_weight_sum_error']:.4f}."
             )
             weights.append("needs_review")
-        counts = mesh.get("bone_influence_counts")
-        if counts is not None:
-            over_limit = sum(vertices for count, vertices in counts.items()
-                             if int(count) > ENGINE_BONE_INFLUENCES)
-            if over_limit:
-                findings["weight_integrity"].append(
-                    f"{mesh['name']}: {over_limit} of {mesh['vertex_count']} vertices use "
-                    f"more than {ENGINE_BONE_INFLUENCES} bone influences (up to "
-                    f"{mesh.get('max_bone_influences', 'an unknown number')}); "
-                    "Unreal Engine's default limit can change their deformation."
-                )
-                weights.append("needs_review")
     results["weight_integrity"] = _worst(weights)
+
+    # -- more bones on a vertex than an engine keeps by default: the weights are sound,
+    # and whether it matters depends on them and on the project's limit, so a person
+    # decides. A check of its own: approving it must not let weights that do not add
+    # up pass with it.
+    for mesh in meshes:
+        over_limit = sum(vertices for count, vertices in
+                         (mesh.get("bone_influence_counts") or {}).items()
+                         if int(count) > ENGINE_BONE_INFLUENCES)
+        if over_limit:
+            findings["bone_influences"].append(
+                f"{mesh['name']}: {over_limit} of {mesh['vertex_count']} vertices use "
+                f"more than {ENGINE_BONE_INFLUENCES} bone influences (up to "
+                f"{mesh.get('max_bone_influences', 'an unknown number')}); "
+                "Unreal Engine's default limit can change their deformation."
+            )
+    results["bone_influences"] = "needs_review" if findings["bone_influences"] else "passed"
 
     # -- materials
     materials = []

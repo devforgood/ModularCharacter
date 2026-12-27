@@ -12,7 +12,7 @@ python -m modularcharacter plan <workspace> [<workspace> ...] --target <target>
 
 - `<workspace>` is a job workspace written by `extract`. All its parts are checked, or only those named with `--part PART_ID` (repeatable).
 - `--target` is a skeleton profile file (`skeletons/skeleton-….json`), or a job workspace that has exactly one skeleton.
-- The plan is written to `<output_root>/assemblies/<assembly_id>/assembly-plan.json`, or to `--output`.
+- The plan is written to `<output_root>/assemblies/<assembly_id>/assembly-plan.json`, or to `--output`. A run with `--body-reconstruction` keeps its plan in a folder of its own ([Run](RUN.md#body-reconstruction-review-in-a-run)).
 
 Exit codes: `0` the plan is `planned`, `1` it is `rejected`, `2` bad input. A rejected plan is still written, with the reasons.
 
