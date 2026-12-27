@@ -12,10 +12,31 @@ from collections.abc import Mapping, Sequence
 Vector3 = tuple[float, float, float]
 
 
+def _finite_threshold(name: str, value: float, *, minimum: float,
+                      maximum: float | None = None) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a finite number in range")
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} must be a finite number in range") from exc
+    if not math.isfinite(number) or number < minimum or (
+        maximum is not None and number > maximum
+    ):
+        raise ValueError(f"{name} must be a finite number in range")
+    return number
+
+
 def _vector3(name: str, value: Sequence[float]) -> Vector3:
-    if len(value) != 3:
+    if (isinstance(value, (str, bytes))
+            or not isinstance(value, Sequence) or len(value) != 3):
         raise ValueError(f"{name} must contain exactly three coordinates")
-    result = tuple(float(component) for component in value)
+    if any(isinstance(component, bool) for component in value):
+        raise ValueError(f"{name} coordinates must be numeric, not boolean")
+    try:
+        result = tuple(float(component) for component in value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} coordinates must be numeric") from exc
     if not all(math.isfinite(component) for component in result):
         raise ValueError(f"{name} must contain only finite coordinates")
     return result  # type: ignore[return-value]
@@ -125,24 +146,36 @@ def register_template_landmarks(
     landmark_id. Confidence weights the fit; low-confidence points are rejected.
     Collinear configurations fail closed because they cannot constrain 3D rotation.
     """
-    if not 0.0 <= min_confidence <= 1.0 or not math.isfinite(min_confidence):
-        raise ValueError("min_confidence must be finite and between 0 and 1")
-    if max_rms_error is not None and (
-        not math.isfinite(max_rms_error) or max_rms_error < 0.0
+    min_confidence = _finite_threshold(
+        "min_confidence", min_confidence, minimum=0.0, maximum=1.0
+    )
+    if max_rms_error is not None:
+        max_rms_error = _finite_threshold(
+            "max_rms_error", max_rms_error, minimum=0.0
+        )
+    for items, label in (
+        (template_landmarks, "template"),
+        (source_landmarks, "source"),
     ):
-        raise ValueError("max_rms_error must be finite and non-negative")
+        if (isinstance(items, (str, bytes))
+                or not isinstance(items, Sequence)):
+            raise ValueError(f"{label}_landmarks must be a sequence")
 
     def index(items: Sequence[Mapping], label: str) -> dict[str, Mapping]:
         result = {}
         for item in items:
+            if not isinstance(item, Mapping):
+                raise ValueError(f"{label} landmarks must contain mappings")
             identifier = item.get("landmark_id")
             if not isinstance(identifier, str) or not identifier.strip():
                 raise ValueError(f"{label} landmark_id must be a non-empty string")
             if identifier in result:
                 raise ValueError(f"duplicate {label} landmark_id: {identifier}")
             confidence = item.get("confidence")
-            if (not isinstance(confidence, (int, float)) or
-                    not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0):
+            if (isinstance(confidence, bool)
+                    or not isinstance(confidence, (int, float))
+                    or not math.isfinite(confidence)
+                    or not 0.0 <= confidence <= 1.0):
                 raise ValueError(f"{label} landmark {identifier} has invalid confidence")
             result[identifier] = item
         return result
