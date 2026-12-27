@@ -148,3 +148,54 @@ def test_candidate_binding_rejects_unapproved_or_failed_status() -> None:
             topology_sha256="b" * 64,
             expected_vertex_count=1,
         )
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"max_displacement": True}, "max_displacement"),
+    ({"max_displacement": float("nan")}, "max_displacement"),
+    ({"max_displacement": "bad"}, "max_displacement"),
+    ({"tolerance": False}, "tolerance"),
+    ({"tolerance": float("inf")}, "tolerance"),
+    ({"tolerance": "bad"}, "tolerance"),
+])
+def test_solver_rejects_invalid_numeric_controls(kwargs, message):
+    vertices, region, edges = _line()
+    with pytest.raises(ValueError, match=message):
+        solve_bounded_region_displacement(
+            vertices, region, edges, {2: (0.01, 0, 0)}, **kwargs
+        )
+
+
+@pytest.mark.parametrize("vertices, region, edges, anchors", [
+    ("not vertices", [0], [], {0: (0.01, 0, 0)}),
+    ([(0, 0, 0)], "0", [], {0: (0.01, 0, 0)}),
+    ([(0, 0, 0)], [0], "bad edges", {0: (0.01, 0, 0)}),
+    ([(0, 0, 0)], [0], [], None),
+])
+def test_solver_rejects_malformed_container_inputs(vertices, region, edges, anchors):
+    with pytest.raises(ValueError):
+        solve_bounded_region_displacement(vertices, region, edges, anchors)
+
+
+@pytest.mark.parametrize("point", [
+    (True, 0, 0),
+    ("x", 0, 0),
+    (0, 0),
+])
+def test_solver_rejects_invalid_coordinate_components(point):
+    with pytest.raises(ValueError):
+        solve_bounded_region_displacement(
+            [point], [0], [], {0: (0.01, 0, 0)}
+        )
+
+
+def test_candidate_binding_validates_protected_indices():
+    from modularcharacter.core.body_region_deformation import bind_displacement_candidate
+
+    field = {"status": "candidate", "vertices": [(0, 0, 0)] * 5,
+             "protected_vertex_indices": [True]}
+    with pytest.raises(ValueError, match="protected_vertex_indices"):
+        bind_displacement_candidate(
+            field, asset_sha256="a" * 64, topology_sha256="b" * 64,
+            expected_vertex_count=5,
+        )
