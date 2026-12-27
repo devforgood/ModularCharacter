@@ -17,6 +17,7 @@ import unreal
 sys.path[:0] = [str(Path(__file__).resolve().parent),
                 str(Path(__file__).resolve().parents[2] / "src")]
 import materials as made_materials  # noqa: E402
+import pictures  # noqa: E402
 from interchange import import_fbx, skeletal_meshes  # noqa: E402
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
@@ -25,6 +26,7 @@ from modularcharacter.core.validation.animation import animation_track_coverage 
 ROOT = "/Game/Check"
 HIGH_PRECISION = os.environ.get("MODULARCHARACTER_HIGH_PRECISION") == "1"
 CONNECT = os.environ.get("MODULARCHARACTER_CONNECT_MATERIALS") == "1"
+PICTURES = os.environ.get("MODULARCHARACTER_PICTURES") == "1"
 library = unreal.VerifyLibrary
 assets = unreal.EditorAssetLibrary
 
@@ -158,6 +160,16 @@ def check(work):
             for part in result["parts"].values():
                 part.pop("material_assets", None)
                 part["materials_error"] = traceback.format_exc().strip().splitlines()[-1]
+            unreal.log_error(traceback.format_exc())
+    if PICTURES:
+        try:
+            result["pictures"] = pictures.draw(
+                list(parts.values()),
+                [work / f"unreal_{pose['index']}_{name}.f32" for pose in expected["poses"]
+                 if not pose["moves"] and not pose["morphs"] for name in pose["meshes"]],
+                ROOT, work)
+        except Exception:
+            result["pictures_error"] = traceback.format_exc().strip().splitlines()[-1]
             unreal.log_error(traceback.format_exc())
     result["morph_weight_from_leader"] = {
         f"{name}: {morph}": library.get_morph_weight_through_leader(

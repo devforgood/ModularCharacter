@@ -2251,7 +2251,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.allow_unvalidated:
                 config.export.require_validated = False
             manifest, path = export(args.plan, config, args.name, args.workspace)
-            if not manifest["validated"]:
+            if manifest["validation_approvals"]:
+                print("Validated with approvals: the checks alone did not pass the plan; what "
+                      "they sent to review was approved, as listed here.")
+            elif not manifest["validated"]:
                 print("NOT VALIDATED: exported from a plan whose validation did not pass. "
                       "Not a production export.")
             for approval in manifest["approvals_used"]:

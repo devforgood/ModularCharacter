@@ -48,7 +48,7 @@ It finds the meshes of the export in that folder by name, puts textures and mate
 - A material with a picture on alpha is masked, at a clip value of 0.25, and not translucent. Every material is two-sided. Ambient occlusion is not connected, because Blender's shader has no input for it and the manifest does not name one.
 - **Nothing is guessed.** What cannot be made exactly is printed as `By hand`: a link through other nodes, an input Unreal's default shading does not have, one alpha value over a whole surface, a picture that would have to be colour and data at once, a material that is not one Principled BSDF. Such a material keeps what it had on import; such an input is left alone.
 
-`tools/verify_unreal.py --connect-materials` does the same to the imported parts and holds the materials to the manifest: every texture used and read the right way, every input connected, and shaders that compile (check `material_inputs`). It does not look at the picture on the screen. The first run compiles the shaders: about nine minutes for 21 materials, against half a minute without.
+`tools/verify_unreal.py --connect-materials` does the same to the imported parts and holds the materials to the manifest: every texture used and read the right way, every input connected, and shaders that compile (check `material_inputs`). It does not judge the picture on the screen ([Pictures](#pictures)). The first run compiles the shaders: about nine minutes for 21 materials, against half a minute without.
 
 Tried on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0):
 
@@ -59,7 +59,18 @@ Tried on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0):
 | Eleanor, 8 parts | passed; without the option it fails on three roughness textures | none |
 | A generated character with packed and inverted channels, a normal map at half strength, emission, a separate alpha picture and a coat | passed | the coat |
 
-The vertices are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets. Nothing is rendered.
+### Pictures
+
+`--pictures` draws the imported parts together, at rest, from the front, side and back, and writes two pictures beside `result.json`:
+
+- `unreal_lit.png`: with three plain lights that turn with the camera, so that every view is lit alike;
+- `unreal_colour.png`: the bare base colour, to hold against what [`tools/render_views.py`](DEVELOPMENT.md) draws of the assembled `.blend`.
+
+With `--connect-materials` they show the materials made from the manifest, without it those of Unreal's default import. The check `pictures` fails only when a view could not be drawn or shows nothing but background; the share of each view that is not background is under `pictures` in `result.json`. **What the pictures show is for a person to judge.**
+
+Looked at on 2026-12-27 for Eidos (16 parts, `--connect-materials`): shape, textures, normal maps and base colour look the same as in Blender, from the workbench for the base colour and from Eevee with the same three lights for the lit one. Thin strands of hair at the front and sides are fewer in Unreal, because the material is masked and not translucent. The pictures also showed what no check had: her eyes were white, in Blender as in Unreal. The downloaded file has the see-through layers of the game's eye shader (reflection, tear film, shadow) opaque and without a texture, and they covered the eyes; the brows and lashes were white for want of a material. That is put right in the copy the pipeline is given, and with it (11 parts) the eyes show and every check passes. The generated character has one colour a texture and shows only that something is drawn. Not looked at: the other characters, poses in motion, packaged builds, translucency, and Lumen or a level's own light.
+
+The comparison of vertices does not depend on any of this: they are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets.
 
 ## Results
 
@@ -141,7 +152,7 @@ The generated 19-influence sample is deliberately invalid under the pipeline's d
 - g1 to g3 with [cape bones](POSE_CONVERSION.md#cape-bones) (85 bones): passed, 0.0014 cm with 16-bit weights.
 - g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".
 
-Not checked: rendering, materials and textures by eye, animation (check 18 below), packaged builds, and the older FBX importer.
+Not checked: materials and textures by eye but for [one character](#pictures), animation (check 18 below), packaged builds, and the older FBX importer.
 
 ## Animation track coverage
 

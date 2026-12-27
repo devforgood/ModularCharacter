@@ -239,6 +239,18 @@ def import_warnings(log: str, export: Path) -> list[str]:
     return sorted(line for line in found if export.as_posix() + "/" in line)
 
 
+def picture_problems(work: Path, unreal: dict) -> list[str]:
+    """Whether the pictures were drawn. What they show is for a person to judge."""
+    if "pictures" not in unreal:
+        return ["nothing was drawn: "
+                + unreal.get("pictures_error", "the import script did not report any")]
+    return ([f"{name}: only background from the {view}"
+             for name, views in unreal["pictures"].items()
+             for view, covered in views.items() if not covered]
+            + [f"{name} was not written" for name in unreal["pictures"]
+               if not (work / name).is_file()])
+
+
 def run_blender(blender: Path, script: Path, *arguments: str) -> str | None:
     """Run one Blender step; return the end of its output when it failed."""
     done = subprocess.run(
@@ -270,6 +282,9 @@ def main() -> int:
     parser.add_argument("--connect-materials", action="store_true",
                         help="replace the imported materials by ones made from the export's "
                              "manifest (unreal/Scripts/materials.py) and check those")
+    parser.add_argument("--pictures", action="store_true",
+                        help="also draw the imported parts from the front, side and back, lit "
+                             "and as bare base colour, for a person to look at")
     parser.add_argument("--animation-asset", action="append", default=[],
                         help="Unreal asset path of an AnimSequence already imported in the project; repeatable")
     args = parser.parse_args()
@@ -321,6 +336,7 @@ def main() -> int:
                        "MODULARCHARACTER_CHECK": json.dumps([work.as_posix() for work in works]),
                        "MODULARCHARACTER_HIGH_PRECISION": str(int(args.high_precision_weights)),
                        "MODULARCHARACTER_CONNECT_MATERIALS": str(int(args.connect_materials)),
+                       "MODULARCHARACTER_PICTURES": str(int(args.pictures)),
                        "MODULARCHARACTER_ANIMATIONS": json.dumps(args.animation_asset)}
         log = args.output.resolve() / "unreal.log"
         with log.open("w", encoding="utf-8", errors="replace") as stream:
@@ -328,7 +344,8 @@ def main() -> int:
                 f'"{editor}" "{PROJECT}" -run=pythonscript -script="{UNREAL_SCRIPT.as_posix()}" '
                 "-unattended -nosplash -stdout "
                 # Materials are compiled only where something could be drawn.
-                + ("-AllowCommandletRendering" if args.connect_materials else "-nullrhi"),
+                + ("-AllowCommandletRendering -NoTextureStreaming"  # or pictures show small mips
+                   if args.connect_materials or args.pictures else "-nullrhi"),
                 stdout=stream,
                 stderr=subprocess.STDOUT, env=environment, check=False)
         list(pool.map(lambda work: run_blender(
@@ -346,6 +363,8 @@ def main() -> int:
         checks = judge(expected, unreal, compared, warnings=import_warnings(
             log.read_text(encoding="utf-8", errors="replace"), works[work]),
             plans=plans.get(work))
+        if args.pictures:
+            checks["pictures"] = picture_problems(work, unreal)
         checks["export_files"] = changed_files(works[work], expected["export"])
         by_hand = (texture_links_not_in_fbx(expected) + texture_links_unreal_ignores(expected)
                    if work not in plans else sorted(
@@ -358,6 +377,7 @@ def main() -> int:
                   "texture_links_unreal_ignores": texture_links_unreal_ignores(expected),
                   "materials_from_manifest": args.connect_materials,
                   "connect_by_hand": by_hand,
+                  "pictures": unreal.get("pictures", {}),
                   "dropped_triangles": dropped_triangles(expected, unreal),
                   "high_precision_weights": args.high_precision_weights,
                   "result": "failed" if any(checks.values()) else "passed", "checks": checks,
@@ -373,6 +393,8 @@ def main() -> int:
             print(f"  {name}: {'ok' if not problems else f'{len(problems)} problems'}")
             for problem in problems[:5]:
                 print(f"    {problem}")
+        if result["pictures"]:
+            print(f"  look at {len(result['pictures'])} pictures in {work}")
         for link in by_hand:
             print(f"  connect by hand: {link}")
         for name, count in result["dropped_triangles"].items():

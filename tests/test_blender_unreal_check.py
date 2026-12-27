@@ -20,6 +20,7 @@ from verify_unreal import (  # noqa: E402
     changed_files,
     import_warnings,
     judge,
+    picture_problems,
     renamed,
     texture_links_not_in_fbx,
     texture_links_unreal_ignores,
@@ -289,3 +290,15 @@ def test_blender_measures_and_compares(blender: str, assets: Path, tmp_path: Pat
     assert compared["SK_Hero_Body01"]["morph Wide"]["largest_distance_cm"] < 1e-3
     assert compared["SK_Hero_Body01"]["morph Wide"]["bounds_unreal_cm"][1][0] == pytest.approx(20)
     assert compared["SK_Hero_Clothing01"]["rest"]["largest_distance_cm"] < 1e-3
+
+
+def test_a_picture_that_shows_nothing_is_a_problem(tmp_path: Path) -> None:
+    (tmp_path / "unreal_lit.png").write_bytes(b"png")
+    views = {"front": 0.2, "side": 0.1, "back": 0.2}
+    assert picture_problems(tmp_path, {"pictures": {"unreal_lit.png": views}}) == []
+    assert picture_problems(tmp_path, {"pictures": {"unreal_lit.png": {**views, "side": 0.0}}}) == [
+        "unreal_lit.png: only background from the side"]
+    assert picture_problems(tmp_path, {"pictures": {"unreal_colour.png": views}}) == [
+        "unreal_colour.png was not written"]
+    assert "no display" in picture_problems(tmp_path, {"pictures_error": "no display"})[0]
+    assert picture_problems(tmp_path, {}) != []

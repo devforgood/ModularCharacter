@@ -157,3 +157,6 @@ def test_export_says_which_approvals_of_validation_it_rests_on(
     assert ("Rests on an approval: intersections of validation approved by Kim "
             f"(approval-1, {kind}).") in printed
     assert ("DEVELOPMENT APPROVAL" in printed) is development
+    # What was approved is not called unvalidated; only a stand-in keeps it from production.
+    assert "Validated with approvals" in printed and "NOT VALIDATED" not in printed
+    assert ("Not a production export" in printed) is development
