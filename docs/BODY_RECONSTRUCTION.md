@@ -119,10 +119,3 @@ No mesh is fitted or changed by Phase 3. No missing anatomy is reconstructed. No
 registration threshold is calibrated on licensed production characters. Blender
 visual verification remains owner-local.
 
-
-## Region fitting input validation
-
-The region residual summarizer rejects malformed registration/report containers,
-non-mapping residual entries, malformed coordinate vectors, boolean/non-finite
-thresholds, and invalid per-region landmark lists before computing summaries.
-These checks do not change the weighted summary calculation or approve deformation.
