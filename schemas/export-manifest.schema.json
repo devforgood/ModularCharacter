@@ -36,7 +36,8 @@
         "1.10",
         "1.11",
         "1.12",
-        "1.13"
+        "1.13",
+        "1.14"
       ]
     },
     "assembly_id": {
@@ -668,6 +669,48 @@
       },
       "additionalProperties": false
     },
+    "unreal_import": {
+      "description": "Since 1.14. Whether the character has to be imported into Unreal Engine with \"Use High Precision Skin Weights\", and what says so: the furthest the engine's default 8-bit weights carry a vertex in the poses validation tries (part, pose, distance), against the limit. Null answers: validation did not measure it.",
+      "type": "object",
+      "required": [
+        "high_precision_skin_weights",
+        "limit_cm",
+        "largest_distance_cm",
+        "part_id",
+        "pose"
+      ],
+      "properties": {
+        "high_precision_skin_weights": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "limit_cm": {
+          "type": "number"
+        },
+        "largest_distance_cm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "part_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pose": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "body_candidate": {
       "description": "Since 1.10. The part whose vertices were moved to a body candidate, with the hashes of the candidate and of the mesh it was made from, how many of the part's vertices moved, the longest move in scene units, and the approvals of its regions that stood. Null when the plan carried none.",
       "type": [
@@ -825,7 +868,8 @@
               "1.10",
               "1.11",
               "1.12",
-              "1.13"
+              "1.13",
+              "1.14"
             ]
           }
         },

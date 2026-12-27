@@ -41,8 +41,8 @@ def test_export_manifest_requires_the_complete_typed_fbx_options() -> None:
     schema_path = Path(__file__).resolve().parents[1] / "schemas" / "export-manifest.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
-    assert EXPORT_SCHEMA_VERSION == "1.13"
-    assert "1.13" in schema["properties"]["schema_version"]["enum"]
+    assert EXPORT_SCHEMA_VERSION == "1.14"
+    assert "1.14" in schema["properties"]["schema_version"]["enum"]
     settings_schema = schema["$defs"]["fbx_settings_v17"]
     settings_schema = {
         **settings_schema,
@@ -71,7 +71,7 @@ def test_export_manifest_requires_the_complete_typed_fbx_options() -> None:
     assert list(validator.iter_errors(unknown))
     # The document's own rule applies it to every version that has the table.
     for version, checked in (("1.6", False), ("1.7", True), ("1.8", True), ("1.9", True), ("1.10", True),
-                             ("1.11", True), ("1.12", True), ("1.13", True)):
+                             ("1.11", True), ("1.12", True), ("1.13", True), ("1.14", True)):
         found = Draft202012Validator(schema).iter_errors(
             {"schema_version": version, "fbx_settings": {"nonsense": 1}})
         assert any("fbx_settings" in error.json_path for error in found) is checked, version

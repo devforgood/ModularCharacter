@@ -99,6 +99,15 @@ def test_export_writes_fbx_per_part_a_combined_fbx_and_a_review_glb(
     assert sum(part["bone_influence_counts"].values()) == part["vertex_count"]
 
     plan = read(plan_path)
+    # Each vertex follows 19 bones alike. Of the eight that are kept, 8 bits give 32 of 255
+    # to seven and 31 to the last: little, but not nothing on a box 1 m wide.
+    setting = manifest["unreal_import"]
+    assert setting == plan["validation"]["unreal_import"]
+    assert setting["high_precision_skin_weights"] is False
+    assert setting["largest_distance_cm"] == pytest.approx(0.065, abs=0.005)
+    assert setting["part_id"] == part["part_id"]
+    assert not any("High Precision" in warning for warning in manifest["warnings"])
+
     assert errors("assembly-plan.schema.json", plan) == []
     assert plan["status"] == "assembled"
     assert plan["export"]["manifest"] == "export/export.json" and not plan["export"]["validated"]
@@ -219,7 +228,7 @@ def test_textures_are_written_as_files_the_fbx_can_read(
     export_dir = plan_path.parent / "export"
     manifest = read(export_dir / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.13"
+    assert manifest["schema_version"] == "1.14"
     textures = {texture["image"]: texture for texture in manifest["textures"]}
     assert set(textures) == {"Skin Color", "SkinGloss"}
     color = textures["Skin Color"]

@@ -87,13 +87,16 @@ def evaluate_engine_import(meshes: Sequence[Mapping[str, Any]],
 
 
 def engine_notes(meshes: Sequence[Mapping[str, Any]],
-                 skeleton: Mapping[str, Any] | None = None) -> list[str]:
+                 skeleton: Mapping[str, Any] | None = None, *,
+                 storage_measured: bool = False) -> list[str]:
     """What a game engine will change in these meshes and this skeleton, or may trip over.
 
     No check result depends on a note: the meshes are as their sources were. It is what
     a person importing them has to know before the character comes out differently in the
     engine, and the checks `bone_influences` and `engine_import` judge some of it. A mesh
-    or skeleton measured before a number was taken says nothing about it.
+    or skeleton measured before a number was taken says nothing about it. Small weights are
+    a hint that 8 bits may not do; where that itself was measured (`storage_measured`,
+    weight_storage.py) the hint is left out.
     """
     notes = []
     if skeleton is not None:
@@ -127,7 +130,7 @@ def engine_notes(meshes: Sequence[Mapping[str, Any]],
                 f"{mesh['max_bone_influences']}). Unreal Engine keeps "
                 f"{ENGINE_BONE_INFLUENCES} for a vertex by default, so these vertices will "
                 "deform differently there.")
-        if mesh.get("small_weight_count"):
+        if mesh.get("small_weight_count") and not storage_measured:
             notes.append(
                 f"{mesh['name']}: {mesh['small_weight_count']} weights are smaller than 1/255, "
                 "one step of an 8-bit weight. Unreal Engine stores weights in 8 bits by "

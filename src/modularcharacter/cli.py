@@ -102,6 +102,7 @@ from modularcharacter.core.validation.assembly import (
     evaluate_assembly,
     evaluate_engine_import,
 )
+from modularcharacter.core.validation.weight_storage import judge_storage, storage_note
 from modularcharacter.core.validation.baseline import (
     BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
 )
@@ -1467,6 +1468,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     kept = {key: result["validation"][key] for key in
             ("shared_skeleton", "categories", "category_findings", "pose_profiles")
             if key in result.get("validation", {})}
+    storage = judge_storage(measured.get("pose"), measured.get("compound_poses"))
     # Checks made at assembly time count too: a plan is validated only if all passed.
     earlier = [kept.get(key, "not_run") for key in ("shared_skeleton", "categories",
                                                     "pose_profiles")]
@@ -1475,7 +1477,11 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         **kept,
         **verdict["results"],
         "findings": verdict["findings"],
-        "engine_notes": engine_notes(measured["meshes"], measured.get("skeleton")),
+        "engine_notes": engine_notes(
+            measured["meshes"], measured.get("skeleton"),
+            storage_measured=storage["largest_distance_cm"] is not None) + storage_note(storage),
+        # No check depends on it: it is a setting of the import, not a fault of the mesh.
+        "unreal_import": storage,
         "seam_origins": verdict["seam_origins"],
         "intersection_origins": verdict["intersection_origins"],
         "review_files": [
@@ -1831,6 +1837,9 @@ def export(
         "textures": [{**texture, "sha256": sha256_file(target / texture["file"])}
                      for texture in textures],
         "materials": done["materials"],
+        # How to import the files into Unreal; its answer is null where the plan was not
+        # validated since this is measured.
+        "unreal_import": result["validation"].get("unreal_import") or judge_storage(None, None),
         "customization": customization,
         # The part whose vertices were moved to an approved body candidate, or null.
         "body_candidate": body_candidate,

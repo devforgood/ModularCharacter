@@ -22,6 +22,13 @@ import numpy
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from modularcharacter.adapters.blender.weight_storage import (  # noqa: E402
+    StoredWeights,
+    carried_bones,
+)
+
 TURN_DEGREES = 30.0
 TURNED_BONES = 4
 
@@ -219,8 +226,13 @@ def measure(export: Path, work: Path) -> None:
     keys = sorted({key for mesh in described.values() for key in mesh["morph_targets"]})
     poses += [{"name": f"morph {key}", "moves": [], "morphs": [key]} for key in keys]
 
+    stored = {name: StoredWeights(obj, armature) for name, obj in meshes.items()}
     for index, pose in enumerate(poses):
         apply_pose(armature, pose["moves"])
+        if pose["moves"]:  # how far Unreal's 8-bit weights should carry a vertex
+            carried = carried_bones(armature)
+            pose["eight_bit_distance_cm"] = {
+                name: stored[name].largest_distance_cm(carried) for name in stored}
         set_shape_keys(meshes, dict.fromkeys(pose["morphs"], 1.0))
         pose["meshes"] = [name for name, mesh in described.items()
                           if not pose["morphs"] or set(pose["morphs"]) & set(mesh["morph_targets"])]

@@ -86,6 +86,9 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     assert body["max_bone_influences"] == 3 and body["small_weight_count"] == 0
     assert body["bone_influence_counts"] == {"3": body["vertex_count"]}
     assert checks["engine_notes"] == []
+    # Three equal weights are 85 of 255 each: 8 bits hold them exactly.
+    assert checks["unreal_import"]["high_precision_skin_weights"] is False
+    assert checks["unreal_import"]["largest_distance_cm"] < 0.01
     pose = checks["measurements"]["pose"]
     assert pose["finite"] and max(pose["follow_error"].values()) <= 1e-4
     assert pose["torn_poses"] == [] and pose["tears"]["torn"] is False

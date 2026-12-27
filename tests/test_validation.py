@@ -209,6 +209,7 @@ def test_small_weights_remain_notes_without_import_precision_profile() -> None:
     assert verdict["results"]["weight_integrity"] == "passed"
     assert verdict["overall"] == "passed"
     assert any("smaller than 1/255" in note for note in engine_notes([tiny]))
+    assert engine_notes([tiny], storage_measured=True) == []  # what they do was measured
 
 
 def test_materials() -> None:

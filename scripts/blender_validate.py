@@ -45,6 +45,10 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     triangles_of,
     world_matrix,
 )
+from modularcharacter.adapters.blender.weight_storage import (  # noqa: E402
+    StoredWeights,
+    carried_bones,
+)
 from modularcharacter.core.inspection.structure import root_bones, scale_findings  # noqa: E402
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
 from modularcharacter.core.pose.classify import classify_rest_pose  # noqa: E402
@@ -234,8 +238,14 @@ def crossings(solids: list, review_file: Path | None) -> list[dict]:
     return found
 
 
+def stored_apart(armature, stored: dict[str, StoredWeights]) -> dict[str, float]:
+    """For each mesh, how far Unreal's 8-bit weights carry a vertex in the current pose, in cm."""
+    carried = carried_bones(armature)
+    return {name: weights.largest_distance_cm(carried) for name, weights in stored.items()}
+
+
 def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits: dict,
-               review_file: Path | None = None) -> dict:
+               stored: dict[str, StoredWeights], review_file: Path | None = None) -> dict:
     """Move the whole skeleton, then turn each bone, and watch the meshes."""
     rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
     edges = {obj.name: edges_of(obj) for obj in meshes}
@@ -275,6 +285,7 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
                  for name in rest}
     worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None, "tears": None}
     worst_key, worst_shape, torn_poses = None, None, []
+    worst_stored = {"name": None, "largest_distance_cm": dict.fromkeys(stored, 0.0)}
     # The chains of a cape swing together: the bones of one row are turned at once,
     # backwards, away from the body.
     turns: dict[str, list] = {}
@@ -292,6 +303,10 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
             else:
                 bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
         bpy.context.view_layer.update()
+        apart = stored_apart(armature, stored)
+        if worst_stored["name"] is None or max(apart.values()) > max(
+                worst_stored["largest_distance_cm"].values()):
+            worst_stored = {"name": f"bend {label}", "largest_distance_cm": apart}
         for obj in meshes:
             bent = world_positions(obj, evaluated=True)
             if not (numpy.isfinite(bent).all() and numpy.isfinite(rest[obj.name]).all()):
@@ -344,7 +359,8 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
                 review_object(f"{obj.name}_bent", obj, bent.tolist(), per_vertex, limit)])
             worst["review_file"] = review_file.name
     return {"finite": bool(finite), "follow_error": follow, "bones_tested": len(bones),
-            "skeleton_size": round(size, 6), "torn_poses": torn_poses, **worst}
+            "skeleton_size": round(size, 6), "torn_poses": torn_poses,
+            "stored_weights": worst_stored if turns else None, **worst}
 
 
 def profile_bones(armature) -> list[dict]:
@@ -358,7 +374,7 @@ def profile_bones(armature) -> list[dict]:
 
 
 def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dict,
-                        at_rest: list[dict]) -> dict:
+                        at_rest: list[dict], stored: dict[str, StoredWeights]) -> dict:
     """Pose several bones at once and measure what each pose does: how far edges
     change, whether a mesh tears, and where meshes cut into each other that do not
     at rest. `meshes` follow the armature; `others` have faces and do not.
@@ -387,6 +403,7 @@ def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dic
             bone.matrix_basis = Matrix.Rotation(math.radians(turn["degrees"]), 4, axis)
         bpy.context.view_layer.update()
         joints = numpy.array([turn["pivot"] for turn in pose["turns"]])
+        apart = stored_apart(armature, stored)
         finite, per_mesh, solids = True, {}, []
         for obj in meshes:
             bent = world_positions(obj, evaluated=True)
@@ -418,7 +435,7 @@ def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dic
             "name": pose["name"], "skipped": pose["skipped"],
             "turns": [{"bone": turn["bone"], "role": turn["role"], "degrees": turn["degrees"]}
                       for turn in pose["turns"]],
-            "finite": finite, "meshes": per_mesh,
+            "finite": finite, "stored_weights_cm": apart, "meshes": per_mesh,
             "torn_meshes": sorted(name for name, entry in per_mesh.items()
                                   if entry["tears"]["torn"]),
             # Only the pairs that cross in this pose; each says how many of its
@@ -516,9 +533,10 @@ def main():
         bound = [obj for obj in meshes if obj.data.polygons and any(
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
         if bound:
+            stored = {obj.name: StoredWeights(obj, armature) for obj in bound}
             result["pose"] = pose_tests(armature, bound, args.bend_degrees,
                                         args.edge_stretch_limit, args.tear_limits,
-                                        args.review_file)
+                                        stored, args.review_file)
             result["attachments"] = attachment_tests(armature, bound, args.anchored,
                                                      args.bend_degrees)
 
@@ -542,7 +560,7 @@ def main():
     if armature is not None and bound:
         result["compound_poses"] = compound_pose_tests(
             armature, bound, [obj for obj in meshes if obj.data.polygons and obj not in bound],
-            args.edge_stretch_limit, args.tear_limits, result["intersections"])
+            args.edge_stretch_limit, args.tear_limits, result["intersections"], stored)
         result["weight_symmetry"] = weight_symmetries(armature, bound)
 
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")

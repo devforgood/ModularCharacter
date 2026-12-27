@@ -37,12 +37,32 @@ UNREAL_SCRIPT = REPO_ROOT / "unreal" / "Scripts" / "import_and_measure.py"
 DISTANCE_CM = 0.01
 # Unreal stores skin weights in 8 bits by default, which alone moved the posed
 # vertices of a character with clean weights by up to 0.064 cm. More than this limit
-# means weights the default cannot hold; --high-precision-weights tells the two apart.
+# means weights the default cannot hold; the manifest's `unreal_import` says so beforehand.
 POSED_DISTANCE_CM = 0.1
 
 
 def read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def high_precision(manifest: dict, forced: bool | None) -> bool:
+    """Whether to import with 16-bit weights: as the export says, unless told otherwise.
+    An export that does not say gets Unreal's default."""
+    if forced is not None:
+        return forced
+    return bool((manifest.get("unreal_import") or {}).get("high_precision_skin_weights"))
+
+
+def eight_bit_prediction(expected: dict, compared: dict) -> dict | None:
+    """The largest distance 8-bit weights were calculated to cause, and how far any such
+    calculation is from what Unreal did. Only for a character imported with 8 bits."""
+    pairs = [(calculated, compared[name][pose["name"]]["largest_distance_cm"])
+             for pose in expected["poses"] + expected.get("motion", [])
+             for name, calculated in pose.get("eight_bit_distance_cm", {}).items()
+             if pose["name"] in compared.get(name, {})]
+    return {"calculated_cm": max(calculated for calculated, _ in pairs),
+            "largest_difference_cm": round(max(abs(a - b) for a, b in pairs), 5)
+            } if pairs else None
 
 
 def renamed(expected: dict) -> dict[str, dict[str, str]]:
@@ -301,8 +321,13 @@ def main() -> int:
     parser.add_argument("--engine", type=Path, required=True, help="Unreal Engine directory")
     parser.add_argument("--output", type=Path,
                         default=REPO_ROOT / "data" / "output" / "unreal-check")
-    parser.add_argument("--high-precision-weights", action="store_true",
-                        help="import with 16-bit skin weights instead of Unreal default")
+    precision = parser.add_mutually_exclusive_group()
+    precision.add_argument("--high-precision-weights", dest="precise", action="store_true",
+                           default=None, help="import with 16-bit skin weights, whatever the "
+                           "export's manifest says (unreal_import)")
+    precision.add_argument("--default-weights", dest="precise", action="store_false",
+                           help="import with Unreal's default 8-bit skin weights, whatever the "
+                           "manifest says")
     parser.add_argument("--connect-materials", action="store_true",
                         help="replace the imported materials by ones made from the export's "
                              "manifest (unreal/Scripts/materials.py) and check those")
@@ -318,6 +343,7 @@ def main() -> int:
     editor = args.engine / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
     works: dict[Path, Path] = {}
     plans: dict[Path, dict] = {}
+    precise: set[Path] = set()
     for export in args.exports:
         if not (export / "export.json").is_file():
             print(f"error: {export} has no export.json", file=sys.stderr)
@@ -327,6 +353,8 @@ def main() -> int:
             print(f"error: two exports are named {work.name}", file=sys.stderr)
             return 2
         works[work] = export.resolve()
+        if high_precision(read(export / "export.json"), args.precise):
+            precise.add(work)
         if args.connect_materials:
             try:
                 plans[work] = material_plans(read(export / "export.json"))
@@ -360,7 +388,8 @@ def main() -> int:
         # The editor's command line loses quotes inside -script, so paths go this way.
         environment = {**os.environ,
                        "MODULARCHARACTER_CHECK": json.dumps([work.as_posix() for work in works]),
-                       "MODULARCHARACTER_HIGH_PRECISION": str(int(args.high_precision_weights)),
+                       "MODULARCHARACTER_HIGH_PRECISION": json.dumps(
+                           [work.as_posix() for work in works if work in precise]),
                        "MODULARCHARACTER_CONNECT_MATERIALS": str(int(args.connect_materials)),
                        "MODULARCHARACTER_PICTURES": str(int(args.pictures)),
                        "MODULARCHARACTER_ANIMATIONS": json.dumps(args.animation_asset)}
@@ -406,7 +435,9 @@ def main() -> int:
                   "moved_by_animation_compression_cm": compression(compared),
                   "pictures": unreal.get("pictures", {}),
                   "dropped_triangles": dropped_triangles(expected, unreal),
-                  "high_precision_weights": args.high_precision_weights,
+                  "high_precision_weights": work in precise,
+                  "eight_bit_weights": (None if work in precise
+                                        else eight_bit_prediction(expected, compared)),
                   "result": "failed" if any(checks.values()) else "passed", "checks": checks,
                   "renamed": renamed(expected),
                   "morph_weight_from_leader": unreal["morph_weight_from_leader"],
@@ -415,7 +446,8 @@ def main() -> int:
         passed &= result["result"] == "passed"
         largest = max(pose["largest_distance_cm"] for mesh in compared.values()
                       for pose in mesh.values())
-        print(f"{work.name}: {result['result']}, largest vertex distance {largest} cm")
+        print(f"{work.name}: {result['result']}, largest vertex distance {largest} cm, "
+              f"{16 if work in precise else 8}-bit weights")
         for name, problems in checks.items():
             print(f"  {name}: {'ok' if not problems else f'{len(problems)} problems'}")
             for problem in problems[:5]:

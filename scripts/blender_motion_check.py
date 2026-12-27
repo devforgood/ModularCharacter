@@ -27,6 +27,10 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     load_source,
     world_matrix,
 )
+from modularcharacter.adapters.blender.weight_storage import (  # noqa: E402
+    StoredWeights,
+    carried_bones,
+)
 from modularcharacter.core.pose.classify import classify_rest_pose  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import build_skeleton_profile  # noqa: E402
 
@@ -117,8 +121,12 @@ def expect(export: Path, work: Path) -> None:
             if modifier.type == "ARMATURE":  # Unreal blends matrices, not dual quaternions
                 modifier.use_deform_preserve_volume = False
     set_shape_keys(meshes, {})
+    stored = {name: StoredWeights(obj, armature) for name, obj in meshes.items()}
     for index, moment in enumerate(moments, len(expected["poses"])):
         carry(armature, motion[moment["frame"]])
+        carried = carried_bones(armature)
+        moment["eight_bit_distance_cm"] = {
+            name: stored[name].largest_distance_cm(carried) for name in stored}
         for name, obj in meshes.items():
             posed_vertices(obj).astype(numpy.float32).tofile(work / f"blender_{index}_{name}.f32")
         moment.update(index=index, meshes=list(meshes),

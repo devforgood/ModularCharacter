@@ -24,7 +24,7 @@ from modularcharacter.core.export.naming import unreal_name  # noqa: E402
 from modularcharacter.core.validation.animation import animation_track_coverage  # noqa: E402
 
 ROOT = "/Game/Check"
-HIGH_PRECISION = os.environ.get("MODULARCHARACTER_HIGH_PRECISION") == "1"
+HIGH_PRECISION = json.loads(os.environ.get("MODULARCHARACTER_HIGH_PRECISION", "[]"))
 CONNECT = os.environ.get("MODULARCHARACTER_CONNECT_MATERIALS") == "1"
 PICTURES = os.environ.get("MODULARCHARACTER_PICTURES") == "1"
 library = unreal.VerifyLibrary
@@ -165,10 +165,11 @@ def check(work):
     folder = f"{ROOT}/{expected['name']}"
     if assets.does_directory_exist(folder):
         assets.delete_directory(folder)
+    precise = work.as_posix() in HIGH_PRECISION  # 16-bit skin weights
     result = {"engine": unreal.SystemLibrary.get_engine_version(), "parts": {}}
     leader, skeleton, parts = None, None, {}
     for name, part in expected["meshes"].items():
-        made = import_fbx(export / part["file"], f"{folder}/{name}", skeleton, HIGH_PRECISION)
+        made = import_fbx(export / part["file"], f"{folder}/{name}", skeleton, precise)
         meshes = skeletal_meshes(made)
         if len(meshes) != 1:
             raise RuntimeError(f"{part['file']} made {len(meshes)} skeletal meshes")
@@ -208,7 +209,7 @@ def check(work):
             parts[name], leader, unreal_name(morph))
         for name, part in expected["meshes"].items() for morph in part["morph_targets"]}
     made = import_fbx(export / expected["combined"], f"{folder}/Combined",
-                      high_precision=HIGH_PRECISION)
+                      high_precision=precise)
     result["combined"] = [describe(mesh) for mesh in skeletal_meshes(made)]
     animations = json.loads(os.environ.get("MODULARCHARACTER_ANIMATIONS", "[]"))
     if animations:
