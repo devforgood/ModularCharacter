@@ -1209,3 +1209,29 @@ def test_the_lines_of_a_long_command_are_handed_to_the_watch(out: Path) -> None:
     seen: list = []
     pipeline.run_long([sys.executable, "-c", "pass"], settings_of(out), 60, pipeline.Host(),
                       seen.append)
+
+
+def test_the_template_is_of_the_nodes_as_they_are_and_names_nothing_of_a_machine() -> None:
+    """The file ComfyUI saved: its nodes, fields and links still fit the nodes here."""
+    text = (PACKAGE / "example_workflows" / "character_preparation.json").read_text("utf-8")
+    workflow = json.loads(text)
+    by_id = {node["id"]: node for node in workflow["nodes"]}
+    assert [node["type"].removeprefix("ModularCharacter") for node in by_id.values()] == [
+        "LoadCharacter", "AssetInfo", "PrepareCharacter", "ReviewGate", "ContinueRun",
+        "ExportInfo"]
+    linked = (nodes.SOURCE_TYPE, nodes.RUN_TYPE)
+    for node in by_id.values():
+        kind = nodes.NODE_CLASS_MAPPINGS[node["type"]]
+        given = kind.INPUT_TYPES()
+        fields = [(spec[0], spec[1].get("default") if len(spec) > 1 else None)
+                  for group in ("required", "optional")
+                  for spec in given.get(group, {}).values() if spec[0] not in linked]
+        # A list of choices has its first as the value.
+        assert node.get("widgets_values", []) == [
+            what[0] if isinstance(what, list) else default for what, default in fields]
+        assert [output["name"] for output in node["outputs"]] == list(kind.RETURN_NAMES)
+    assert len(workflow["links"]) == 5
+    for _, origin, slot, target, target_slot, kind_of in workflow["links"]:
+        assert by_id[origin]["outputs"][slot]["type"] == kind_of
+        assert by_id[target]["inputs"][target_slot]["type"] == kind_of
+    assert not re.search(r"[A-Za-z]:[\\/]|/home/|Users", text)

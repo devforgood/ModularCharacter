@@ -66,6 +66,7 @@ globalThis.fetch = async (url) => ({
 // What the server would answer, and what the panel asked.
 const asked = [];
 let answers = {};
+const heard = {};
 globalThis.__api = {
   fetchApi: async (route, options = {}) => {
     asked.push({ route, options });
@@ -78,11 +79,14 @@ globalThis.__api = {
     } };
   },
   apiURL: (route) => `/api${route}`,
+  addEventListener: (name, listener) => { heard[name] = listener; },
 };
 const registered = { extensions: [], tabs: [] };
 globalThis.__app = {
   registerExtension: (extension) => registered.extensions.push(extension),
   extensionManager: { registerSidebarTab: (tab) => registered.tabs.push(tab) },
+  graph: { getNodeById: (id) => ({ 1: { type: "ModularCharacterPrepareCharacter" },
+                                   2: { type: "KSampler" } })[id] },
 };
 
 const texts = JSON.parse(readFileSync(
@@ -103,6 +107,31 @@ const [tab] = registered.tabs;
 assert.equal(tab.id, "modularcharacter-review");
 assert.equal(tab.type, "custom");
 assert.equal(tab.title, texts.panel.title);
+
+// A node of this package shows the sentence it returned; another's is left alone.
+{
+  const [extension] = registered.extensions;
+  class Prepare { addDOMWidget(name, type, element, options) {
+    const widget = { name, element, options };
+    (this.widgets ||= []).push(widget);
+    return widget;
+  } }
+  let before = 0;
+  Prepare.prototype.onExecuted = () => { before += 1; };
+  extension.beforeRegisterNodeDef(Prepare, { name: "ModularCharacterPrepareCharacter" });
+  const made = new Prepare();
+  made.onExecuted({});
+  assert.equal(made.widgets, undefined);
+  made.onExecuted({ text: ["review <b>needed</b>"] });
+  made.onExecuted({ text: ["done"] });
+  assert.equal(before, 3);
+  assert.equal(made.widgets.length, 1);
+  assert.equal(made.widgets[0].element.textContent, "done");
+  assert.equal(made.widgets[0].serialize, false);
+  class Other {}
+  extension.beforeRegisterNodeDef(Other, { name: "KSampler" });
+  assert.equal(Other.prototype.onExecuted, undefined);
+}
 
 const pose = {
   request_id: "review-0123456789abcdef", subject: "pose", check: null, stage: "plan",
@@ -185,6 +214,27 @@ try {
     `${texts.stage.assemble} (assemble)${texts.stage_status.not_run}`]);
   assert.ok(page.includes("hero.fbx: 2 parts. <b>bold</b>"));
   assert.equal(element.all((found) => found.tag === "b").length, 0);
+  // A node of this package ends: the page is asked again by itself and shows what is
+  // so now. Another package's node asks nothing.
+  const count = () => asked.length;
+  let sofar = count();
+  heard.executing({ detail: "2" });
+  heard.execution_success({ detail: {} });
+  await settle();
+  assert.equal(count(), sofar);
+  const waiting = listing;
+  listing = { ...listing, state: "completed", stopped_at: null, requests: [], next_steps: [] };
+  heard.executing({ detail: "1" });
+  heard.executing({ detail: null });
+  heard.execution_success({ detail: {} });
+  await settle();
+  assert.equal(count(), sofar + 2);
+  assert.ok(element.textContent.includes(texts.state_help.completed));
+  listing = waiting;
+  heard.executing({ detail: "1" });
+  heard.execution_error({ detail: {} });
+  await settle();
+  assert.ok(element.textContent.includes(pose.request_id));
   // Nothing is going: no stop button, and no claim of output.
   assert.equal(buttons(element, texts.stop.button).length, 0);
   assert.ok(!page.includes(texts.monitor.output_none));

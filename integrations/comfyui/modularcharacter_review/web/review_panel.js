@@ -13,10 +13,13 @@ import * as model from "./review_model.js";
 const REVIEWER_KEY = "modularcharacter.review.reviewer";
 const POLL_MS = 3000;
 const STYLE_ID = "modularcharacter-review-style";
+const NODE_PREFIX = "ModularCharacter";
+const SAID = "modularcharacter_said";   // the name of the widget that shows a node's sentence
+const NOTICE_MS = 2000;                 // from a node's start to the run it starts being marked
 
 const STYLE = `
 .mcr { box-sizing: border-box; height: 100%; overflow-y: auto; padding: 10px;
-  color: var(--fg-color, #ddd); font-size: 13px; line-height: 1.45; }
+  color: var(--fg-color, #ddd); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .mcr * { box-sizing: border-box; }
 .mcr h2 { font-size: 15px; margin: 0 0 8px; }
 .mcr h3 { font-size: 13px; margin: 12px 0 4px; }
@@ -63,6 +66,9 @@ const STYLE = `
   background: rgba(0, 0, 0, .3); white-space: pre-wrap; word-break: break-all; }
 .mcr details summary { cursor: pointer; font-size: 12px; opacity: .8; }
 .mcr-s-ok { color: #6c6; }
+.mcr-said { box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 6px;
+  overflow: auto; font: 11px/1.4 sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--input-text, #ddd); background: var(--comfy-input-bg, #222); user-select: text; }
 .mcr-s-warning { color: #db5; }
 .mcr-s-problem { color: #e77; }
 .mcr-s-not_checked { opacity: .6; }
@@ -131,6 +137,28 @@ async function loadTexts() {
   }
 }
 
+function addStyle() {
+  if (!document.getElementById(STYLE_ID)) {
+    document.head.append(h("style", { id: STYLE_ID }, STYLE));
+  }
+}
+
+/** Show on a node the sentence it returned (`ui.text`). ComfyUI's page does not
+ *  show it by itself, and "stopped for review" is no error: without this a
+ *  person sees only that the job is done. Never saved with the workflow. */
+function showSaid(node, output) {
+  const said = [].concat((output && output.text) || []).join("\n");
+  let widget = (node.widgets || []).find((one) => one.name === SAID);
+  if (!widget) {
+    if (!said || typeof node.addDOMWidget !== "function") return;
+    addStyle();
+    widget = node.addDOMWidget(SAID, "text", h("pre", { class: "mcr-said" }),
+      { serialize: false, getMinHeight: () => 90 });
+    widget.serialize = false;
+  }
+  widget.element.replaceChildren(document.createTextNode(said));
+}
+
 class ReviewPanel {
   constructor(texts) {
     this.texts = texts;
@@ -164,9 +192,7 @@ class ReviewPanel {
   }
 
   mount(element) {
-    if (!document.getElementById(STYLE_ID)) {
-      document.head.append(h("style", { id: STYLE_ID }, STYLE));
-    }
+    addStyle();
     this.unmount();            // the tab may be drawn again without having been closed
     this.root = element;
     this.render();
@@ -233,6 +259,9 @@ class ReviewPanel {
     if (this.chosen !== chosen) return;       // another run was chosen meanwhile
     this.detail = ok ? answer : null;
     this.detailProblem = ok ? null : model.problemOf(this.texts, answer);
+    // "It stops after this stage" is said of a run that is going, and of no other.
+    if (ok && answer.listing.state !== "running" && this.stopMessage
+        && this.stopMessage.kind === "ok") this.stopMessage = null;
   }
 
   async choose(root, run) {
@@ -262,6 +291,20 @@ class ReviewPanel {
       return;
     }
     this.render();
+  }
+
+  /** A node of this package began or ended: what is shown may be of before.
+   *  Asked again once, unless the panel is asking already or nobody looks. */
+  async notice() {
+    if (!this.root || this.busy || this.view !== "runs") return;
+    if (this.detail && model.shouldPoll(this.detail.listing, this.detail.job)) return;
+    const seen = () => JSON.stringify([this.runs, this.detail]);
+    const before = seen();
+    const { ok, answer } = await ask(`${model.API}/runs`);
+    if (!ok || this.busy) return;
+    this.runs = answer;
+    await this.loadDetail();
+    if (seen() !== before) this.render();
   }
 
   form(request) {
@@ -693,11 +736,41 @@ class ReviewPanel {
   }
 }
 
+/** Follow ComfyUI's execution messages, for this package's nodes only: a run
+ *  that a node starts again does not stay on the page as it was before. */
+function followNodes(panel) {
+  let ours = false;
+  const later = () => setTimeout(() => panel.notice(), NOTICE_MS);
+  api.addEventListener("executing", (event) => {
+    const node = event.detail === null || event.detail === undefined ? null
+      : app.graph && app.graph.getNodeById(event.detail);
+    if (!node || !String(node.type).startsWith(NODE_PREFIX)) return;
+    ours = true;
+    later();
+  });
+  for (const name of ["execution_success", "execution_error", "execution_interrupted"]) {
+    api.addEventListener(name, () => {
+      if (!ours) return;
+      ours = false;
+      panel.notice();
+    });
+  }
+}
+
 app.registerExtension({
   name: "modularcharacter.review",
+  beforeRegisterNodeDef(nodeType, nodeData) {
+    if (!String(nodeData.name).startsWith(NODE_PREFIX)) return;
+    const before = nodeType.prototype.onExecuted;
+    nodeType.prototype.onExecuted = function (output, ...rest) {
+      if (before) before.call(this, output, ...rest);
+      showSaid(this, output);
+    };
+  },
   async setup() {
     const texts = await loadTexts();
     const panel = new ReviewPanel(texts);
+    followNodes(panel);
     app.extensionManager.registerSidebarTab({
       id: "modularcharacter-review",
       icon: "pi pi-check-square",

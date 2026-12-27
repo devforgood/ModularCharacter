@@ -260,7 +260,7 @@ Beside the report every run writes `runs/<run_id>/review.html`, and prints its p
 
 When the run stops at validation it draws into `runs/<run_id>/review/validation/`: the assembled character (`assembled.png`) and each review file `validate` wrote in its colours (`seams.png`, `intersections.png`, `pose_deformation.png`), from the front, the side and the back side by side, and a closer sheet on what a file marks red (`<check>_detail.png`). These are the pictures `approve --subject validation --reviewed` takes. They are drawn again on every such stop and the earlier ones removed; where Blender cannot render, the stop says so, the page has no pictures, and the review files remain.
 
-The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is written as a ComfyUI extension and has not yet been run in a real ComfyUI ([ComfyUI Extension](COMFYUI_EXTENSION.md#5-the-extension-the-first-slice-built-not-yet-run-in-comfyui)). The same extension has nodes that give `run` and `resume` from a ComfyUI workflow, through `--json` ([ComfyUI Extension](COMFYUI_EXTENSION.md#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)).
+The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is the ComfyUI extension ([ComfyUI Extension](COMFYUI_EXTENSION.md#5-the-extension-the-first-slice)). The same extension has nodes that give `run` and `resume` from a ComfyUI workflow, through `--json` ([ComfyUI Extension](COMFYUI_EXTENSION.md#6-references-and-the-nodes-that-start-pipeline-work)).
 
 ## For a program: `run --json` and `resume --json`
 
@@ -305,7 +305,7 @@ python -m modularcharacter versions
 python -m modularcharacter --version
 ```
 
-`versions` prints one JSON object and exits `0`. It reads no file and needs no Blender. A program asks it before it relies on a field of another command, to know whether this pipeline is new enough; the ComfyUI extension's setup check does ([ComfyUI Extension](COMFYUI_EXTENSION.md#8-the-setup-check-the-settings-view-and-refusals-that-say-why-built-not-yet-run-in-comfyui)).
+`versions` prints one JSON object and exits `0`. It reads no file and needs no Blender. A program asks it before it relies on a field of another command, to know whether this pipeline is new enough; the ComfyUI extension's setup check does ([ComfyUI Extension](COMFYUI_EXTENSION.md#8-the-setup-check-the-settings-view-and-refusals-that-say-why)).
 
 | Field | Meaning |
 |---|---|

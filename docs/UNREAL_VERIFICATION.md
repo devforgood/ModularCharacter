@@ -43,7 +43,19 @@ The vertices are skinned on the CPU by the module, with the engine's bone matric
 | g1, g2, g3 | 65 | 125,336 each | **failed** in 3 of 4 poses, all else passed | 0.52 cm | passed, 0.0017 cm |
 | Eleanor, 8 parts | 57 | 169,766 | passed | 0.064 cm | passed, 0.0002 cm |
 
-At rest every vertex is within 0.0001 cm in all five. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
+Run again on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0, after the changes of that week):
+
+| Export | Result | Largest distance in a pose |
+|---|---|---|
+| Generated sample, 19 influences | **failed** as before, on influences and poses only | 5.90 cm |
+| One part with 19 influences, exported on an approval of `bone_influences` | **failed** the same way | 5.90 cm |
+| One part with 8 influences, validated | passed | 0.039 cm |
+| Two parts, prepared and exported through the ComfyUI nodes | passed | 0.00002 cm |
+| Eleanor, 8 parts | **failed** on one check: three roughness textures are read as colour ([Textures](#textures)); shape, skeleton, influences and poses passed | 0.064 cm |
+
+The second row is what approving `bone_influences` means: the approval lets the file out and does not change what Unreal does with it. The box of the fixture is 1 m wide and follows all bones equally, which is as bad as it gets; for a real character look at the pose distances before relying on such an approval. Eleanor passed on 2026-12-21, before the texture check existed.
+
+At rest every vertex is within 0.0001 cm in all five of the first table. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
 
 The generated 19-influence sample is deliberately invalid under the pipeline's default Unreal limit: `validate` must return `needs_review`. The sample builder exports it with `--allow-unvalidated` solely so the Unreal import check can demonstrate the engine's truncation from 19 influences to 8. Its manifest is not a production-validated export. Ordinary pipeline fixtures use at most 3 influences per vertex while still exercising all 19 bones across the mesh; the dedicated high-influence fixture tests the review gate.
 
@@ -83,8 +95,11 @@ target Skeleton as its denominator.
 This is a track-presence measure: a listed track may contain no meaningful
 motion, and an absent track may still inherit motion from an animated parent.
 It does not prove runtime retargeting, pose quality, or visual compatibility.
-The Unreal Editor/commandlet must be run against real AnimSequence assets to
-confirm the engine-side API and results.
+Run on 2026-12-27 against real AnimSequence assets: the engine's `Tutorial_Idle`
+and `Tutorial_Walk_Fwd` (another skeleton) cover 0 of 19 bones of the fixture and are
+listed as unmatched; an animation imported for the fixture's own skeleton covers 19 of
+19. An asset path that does not exist leaves the whole export `NOT CHECKED`, with the
+path in `unreal_error.txt`.
 
 ## Cape physics
 

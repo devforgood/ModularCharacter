@@ -2,7 +2,7 @@
 
 For people who install and use the extension there is a guide in Korean: [ModularCharacter ComfyUI 확장: 사용 안내](COMFYUI_EXTENSION_GUIDE.ko.md) (install on Windows, settings, the setup check, reviewing, the nodes, update, removal, troubleshooting by symptom). This document is the developer's.
 
-Status: **four slices are written and none has been run in ComfyUI.** [Issue #37](https://github.com/devforgood/ModularCharacter/issues/37) asks for a ComfyUI extension with a human approval workflow. Built: the interface in Core that a review screen calls (sections 1 to 3); in `integrations/comfyui/modularcharacter_review/` a review panel, the routes behind it and a gate node ([section 5](#5-the-extension-the-first-slice-built-not-yet-run-in-comfyui)); five nodes that load a character, show its inspection, give Core's `run` and `resume` and show what was exported, passing references between them and stopping at reviews ([section 6](#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)); a way to ask a going run to stop, a processing monitor in the panel and two nodes that only read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read-built-not-yet-run-in-comfyui)); and a setup check (a route, a settings view in the panel, and a command for a terminal), refusals that say which rule refused, and the Korean guide ([section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why-built-not-yet-run-in-comfyui)). The extension's Python is tested without ComfyUI and its panel script against a stand-in page; **nobody has loaded it in a real ComfyUI yet**, and until somebody goes through [the checklist](#to-try-in-a-real-comfyui) it must not be taken to work there. There are no nodes for analysis, segmentation, textures or rigging as steps of their own, no workflow template file, and no registry package. [What is not built](#what-is-not-built) lists the rest.
+Status: **four slices are written, and all four were run in a real ComfyUI on 2026-12-27** ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). [Issue #37](https://github.com/devforgood/ModularCharacter/issues/37) asks for a ComfyUI extension with a human approval workflow. Built: the interface in Core that a review screen calls (sections 1 to 3); in `integrations/comfyui/modularcharacter_review/` a review panel, the routes behind it and a gate node ([section 5](#5-the-extension-the-first-slice)); five nodes that load a character, show its inspection, give Core's `run` and `resume` and show what was exported, passing references between them and stopping at reviews ([section 6](#6-references-and-the-nodes-that-start-pipeline-work)); a way to ask a going run to stop, a processing monitor in the panel and two nodes that only read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read)); and a setup check (a route, a settings view in the panel, and a command for a terminal), refusals that say which rule refused, and the Korean guide ([section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why)). The extension's automated tests need no ComfyUI: its Python runs against stand-ins and its panel script against a stand-in page. What was tried in a real one, on one machine and one version, and what was not, is in [the record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27). There are no nodes for analysis, segmentation, textures or rigging as steps of their own, and no registry package. [What is not built](#what-is-not-built) lists the rest.
 
 The plan of the issue in one sentence: the pipeline stays a standalone program that runs and is tested without ComfyUI; a ComfyUI extension is a second way to look at a run and to answer what it asks of a person; approvals are managed and stored by Core, and the extension is a thin layer over Core's interface.
 
@@ -166,15 +166,15 @@ The records are JSON files, as before; state survives a restart because there is
 |---|---|---|
 | Direction | The pipeline calls a ComfyUI server | ComfyUI (a person in its screen) calls the pipeline |
 | Code | `src/modularcharacter/adapters/comfyui/client.py`, used by `material refine`, `face repair`, `texture-contamination inpaint` | `integrations/comfyui/modularcharacter_review/` |
-| Purpose | Repainting textures: upload, queue a workflow, fetch the image | Showing a run, how far it is, its review requests and pictures; recording decisions; asking a run to stop; nodes that give `run` and `resume` ([section 6](#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)) and nodes that read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read-built-not-yet-run-in-comfyui)) |
+| Purpose | Repainting textures: upload, queue a workflow, fetch the image | Showing a run, how far it is, its review requests and pictures; recording decisions; asking a run to stop; nodes that give `run` and `resume` ([section 6](#6-references-and-the-nodes-that-start-pipeline-work)) and nodes that read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read)) |
 | Safety rule | Refuses a server that is not on this machine unless `--allow-remote-comfyui` | Answers only requests from this computer and from its own page unless `allow_remote` is set ([below](#who-may-call-the-routes)) |
 | Needed by Core | No: without a server the repaint steps say so | No: Core and its tests never import it |
 
 They stay separate. The client does not learn about approvals, and the extension does not go through the client.
 
-## 5. The extension: the first slice (built, not yet run in ComfyUI)
+## 5. The extension: the first slice
 
-**Nothing of this section has been run inside a real ComfyUI.** The Python side is tested without ComfyUI, with stand-ins for the request, the route table and aiohttp; the panel's script is run under Node against a stand-in page. Both are mock tests: they show that the code does what it says against what the official documentation describes, not that a ComfyUI of any version loads it. [The checklist](#to-try-in-a-real-comfyui) is what a person has to do before this can be called working.
+Run inside a real ComfyUI on 2026-12-27 ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). The automated tests do not do that: the Python side is tested without ComfyUI, with stand-ins for the request, the route table and aiohttp; the panel's script is run under Node against a stand-in page. Both are mock tests: they show that the code does what it says against what the official documentation describes, not that a ComfyUI of any version loads it. [The checklist](#to-try-in-a-real-comfyui) is what to go through again with another version.
 
 ### Where it lives and what is in it
 
@@ -185,7 +185,7 @@ They stay separate. The client does not learn about approvals, and the extension
 | `__init__.py` | What ComfyUI reads: `NODE_CLASS_MAPPINGS`, `NODE_DISPLAY_NAME_MAPPINGS`, `WEB_DIRECTORY`. Its last blocks are the only place that imports ComfyUI: one (`server.PromptServer`, `aiohttp.web`) adds the routes, one (`comfyui_version`, `comfy.cli_args`) reads ComfyUI's version and the addresses it listens on for the setup check, one (`comfy.model_management`, `comfy.utils`) gives the nodes ComfyUI's interruption and progress. Without ComfyUI the package imports all the same |
 | `settings.py` | The settings, from a JSON file and environment variables |
 | `version.py` | The extension's own version (`VERSION`, also `__version__` of the package) and the versions of Core's output it needs (`NEEDS`) |
-| `setup_check.py` | The setup check of [section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why-built-not-yet-run-in-comfyui): whether what the settings name is there and works. Standard library only |
+| `setup_check.py` | The setup check of [section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why): whether what the settings name is there and works. Standard library only |
 | `check.py` | The same check from a terminal, before ComfyUI is started: `python check.py [settings.json] [--json]` |
 | `network.py` | Which address is this computer's own (used by the rules of who may call and by the check) |
 | `service.py` | The adapter: calls Core's commands as a process, names run folders, finds pictures, passes on a request to stop, keeps the `resume` processes it started and the last lines of a process a node started. Standard library only |
@@ -243,7 +243,7 @@ Added to ComfyUI's server under `/modularcharacter/review` (ComfyUI also serves 
 | `POST /resume` with `{root, run}` | Starts `modularcharacter resume <run>` as a process and returns at once | `202` `{status: "started", job}`; `409` `running` while the one started here before has not ended |
 | `GET /resume?root=&run=` | The server-local process, Core's durable run state, and the node monitor | `200` `{job, listing, node}`; `job` is `{state: none|running|ended, pid, started_at, ended_at, exit_code, output, result}`, `listing` is exactly what `modularcharacter reviews` prints, and `node` is the in-memory node monitor. After a ComfyUI restart, `job` and `node` may be `none`, but `listing` still reports `running`, `interrupted`, `review_required`, `completed`, etc. from the run marker/report on disk. |
 | `POST /stop` with `{root, run, reviewer}` | Calls `modularcharacter stop <run> --by=<reviewer>`: asks the run to end before its next stage. Ends no process ([section 7](#stop-after-this-stage-and-interrupt-are-two-things)) | `200` Core's object, `status` `requested` or `already_requested`; `409` Core's refusal with `reason` `not_running`, `interrupted`, `cannot_check` or `conflict`; `400` `bad_input` (no name) |
-| `GET /check` | The setup check ([section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why-built-not-yet-run-in-comfyui)). Takes nothing from the request | `200` `{check_version, checked_at, ok, configured, counts, checks: [{id, status, message, action, detail}], settings, versions, comfyui}` |
+| `GET /check` | The setup check ([section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why)). Takes nothing from the request | `200` `{check_version, checked_at, ok, configured, counts, checks: [{id, status, message, action, detail}], settings, versions, comfyui}` |
 
 Every error is `{status, reason, message}`; a `forbidden` also has `detail`, the rule that refused ([section 8](#a-refusal-says-which-rule)). Besides Core's reasons: `forbidden` (`403`), `not_found` (`404`), `not_configured` (`503`, no `python`), `core_unavailable` (`502`, the process could not be started or printed no JSON; a pipeline from before `stop` answers the stop route so). The `message` is Core's or the adapter's English sentence; the panel shows its own Korean sentence for the `reason` and the message beneath it.
 
@@ -277,6 +277,7 @@ A sidebar tab ("ModularCharacter 검토"):
 - the runs of every output root with their state, how many requests wait, and for a run that is going the stage it is at;
 - for the chosen run its state with a sentence that says what it means and what the person can do, the stage it stopped at, Core's `next_steps`, the processing monitor ([section 7](#the-processing-monitor)), and why it is stale;
 - for each request: subject and check, state, for one that was rejected or sent back the comment first with what can be done ([section 7](#a-no-made-visible)), Core's findings, the pictures (the sheets with front, side and back, and the detail sheet) with a tick "looked at" each, the files to open in Blender as paths, the files and hashes the decision is bound to, the history of answers, a comment field and the three buttons;
+- when a node of this package begins or ends in the page, the list and the chosen run are asked for once more, so a run given again by a workflow does not stay as it was; nodes of other packages ask nothing;
 - "이어서 실행" (continue the run) when the run is `approved`, `interrupted` or `cancelled` and its report says how it was given, then the process's state and its last output, asked for every three seconds while it goes;
 - "다음 단계 전에 중지" (stop before the next stage) while the run is `running`;
 - "설정 점검" (the settings view of [section 8](#the-settings-view)), which the panel opens by itself, once, when the settings name no output root or no Python.
@@ -308,8 +309,8 @@ It approves nothing, starts nothing, and there is no node that approves. `approv
 | `test_a_run_that_was_asked_to_stop_...` (`tests/test_comfyui_character_nodes.py`) | Core's real `run` in the same process with a stand-in first stage, asked to stop through the route while that stage works | That the run ends `cancelled`, the node fails with a sentence of its own, and queued again the same run goes on |
 | `test_view_report_...`, `test_validation_result_...` | The nodes' real Python and Core's real `reviews` in the same process, on run folders built by hand; once through a real process | What the two reading nodes show for each state, and that they write nothing |
 | `test_the_lines_of_...` (both files) | A stand-in command; the adapter's own bookkeeping | That the lines a node's process prints reach the route |
-| `tests/test_blender_comfyui_nodes.py` | With Blender, through real processes of Core: Load, Asset Info, run, the gate, a decision, Continue Run, Export Info, View Report and Validation Result on generated characters. **Written and not run yet** | Once run: that the nodes and Core fit together on a real run |
-| `tests/test_blender_run.py`, the two tests about `stop` | With Blender: a real run asked to stop between stages, in the same process and from another process. **Written and not run yet** | Once run: that a real run ends `cancelled` before a stage and that `resume` completes it |
+| `tests/test_blender_comfyui_nodes.py` | With Blender, through real processes of Core: Load, Asset Info, run, the gate, a decision, Continue Run, Export Info, View Report and Validation Result on generated characters. Run with Blender 5.3 on 2026-12-27, passed | That the nodes and Core fit together on a real run |
+| `tests/test_blender_run.py`, the two tests about `stop` | With Blender: a real run asked to stop between stages, in the same process and from another process. Run with Blender 5.3 on 2026-12-27, passed | That a real run ends `cancelled` before a stage and that `resume` completes it |
 | `tests/test_comfyui_setup_check.py`, where the test gives `call=` answers of its own (`QUICK`, `answers(...)`) | Mock of the programs: the check's real Python on folders built by hand, with what a Python, a pipeline and a Blender would print given in the test, and no process | The settings file's cases, the roots and where they lie, `allow_remote` and the listen address, every answer a pipeline can give to `versions` (missing, before `versions`, older, newer, another first number) |
 | The same file: `test_a_working_setup_...`, the first two cases of `test_a_pipeline_that_is_missing_...`, `test_python_is_set_...`, the first and last case of `test_blender_is_looked_for_...`, `test_a_blender_that_does_not_answer_...` | Through real processes of **stand-in programs**: a `.cmd` file (a shell script elsewhere) that runs a few lines of Python in place of `python` and of `blender`. Blender itself is never started | That the check starts what the settings name, reads what it prints, and ends a program that does not answer, with what it started |
 | `test_the_real_pipeline_through_a_real_process_is_new_enough` | Through a real process of this Python and `python -m modularcharacter versions` | That the extension's `NEEDS` are what this pipeline prints, and that `pythonpath` and `cwd` reach the process |
@@ -317,13 +318,13 @@ It approves nothing, starts nothing, and there is no node that approves. `approv
 | `test_the_check_route_...`, `test_a_refusal_names_its_rule_...`, `test_a_refusal_is_logged_...` | Without ComfyUI: the route functions with a `Call`, once through the fake aiohttp request and route table; the log through `caplog`, the clock a stand-in | The check route and its guards, `detail` of every rule, what a refusal does not say, one log line per refusal and no more than the limit |
 | `test_what_comfyui_says_of_itself_...` | Mock: stand-ins for `server`, `aiohttp`, `comfyui_version` and `comfy.cli_args` | That `__init__.py` reads version, listen address and port when they are there, and goes on without them |
 | The settings view in `tests/js/` (both files) | Mock, under Node.js; skipped without Node | That the view is asked for and drawn, opens by itself once when nothing is configured, changes nothing, and that every refusal and every answer that is not the package's has a Korean sentence |
-| Against a real ComfyUI | **None.** | – |
+| Against a real ComfyUI | No automated test. Gone through once with a scripted browser ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)) | What the record says, for that version |
 
 No test starts ComfyUI, loads the panel in a browser, or sends an HTTP request. No test of the extension starts Blender except `tests/test_blender_comfyui_nodes.py`; the setup check's `blender --version` is only ever given a stand-in.
 
 ### To try in a real ComfyUI
 
-Nobody has done these yet. Note the ComfyUI and frontend versions with the result. The first session starts with the setup check (A1 to A10): it is what tells quickest where a first try is stuck. The numbers 1 to 29 are as they were, so that references to them hold.
+Most were gone through on 2026-12-27 with ComfyUI 0.49.0; [the record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27) says which passed, which were not tried and what was found. Go through them again with another version, and note the ComfyUI and frontend versions with the result. The first session starts with the setup check (A1 to A10): it is what tells quickest where a first try is stuck. The numbers 1 to 29 are as they were, so that references to them hold.
 
 The setup check, first (section 8):
 
@@ -360,9 +361,9 @@ The nodes of section 6 (set `input_roots` first):
 15. Prepare Character on a character that needs review: the node ends without an error, its `state` is `review_required`, and the Review Gate after it fails the workflow with the message that points to the panel. The progress bar on the node moves by stage while the run goes.
 16. After approving in the panel, queueing the same workflow again: Prepare Character is not run again (answered from the cache), the gate passes, Continue Run starts `resume`, and at the end Export Info shows the export folder and `validated`. With a character that stops a second time at validation, Export Info fails with the sentence that says the run is not completed, and the second round ends in the export.
 17. The stop button while Prepare Character or Continue Run works: ComfyUI reports an interrupted execution (not an error), no `python` or Blender process of the run is left (Task Manager), the panel shows the run as "중단됨" (on Windows), and queueing again goes on.
-18. The same workflow queued in two browser tabs at once: the second fails with "같은 실행이 이미 진행 중", and the first is not disturbed. The same while the panel's "이어서 실행" works.
+18. The same workflow queued in two browser tabs at once: ComfyUI works off its queue one after the other, so the second waits and is answered from the cache. Queued while the panel's "이어서 실행" works, the node fails with "같은 실행이 이미 진행 중", and the run that is going is not disturbed.
 19. A character that fails (for one, a single mesh without labels): the node fails with the stage and its findings; queued again after nothing changed, it runs again and fails again (it was not cached).
-20. Save the six nodes as a workflow and load it again; if the fields come back in place, add it as `example_workflows/character_preparation.json` and check that it shows under the template browser.
+20. The template `character_preparation` shows in the template browser under the package's name, opens, and its fields are in place. ComfyUI must have been started after the file was there.
 
 Stopping, the monitor and the reading nodes (section 7):
 
@@ -420,13 +421,13 @@ Read on 2026-12-24. The documentation pages do not say which ComfyUI version the
 
 Relied on and **not verified**:
 
-- That the page shows a node's `ui` text for a custom node that has no script for it. View Report and Validation Result return their text as an output too, for that reason.
-- That a node which raises an ordinary exception is not answered from ComfyUI's cache when the workflow is queued again. The node for `run` fails for a cancelled run (as for a failed one) so that queueing again gives the run again; this rests on that.
+- (Tried 2026-12-27: it does not; the panel's script does now.) That the page shows a node's `ui` text for a custom node that has no script for it. View Report and Validation Result return their text as an output too, for that reason.
+- (Tried 2026-12-27: so it is.) That a node which raises an ordinary exception is not answered from ComfyUI's cache when the workflow is queued again. The node for `run` fails for a cancelled run (as for a failed one) so that queueing again gives the run again; this rests on that.
 - How the sidebar element behaves when the panel redraws itself every three seconds while a run goes (focus, scroll position in a long stage list). The panel keeps its own scroll position; nothing else was tried.
-- That `comfy.model_management` and `comfy.utils` can be imported by a custom node while ComfyUI loads it, and what importing them costs there. The files are in ComfyUI's repository; the import was not tried. If it fails, the nodes work without interruption and progress (a run then ends by itself or at the time allowed), and nothing else is affected.
+- (Tried 2026-12-27: they can, and interruption and progress work.) That `comfy.model_management` and `comfy.utils` can be imported by a custom node while ComfyUI loads it, and what importing them costs there. The files are in ComfyUI's repository; the import was not tried. If it fails, the nodes work without interruption and progress (a run then ends by itself or at the time allowed), and nothing else is affected.
 - That a `ProgressBar` made without a node ID inside a node function is shown on that node.
-- How `widgets_values` of a saved workflow are matched to a node's fields, and which version of the format the frontend saves and the template browser loads. This is why no template file was written.
-- That a dropdown field accepts the value the function then gets as the text chosen (`"config"`, `"none"`, ...).
+- (Tried 2026-12-27: format 0.4 is saved and loaded, the values in the order of the fields.) How `widgets_values` of a saved workflow are matched to a node's fields.
+- (Tried 2026-12-27: it does, for the two first values.) That a dropdown field accepts the value the function then gets as the text chosen (`"config"`, `"none"`, ...).
 - What ComfyUI does with a node that has only optional inputs and none connected (the gate without a run): the node then fails with "실행을 확인하지 못했습니다", which is the wanted end, if ComfyUI calls it at all.
 - That `taskkill` is at `%SystemRoot%\System32\taskkill.exe` on every Windows the extension meets; without it the started process alone is killed and a Blender it started may go on to the end of its stage.
 - The stopping of a process group on POSIX (`SIGINT`, then `SIGKILL`): written, and run only where the tests run on such a system; on the development machine (Windows) only the `taskkill` path was run.
@@ -477,9 +478,9 @@ No registry metadata was added, nothing was published, and no publisher ID was m
 - No `requirements.txt` and no `install.py` are needed, as the extension has no dependencies. The pipeline is not installed by it: the user installs `modularcharacter` in an environment of its own and names its Python in the settings.
 - To decide first: whether the registry and ComfyUI-Manager can take a custom node from a subfolder of a repository (not verified; the alternative is a repository of its own that holds a copy of this folder), and the open question about subprocess calls above.
 
-## 6. References and the nodes that start pipeline work (built, not yet run in ComfyUI)
+## 6. References and the nodes that start pipeline work
 
-**Nothing of this section has been run inside a real ComfyUI either.** Code: `pipeline.py` (the adapter) and `nodes.py`. Tests without ComfyUI: `tests/test_comfyui_character_nodes.py`; with Blender, written and **not yet run**: `tests/test_blender_comfyui_nodes.py`.
+Run inside a real ComfyUI on 2026-12-27 ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). Code: `pipeline.py` (the adapter) and `nodes.py`. Tests without ComfyUI: `tests/test_comfyui_character_nodes.py`; with Blender: `tests/test_blender_comfyui_nodes.py`.
 
 The nodes are a second way to give the commands `inspect`, `run` and `resume`. They add no rule, relax none, and contain no pipeline logic: every node builds a command line from a fixed set of options, starts Core as a process in the Python of the settings, and reads what it prints. ComfyUI's own Python environment (torch, CUDA) is not imported, configured or used by any of it.
 
@@ -575,7 +576,7 @@ Category `ModularCharacter`. Names in ComfyUI are Korean with the English in bra
 
 **Export Info** shows a completed run's export and is no exporter: `run` already exported. It requires that Core says `completed` now, that the report records an `export` stage that passed, and that `export.json` lies under the output root and still has the hash the report recorded for it; otherwise it fails ("완료되지 않아 보여 줄 내보내기가 없습니다", or "내보내기 파일이 실행 보고서에 기록된 것과 다릅니다" for a manifest that changed or was replaced by another export). `summary` holds the export folder, the manifest's path and hash, name, assembly ID, when it was exported, **`validated`** and `validation_result`, `experimental_override`, the approvals the plan rested on (`approvals_used`, `validation_approvals`), the manifest's warnings, the combined and the review file, the part files with their category, the number of textures, and `missing_files` (files the manifest names that are not in the folder). Only `export.json` is hashed; the other files are checked for being there. `validated` is false for an export that rests on a person's approval of a validation check, and the node says so in its text.
 
-Asset Info, Prepare Character, Continue Run and Export Info also return a sentence for the page (`{"ui": {"text": [...]}, "result": (...)}`). Whether ComfyUI's page shows that text on a custom node without a script of its own was not verified; the same information is in the text outputs, which a text preview node shows.
+Asset Info, Prepare Character, Continue Run and Export Info also return a sentence for the page (`{"ui": {"text": [...]}, "result": (...)}`). ComfyUI's page does not show that text by itself (seen with 0.49.0, frontend 1.62.3), and a run that stops for review is no error, so nothing would say it: the panel's script shows the sentence on the node, in a field that is not saved with the workflow. The same information is in the text outputs, which a text preview node shows.
 
 ### A long command: waiting, progress, interruption
 
@@ -589,7 +590,7 @@ Asset Info, Prepare Character, Continue Run and Export Info also return a senten
 
 An interrupted or timed-out run leaves what its finished stages wrote; nothing is rolled back, as with a run stopped on the command line. No report says that it was stopped: this is `interrupted`, not `cancelled`. The stop that leaves a report is another one, asked for in the panel ([section 7](#stop-after-this-stage-and-interrupt-are-two-things)).
 
-### The workflow, and why there is no template file
+### The workflow and its template
 
 Character Preparation, in the order of the links:
 
@@ -602,7 +603,7 @@ Character Preparation, in the order of the links:
 
 Queued the first time on a character that needs review, it stops at 4. A person reviews in the panel and queues it again: 1 to 3 are answered from the cache, 4 passes, 5 gives `resume`. If the run stops again at validation, 5 returns `review_required` and 6 fails with the sentence that says so; after the next review and queue, 4 passes again and 5 goes on to the export. Leaving the gate out gains nothing: Continue Run goes on only for a run Core calls `approved`, and Export Info shows only one Core calls `completed`.
 
-No template file was added. Where a custom node's templates are picked up is documented (an `example_workflows` folder of `.json` files, shown in the template browser), and so is a schema of the workflow file. But the schema on that page is of version 1.0, while the page says nothing of how `widgets_values` are matched to a node's fields, and no ComfyUI was at hand to save a workflow or load one. A file written by hand that the template browser then offers and cannot load, or loads with its fields shifted, would present something untried as ready. The first person who goes through the checklist can save the six nodes as `example_workflows/character_preparation.json`.
+The template `example_workflows/character_preparation.json` holds these six nodes with empty fields. It was saved by ComfyUI 0.49.0 (workflow format 0.4), shows in the template browser under the package's name and opens with its fields in place. ComfyUI makes the folder available when it starts.
 
 ### Decisions an owner can overrule
 
@@ -612,14 +613,14 @@ No template file was added. Where a custom node's templates are picked up is doc
 - Asset Info reads an existing inspection report of the same file and does not inspect again; it writes into the asset's real workspace when it does inspect.
 - Inputs only under `input_roots`, with no default: after an update the nodes read nothing until the setting is made. Label and configuration files are held to the same roots as assets.
 - One source per run node; no material refinement and no `--blender` from a node.
-- The interrupt on Windows kills the process tree and leaves Core's marker. The gentler stop is the panel's ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read-built-not-yet-run-in-comfyui)); ComfyUI's interruption was not changed to use it.
+- The interrupt on Windows kills the process tree and leaves Core's marker. The gentler stop is the panel's ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read)); ComfyUI's interruption was not changed to use it.
 - `run_timeout_seconds` defaults to two hours.
 - The type names `MODULARCHARACTER_SOURCE` and `MODULARCHARACTER_RUN`, the node class names, and the shape of the references.
 - Core gained `--json` for `run` and `resume` and `parent_pid` in the marker (1.1) for this.
 
-## 7. Stopping a run, the processing monitor and the nodes that only read (built, not yet run in ComfyUI)
+## 7. Stopping a run, the processing monitor and the nodes that only read
 
-The third slice. It added to Core what `cancelled` rests on ([Run](RUN.md#stopping-a-run-stop)), and to the extension a route and a button that ask for it, a view of how far a run is, two nodes that read a run, and words for a request that was answered with a "no". It relies on no ComfyUI API the first two slices did not already use. None of it has been seen in a real ComfyUI.
+The third slice. It added to Core what `cancelled` rests on ([Run](RUN.md#stopping-a-run-stop)), and to the extension a route and a button that ask for it, a view of how far a run is, two nodes that read a run, and words for a request that was answered with a "no". It relies on no ComfyUI API the first two slices did not already use.
 
 ### "Stop after this stage" and "interrupt" are two things
 
@@ -713,9 +714,9 @@ Compare (two runs, or before and after) is not built: nothing in Core says what 
 - The reading nodes need `reviews` 1.2 and refuse an older pipeline instead of showing less.
 - The lines of a node's process are kept in memory only and shown to whoever may call the routes.
 
-## 8. The setup check, the settings view and refusals that say why (built, not yet run in ComfyUI)
+## 8. The setup check, the settings view and refusals that say why
 
-The fourth slice. The extension has never been run in a real ComfyUI, and the first person who tries it has many places to get stuck before the first run is listed: a settings file with a backslash in it, a Python without the pipeline, a pipeline older than the extension, a Blender that is not found, ComfyUI opened by the machine's name. This slice makes each of them say what it is and what to do, in Korean, before ComfyUI is started and inside it. It adds no way to change anything. None of it has been seen in a real ComfyUI.
+The fourth slice. The first person who tries the extension has many places to get stuck before the first run is listed: a settings file with a backslash in it, a Python without the pipeline, a pipeline older than the extension, a Blender that is not found, ComfyUI opened by the machine's name. This slice makes each of them say what it is and what to do, in Korean, before ComfyUI is started and inside it. It adds no way to change anything.
 
 ### The check
 
@@ -795,9 +796,8 @@ In the extension's folder, with any Python from 3.10 on (the pipeline's, ComfyUI
 
 ## What is not built
 
-- A try of any of sections 5, 6, 7 and 8 in a real ComfyUI. A run of `tests/test_blender_comfyui_nodes.py` and of the two tests about `stop` in `tests/test_blender_run.py`.
+- A try from another computer, with another ComfyUI version, or with the portable or desktop build ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)).
 - Nodes for single steps: analysis, pose, segmentation, textures and materials, rigging, assembly, validation or export on their own. The nodes give `inspect`, `run` and `resume` whole. A node that approves (there will be none).
-- A workflow template file ([why](#the-workflow-and-why-there-is-no-template-file)).
 - Several assets in one run, material refinement in a run, and a choice of Blender, from a node.
 - A node that makes a run reference from a run ID or lists runs; the gate makes one from a folder.
 - A start of a new run from the panel: `resume` gives an existing run again; the first `run` needs the Prepare Character node or its command line.
@@ -817,10 +817,10 @@ In the extension's folder, with any Python from 3.10 on (the pipeline's, ComfyUI
 
 Done: the interface in Core, with a Blender test of a real run through its reviews; `resume`, the marker of a run that is going, and `--json` for how `run` and `resume` ended; the first slice of the extension (panel, routes, gate node) and the second (references and the nodes that give `inspect`, `run` and `resume`), both tested without ComfyUI; and the third: `stop` and the status `cancelled` in Core, the stop route and button, the processing monitor, View Report and Validation Result, and the words after a "no", tested without ComfyUI and without Blender; and the fourth: the setup check as a route, a view and a command, refusals that name their rule, and the Korean guide, tested the same way.
 
-1. Run `tests/test_blender_comfyui_nodes.py` and the two tests about `stop` in `tests/test_blender_run.py` with Blender, and go through [the checklist](#to-try-in-a-real-comfyui) in a real ComfyUI, starting with A1 to A10, and fix what it finds. Until then the extension is untried.
+1. Done on 2026-12-27: the Blender tests of the nodes and of `stop`, and the checklist in a real ComfyUI ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). Left of it: what needs a second computer.
 2. Decide the open points an owner can overrule: those of the first slice (the settings file's place, the routes' paths, whether reading routes may be opened wider than deciding ones, the gate passing at `approved` and not only at `completed`), [those of the nodes](#decisions-an-owner-can-overrule) and [those of stopping and the monitor](#decisions-an-owner-can-overrule-1).
-3. Save the workflow of the six nodes from a real ComfyUI as the template.
+3. Done on 2026-12-27: the workflow of the six nodes is the template.
 4. Decide what a "no" is to lead to. Today it is a record. A re-run after `changes_requested` needs a recorded statement of what to change (labels, configuration, a threshold), and a rule for which approvals and files of the earlier run still count; neither exists.
 5. Decide whether ComfyUI's interruption should first ask the run to stop and end the process only after a time, so that an interruption on Windows leaves no marker.
-6. Registry packaging, once the publisher and the place of the package are decided, and once the extension has run in a real ComfyUI.
+6. Registry packaging, once the publisher and the place of the package are decided.
 7. Only then nodes for single pipeline steps, and a Compare node once Core says what is compared.

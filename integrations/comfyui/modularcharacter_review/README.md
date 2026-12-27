@@ -21,7 +21,7 @@ Between the nodes go references to files the pipeline owns, never meshes. No nod
 
 It does not contain the pipeline: it calls `python -m modularcharacter inspect | run | resume | reviews | decide | stop` in the Python environment you name, and uses nothing of ComfyUI's own Python packages.
 
-**Not yet run inside a real ComfyUI.** The Python side is tested without ComfyUI; neither the panel's script nor the nodes have been loaded by a ComfyUI.
+Tried on 2026-12-27 in ComfyUI 0.49.0 (frontend 1.62.3) on Windows; the automated tests need no ComfyUI. The record is in `docs/COMFYUI_RUNTIME_VALIDATION.md` of the repository. The template `character_preparation` holds the six nodes connected.
 
 It has no Python dependencies and installs nothing: no `requirements.txt`, no `install.py`. It does not upgrade or replace anything in ComfyUI's Python environment (PyTorch, CUDA). It is not offered through ComfyUI-Manager or the registry.
 
