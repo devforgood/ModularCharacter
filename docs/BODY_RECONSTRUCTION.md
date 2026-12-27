@@ -118,3 +118,12 @@ replace visual review on real licensed characters.
 No mesh is fitted or changed by Phase 3. No missing anatomy is reconstructed. No
 registration threshold is calibrated on licensed production characters. Blender
 visual verification remains owner-local.
+
+
+## Input validation hardening
+
+The landmark registration API validates both landmark collections and every entry
+before fitting. Coordinate containers must be three-component sequences; boolean,
+malformed and non-finite coordinates are rejected with ValueError. Confidence
+and RMS thresholds reject booleans, malformed values and non-finite numbers.
+These checks preserve the rigid fitting algorithm and its no-scale policy.
