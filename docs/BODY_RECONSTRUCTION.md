@@ -127,3 +127,21 @@ before fitting. Coordinate containers must be three-component sequences; boolean
 malformed and non-finite coordinates are rejected with ValueError. Confidence
 and RMS thresholds reject booleans, malformed values and non-finite numbers.
 These checks preserve the rigid fitting algorithm and its no-scale policy.
+
+
+## Phase 4f — mesh-geodesic region falloff
+
+`src/modularcharacter/core/body_region_falloff.py` derives smooth per-vertex
+region influence weights from caller-supplied seed labels and weighted mesh-edge
+adjacency. A multi-source Dijkstra pass computes nearest-seed geodesic distance
+per region, then cubic smoothstep falloff reaches zero at the configured radius.
+Overlapping influences are normalized through the Phase 4b adjacency contract.
+Protected vertices act as propagation barriers and remain unresolved; vertices
+outside all falloff radii also require review.
+
+This is the first spatially continuous influence-generation primitive, but it is
+not anatomical inference. Seed regions, seed strengths, edge lengths, topology,
+region adjacency and protected boundaries must be supplied by a trusted adapter.
+It does not edit meshes or attributes, infer body landmarks, calibrate radii, or
+approve deformation. Production integration still requires Blender validation
+and visual review on representative licensed characters.
