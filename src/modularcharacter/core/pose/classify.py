@@ -15,7 +15,7 @@ from typing import Any
 
 from modularcharacter.core.rigging.fingerprint import deform_parents
 
-ALGORITHM_VERSION = "rest-pose-v3"
+ALGORITHM_VERSION = "rest-pose-v4"
 
 # Uncalibrated defaults; override through the `pose` section of the configuration.
 DEFAULT_PARAMETERS = {
@@ -196,7 +196,10 @@ def _classify(bones: Sequence[Mapping[str, Any]], parameters: Mapping[str, float
                    for points in sides)]
     if not legs:
         return _unknown("No mirrored pair of legs was found.")
-    leg = min(legs, key=lambda sides: sides[0][0][2])
+    # A skirt or coat with bones of its own hangs beside the thighs, and can start below
+    # them; the legs are what reaches the ground.
+    leg = min(legs, key=lambda sides: (
+        max(min(point[2] for point in points) for points in sides), sides[0][0][2]))
     arms = [sides for sides in limbs if sides is not leg and sides[0][0][2] > leg[0][0][2]]
     if not arms:
         return _unknown("No mirrored pair of arms was found above the legs.")

@@ -177,6 +177,55 @@ All seven end `needs_review` in validation for other reasons: open edges in the 
 - Prisoner's right arm mesh ends 0.46 from the middle while its hand bone is at 0.74, and the mesh has no vertex group for that hand. The conversion turned both upper arms by 45 degrees as asked and passed; the arms look different because the mesh does. Nothing checks a mesh against its skeleton (KI-18).
 - The skirt, tabard and cape held for review are what `pose.skirt_bones` and `pose.cape_bones` are for; those runs had both off.
 
+## The compound poses on real characters
+
+Run on 2026-12-28 with Blender 5.3.0 (issue #8), to decide whether the [compound poses](VALIDATION.md#compound-poses) should be judged. Twenty-two characters: the seven above, g1 to g3, the three that went through to an export (Eleanor, Eidos, girl2), the HIT2 swordswoman and eight game rigs not measured before. The game rigs were measured as they are in their files, back in their rest pose. Pictures of eleven of them in all four poses were looked at by the assistant, not by the project owner; g1 to g3, Eleanor, Eidos and girl2 are as judged before. Largest change of an edge's length as a share of the height, over all meshes:
+
+| Character | Bend test | Arms raised | Arms forward | Crouch | Spine twist | By eye |
+|---|---|---|---|---|---|---|
+| girl2 | 0.017 | 0.006 | 0.004 | 0.011 | 0.003 | sound |
+| Eleanor | 0.016 | 0.020 | 0.009 | 0.019 | 0.012 | sound |
+| Eidos | 0.025 | 0.020 | 0.023 | 0.024 | 0.005 | sound |
+| HIT2 swordswoman | 0.014 | 0.021 | 0.019 | 0.013 | 0.006 | sound |
+| Game rig A | 0.012 | 0.012 | 0.013 | 0.016 | 0.005 | sound |
+| Prisoner | 0.012 | 0.012 | 0.012 | 0.018 | 0 | sound |
+| X Bot | 0.010 | 0 | 0 | 0 | 0 | sound; separate rigid shells |
+| Castle Guard 01 | 0.025 | **0.052** | **0.049** | **0.050** | 0.018 | sound: armpits, and the back of the tabard drawn smoothly over the seat |
+| Peasant Man | 0.026 | **0.032** | **0.034** | 0.029 | 0.005 | sound: armpits |
+| Castle Guard 02 | **0.033** | **0.042** | **0.034** | **0.054** | 0.017 | tabard, as in the bend test; its armpits are as sound as those of 01 |
+| Peasant Girl | **0.044** | 0.011 | 0.008 | **0.080** | 0 | skirt, as in the bend test |
+| Pirate | **0.052** | **0.083** | **0.037** | **0.044** | 0.008 | cape dragged by the arm, as in the bend test |
+| g1, g2, g3 (weights as they were) | **0.25 to 0.28** | **0.08 to 0.09** | **0.19 to 0.21** | **0.33 to 0.36** | **0.21 to 0.24** | cape torn, as in the bend test |
+| Game rig B | 0.018, torn far away | 0.011 | 0.011 | **0.056** | 0.005 | four edges at the front of the skirt, folded in |
+| Game rig C | **0.047** | 0.015 | 0.010 | **0.051** | 0.003 | the low crotch of wide trousers, pulled between the knees |
+
+Bold is over the limit of 0.03. Five more game rigs have no compound poses, because their arms or legs were not found. The bend test holds two of them; nobody looked at pictures of these five.
+
+- **The compound poses stay unjudged.** With the limits of the bend test they would hold ten of these seventeen. Eight of the ten are held by the bend test already; the two they would add, Castle Guard 01 and Peasant Man, are sound. No character was found damaged by them alone. A limit high enough to leave the sound ones alone (0.055) finds only what the bend test finds.
+- **The limit of 0.03 stays.** In the bend test every mesh judged sound is at 0.026 or below and the least damaged one at 0.033.
+- Characters with chains of skirt or cape bones are held when one chain is turned alone (game rig B by 6 bones, two others by 3 and 14). No animation does that; it costs a look at the picture.
+
+### Faults found on the way
+
+| Finding | Now |
+|---|---|
+| On four of five biped game rigs a compound pose turned another bone than its name says: a twist or knee bone at the same place as the calf, sleeve bones for the forearm, skirt chains for the thighs. On game rig C it left the feet behind and showed 0.123 on a sound character | The bone that carries the hand or foot is turned, and the legs are the pair that reaches lowest ([rest-pose-v4](POSE_CLASSIFICATION.md)). The table above is measured with this |
+| On one rig a pair of weapons at the belt was raised as arms | No poses, with the reason |
+| On two rigs a point for gunfire hangs 22 metres under the floor. Their height came out as 24 metres, so the largest change was 0.001 and no tear could have been found, in validation or conversion. On two others weapons made the height 1.1 and 1.9 times too large | Bones far from the body that have nothing to do with the mesh [do not count](VALIDATION.md#folds-and-tears). The height is the same as before on the sixteen others compared |
+
+### Long edges
+
+Castle Guard 01 and 02 and Peasant Man have a median edge of 0.020 to 0.025 of the height; all others 0.013 or less. A rule that lets coarse meshes change more was looked for and not found:
+
+| | Change | Factor | Change against the median edge | Distance from the joint | Judged |
+|---|---|---|---|---|---|
+| Castle Guard 01, conversion | 0.045 | 10 to 12 | 1.8 | not recorded | sound |
+| Castle Guard 01, arms raised | 0.052 | 11.8 | 2.1 | 0.10 | sound |
+| Castle Guard 02, bend test | 0.033 | 4.4 | 1.3 | 0.09 | damaged |
+
+The sound fold is the larger one in each figure that could tell them apart, so any allowance for long edges that passes it passes the damage too. The finding now says that the mesh is coarse and that the picture has to decide; the verdict stays `needs_review`.
+
+## Cape bones on g1 to g3
 
 With `pose.cape_bones` on as well, 20 bones are added under the upper spine and 16,721 vertices follow them (18,234 on g3). Largest change of length when a bone turns 30 degrees, on g1:
 
@@ -369,6 +418,7 @@ The same file was then given a skeleton of 53 bones outside this repository, by 
 ## Not checked
 
 - Import into Unreal Engine, and animation.
+- The angle thresholds of the pose classifier, and the customization limits, against real characters.
 - Whether the edges over the limits in samples A to H are visible defects, and those samples under the new limits.
 - Customization parameters on these characters, beyond sample A's generated shoulder and hip width (2.21 and 2.56 against a limit of 2.0).
 - Splitting a single mesh into head, body and clothing (Phase 3).

@@ -12,6 +12,7 @@ from mathutils.kdtree import KDTree
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
 from modularcharacter.core.inspection.files import old_fbx_reason
 from modularcharacter.core.inspection.topology import topology_stats, weld_by_position
+from modularcharacter.core.validation.deformation import measured_bones, skeleton_size
 
 
 def reset_to_empty_scene() -> None:
@@ -209,6 +210,23 @@ def load_source(source: Path | None) -> str | None:
 
 def rounded(values, digits: int = 6) -> list[float]:
     return [round(float(value), digits) for value in values]
+
+
+def character_size(armature, meshes) -> float:
+    """Height of a character in the scene, without bones that are not part of it
+    (`measured_bones`)."""
+    weighted: set[str] = set()
+    for obj in meshes:
+        names = {group.index: group.name for group in obj.vertex_groups}
+        for vertex in obj.data.vertices:
+            weighted.update(names[g.group] for g in vertex.groups if g.weight > 0)
+    bones = {bone.name: bone for bone in armature.data.bones if bone.use_deform}
+    parents = {name: next((above.name for above in bone.parent_recursive if above.use_deform),
+                          None) for name, bone in bones.items()}
+    heads = {name: tuple(armature.matrix_world @ bone.head_local)
+             for name, bone in bones.items()}
+    return skeleton_size([heads[name]
+                          for name in sorted(measured_bones(parents, weighted, heads))])
 
 
 def armature_bones(armature) -> list[dict]:

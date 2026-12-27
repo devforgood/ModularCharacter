@@ -39,6 +39,7 @@ from modularcharacter.adapters.blender.open_edges import (  # noqa: E402
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     bounds_of,
+    character_size,
     edge_bone_labels,
     load_source,
     only_bone,
@@ -68,7 +69,6 @@ from modularcharacter.core.validation.deformation import (  # noqa: E402
     area_and_volume,
     find_tears,
     ratio,
-    skeleton_size,
     summarize_edge_changes,
 )
 
@@ -279,8 +279,7 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
             weighted.update(names[g.group] for g in vertex.groups if g.weight > 0)
     bones = [bone for bone in armature.pose.bones
              if bone.bone.use_deform and bone.name in weighted]
-    size = skeleton_size([armature.matrix_world @ bone.head_local
-                          for bone in armature.data.bones if bone.use_deform])
+    size = character_size(armature, meshes)
     midpoints = {name: (rest[name][edges[name][:, 0]] + rest[name][edges[name][:, 1]]) / 2
                  for name in rest}
     worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None, "tears": None}
@@ -388,8 +387,7 @@ def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dic
     rest_lengths = {name: edge_lengths(rest[name], edges[name]) for name in rest}
     midpoints = {name: (rest[name][edges[name][:, 0]] + rest[name][edges[name][:, 1]]) / 2
                  for name in rest}
-    size = skeleton_size([armature.matrix_world @ bone.head_local
-                          for bone in armature.data.bones if bone.use_deform])
+    size = character_size(armature, meshes)
     crossing_at_rest = {(pair["a"], pair["b"]): pair["face_pairs"] for pair in at_rest}
     to_armature = armature.matrix_world.to_quaternion().inverted()
     still = [Solid(obj) for obj in others]

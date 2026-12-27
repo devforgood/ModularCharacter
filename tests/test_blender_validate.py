@@ -395,6 +395,42 @@ def test_a_bend_over_the_limit_leaves_a_file_to_look_at(
     assert not (plan_path.parent / "review").exists()
 
 
+def test_a_point_far_below_the_floor_does_not_make_a_character_tall(
+    blender: str, tmp_path: Path
+) -> None:
+    """Against a height of 24 metres nothing tears; two game rigs had such a bone."""
+    script = tmp_path / "size.py"
+    script.write_text(f"""
+import sys
+sys.path.insert(0, {str(REPO_ROOT / "src")!r})
+import bpy
+from modularcharacter.adapters.blender.scene import character_size
+armature = bpy.data.objects.new("rig", bpy.data.armatures.new("rig"))
+bpy.context.scene.collection.objects.link(armature)
+bpy.context.view_layer.objects.active = armature
+bpy.ops.object.mode_set(mode="EDIT")
+made = {{}}
+for name, parent, z in (("root", None, 0), ("hips", "root", 1), ("head", "hips", 1.6),
+                        ("drone", "root", 1), ("gunfire", "drone", -22)):
+    bone = made[name] = armature.data.edit_bones.new(name)
+    bone.head, bone.tail = (0, 0, z), (0, 0, z + 0.1)
+    bone.parent = made.get(parent)
+bpy.ops.object.mode_set(mode="OBJECT")
+mesh = bpy.data.meshes.new("body")
+mesh.from_pydata([(0, 0, 1), (1, 0, 1), (0, 0, 1.6)], [], [(0, 1, 2)])
+body = bpy.data.objects.new("body", mesh)
+body.vertex_groups.new(name="hips").add([0, 1], 1.0, "REPLACE")
+body.vertex_groups.new(name="head").add([2], 1.0, "REPLACE")
+body.vertex_groups.new(name="gunfire").add([0], 0.0, "REPLACE")
+print("size", round(character_size(armature, [body]), 4))
+""", encoding="utf-8")
+    done = subprocess.run([blender, "--background", "--factory-startup",
+                           "--python-exit-code", "1", "--python", str(script)],
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stdout[-500:] + done.stderr[-500:]
+    assert "size 1.6\n" in done.stdout.replace("\r\n", "\n")
+
+
 def test_several_bones_posed_at_once_are_measured_and_not_judged(setup: Setup) -> None:
     plan_path = setup.assembled("compound", "humanoid_a_all_influences", "humanoid_a_shifted")
     code, plan = setup.validate(plan_path)

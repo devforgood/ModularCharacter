@@ -39,9 +39,9 @@ The check is `not_run` when the structure check failed.
 
 ### Compound poses
 
-After the bend test, several bones are turned at once (`measurements.compound_poses`). **Nothing here is judged**: no check, finding or verdict depends on it, and it has no limits yet. The numbers are there to set limits from, on real characters.
+After the bend test, several bones are turned at once (`measurements.compound_poses`). **Nothing here is judged**: no check, finding or verdict depends on it. That is a decision taken on seventeen real characters ([results](REAL_CHARACTER_RESULTS.md#the-compound-poses-on-real-characters)): with the limits of the bend test the poses would hold ten, eight of which the bend test holds already, and the other two are sound. They found no damage of their own. The numbers are for the reviewer.
 
-The bones are the ones the [pose classifier](POSE_CLASSIFICATION.md) finds from positions and hierarchy: upper arms and thighs, the bones that start at the elbows and knees, and the spine between the bone both legs hang from and the bone both arms hang from. No bone name is read. A turn is given as the limb lies at rest and is carried along by the bones above it.
+The bones are the ones the [pose classifier](POSE_CLASSIFICATION.md) finds from positions and hierarchy: upper arms and thighs, the bones that start at the elbows and knees, and the spine between the bone both legs hang from and the bone both arms hang from. No bone name is read. Where several bones share an elbow or knee (within 3% of the height), as twist, knee and sleeve bones do on game rigs, the one that carries the most bones is turned, a forearm with its hand or a calf with its foot. When what was found as arms hangs from the same bone as the legs, such as a pair of weapons at the belt, there are no poses and the reason says so. A turn is given as the limb lies at rest and is carried along by the bones above it.
 
 | Pose | Turns |
 | --- | --- |
@@ -62,7 +62,9 @@ How many times longer or shorter an edge became does not separate damage from a 
 - farther than `far_distance` (0.25) from the joint that turned, where no fold is expected, one gains or loses more than `max_far_length_change` (0.0075), or
 - more than `max_far_fraction` (0.5%) of the mesh's edges are such edges that far away.
 
-The settings are the `deformation` section of the configuration file and apply to pose conversion and to validation. The measurements they rest on are in [Results on Real Characters](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits). Checked afterwards on seven more characters that took no part in setting them ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)): of five meshes held for review, four were damaged by eye and one was a sound armpit fold on a low-polygon mesh, where edges are long; none of the conversions that passed showed damage. The limits were not changed for that one case.
+The height is that of the skeleton without the bones that lie far from it (more than 6 times the median distance from its middle) and have nothing to do with the meshes: they move none, and neither end nor carry a bone that does. Game rigs hold points for shots or drones; on two of them one hung 22 metres under the floor, and against a height of 24 metres nothing could tear.
+
+The settings are the `deformation` section of the configuration file and apply to pose conversion and to validation. The measurements they rest on are in [Results on Real Characters](REAL_CHARACTER_RESULTS.md#calibration-of-the-deformation-limits). Checked afterwards on seven more characters that took no part in setting them ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)): of five meshes held for review, four were damaged by eye and one was a sound armpit fold on a low-polygon mesh, where edges are long; none of the conversions that passed showed damage. The limits were not changed for that case, and no rule for long edges was added: the sound fold changes its edges by more than the damage on a mesh just as coarse does, by every figure measured ([results](REAL_CHARACTER_RESULTS.md#long-edges)). When the median edge is at least 1.5% of the height, the finding says that the mesh is coarse and that only the picture can tell.
 
 The worst pose is also described (`measurements.pose`):
 
@@ -246,9 +248,10 @@ They are in `validation.measurements.meshes`. Where a mesh has vertices on more 
 
 ## Limits
 
-- **The tear limits rest on few characters**: four sound or accepted ones, one damaged one and damage made on purpose. One accepted character comes within 5% of the length limit.
+- **The tear limits rest on few characters**: set on five, checked on seven and then on more ([results](REAL_CHARACTER_RESULTS.md#the-compound-poses-on-real-characters)). Dense sound characters stay at 0.025 or below; the least damaged mesh is at 0.033. One accepted character comes within 5% of the length limit.
+- **A coarse mesh can be held for a sound fold**, and a skirt or cape with chains of bones for one chain turned alone, which no animation does. Both cost a look at the picture.
 - **A joint that collapses is not caught.** Many short edges shrinking near the joint look like a fold to these limits. Surface area and volume are recorded for the reviewer.
-- **Bending tests one bone at a time, about one axis, by one angle**, and only this decides. The four compound poses are measured and not judged: their angles are choices, no limit is set on what they show, and they are not a walk or any animation. Neither looks for self-intersection or volume loss.
+- **Bending tests one bone at a time, about one axis, by one angle**, and only this decides. The four compound poses are measured and not judged: their angles are choices, [no limit separates](REAL_CHARACTER_RESULTS.md#the-compound-poses-on-real-characters) what they show from what the bend test shows, and they are not a walk or any animation. Neither looks for self-intersection or volume loss.
 - **Intersections are judged at rest only**, between parts, not within a part. Crossings in the compound poses are recorded beside the count at rest; they are not compared with the source's own crossings in the same pose.
 - **Compound poses need a skeleton the pose classifier reads as a humanoid**: a mirrored pair of arms and of legs. Any other rig gets none, and fingers, neck, head and feet are never turned.
 - **Left and right are compared as sums per bone pair.** Bones are paired about X = 0 by position, so a character that does not stand on the centre plane gets no pairs. Mirrored vertices are not compared.

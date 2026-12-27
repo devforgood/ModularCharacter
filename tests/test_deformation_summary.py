@@ -9,6 +9,7 @@ from modularcharacter.core.validation.deformation import (
     area_and_volume,
     describe_summary,
     describe_tears,
+    measured_bones,
     find_tears,
     percentile,
     ratio,
@@ -32,6 +33,32 @@ def test_one_bad_edge_is_put_in_proportion() -> None:
     assert summary["over_limit_by_label"] == [{"label": "UpperArm", "count": 1}]
     sentence = describe_summary(summary)
     assert "1 of 1000 edges (0.10%)" in sentence and "UpperArm (1)" in sentence
+
+
+def test_a_coarse_mesh_is_named_because_its_folds_look_like_damage() -> None:
+    def said(length: float) -> str:
+        return describe_summary(summarize_edge_changes(
+            [length] * 10, [length] * 9 + [length * 4], limit=1.5, reference_size=1.0))
+    assert "median edge 2.5% of the height" in said(0.025)
+    assert "coarse" not in said(0.0128)      # the longest among the dense real characters
+
+
+def test_bones_far_from_the_body_do_not_count_toward_its_size() -> None:
+    """As on two real game rigs: a point for gunfire hangs 22 metres under the floor, and
+    against that height no change of length was large."""
+    parents = {"root": None, "gunfire": "root", "hips": "root", "spine": "hips",
+               "head": "spine", "thigh": "hips", "calf": "thigh", "foot": "calf"}
+    height = {"root": 0.0, "gunfire": -22.0, "hips": 1.0, "spine": 1.2, "head": 1.6,
+              "thigh": 0.95, "calf": 0.5, "foot": 0.1}
+    heads = {name: (0.0, 0.0, z) for name, z in height.items()}
+    body = set(parents) - {"gunfire"}
+    assert measured_bones(parents, {"spine", "head", "foot"}, heads) == body
+    # A shirt stands on the whole body it belongs to, legs it has no weight on included.
+    assert measured_bones(parents, {"spine"}, heads) == body
+    assert measured_bones(parents, set(), heads) == body
+    # What moves the mesh is part of the character however far away it is.
+    assert measured_bones(parents, {"gunfire"}, heads) == set(parents)
+    assert measured_bones({}, set(), {}) == set()
 
 
 def test_nothing_over_the_limit() -> None:

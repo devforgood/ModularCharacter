@@ -200,6 +200,17 @@ def test_helper_bones_as_far_as_the_joint_do_not_hide_a_limb() -> None:
     assert "Helper bones" in result["reasons"][-1]
 
 
+def test_the_legs_reach_the_ground_and_a_skirt_does_not() -> None:
+    """As on a game rig: chains of a skirt start beside the thighs, a little lower."""
+    skirt = [[(side * 0.17, 0, 0.92), (side * 0.18, 0, 0.74), (side * 0.2, 0, 0.54),
+              (side * 0.22, 0, 0.34)] for side in (1, -1)]
+    arms = [[(side * 0.18, 0, 1.45), (side * 0.38, 0, 1.25), (side * 0.56, 0, 1.07)]
+            for side in (1, -1)]
+    result = classify_rest_pose(joints_only(*arms, *skirt, *LEGS))
+    assert result["leg_bones"] == {"left": "c4_0", "right": "c5_0"}
+    assert result["arm_bones"] == {"left": "c0_0", "right": "c1_0"}
+
+
 def test_a_rig_whose_limbs_are_found_keeps_its_verdict() -> None:
     """A cape on the clavicles reaches farther than the arms and is not taken for them."""
     bones = humanoid(45.0)
