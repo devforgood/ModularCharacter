@@ -15,7 +15,7 @@ from typing import Any
 
 from modularcharacter.core.rigging.fingerprint import deform_parents
 
-ALGORITHM_VERSION = "rest-pose-v2"
+ALGORITHM_VERSION = "rest-pose-v3"
 
 # Uncalibrated defaults; override through the `pose` section of the configuration.
 DEFAULT_PARAMETERS = {
@@ -58,17 +58,24 @@ def _unknown(reason: str, **extra: Any) -> dict[str, Any]:
 
 
 def _limb(start: str, positions: Mapping[str, Vector],
-          children: Mapping[str, list[str]]) -> list[str]:
+          children: Mapping[str, list[str]], by_reach: bool = False) -> list[str]:
     """Follow a limb from its first bone to its end.
 
     Where a bone has several children (twist bones along it, fingers on a hand),
-    the child whose head lies farthest away continues the limb.
+    the child whose head lies farthest away continues the limb. With `by_reach` it is
+    the child under which any bone lies farthest away: a helper bone at the knee or
+    behind the shoulder can lie as far as the joint itself, but no foot hangs on it.
     """
+    def distance(name: str, here: Vector) -> float:
+        own = _length(_sub(positions[name], here))
+        if not by_reach:
+            return own
+        return max([own, *(distance(child, here) for child in children.get(name, ()))])
+
     chain = [start]
     while children.get(chain[-1]):
         here = positions[chain[-1]]
-        chain.append(max(children[chain[-1]],
-                         key=lambda name: (_length(_sub(positions[name], here)), name)))
+        chain.append(max(children[chain[-1]], key=lambda name: (distance(name, here), name)))
     return chain
 
 
@@ -101,7 +108,25 @@ def classify_rest_pose(
     row-major 4x4 rest_matrix. Returns the label, a confidence between 0 and 1,
     joint landmarks, the measured arm angles, the reasons for the verdict, and
     whether turning the upper arms alone would bring it to A-pose.
+
+    A rig whose limbs are not found is looked at once more with the limbs followed by
+    reach, which helper bones do not mislead. A rig that is found without that keeps its
+    verdict: something long that hangs on a limb, a cape on the clavicles say, misleads
+    the second way and not the first.
     """
+    found = _classify(bones, parameters, by_reach=False)
+    if found["label"] != "unknown":
+        return found
+    again = _classify(bones, parameters, by_reach=True)
+    if again["label"] == "unknown":
+        return found
+    again["reasons"].append("Helper bones hid the limbs; each was followed to the bones "
+                            "that lie farthest from it.")
+    return again
+
+
+def _classify(bones: Sequence[Mapping[str, Any]], parameters: Mapping[str, float] | None,
+              *, by_reach: bool) -> dict[str, Any]:
     settings = {**DEFAULT_PARAMETERS, **(parameters or {})}
     plain = [{"name": bone["name"], "parent": bone.get("parent_name"),
               "use_deform": bone["use_deform"]} for bone in bones]
@@ -153,7 +178,8 @@ def classify_rest_pose(
     limbs = []
     first_bones: dict[int, tuple[str, str]] = {}  # limb -> the bones at its first joints
     for left, right in pairs:
-        names = [_joints(_limb(start, positions, children), positions) for start in (left, right)]
+        names = [_joints(_limb(start, positions, children, by_reach), positions)
+                 for start in (left, right)]
         if any(len(joints) < 2 for joints in names):
             continue
         sides = [[positions[name] for name in joints] for joints in names]

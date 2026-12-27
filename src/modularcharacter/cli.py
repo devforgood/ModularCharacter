@@ -671,6 +671,12 @@ def load_target_profile(target: Path) -> dict[str, Any]:
     elif (target / CHARACTER_NAME).is_file():
         listed = read_json(target / CHARACTER_NAME).get("skeleton_profiles", [])
         records = sorted({entry["record"] for entry in listed})
+        if not records:
+            raise UsageError(
+                f"{target} has no skeleton: no part of this asset is weighted to bones, and "
+                "nothing here makes a rig. Give the character bones and weights first, or "
+                "pass the skeleton of another asset as --target for parts with an anchor."
+            )
         if len(records) != 1:
             raise UsageError(
                 f"{target} has {len(records)} skeleton profiles; "
@@ -1817,6 +1823,8 @@ def export(
         ],
         "fbx_settings": {**settings, "add_leaf_bones": False, "bake_anim": False,
                          "object_types": ["ARMATURE", "MESH"],
+                         # blender_export.py: without_bind_poses
+                         "bind_pose_list": False,
                          "options": fbx_options(
                              deform_bones_only=settings["deform_bones_only"],
                              mesh_smooth_type=settings["mesh_smooth_type"])},

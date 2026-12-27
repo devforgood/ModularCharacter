@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from modularcharacter.cli import UsageError, load_target_profile
 from modularcharacter.core.compatibility.gate import (
     POLICY_VERSION,
     REASONS,
@@ -329,3 +330,9 @@ def test_extracted_parts_are_judged_as_before() -> None:
     assert record["segmentation"]["review_required"]
     assert codes(record) == ("exact", ["category_unknown"], False)
     assert "segmentation_needs_review" in REASONS
+
+
+def test_an_asset_without_a_skeleton_is_told_so(tmp_path: Path) -> None:
+    (tmp_path / "character.json").write_text('{"skeleton_profiles": []}', encoding="utf-8")
+    with pytest.raises(UsageError, match="has no skeleton.*bones and weights first"):
+        load_target_profile(tmp_path)

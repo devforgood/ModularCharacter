@@ -170,6 +170,48 @@ def test_bone_order_and_helper_bones_do_not_matter() -> None:
     assert (first["label"], first["arm_angles"]) == (second["label"], second["arm_angles"])
 
 
+def with_bones(bones: list[dict], *added: tuple[str, str, tuple[float, float, float]]
+               ) -> list[dict]:
+    return [*bones, *({"name": name, "parent_name": parent, "use_deform": True, "rest_matrix": [
+        [1.0, 0.0, 0.0, head[0]], [0.0, 1.0, 0.0, head[1]], [0.0, 0.0, 1.0, head[2]],
+        [0.0, 0.0, 0.0, 1.0]]} for name, parent, head in added)]
+
+
+def test_helper_bones_as_far_as_the_joint_do_not_hide_a_limb() -> None:
+    """As on a game rig: a second bone at the knee whose own child goes back up, and one
+    behind the shoulder that lies farther from the clavicle than the upper arm does."""
+    bones = humanoid(45.0)
+    at = {bone["name"]: [bone["rest_matrix"][row][3] for row in range(3)] for bone in bones}
+    parents = {bone["name"]: bone["parent_name"] for bone in bones}
+    knees = [name for name, head in at.items() if head[2] == 0.55]
+    clavicles = [name for name, head in at.items() if abs(head[0]) == 0.03]
+    assert len(knees) == len(clavicles) == 2
+    added = []
+    for index, knee in enumerate(knees):
+        x, y, z = at[knee]
+        added += [(f"z{index}", parents[knee], (x, y, z)), (f"y{index}", f"z{index}", (x, y, 0.75))]
+    for index, clavicle in enumerate(clavicles):
+        x, _, z = at[clavicle]
+        added.append((f"x{index}", clavicle, (x + (0.16 if x > 0 else -0.16), 0.06, z - 0.02)))
+    result = classify_rest_pose(with_bones(bones, *added))
+    assert result["label"] == "a_pose"
+    assert result["arm_angles"]["mean"] == pytest.approx(45.0, abs=1e-3)
+    assert result["arm_bones"] == classify_rest_pose(bones)["arm_bones"]
+    assert "Helper bones" in result["reasons"][-1]
+
+
+def test_a_rig_whose_limbs_are_found_keeps_its_verdict() -> None:
+    """A cape on the clavicles reaches farther than the arms and is not taken for them."""
+    bones = humanoid(45.0)
+    clavicles = [bone["name"] for bone in bones if abs(bone["rest_matrix"][0][3]) == 0.03]
+    added = []
+    for index, clavicle in enumerate(clavicles):
+        side = 1 if index == 0 else -1
+        added += [(f"cape{index}", clavicle, (0.05 * side, 0.1, 1.4)),
+                  (f"hem{index}", f"cape{index}", (0.05 * side, 0.2, 0.3))]
+    assert classify_rest_pose(with_bones(bones, *added)) == classify_rest_pose(bones)
+
+
 def test_uneven_or_bent_arms_are_other() -> None:
     uneven = classify_rest_pose(humanoid(45.0, 0.0))
     assert uneven["label"] == "other" and "differ" in uneven["reasons"][0]

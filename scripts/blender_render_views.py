@@ -108,7 +108,15 @@ def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int,
     scene.world = scene.world or bpy.data.worlds.new("ReviewWorld")
     scene.world.use_nodes = False
     scene.world.color = (0.35, 0.35, 0.35)
+    # A .blend brings the settings of its own scene. Nothing of them may change what is
+    # drawn: a compositor made for another picture painted this one white.
+    scene.render.use_compositing = scene.render.use_sequencer = False
+    scene.render.use_border = scene.render.use_freestyle = False
+    scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1.0
     scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.view_settings.exposure, scene.view_settings.gamma = 0.0, 1.0
+    scene.view_settings.use_curve_mapping = False
     scene.render.resolution_x, scene.render.resolution_y = width, height
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"

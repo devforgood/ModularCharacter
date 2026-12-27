@@ -10,6 +10,7 @@ compared with what was exported. The assembled file is not changed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
@@ -56,6 +57,36 @@ def arguments():
     return args
 
 
+@contextlib.contextmanager
+def without_bind_poses():
+    """Let Blender's FBX exporter leave out the list of bind poses, for which it has no option.
+
+    A file says twice where the bones were bound: at every bone's weights, and in that
+    list. Unreal Engine 5.9 compares the list with the hierarchy to within 0.0001 of a
+    degree, closer than the exporter's numbers are, and on a rig with bones in the wrong
+    direction it throws the bind pose away: the character came in 100 times too large.
+    Without the list it makes its own from what is at the weights, which agrees
+    (docs/UNREAL_VERIFICATION.md). Blender reads the same from both.
+    """
+    from io_scene_fbx import export_fbx_bin
+
+    name = "fbx_data_bindpose_element"
+    written = getattr(export_fbx_bin, name, None)
+    if written is None:
+        raise RuntimeError(
+            f"The FBX exporter of Blender {bpy.app.version_string} does not write bind poses "
+            "the way this export knows how to leave out; see docs/EXPORT.md.")
+
+    def elsewhere(root, *args, **kwargs):  # its matrices are needed, its element is not
+        return written(export_fbx_bin.elem_empty(None, b"Objects"), *args, **kwargs)
+
+    setattr(export_fbx_bin, name, elsewhere)
+    try:
+        yield
+    finally:
+        setattr(export_fbx_bin, name, written)
+
+
 def export_fbx(path: Path, objects, settings: dict) -> None:
     for obj in bpy.context.view_layer.objects:
         obj.select_set(obj in objects)
@@ -67,10 +98,13 @@ def export_fbx(path: Path, objects, settings: dict) -> None:
         raise RuntimeError(
             f"The FBX exporter of Blender {bpy.app.version_string} has no option "
             + ", ".join(missing) + ". The export names every option; see docs/EXPORT.md.")
-    bpy.ops.export_scene.fbx(
-        filepath=str(path), **{**options, "object_types": set(options["object_types"])})
+    with without_bind_poses():
+        bpy.ops.export_scene.fbx(
+            filepath=str(path), **{**options, "object_types": set(options["object_types"])})
     if not path.is_file():
         raise RuntimeError(f"Exporter did not write {path.name}.")
+    if b"BindPose" in path.read_bytes():
+        raise RuntimeError(f"{path.name} holds a list of bind poses that was to be left out.")
 
 
 IMAGE_SIGNATURES = ((b"\x89PNG", ".png"), (b"\xff\xd8", ".jpg"), (b"DDS ", ".dds"),

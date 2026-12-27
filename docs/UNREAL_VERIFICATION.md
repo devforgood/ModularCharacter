@@ -75,6 +75,23 @@ Tried on 2026-12-27 for issue #32 (Unreal Engine 5.9.0, Blender 5.3.0). Every ca
 - Blender's FBX import marks every bone as a deform bone, so a helper root of an FBX source counts as one that is exported. In a `.blend` with the flag off it is not written.
 - Not tried: saving and opening the imported assets again, and Unreal's older FBX importer.
 
+### The list of bind poses
+
+An FBX file says twice where the bones were when the mesh was bound: in a matrix beside the weights of every bone, and in a list of bind poses. Blender writes both. On 2026-12-27 a game character (`Eidos`, 266 bones, 16 parts, Unreal Engine 5.9.0, Blender 5.3.0) passed every check of the pipeline and came into Unreal with its vertices up to 176 m away, 100 times too large, with a warning that the bind pose is not valid.
+
+- Interchange asks the FBX SDK whether the list agrees with the hierarchy. Asked directly, with the SDK of the engine, it named two of the 266 bones. It compares place, scale and Euler angles relative to the parent, to within 0.0001, for angles of a degree. The exporter's numbers, in single precision, are not closer than that where the angles are near 90 degrees about Y. Eleanor passed with 0.0000995.
+- When it says no, Interchange moves the vertices by the pose at time zero, and there the transform of the mesh object is lost: the scale of 100 the exporter writes for metres, or a turn.
+- Without the list the SDK makes one from the matrices beside the weights, and accepts it. So the export leaves the list out ([Export](EXPORT.md#fbx-settings)).
+
+| Eidos | Unreal | Largest distance |
+|---|---|---|
+| as exported before | **failed**: bind pose refused in all 17 files | 17,571 cm |
+| list written again from the exact transforms (head only) | **failed** the same way | 16,816 cm |
+| data in centimetres, no scale on the objects | right, but the warning stays, and Eleanor now got it too | 0.015 cm |
+| **without the list** | **passed**, no warning | 0.00008 cm |
+
+Eleanor and the generated character with morph targets come in as before without the list. Of the applications that read FBX only Unreal and Blender were tried.
+
 ### Named FBX options and the exporter's defaults
 
 For issue #26, on Blender 5.3.0: every option the export names has the value the exporter has by default, but for the project's own choices ([Export](EXPORT.md#fbx-settings)). The options left unnamed concern animation, batches and the file dialog. The generated humanoid with a prop and Eleanor were each exported twice from one assembled file, once with the 24 other options named and once without them. What Unreal made of both, and all vertex distances, are identical. The FBX files are not byte for byte: Blender writes the time and new IDs into each.
@@ -93,7 +110,7 @@ The generated 19-influence sample is deliberately invalid under the pipeline's d
 - **Leader Pose:** followers move with the leader's bones. A morph target set on a leader component also acts on a follower that has one of that name.
 - **Bone-driven parameters:** `shoulder_width` and `hip_width`, applied as component-space bone offsets, land within 0.0001 cm of Blender's preview.
 - **Names:** the part of a name before its last `:` is dropped, spaces in bone names become `-`, and other characters an object name cannot hold become `_`. `renamed` in `result.json` lists them.
-- **Bind pose:** Unreal compares each bone's stored bind matrix with its place in the hierarchy and, when one is off by about 0.0001, discards the bind pose of the whole mesh with a warning. Cape bones laid along the cape did that, through a matrix error of 1e-5, and the mesh came in lying on its back. Pointing the bones up cured it. An asset with bones pointing down in a Y-up armature could meet the same; the check reports the warning.
+- **Bind pose:** Unreal can throw away the bind pose of a whole mesh over a list in the file that the export no longer writes ([below](#the-list-of-bind-poses)). Until 2026-12-27 it did: cape bones laid along the cape brought the mesh in lying on its back, and pointing the bones up cured it. The check still reports the warning.
 - **Pirate with a repaired face** (2026-12-23, 76 bones, one part, texture enlarged to 4096): **failed**, only on the bind pose warning, for the part and for the combined file. Largest distance 0.028 cm. The repaired base colour and the normal map are sampled, read as colour and as data. 327 of 23,530 triangles are missing; 365 can collapse. They belong to spare parts the author drew to a point.
 - g1 to g3 with [cape bones](POSE_CONVERSION.md#cape-bones) (85 bones): passed, 0.0014 cm with 16-bit weights.
 - g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import REPO_ROOT
+from conftest import REPO_ROOT, run_blender
 
 from modularcharacter.adapters.blender.runner import BlenderRunError
 
@@ -48,3 +48,41 @@ def test_three_views_and_a_sheet_per_file(blender: str, assets: Path, tmp_path: 
         assert all(0.3 < share < 0.9 for share in entry["coverage"].values())
         low, high = entry["bounds"]["min"], entry["bounds"]["max"]
         assert high[2] - low[2] == pytest.approx(0.3, abs=1e-3)
+
+
+SCENE_OF_ITS_OWN = """
+import sys
+import bpy
+source, target = sys.argv[sys.argv.index("--") + 1:]
+bpy.ops.wm.open_mainfile(filepath=source)
+scene = bpy.context.scene
+if hasattr(scene, "compositing_node_group"):  # Blender 5: one that gives out nothing
+    scene.compositing_node_group = bpy.data.node_groups.new("Own", "CompositorNodeTree")
+else:
+    scene.use_nodes = True
+    scene.node_tree.nodes.clear()
+scene.render.use_compositing = True
+scene.view_settings.exposure = 10.0
+scene.render.use_border = True
+scene.render.border_max_x = 0.1
+scene.render.pixel_aspect_x = 2.0
+bpy.ops.wm.save_as_mainfile(filepath=target)
+"""
+
+
+def test_the_scene_settings_of_a_blend_file_do_not_change_its_pictures(
+        blender: str, assets: Path, tmp_path: Path) -> None:
+    plain, own = assets / "humanoid_a_tex.blend", tmp_path / "own.blend"
+    script = tmp_path / "own.py"
+    script.write_text(SCENE_OF_ITS_OWN, encoding="utf-8")
+    made = run_blender(blender, "--factory-startup", "--python-exit-code", "1",
+                       "--python", str(script), "--", str(plain), str(own))
+    assert made.returncode == 0, made.stdout + made.stderr
+    try:
+        [first] = render_views.render(blender, [("plain", plain)], tmp_path / "views",
+                                      width=64, height=96)["files"]
+    except BlenderRunError as error:
+        pytest.skip(f"Blender cannot render here: {str(error)[-300:]}")
+    [second] = render_views.render(blender, [("own", own)], tmp_path / "views",
+                                   width=64, height=96)["files"]
+    assert first["coverage"] == second["coverage"]

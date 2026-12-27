@@ -15,7 +15,8 @@ from modularcharacter.cli import main
 pytestmark = pytest.mark.blender
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
-RULES = "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+RULES = ("extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+         "    - {match: sleeve, category: clothing, applies_to: object}\n")
 
 
 def read(path: Path) -> dict:
@@ -37,7 +38,8 @@ class Setup:
         config = root / "pipeline.yaml"
         config.write_text(RULES, encoding="utf-8")
         self.workspaces = {}
-        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_all_influences"):
+        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_all_influences",
+                     "humanoid_a_morph"):
             source = assets / f"{name}.fbx"
             assert main(["extract", str(source), "--output-root", str(root),
                          "--blender", blender, "--config", str(config)]) == 0
@@ -125,6 +127,22 @@ def test_exported_part_fbx_holds_the_named_mesh_on_the_target_skeleton(
         manifest["skeleton"]["skeleton_profile_id"]]
 
 
+def test_no_file_holds_a_list_of_bind_poses(setup: Setup, exported: tuple[Path, dict]) -> None:
+    """Unreal Engine throws the bind pose of some rigs away because of it. The bind
+    matrices at the weights stay: the part read back above stands on them."""
+    plan_path, manifest = exported
+    assert manifest["fbx_settings"]["bind_pose_list"] is False
+    files = [manifest["combined"]["file"], *(part["file"] for part in manifest["parts"])]
+    morphs = setup.plan("morphs", "humanoid_a_morph")  # shape keys have bind poses of their own
+    assert setup.export(morphs, "--name", "Morphs") == 0
+    found = [plan_path.parent / "export" / name for name in files]
+    found += sorted((morphs.parent / "export").glob("*.fbx"))
+    assert len(found) >= 4
+    for path in found:
+        data = path.read_bytes()
+        assert b"BindPose" not in data and b"TransformLink" in data
+
+
 def test_unvalidated_plan_is_refused_unless_explicitly_allowed(
     setup: Setup, capsys: pytest.CaptureFixture
 ) -> None:
@@ -201,7 +219,7 @@ def test_textures_are_written_as_files_the_fbx_can_read(
     export_dir = plan_path.parent / "export"
     manifest = read(export_dir / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.11"
+    assert manifest["schema_version"] == "1.12"
     textures = {texture["image"]: texture for texture in manifest["textures"]}
     assert set(textures) == {"Skin Color", "SkinGloss"}
     color = textures["Skin Color"]

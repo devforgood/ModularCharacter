@@ -344,6 +344,26 @@ The real pairs could not show what happens to equal names with different content
 
 One defect was found and fixed on the way: `export` printed neither the approvals of validation checks it rested on nor `DEVELOPMENT APPROVAL` when the only development approval was one of those; the manifest had both.
 
+## A game rig with helper bones, and a character without a rig
+
+Run on 2026-12-27 with Blender 5.3.0 and Unreal Engine 5.9.0. Neither file can be redistributed.
+
+**Eidos**, a `.blend` with 268 bones and 16 meshes. What the first run met, and what became of it:
+
+| Finding | In the file or in the pipeline |
+|---|---|
+| No legs found, so the pose was `unknown`: a second bone at each knee and one behind each shoulder hid the limbs | pipeline; fixed ([rest-pose-v3](POSE_CLASSIFICATION.md)). Now A-pose at 60.4 degrees, confidence 0.73, which a person has to look at |
+| The review picture was white: the scene's own compositor painted over it | pipeline; fixed |
+| Every vertex 100 times too far away in Unreal | pipeline; fixed ([the list of bind poses](UNREAL_VERIFICATION.md#the-list-of-bind-poses)) |
+| Two root bones, the second one empty | file; `engine_import` fails it. Removed in a copy |
+| The right knee guard follows a belly bone where the left one follows the thigh, and tears when the leg bends | file; `pose_deformation` fails it. Put on the thigh in the copy |
+| No texture is connected | file; connected by name in the copy |
+| 28 edges of the hair end at a fold | file; `seams` needs a person |
+
+The prepared copy goes through to an export of 16 parts that Unreal takes without a finding: largest distance 0.00008 cm. The alpha of the hair has to be connected by hand. The approvals used were development stand-ins.
+
+**girl2**, an FBX file with five meshes (228,136 vertices) and no armature. `extract` cuts the five parts and says `unrigged`, pose `unknown`; `run` stops at `plan`, because there is no skeleton to assemble on. That is as intended: nothing here makes a rig. The message was not: it asked for the profile file of one of "0 skeleton profiles". It now says that the asset has no skeleton.
+
 ## Not checked
 
 - Import into Unreal Engine, and animation.

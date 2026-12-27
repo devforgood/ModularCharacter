@@ -44,6 +44,7 @@ Running `export` again replaces the directory. Assembling the plan again deletes
 | Objects | the armature and meshes only |
 | Animation | none |
 | Leaf bones | not added |
+| List of bind poses | left out; the bind matrices beside the weights stay. Blender has no option for it, so the export makes the exporter leave it out, and is refused if the file holds one all the same. Unreal Engine throws the bind pose of some rigs away because of that list ([record](UNREAL_VERIFICATION.md#the-list-of-bind-poses)). `fbx_settings.bind_pose_list` is `false` since manifest schema 1.12 |
 | Bones | deform bones only (`export.deform_bones_only`) |
 | Smoothing | face (`export.mesh_smooth_type`) |
 | Axes | forward `-Z`, up `Y`, with Blender's space transform and without baking it into the data |

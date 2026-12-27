@@ -34,7 +34,8 @@
         "1.8",
         "1.9",
         "1.10",
-        "1.11"
+        "1.11",
+        "1.12"
       ]
     },
     "assembly_id": {
@@ -729,7 +730,8 @@
               "1.8",
               "1.9",
               "1.10",
-              "1.11"
+              "1.11",
+              "1.12"
             ]
           }
         },
@@ -1099,6 +1101,10 @@
         },
         "options": {
           "$ref": "#/$defs/fbx_export_options"
+        },
+        "bind_pose_list": {
+          "description": "Since 1.12. Whether the FBX files hold a list of bind poses beside the bind matrices at the weights. It is left out: Unreal Engine 5.9 compares it with the hierarchy more closely than it is written, and rejects the bind pose of some rigs. Absent in older manifests, whose files hold one.",
+          "const": false
         }
       },
       "additionalProperties": false
