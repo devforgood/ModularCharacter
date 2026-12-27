@@ -12,10 +12,28 @@ from collections.abc import Mapping, Sequence
 Vector3 = tuple[float, float, float]
 
 
+def _finite_positive(name: str, value: float) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be finite and greater than zero")
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} must be finite and greater than zero") from exc
+    if not math.isfinite(number) or number <= 0.0:
+        raise ValueError(f"{name} must be finite and greater than zero")
+    return number
+
+
 def _vector3(name: str, value: Sequence[float]) -> Vector3:
-    if isinstance(value, (str, bytes)) or len(value) != 3:
+    if (isinstance(value, (str, bytes))
+            or not isinstance(value, Sequence) or len(value) != 3):
         raise ValueError(f"{name} must contain exactly three coordinates")
-    result = tuple(float(component) for component in value)
+    if any(isinstance(component, bool) for component in value):
+        raise ValueError(f"{name} coordinates must be numeric, not boolean")
+    try:
+        result = tuple(float(component) for component in value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} coordinates must be numeric") from exc
     if not all(math.isfinite(component) for component in result):
         raise ValueError(f"{name} must contain only finite coordinates")
     return result  # type: ignore[return-value]
@@ -26,6 +44,8 @@ def _norm(vector: Vector3) -> float:
 
 
 def _index_set(name: str, values: Sequence[int]) -> set[int]:
+    if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
+        raise ValueError(f"{name} must be a sequence of vertex indices")
     result = set()
     for value in values:
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
@@ -57,12 +77,18 @@ def solve_bounded_region_displacement(
 
     The returned coordinates are a candidate copy. Inputs are never mutated.
     """
-    if not math.isfinite(max_displacement) or max_displacement <= 0.0:
-        raise ValueError("max_displacement must be finite and greater than zero")
-    if not math.isfinite(tolerance) or tolerance <= 0.0:
-        raise ValueError("tolerance must be finite and greater than zero")
+    limit = _finite_positive("max_displacement", max_displacement)
+    epsilon = _finite_positive("tolerance", tolerance)
     if isinstance(max_iterations, bool) or not isinstance(max_iterations, int) or max_iterations < 1:
         raise ValueError("max_iterations must be a positive integer")
+    if (isinstance(source_vertices, (str, bytes))
+            or not isinstance(source_vertices, Sequence) or not source_vertices):
+        raise ValueError("source_vertices must be a non-empty sequence")
+    if not isinstance(anchor_displacements, Mapping):
+        raise ValueError("anchor_displacements must be a mapping")
+    if (isinstance(adjacency_edges, (str, bytes))
+            or not isinstance(adjacency_edges, Sequence)):
+        raise ValueError("adjacency_edges must be a sequence")
 
     vertices = [_vector3(f"source vertex {index}", point)
                 for index, point in enumerate(source_vertices)]
@@ -83,7 +109,7 @@ def solve_bounded_region_displacement(
         if index in protected:
             raise ValueError(f"anchor vertex {index} is protected")
         vector = _vector3(f"anchor displacement {index}", displacement)
-        if _norm(vector) > max_displacement:
+        if _norm(vector) > limit:
             raise ValueError(f"anchor vertex {index} exceeds max_displacement")
         anchors[index] = vector
     if not anchors:
@@ -92,7 +118,8 @@ def solve_bounded_region_displacement(
     neighbors = {index: set() for index in region}
     seen_edges = set()
     for edge in adjacency_edges:
-        if isinstance(edge, (str, bytes)) or len(edge) != 2:
+        if (isinstance(edge, (str, bytes))
+                or not isinstance(edge, Sequence) or len(edge) != 2):
             raise ValueError("each adjacency edge must contain two vertex indices")
         left, right = edge
         if (isinstance(left, bool) or isinstance(right, bool)
@@ -152,13 +179,13 @@ def solve_bounded_region_displacement(
             )))
         displacement = next_displacement
         iterations = iteration
-        if max_delta <= tolerance:
+        if max_delta <= epsilon:
             converged = True
             break
 
     moved = {index: displacement[index] for index in sorted(region)}
     magnitudes = [_norm(vector) for vector in moved.values()]
-    if any(value > max_displacement + tolerance for value in magnitudes):
+    if any(value > limit + epsilon for value in magnitudes):
         raise ArithmeticError("solved displacement exceeded max_displacement")
     output_vertices = [list(point) for point in vertices]
     for index, vector in moved.items():
@@ -172,7 +199,7 @@ def solve_bounded_region_displacement(
         "region_vertex_indices": sorted(region),
         "anchor_vertex_indices": sorted(anchors),
         "protected_vertex_indices": sorted(protected),
-        "changed_vertex_count": sum(_norm(vector) > tolerance for vector in moved.values()),
+        "changed_vertex_count": sum(_norm(vector) > epsilon for vector in moved.values()),
         "max_displacement": max(magnitudes, default=0.0),
         "mean_displacement": sum(magnitudes) / len(magnitudes),
         "protected_boundary_max_displacement": boundary_error,
@@ -225,6 +252,10 @@ def bind_displacement_candidate(
     copied_vertices = []
     for index, point in enumerate(vertices):
         copied_vertices.append(list(_vector3(f"derived vertex {index}", point)))
+    protected = displacement_result.get("protected_vertex_indices", [])
+    protected_indices = sorted(_index_set("protected_vertex_indices", protected))
+    if any(index >= expected_vertex_count for index in protected_indices):
+        raise ValueError("protected vertex index is outside the source binding")
     return {
         "status": displacement_result["status"],
         "mesh_binding": {
@@ -233,9 +264,7 @@ def bind_displacement_candidate(
             "vertex_count": expected_vertex_count,
         },
         "derived_vertices": copied_vertices,
-        "protected_vertex_indices": list(
-            displacement_result.get("protected_vertex_indices", [])
-        ),
+        "protected_vertex_indices": protected_indices,
         "field_method": displacement_result.get("method"),
         "field_iterations": displacement_result.get("iterations"),
         "field_converged": displacement_result.get("converged"),
