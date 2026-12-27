@@ -61,7 +61,7 @@ class Character:
 
     def results(self) -> dict:
         return {path.name: read(path / "result.json")
-                for path in (self.plan.parent / "customized").iterdir()}
+                for path in (self.plan.parent / "customized").glob("*")}
 
 
 @pytest.fixture(scope="module")
@@ -80,6 +80,7 @@ def test_preset_changes_the_preview_and_nothing_else(
     export_dir = character.plan.parent / "export"
     before = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
               for path in export_dir.iterdir()}
+    earlier = set(character.results())  # of the other tests here, which may run first
     capsys.readouterr()
     assert character.customize("--set", "shoulder_width=1", "--set", "Bulge=0.5",
                                "--set", "jaw_length=0.3", "--set", "height=-1") == 0
@@ -89,7 +90,8 @@ def test_preset_changes_the_preview_and_nothing_else(
     assert before == {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                       for path in export_dir.iterdir()}
 
-    (name, result), = character.results().items()
+    (name, result), = ((name, result) for name, result in character.results().items()
+                       if name not in earlier)
     directory = character.plan.parent / "customized" / name
     assert sorted(path.name for path in directory.iterdir()) == [
         "preset.json", "preview.glb", "result.json"]
