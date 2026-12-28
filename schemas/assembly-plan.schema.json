@@ -29,7 +29,8 @@
         "1.10",
         "1.11",
         "1.12",
-        "1.13"
+        "1.13",
+        "1.14"
       ]
     },
     "assembly_id": {
@@ -774,7 +775,7 @@
           }
         },
         "intersection_origins": {
-          "description": "Since 1.4. For every crossing that was measured, how it stands to the baseline of the asset its parts are from (docs/VALIDATION.md). source_asset and before_conversion need no review. `growth` lists the figures that exceed the baseline; `added_by_conversion` what a pose conversion added, null when that was not measured.",
+          "description": "Since 1.4. For every crossing that was measured, how it stands to the baseline of the asset its parts are from (docs/VALIDATION.md). source_asset, before_conversion and, since 1.14, approved_pair need no review; approved_pair is a converted garment on its reference body, crossing as in the conversion a person approved. `growth` lists the figures that exceed the baseline; `added_by_conversion` what a pose conversion added, null when that was not measured.",
           "type": "array",
           "items": {
             "type": "object",
@@ -827,6 +828,7 @@
                 "enum": [
                   "source_asset",
                   "before_conversion",
+                  "approved_pair",
                   "derived_copy",
                   "increased",
                   "no_baseline"
@@ -988,7 +990,7 @@
       "additionalProperties": true,
       "properties": {
         "intersection_baselines": {
-          "description": "Since 1.4. For every pair of planned parts that one intersection baseline describes as the files they are: what it says of the pair (`pair`, as in schemas/intersection-baseline.schema.json; `face_pairs` 0 for a pair that did not cross) and what it was measured on. Pairs of different assets, or of files that were not measured, are not listed. Absent in a plan assembled before baselines were recorded.",
+          "description": "Since 1.4. For every pair of planned parts that one intersection baseline describes as the files they are: what it says of the pair (`pair`, as in schemas/intersection-baseline.schema.json; `face_pairs` 0 for a pair that did not cross) and what it was measured on. Since 1.14 also a converted garment and its reference body, `measured_on` approved_pair: `pair` is what the conversion record measured and `approval` the person's approval of that conversion. Other pairs of different assets, or of files that were not measured, are not listed. Absent in a plan assembled before baselines were recorded.",
           "type": "array",
           "items": {
             "type": "object",
@@ -1009,10 +1011,16 @@
                 "type": "string",
                 "enum": [
                   "source",
-                  "derived_copy"
+                  "derived_copy",
+                  "approved_pair"
                 ]
               },
               "pair": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "approval": {
+                "description": "Since 1.14, with approved_pair: which approval, by whom, when and of what kind.",
                 "type": "object",
                 "additionalProperties": true
               }

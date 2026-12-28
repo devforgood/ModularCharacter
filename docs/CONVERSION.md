@@ -66,6 +66,8 @@ A failed conversion keeps its record with the reasons and no part file. It canno
 
 An approval names what was looked at (`--reviewed`): the pictures, or `conversion.blend` where Blender could not draw. A vertex under another surface shows in no picture; the `.blend` is there for that.
 
+**The approval covers the crossing with the reference body too.** An assembly of exactly these two files on this skeleton is not asked about it again, unless they cross farther or in a larger area than in the conversion ([`approved_pair`](VALIDATION.md#intersections)). It covers nothing else: another body, the garment's other neighbours, tears and open edges are reviewed as in any assembly.
+
 `reviews --workspace`, `reviews --plan` and `decide` know a conversion as the subject `conversion`, and so does the ComfyUI extension ([Review requests](COMFYUI_EXTENSION.md#review-requests)). A conversion can be rejected or sent back there as well; that is a record and undoes nothing.
 
 ## What the findings mean
@@ -84,7 +86,8 @@ None of them decides anything, and the marks are not calibrated.
 | `tears_when_bent`, `tears_in_poses` | Edges change their length by more than validation allows |
 | `bends_against_author`, `poses_against_author` | The same beside the author's skin weights: how many bones tear the garment under each, and the poses in which more edges change too much than before |
 | `no_pictures` | Blender could not draw here |
-| `crosses_the_body`, `poses_not_measured` | At rest; and why the poses were not tried |
+| `crosses_the_body` | Garment and body cross at rest. The approval of the conversion accepts it |
+| `poses_not_measured` | Why the poses were not tried |
 
 ## In the gate and the export
 

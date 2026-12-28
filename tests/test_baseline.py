@@ -101,6 +101,19 @@ def test_a_crossing_the_asset_always_had_is_told_from_one_that_grew() -> None:
     assert compare_crossing(less, BASE, "source", 0.01)["origin"] == "source_asset"
 
 
+def test_a_crossing_a_person_approved_with_a_conversion_is_told_from_one_that_grew() -> None:
+    same = compare_crossing(BASE, BASE, "approved_pair", 0.01)
+    assert same["origin"] == "approved_pair" and same["added_by_conversion"] is None
+    assert "that a person approved (11 face pairs)" in describe_origin(same)
+    more = compare_crossing({**BASE, "in_b": side(5, 0.2, 0.3041)}, BASE, "approved_pair", 0.01)
+    assert more["origin"] == "increased"
+    assert "More than in the conversion a person approved" in describe_origin(more)
+    # They did not cross when it was approved.
+    none = compare_crossing(BASE, {"a": "part-a", "b": "part-b", "face_pairs": 0},
+                            "approved_pair", 0.01)
+    assert none["origin"] == "increased"
+
+
 def test_a_crossing_without_a_usable_baseline_stays_a_matter_of_review() -> None:
     none = compare_crossing(BASE, None, None, 0.01)
     assert none["origin"] == "no_baseline" and none["baseline_face_pairs"] is None

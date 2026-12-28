@@ -428,6 +428,8 @@ Run on 2026-12-28 with Blender 5.3.0, for stage 1 of [Converting a Part to Anoth
 - Both end `needs_review` after 3 to 4 seconds, 8 with the comparison and the pictures `convert` makes since. The first was approved, planned, assembled, validated and exported; validation ends `needs_review` on `pose_deformation`, `intersections` and `seams`.
 - **The transferred weights are worse than the author's.** Edges that change too much in the compound poses, converted against the same mesh with its author's weights: guard 1 crouching 42 against 9, arms forward 18 against 11, arms raised no more than before; guard 2 crouching 47 against 16, arms forward 34 against 2, arms raised 33 against 10.
 - **Seen in a picture**, resting: as the original. With the arms raised and the hips bent: the limbs follow, spikes stand out of the knees and beside the neck, and the shoulder plates bend.
+- **The approved crossing is not asked about again.** Guard 1 on guard 2 cross in 4,488 face pairs in the conversion and in the assembly alike, with no growth in area or reach. That assembly needed review for it before; now `intersections` passes on the approval that was there.
+- **Fit tells an oversized garment.** Guard 1 converted once more, 1.3 times larger: half of its vertices lie farther than 0.115 of the height from the body, against 0.007, and 65 % beyond 0.05, against 0.7 %. It crosses the body in fewer places than the right size does (1,355 face pairs), so the crossing says nothing about it.
 - g1 and g2 were refused, as they should be: they are on one rig already.
 - Not tried: a separate garment, a mesh of more than 2,410 vertices, Unreal Engine.
 

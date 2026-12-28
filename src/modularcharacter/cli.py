@@ -42,7 +42,8 @@ from modularcharacter.core.approval.records import (
     standing_approvals, with_approval, without_approval,
 )
 from modularcharacter.core.conversion.record import (
-    RECORD_NAME as CONVERSION_NAME, ConversionError, check_conversion, transferred_sentence,
+    RECORD_NAME as CONVERSION_NAME, ConversionError, check_conversion, crossing_at_rest,
+    transferred_sentence,
 )
 from modularcharacter.core.approval.body_reconstruction_store import (
     body_region_open_items, current_artifact_hashes, standing_body_region_approvals,
@@ -53,7 +54,7 @@ from modularcharacter.core.approval.validation import (
     with_validation_approval, without_validation_approval,
 )
 from modularcharacter.core.compatibility.gate import (
-    approval_kind_warnings, build_plan, difference_text,
+    approval_entry, approval_kind_warnings, build_plan, difference_text,
 )
 from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
@@ -108,7 +109,7 @@ from modularcharacter.core.validation.assembly import (
 )
 from modularcharacter.core.validation.weight_storage import judge_storage, storage_note
 from modularcharacter.core.validation.baseline import (
-    BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
+    APPROVED_PAIR, BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
 )
 
 MANIFEST_SCHEMA_VERSION = "1.4"
@@ -1235,11 +1236,36 @@ def recorded_triangulation(part_file: Path) -> dict | None:
     return (read_json(record_path).get("geometry") or {}).get("triangulated")
 
 
-def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list[dict[str, Any]]:
+def approved_pair(files: dict[str, Path], hashes: dict[str, str],
+                  target_skeleton_profile_id: str | None) -> dict[str, Any] | None:
+    """What a plan records of two parts (`files`) of which one was converted to be worn on
+    the other: how they crossed then, and the approval of that conversion. None when
+    neither was, when the approval does not stand, or when a file or the skeleton is
+    another now."""
+    for path in files.values():
+        folder = path.parent.parent
+        try:
+            approval = standing_in(folder).get("conversion")
+            if approval is None or CONVERSION_NAME not in approval["files"]:
+                continue
+            pair = crossing_at_rest(read_json(folder / CONVERSION_NAME), hashes,
+                                    target_skeleton_profile_id)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if pair is not None:
+            return {"measured_on": APPROVED_PAIR, "pair": pair,
+                    "approval": approval_entry(approval)}
+    return None
+
+
+def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path],
+                    target_skeleton_profile_id: str | None = None) -> list[dict[str, Any]]:
     """For every pair of planned parts that one baseline describes as they are: what
-    it says of the pair, and what it was measured on. Pairs of different assets, and
-    parts whose files are not the ones measured, have none. Neither has a part an anchor
-    placed: the baseline is of where it was in its asset, not of where it is now."""
+    it says of the pair, and what it was measured on. Of parts of different assets only a
+    converted garment and the body it was converted to have one, from the conversion a
+    person approved. Parts whose files are not the ones measured have none. Neither has a
+    part an anchor placed: the baseline is of where it was in its asset, not of where it
+    is now."""
     cache: dict[Path, dict | None] = {}
 
     def baseline_of(part_id: str) -> tuple[Path, dict | None]:
@@ -1263,7 +1289,21 @@ def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list
             if pair is not None:
                 found.append({"a": a, "b": b, "measured_on": baseline["measured_on"],
                               "pair": pair})
+                continue
+            if here != there and (worn := approved_pair(
+                    {part: files[part] for part in (a, b)},
+                    {part: hashes[part] for part in (a, b)}, target_skeleton_profile_id)):
+                found.append({"a": a, "b": b, **worn})
     return found
+
+
+def garments_and_body(parts: list[dict[str, Any]], marks: Sequence[float]) -> dict[str, Any]:
+    """Which parts of a plan `validate` measures the fit of: every garment to the body.
+    With no body, or several, there is nothing to say which one a garment is worn on."""
+    named = {category: sorted(entry["part_id"] for entry in parts
+                              if entry.get("category") == category)
+             for category in ("body", "clothing")}
+    return {"bodies": named["body"], "garments": named["clothing"], "marks": list(marks)}
 
 
 def known_seams(parts: list[dict[str, Any]], files: dict[str, Path]) -> dict[str, Any]:
@@ -1406,7 +1446,8 @@ def assemble(
                     "cut_boundary_edge_count": geometry.get("cut_boundary_edge_count", 0),
                     "weld_tolerance": geometry.get("weld_tolerance"),
                 }
-        done["intersection_baselines"] = known_baselines(ordered, files)
+        done["intersection_baselines"] = known_baselines(
+            ordered, files, result.get("target_skeleton_profile_id"))
         # The open edges the parts had, by place, for validate to compare with: kept
         # beside the plan, which names the file and its hash.
         seams = known_seams(ordered, files)
@@ -1494,7 +1535,9 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
                    "--seam-review-file", str(seam_review_file),
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
                    "--tear-limits", json.dumps(tear_limits),
-                   "--weld-tolerance", repr(config.inspection.weld_tolerance)]
+                   "--weld-tolerance", repr(config.inspection.weld_tolerance),
+                   "--fit", json.dumps(garments_and_body(result["parts"],
+                                                         config.conversion.distance_marks))]
     attachments = {part["part_id"]: part["attachment"]
                    for part in result.get("assembly", {}).get("parts", [])
                    if part.get("attachment")}
@@ -1592,6 +1635,8 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
             "compound_poses": measured.get("compound_poses"),
             "weight_symmetry": measured.get("weight_symmetry"),
             "intersections": measured.get("intersections", []),
+            # How far the garments lie from the body: recorded, not judged.
+            "fit": measured.get("fit"),
             **({"attachments": measured.get("attachments")} if attachments else {}),
             # Without the bone names: the skeleton profile has them.
             "skeleton": {key: value for key, value in (measured.get("skeleton") or {}).items()

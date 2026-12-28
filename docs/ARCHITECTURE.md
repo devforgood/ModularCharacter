@@ -106,7 +106,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `conversion-record` | 1.1 (1.0 still accepted) | `modularcharacter convert` |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
 | `attachment-anchors` | 1.0 | a person; read by `modularcharacter plan --anchors` and `run --anchors` |
-| `assembly-plan` | 1.13 (1.0 to 1.12 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
+| `assembly-plan` | 1.14 (1.0 to 1.13 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
 | `approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve` |
 | `validation-approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve --subject validation` |
 | `review-decisions` | 1.1 (1.0 still accepted) | `modularcharacter decide` (rejections and requests for changes; never an approval; [ComfyUI Extension](COMFYUI_EXTENSION.md)) |

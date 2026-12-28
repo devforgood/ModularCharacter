@@ -315,6 +315,56 @@ def test_a_converted_garment_is_assembled_and_exported_and_the_export_says_so(
     assert any("are not its author's" in warning for warning in manifest["warnings"])
 
 
+def test_a_crossing_approved_with_the_conversion_is_not_asked_about_in_an_assembly(
+    setup: Setup, tmp_path: Path
+) -> None:
+    out = tmp_path / "tight"
+    assert setup.convert("--scale", "1.7", out=out) == 0        # smaller than the body
+    [garment] = conversions_in(out)
+    [crossing] = read(garment / "conversion.json")["trial"]["intersections"]
+    assert crossing["face_pairs"] > 0
+    review = str(garment / "review" / "conversion.blend")
+    options = ["--output-root", str(setup.out), "--blender", setup.blender]
+
+    def validated(label: str) -> dict:
+        code, plan, path = setup.plan(f"{label}-{tmp_path.name}", garment, setup.target)
+        assert code == 0, plan["parts"]
+        assert main(["assemble", str(path), "--workspace", str(garment), *options]) == 0
+        main(["validate", str(path), *options])
+        plan = read(path)
+        assert errors("assembly-plan.schema.json", plan) == []
+        return plan
+
+    assert approve(garment, "--reviewed", review) == 0
+    plan = validated("tight")
+    [known] = plan["assembly"]["intersection_baselines"]
+    assert known["measured_on"] == "approved_pair" and known["pair"] == crossing
+    assert known["approval"]["kind"] == "development"
+    [origin] = plan["validation"]["intersection_origins"]
+    assert origin["origin"] == "approved_pair" and origin["growth"] == []
+    assert origin["baseline_face_pairs"] == crossing["face_pairs"]
+    assert plan["validation"]["intersections"] == "passed"
+    # The fit is recorded; no check speaks of it.
+    fit = plan["validation"]["measurements"]["fit"]
+    assert fit["status"] == "measured" and fit["body"] == setup.part(setup.target, "Body")
+    [worn] = fit["garments"]
+    measured = read(garment / "conversion.json")["measurements"]["transfer_distance"]
+    assert worn["median"] == pytest.approx(measured["median"], abs=1e-4)
+    assert worn["inside"]["share"] == pytest.approx(measured["inside"]["share"], abs=0.01)
+    assert "fit" not in plan["validation"]["findings"]
+
+    # Without a standing approval of the conversion nothing speaks for the pair.
+    code, plan, path = setup.plan(f"withdrawn-{tmp_path.name}", garment, setup.target)
+    assert code == 0
+    assert main(["approve", str(garment), "--subject", "conversion", "--withdraw"]) == 0
+    assert main(["assemble", str(path), "--workspace", str(garment), *options]) == 0
+    main(["validate", str(path), *options])
+    plan = read(path)
+    assert plan["assembly"]["intersection_baselines"] == []
+    assert plan["validation"]["intersections"] == "needs_review"
+    assert plan["validation"]["intersection_origins"][0]["origin"] == "no_baseline"
+
+
 def test_what_is_not_converted_is_refused_and_leaves_nothing(
     setup: Setup, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:

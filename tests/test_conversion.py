@@ -18,6 +18,7 @@ from modularcharacter.core.conversion.record import (
     against_author,
     check_conversion,
     comparison_findings,
+    crossing_at_rest,
     digest,
     failures,
     findings,
@@ -121,6 +122,22 @@ def test_only_a_conversion_that_needs_review_can_be_approved() -> None:
     for status in ("failed", "passed", None):
         with pytest.raises(ConversionError):
             check_conversion({**record, "status": status})
+
+
+def test_a_record_speaks_for_the_two_files_it_was_made_with_and_no_others() -> None:
+    _, record = converted_part()
+    pair = {"a": "part-c", "b": "part-b", "face_pairs": 3}
+    record["trial"] = {"intersections": [pair]}
+    files, target = {"part-b": "b" * 64, "part-c": "c" * 64}, record["target"]
+    on = target["skeleton_profile_id"]
+    assert crossing_at_rest(record, files, on) == pair
+    assert crossing_at_rest(record, files, "skeleton-other") is None
+    assert crossing_at_rest(record, files, None) is None
+    for part_id in files:
+        assert crossing_at_rest(record, {**files, part_id: "d" * 64}, on) is None
+    assert crossing_at_rest(record, {"part-x": "b" * 64, "part-c": "c" * 64}, on) is None
+    assert crossing_at_rest({**record, "status": "failed"}, files, on) is None
+    assert crossing_at_rest({**record, "trial": None}, files, on) is None
 
 
 def test_the_id_changes_with_every_input() -> None:

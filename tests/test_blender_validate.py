@@ -455,6 +455,8 @@ def test_several_bones_posed_at_once_are_measured_and_not_judged(setup: Setup) -
     [raised] = poses["arms_raised_elbows_bent"]["intersections"]
     assert raised["face_pairs_at_rest"] == at_rest and raised["face_pairs"] > 0
     assert raised["in_a"]["faces"] > 0
+    # Two bodies: nothing says which of them a garment would be worn on, and there is none.
+    assert measured["fit"]["status"] == "not_measured" and measured["fit"]["garments"] == []
     symmetry = measured["weight_symmetry"]
     assert symmetry["mirrored_bone_pairs"] >= 6 and set(symmetry["meshes"]) == meshes
     compared = [entry for entry in symmetry["meshes"].values()

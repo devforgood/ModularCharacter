@@ -1,6 +1,6 @@
 # Converting a Part to Another Skeleton (design)
 
-**Status: stages 0 and 1 and the first half of stage 3 are implemented; what exists is described in [Converting a Garment](CONVERSION.md).** The project owner settled questions Q1, Q2 and Q3 as recommended on 2026-12-28 ([section 13](#13-questions-for-the-owner)), and the gate says since then how large both skeletons are ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). What else belongs to stages 2 to 5 does not exist yet ([section 11](#11-stages)). It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
+**Status: stages 0 and 1 and most of stage 3 are implemented; what exists is described in [Converting a Garment](CONVERSION.md).** The project owner settled questions Q1, Q2 and Q3 as recommended on 2026-12-28 ([section 13](#13-questions-for-the-owner)), and the gate says since then how large both skeletons are ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). What else belongs to stages 2 to 5 does not exist yet ([section 11](#11-stages)). It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
 
 **Written on 2026-12-24 against the pipeline of that day, and checked against main on 2026-12-28.** The measurements of [section 2](#2-what-was-measured-for-this-design) were not made again. What changed in between and bears on this page:
 
@@ -379,6 +379,8 @@ Today a crossing between parts of different assets is always reviewed, because a
 - `validate` gets one more origin: `approved_pair`, when both part files are the files of an approved pair baseline, on the same skeleton, and the crossing exceeds it by no more than `intersection_growth_tolerance` in area and reach. No review. A pair that crosses more, or one file of which changed, is reviewed as today.
 - **This loosens no limit and sets no threshold.** It says that a crossing a person already accepted between these two files is not asked about again in the next assembly that contains them. A threshold on area or depth that would let unseen pairs pass is a separate question, and the approved and rejected pair records are the data to set one from later (Q4).
 
+**As built on 2026-12-28, for a converted garment and its reference body only.** There is no `pair-baseline.json`: the conversion record already holds the crossing, both file hashes and the skeleton's profile ID, and the approval is bound to that record. `assemble` reads it there and names the approval in the plan, so conversions approved earlier count as well. The same surface twice is still a finding for such a pair. Other pairs of different assets (`--keep-pairs`, `<output_root>/pair-baselines/`) are not built.
+
 Not covered: `seams` and `pose_deformation` approvals stay per assembled file. Both are properties of one mesh on one skeleton and could be keyed on a part file the same way; that is left for when pair baselines have been used. For a converted part's open edges, the seam baseline of its source part applies through the recorded scale and offset, so open edges the author's asset has are still told from edges the pipeline opened.
 
 ## 8. Fit
@@ -463,7 +465,7 @@ Each stage is testable on generated assets ([`tests/conftest.py`](../tests/conft
 - The approvals the garment rested on before are listed with the plan's.
 - The derived workspace also has a `character.json`, so that every command reads it as any other.
 - `size_ratio_band` is one number for both directions, as in stage 0.
-- The seam baseline of the garment is not carried over; that comes with the pair baseline of stage 3.
+- The seam baseline of the garment is not carried over; that comes with the rest of stage 3.
 - The real check below was not made on the pairs it names, whose workspaces are gone. It was made on [another pair with equal bones](REAL_CHARACTER_RESULTS.md#the-first-conversions), so the figures of section 2.1 were not made again.
 
 The plan was: `convert` and `convert --check` for a skinned `clothing` part whose skeleton has the **same structural fingerprint** as the target and another bind pose; uniform scale; method A; the conversion record; the derived workspace; `rig.conversion`; the gate's class `converted` with its reason codes; `approve --subject conversion`; the plan's and the export manifest's fields. No mapping file, no pair baseline, no pictures beyond the review `.blend`, not in `run`.
@@ -474,7 +476,7 @@ The plan was: `convert` and `convert --check` for a skinned `clothing` part whos
 
 **Stage 2: other structures.** The mapping file and its schema, `--propose-mapping`, the landmark check, `policy: drop`, `convertible` with `conversion_required` in the gate. *Fixtures:* `humanoid_a_plain` (no clavicles) exists; one with two extra bones on a sleeve is added. *Real check:* the proposal against section 2.2 (limbs 8 of 8 where it gets that far; fingers wrong; 3 derailed), the two extra bones of 3 and 4 reported with their vertices, and the remaining 26 pairs.
 
-**Stage 3: review that scales. The first half was done on 2026-12-28, before stage 2:** the test of the author's skinning beside the transferred one, the pictures, and `reviews` and `decide` for the subject `conversion`. It came first because nobody could tell from the first conversions how much worse than the original they were. As built: the comparison is `comparison` in the conversion record (1.1); vertices of dropped bones are not in a picture, because nothing drops bones before stage 2; pictures are asked for, and where none could be drawn the review `.blend` can be named. **Still open:** the pair baseline and `approved_pair`, the seams of the source part, `measurements.fit`, and `run`.
+**Stage 3: review that scales. Most of it was done on 2026-12-28, before stage 2:** the test of the author's skinning beside the transferred one, the pictures, and `reviews` and `decide` for the subject `conversion`. It came first because nobody could tell from the first conversions how much worse than the original they were. As built: the comparison is `comparison` in the conversion record (1.1); vertices of dropped bones are not in a picture, because nothing drops bones before stage 2; pictures are asked for, and where none could be drawn the review `.blend` can be named. `approved_pair` for a converted garment on its reference body needs no file of its own ([section 7.4](#74-a-baseline-of-a-pair-of-part-files)), and `measurements.fit` is [recorded](VALIDATION.md#fit). **Still open:** approved pairs of other parts, the seams of the source part, and `run`.
 
 The plan was: the test of the author's skinning beside the transferred one, the pictures, `reviews` and `decide` for the subject `conversion`, the pair baseline and `approved_pair`, `measurements.fit` in `validate`, and `run` with a conversion named on its command line. *Real check:* the 587 face pairs of character 5 from two assets pass after one approval of the pair and are not asked about in a second assembly; the generated 1.3 times outfit shows in `fit`.
 
@@ -488,7 +490,7 @@ By the rule of [Architecture §7.2](ARCHITECTURE.md#72-schema-versions): an opti
 
 | Schema | Change | Stage |
 |---|---|---|
-| `assembly-plan` | 1.8: bones that differ; 1.12: sizes and ratio per part. Later minor: `parts[].conversion`, `policy.conversions_used`, the class `converted`; then the origin `approved_pair`, `measurements.fit` | 0, 1, 3 |
+| `assembly-plan` | 1.8: bones that differ; 1.12: sizes and ratio per part. Later minor: `parts[].conversion`, `policy.conversions_used`, the class `converted`; 1.14: the origin `approved_pair`, `measurements.fit` | 0, 1, 3 |
 | `conversion-record` | new, 1.0; 1.1: `comparison`, `pictures`, `trial.author` | 1, 3 |
 | `review-decisions` | 1.1: the subject `conversion` | 3 |
 | `part` | next minor: the fields of `rig.conversion` spelled out (the object exists and is empty today) | 1 |
@@ -497,7 +499,7 @@ By the rule of [Architecture §7.2](ARCHITECTURE.md#72-schema-versions): an opti
 | `approvals` | next minor: the subject `conversion` | 1 |
 | `export-manifest` | next minor: `conversions`, `skinning` per mesh | 1 |
 | `bone-mapping` | new, 1.0, written by a person | 2 |
-| `pair-baseline` | new, 1.0 | 3 |
+| `pair-baseline` | new, 1.0; only for pairs without a conversion ([section 7.4](#74-a-baseline-of-a-pair-of-part-files)), not built | 3 |
 | `validation-approvals` | next minor: the pairs an approval of `intersections` kept | 3 |
 | what `reviews` prints | next version: the subject `conversion` | 3 |
 | `run-report` | next minor: a conversion stage | 3 |

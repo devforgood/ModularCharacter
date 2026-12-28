@@ -37,6 +37,7 @@ from modularcharacter.adapters.blender.open_edges import (  # noqa: E402
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     bounds_of,
+    character_size,
     load_source,
     only_bone,
     world_matrix,
@@ -47,6 +48,10 @@ from modularcharacter.adapters.blender.posing import (  # noqa: E402
     storable,
     weight_symmetries,
     world_positions,
+)
+from modularcharacter.adapters.blender.weight_transfer import (  # noqa: E402
+    nearest_places,
+    spread,
 )
 from modularcharacter.adapters.blender.weight_storage import StoredWeights  # noqa: E402
 from modularcharacter.core.inspection.structure import root_bones, scale_findings  # noqa: E402
@@ -77,6 +82,9 @@ def arguments():
                         help="JSON file: where the open edges of the parts were, by part")
     parser.add_argument("--anchored", type=json.loads, default={},
                         help="JSON object: the bone of each mesh an anchor placed")
+    parser.add_argument("--fit", type=json.loads, default={},
+                        help="JSON object: the meshes that are `bodies` and `garments`, and "
+                             "the distances to count vertices beyond (`marks`)")
     args, unknown = parser.parse_known_args(raw)
     if unknown:
         raise SystemExit("Unknown arguments: " + " ".join(unknown))
@@ -192,6 +200,29 @@ def crossings(solids: list, review_file: Path | None) -> list[dict]:
     return found
 
 
+def fit_of(solids: dict, asked: dict, height: float) -> dict:
+    """How far the vertices of every garment lie from the body at rest, in shares of the
+    height, and how many lie inside it. Nothing here is judged: a garment that stands off
+    may be a coat, and a body that is missing under its clothes is far from all of them."""
+    bodies = [name for name in asked.get("bodies", []) if name in solids]
+    garments = [name for name in asked.get("garments", []) if name in solids]
+    reason = ("No garment is in the assembly." if not garments else
+              "No body is in the assembly." if not bodies else
+              "There are several bodies." if len(bodies) > 1 else
+              "The skeleton has no size." if not height > 0 else None)
+    if reason:
+        return {"status": "not_measured", "reason": reason, "body": None, "height": None,
+                "garments": []}
+    found = []
+    for name in garments:
+        match = nearest_places(solids[name].points, solids[bodies[0]])
+        distances = match.distances / height
+        found.append({"part_id": name, "smallest": round(float(distances.min()), 6),
+                      **spread(distances, match.inside, asked["marks"])})
+    return {"status": "measured", "reason": None, "body": bodies[0],
+            "height": round(height, 6), "garments": found}
+
+
 def attachment_tests(armature, meshes, anchored: dict, bend_degrees: float) -> dict:
     """For each mesh an anchor placed: the one bone it is wholly bound to, where it is,
     and how far a vertex gets from where the bone takes it when the bone and all bones
@@ -247,6 +278,7 @@ def main():
         "compound_poses": None,
         "weight_symmetry": None,
         "attachments": {},
+        "fit": None,
         "intersections": [],
     }
     if armature is not None:
@@ -283,8 +315,11 @@ def main():
     if to_review and args.seam_review_file:
         write_review_file(args.seam_review_file, to_review)
 
-    result["intersections"] = crossings(
-        [Solid(obj) for obj in meshes if obj.data.polygons], args.intersection_review_file)
+    solids = [Solid(obj) for obj in meshes if obj.data.polygons]
+    result["intersections"] = crossings(solids, args.intersection_review_file)
+    if armature is not None:
+        result["fit"] = fit_of({solid.obj.name: solid for solid in solids}, args.fit,
+                               character_size(armature, meshes))
     if armature is not None and bound:
         result["compound_poses"] = compound_pose_tests(
             armature, bound, [obj for obj in meshes if obj.data.polygons and obj not in bound],

@@ -255,7 +255,8 @@ def trial_findings(trial: Mapping[str, Any], part_id: str) -> list[dict[str, str
         if pair["face_pairs"]:
             found.append({"code": "crosses_the_body",
                           "text": f"Garment and body cross at rest in {pair['face_pairs']} "
-                                  "pairs of triangles."})
+                                  "pairs of triangles. Approving the conversion accepts "
+                                  "this crossing in every assembly of these two files."})
     return found
 
 
@@ -316,6 +317,29 @@ def record_problem(part: Mapping[str, Any], record: Mapping[str, Any] | None) ->
             or target.get("skeleton_profile_id") != (part.get("rig") or {}).get(
                 "skeleton_profile_id")):
         return "conversion_record_mismatch"
+    return None
+
+
+def crossing_at_rest(record: Mapping[str, Any], files: Mapping[str, str],
+                     target_skeleton_profile_id: str | None) -> dict[str, Any] | None:
+    """How the converted garment and its reference body cross at rest, as the conversion
+    measured it: `{"a", "b", "face_pairs", ...}`, 0 face pairs when they do not. None
+    unless the record is of these two part files (`files`: part ID to SHA-256) on this
+    skeleton. Whether a person approved the record is for the caller to know."""
+    output = record.get("output") or {}
+    target = record.get("target") or {}
+    body, trial = target.get("body") or {}, record.get("trial") or {}
+    garment, worn_on = output.get("part_id"), body.get("part_id")
+    if (record.get("status") != "needs_review" or not garment or not worn_on
+            or set(files) != {garment, worn_on}
+            or files[garment] != output.get("file_sha256")
+            or files[worn_on] != body.get("file_sha256")
+            or not target_skeleton_profile_id
+            or target.get("skeleton_profile_id") != target_skeleton_profile_id):
+        return None
+    for pair in trial.get("intersections") or []:
+        if {pair["a"], pair["b"]} == {garment, worn_on}:
+            return dict(pair)
     return None
 
 
