@@ -42,7 +42,7 @@ def pictures_for_review(root: Path, report: dict, names: set[str]) -> None:
         assert not list(folder.glob("*.png"))
         return
     assert str(folder) in hint
-    listed = {Path(output["path"]).name for output in report["stages"][3]["outputs"]}
+    listed = {Path(output["path"]).name for output in report["stages"][4]["outputs"]}
     for name in names:
         assert f"{name}.png" in hint and f"{name}.png" in listed
         assert (folder / f"{name}.png").stat().st_size > 0
@@ -61,7 +61,8 @@ def test_a_sound_asset_goes_from_file_to_export(
     code, report = run(tmp_path, blender, source, more=("--name", "Hero"))
     assert code == 0 and report["status"] == "completed" and report["stopped_at"] is None
     assert statuses(report) == {**dict.fromkeys(
-        ("extract", "plan", "assemble", "validate", "export"), "passed"), "materials": "skipped", "segment": "skipped"}
+        ("extract", "plan", "assemble", "validate", "export"), "passed"), "materials": "skipped", "segment": "skipped",
+        "convert": "skipped"}
     assert report["material_refinement"] is None
     assert report["segmentation_labels"] is None
     assert report["inputs"] == [{"file_name": "humanoid_a.fbx",
@@ -77,10 +78,10 @@ def test_a_sound_asset_goes_from_file_to_export(
         assert hashlib.sha256((tmp_path / log["path"]).read_bytes()).hexdigest() == log["sha256"]
     # How it was given, so that `resume` can give it again. Paths of this machine:
     # they are in the report and in nothing that is exported with the character.
-    assert report["schema_version"] == "1.10"
+    assert report["schema_version"] == "1.11"
     assert report["invocation"] == {
         "inputs": [str(source.resolve())], "name": "Hero", "mode": None,
-        "segmentation": None, "refine_material": [], "anchors": None, "parts": [],
+        "segmentation": None, "refine_material": [], "anchors": None, "parts": [], "convert": [],
         "config": {"path": str((tmp_path / "pipeline.yaml").resolve()),
                    "sha256": hashlib.sha256(
                        (tmp_path / "pipeline.yaml").read_bytes()).hexdigest()},
@@ -127,10 +128,10 @@ def test_parts_that_cross_stop_at_validation_and_nothing_is_exported(
     assert code == 1 and report["status"] == "needs_review"
     assert report["stopped_at"] == "validate"
     assert statuses(report) == {"materials": "skipped", "extract": "passed",
-                                "segment": "skipped", "plan": "passed",
+                                "segment": "skipped", "convert": "skipped", "plan": "passed",
                                 "assemble": "passed", "validate": "needs_review",
                                 "export": "not_run"}
-    stopped = report["stages"][5]
+    stopped = report["stages"][6]
     assert any(finding.startswith("intersections:") for finding in stopped["findings"])
     assert any(output["path"].endswith("review/intersections.blend")
                for output in stopped["outputs"])
@@ -204,7 +205,7 @@ def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
     assert approvals[1]["reviewed"][0]["name"] == "pose_deformation.png"
     assert statuses(again)["validate"] == "passed" and statuses(again)["export"] == "passed"
     assert any("accepted on a person's approval: intersections" in finding
-               and "pose_deformation" in finding for finding in again["stages"][5]["findings"])
+               and "pose_deformation" in finding for finding in again["stages"][6]["findings"])
     manifest = read(folder / "export" / "export.json")
     assert manifest["validated"] is False
     assert [entry["check"] for entry in manifest["validation_approvals"]] == [
@@ -217,7 +218,7 @@ def test_a_reviewed_check_a_person_approved_lets_the_run_go_on(
     assert "--subject validation --check" not in page
     # The assembly the approval is of was kept, not made anew.
     assert read(folder / "assembly-plan.json")["output"]["sha256"] == assembled
-    assert any("not assembled again" in finding for finding in again["stages"][4]["findings"])
+    assert any("not assembled again" in finding for finding in again["stages"][5]["findings"])
     # Without the approval the same run stops where it did.
     assert main(["approve", str(folder), "--subject", "validation", "--check", "intersections",
                  "--withdraw"]) == 0
@@ -376,7 +377,7 @@ def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(
     code, report = run(tmp_path, blender, source)
     assert code == 1 and report["status"] == "needs_review" and report["stopped_at"] == "plan"
     assert statuses(report)["assemble"] == "not_run"
-    assert any("pose_not_validated" in finding for finding in report["stages"][3]["findings"])
+    assert any("pose_not_validated" in finding for finding in report["stages"][4]["findings"])
     assert "--subject pose" in report["next_steps"][0]
     # The asset as it was given and as it was converted, to compare.
     pictures_for_review(tmp_path, report, {"pose_source", "pose_converted"})
@@ -387,7 +388,7 @@ def test_a_pose_that_needs_review_stops_at_the_gate_until_a_person_approves_it(
     assert again["run_id"] == report["run_id"]
     assert "not extracted again" in again["stages"][1]["findings"][0]
     assert statuses(again)["plan"] == "passed" and len(again["policy"]["approvals_used"]) == 1
-    assert any("approval" in finding for finding in again["stages"][3]["findings"])
+    assert any("approval" in finding for finding in again["stages"][4]["findings"])
 
 
 def test_the_run_does_not_take_the_shortcuts_a_configuration_offers(
@@ -422,7 +423,7 @@ def test_a_run_uses_only_the_parts_chosen_and_says_which_there_are(
     code, report = run(tmp_path, blender, *sources)
     assert code == 1 and report["chosen_parts"] is None
     plan = read(tmp_path / report["plan"])
-    findings = report["stages"][3]["findings"]
+    findings = report["stages"][4]["findings"]
     for source in sources:
         assert any(line.startswith(f"Parts of {source.name}: part-") for line in findings)
     # The rejection says which bones differ, and the next step names the parts that fit.
@@ -439,13 +440,13 @@ def test_a_run_uses_only_the_parts_chosen_and_says_which_there_are(
     assert code == 0 and fewer["status"] == "completed"
     assert fewer["run_id"] != report["run_id"] and fewer["chosen_parts"] == sorted(own)
     assert [entry["part_id"] for entry in read(tmp_path / fewer["plan"])["parts"]] == sorted(own)
-    assert any("chosen with --part" in line for line in fewer["stages"][3]["findings"])
+    assert any("chosen with --part" in line for line in fewer["stages"][4]["findings"])
     capsys.readouterr()
     assert main(["resume", str(tmp_path / "runs" / fewer["run_id"])]) == 0
 
     code, unknown = run(tmp_path, blender, *sources, more=("--part", "part-nowhere"))
     assert code == 1 and unknown["status"] == "failed" and unknown["stopped_at"] == "plan"
-    [said] = unknown["stages"][3]["findings"]
+    [said] = unknown["stages"][4]["findings"]
     assert "part-nowhere" in said and all(part in said for part in own)
     assert "--part" in unknown["next_steps"][0]
 
@@ -530,7 +531,7 @@ def test_a_run_stopped_between_stages_is_cancelled_and_resume_completes_it(
     assert code == 1 and (report["status"], report["stopped_at"]) == ("cancelled", "plan")
     assert statuses(report) == {
         "materials": "skipped", "extract": "passed", "segment": "skipped",
-        **dict.fromkeys(("plan", "assemble", "validate", "export"), "not_run")}
+        "convert": "skipped", **dict.fromkeys(("plan", "assemble", "validate", "export"), "not_run")}
     assert report["stop_request"]["requested_by"] == "Kim"
     assert report["stop_request"]["note"] == "wrong name" and report["stop_request"]["honoured"]
     # Extraction is whole; nothing was planned, assembled or exported.

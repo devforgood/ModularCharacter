@@ -93,12 +93,15 @@ class Side:
         except (OSError, json.JSONDecodeError):
             return None
 
+    def missing(self, target: Mapping[str, Any]) -> list[str]:
+        """The gate's reason codes for this part, besides those of the skeleton."""
+        return missing_requirements(self.part, target, require_pose_profile=True,
+                                    file_state=self.state, approvals=self.approvals,
+                                    used=self.used)
+
     def problems(self, target: Mapping[str, Any]) -> list[str]:
         """What the gate would ask of this part besides the skeleton, and does not get."""
-        codes = missing_requirements(self.part, target, require_pose_profile=True,
-                                     file_state=self.state, approvals=self.approvals,
-                                     used=self.used)
-        said = [f"The {self.whose}: {REASONS[code]}" for code in codes]
+        said = [f"The {self.whose}: {REASONS[code]}" for code in self.missing(target)]
         if self.skeleton is None:
             said.append(f"The {self.whose}: its skeleton profile is not in its workspace.")
         if not self.pose:

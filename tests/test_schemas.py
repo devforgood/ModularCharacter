@@ -414,7 +414,7 @@ def test_the_writer_of_run_reports_writes_the_newest_version() -> None:
     from modularcharacter import run_cli
 
     versions = load("run-report.schema.json")["properties"]["schema_version"]["enum"]
-    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.10"
+    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.11"
 
 
 def test_body_reconstruction_report_contract_distinguishes_occlusion_and_missing_geometry() -> None:

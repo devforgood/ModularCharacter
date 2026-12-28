@@ -405,6 +405,62 @@ def test_the_openings_of_a_garment_are_its_own_after_the_conversion_too(
     assert origin["open_edges"]["not_in_part"] == 1 and origin["open_edges"]["missing"] == 1
 
 
+def test_a_run_converts_the_garment_it_was_told_to_and_waits_for_the_approval(
+    setup: Setup, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    out = tmp_path / "run"
+    garment, body = setup.part(setup.garment, "Vest"), setup.part(setup.target, "Body")
+    target = assets / "humanoid_a_every_bone.fbx"
+    command = ["run", str(target), str(setup.root / "made" / "smaller.blend"),
+               "--output-root", str(out), "--blender", setup.blender,
+               "--config", str(setup.config), "--part", body, "--part", garment]
+
+    def report(code: int, *more: str) -> tuple[dict, Path]:
+        assert main([*command, *more]) == code
+        path = max(out.glob("runs/*/run-report.json"), key=lambda file: file.stat().st_mtime)
+        found = read(path)
+        assert errors("run-report.schema.json", found) == []
+        return found, path
+
+    # Nothing is converted unasked; the run says how to ask.
+    refused, _ = report(1)
+    assert refused["status"] == "failed" and refused["stopped_at"] == "plan"
+    assert any("--convert GARMENT=BODY" in step for step in refused["next_steps"])
+    assert conversions_in(out) == []
+    unknown, _ = report(1, "--convert", f"{garment}={garment}")
+    assert unknown["stopped_at"] == "convert" and conversions_in(out) == []
+
+    ask = ("--convert", f"{garment}={body}")
+    waiting, path = report(1, *ask)
+    assert (waiting["status"], waiting["stopped_at"]) == ("needs_review", "plan")
+    stages = {stage["stage"]: stage for stage in waiting["stages"]}
+    assert stages["convert"]["status"] == "passed"
+    [workspace] = conversions_in(out)
+    record = read(workspace / "conversion.json")
+    listed = {output["path"] for output in stages["convert"]["outputs"]}
+    assert listed == {f"{workspace.name}/{name}" for name in
+                      ("conversion.json", *(shown["file"] for shown in record["pictures"]))}
+    assert any(str(workspace) in step and "--subject conversion" in step
+               for step in waiting["next_steps"])
+    page = (path.parent / "review.html").read_text(encoding="utf-8")
+    for shown in record["pictures"]:
+        assert f"../../{workspace.name}/{shown['file']}" in page
+    plan = read(out / waiting["plan"])
+    assert {entry["part_id"] for entry in plan["parts"]} == {body, record["output"]["part_id"]}
+    [request] = listing_of(path.parent)["requests"]
+    assert request["subject"] == "conversion" and request["state"] == "review_required"
+
+    # The same run after the approval: the conversion is kept, and so is what was approved.
+    before = sha256(workspace / "conversion.json")
+    assert approve(workspace, "--reviewed", str(workspace / "review" / "conversion.blend")) == 0
+    main(["resume", str(path.parent)])
+    done = read(path)
+    assert sha256(workspace / "conversion.json") == before
+    assert done["stopped_at"] in (None, "validate") and done["policy"]["approvals_used"]
+    plan = read(out / done["plan"])
+    assert plan["validation"]["seams"] == plan["validation"]["intersections"] == "passed"
+
+
 def test_what_is_not_converted_is_refused_and_leaves_nothing(
     setup: Setup, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:

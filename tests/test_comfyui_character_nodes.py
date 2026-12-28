@@ -804,7 +804,7 @@ def test_an_interrupted_execution_ends_the_process_and_what_it_started(
     assert "중단되어" in said and "run-00000000000000aa" in said
     pids = json.loads((out / "pids.json").read_text(encoding="utf-8"))
     assert gone(pids), pids
-    assert host.steps and set(host.steps) == {(4, 7)}       # the marker's stage, `assemble`
+    assert host.steps and set(host.steps) == {(5, 8)}       # the marker's stage, `assemble`
     # The stand-in was killed, or interrupted without tidying up: its marker stays, and
     # Core reads it as a run that was interrupted. The next run would replace it.
     run_dir = out / "runs" / "run-00000000000000aa"

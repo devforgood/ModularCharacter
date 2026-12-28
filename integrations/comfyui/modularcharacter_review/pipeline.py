@@ -55,7 +55,7 @@ CONFIG_EXTENSIONS = (".yaml", ".yml")
 LABEL_KINDS = ("labels", "shell-labels", "words")
 MODES = ("objects", "materials")
 # The stages of a run in Core's order, for the progress shown while one goes.
-STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
+STAGES = ("materials", "extract", "segment", "convert", "plan", "assemble", "validate", "export")
 INSPECTION_NAME = "inspection.json"
 EXPORT_MANIFEST = "export/export.json"
 SHA256 = re.compile(r"[0-9a-f]{64}")

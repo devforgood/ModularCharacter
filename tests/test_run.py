@@ -61,6 +61,10 @@ def test_a_workspace_is_reused_only_as_extraction_left_it(tmp_path: Path) -> Non
     manifest()
     # What a person or a later command added does not make it another extraction.
     assert unchanged(tmp_path, "1" * 64, settings) is not None
+    # The same folder named another way: `run --output-root out`, then `resume`.
+    manifest(config={**settings, "output_root": "out"})
+    assert unchanged(tmp_path, "1" * 64, {**settings, "output_root": None}) is not None
+    manifest()
     assert unchanged(tmp_path, "2" * 64, settings) is None                 # another source
     assert unchanged(tmp_path, "1" * 64, {"extraction": {"mode": "materials"}}) is None
     manifest(tool={"name": "modularcharacter", "version": "0.0.0"})
@@ -120,12 +124,12 @@ def report_of(root: Path) -> tuple[dict, Path]:
 def test_the_report_says_how_the_run_was_given(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
-    assert report["schema_version"] == "1.10" and report["stopped_at"] == "extract"
+    assert report["schema_version"] == "1.11" and report["stopped_at"] == "extract"
     assert report["stop_request"] is None
     assert report["invocation"] == {
         "inputs": [str(given["source"].resolve())], "name": "Hero", "mode": "objects",
         "segmentation": {"kind": "shell-labels", "path": str(given["labels"].resolve())},
-        "refine_material": [], "anchors": None, "parts": [],
+        "refine_material": [], "anchors": None, "parts": [], "convert": [],
         "config": {"path": str(given["config"].resolve()), "sha256": sha(given["config"])},
         "output_root": str(given["root"].resolve()), "blender": None}
     # The names and hashes are where they were.
@@ -374,6 +378,74 @@ def test_chosen_parts_belong_to_the_run_and_resume_chooses_them_again(
     assert main(["resume", str(first.parent)]) == 1 and len(given["calls"]) == 4
 
 
+def test_conversions_belong_to_the_run_and_resume_gives_them_again(
+    given: dict, tmp_path: Path, capsys
+) -> None:
+    other = tmp_path / "clothes.fbx"
+    other.write_bytes(b"clothes")
+    command = ["run", str(given["source"]), str(other), "--output-root", str(given["root"])]
+    assert main(command) == 1
+    without, first = report_of(given["root"])
+    assert without["conversions"] is None
+    first.unlink()
+    assert main([*command, "--convert", "part-g=part-b"]) == 1
+    report, path = report_of(given["root"])
+    assert report["run_id"] != without["run_id"]
+    assert report["conversions"] == [{"garment": "part-g", "body": "part-b"}]
+    schema = read(SCHEMAS / "run-report.schema.json")
+    assert list(Draft202012Validator(schema).iter_errors(report)) == []
+    assert main(["resume", str(path.parent)]) == 1
+    again, same_path = report_of(given["root"])
+    assert same_path == path and again["conversions"] == report["conversions"]
+    path.write_text(json.dumps({**again, "conversions": None}), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["resume", str(path.parent)]) == 2
+    assert "the conversions do not match" in capsys.readouterr().err
+
+    calls = len(given["calls"])
+    for more, said in ((["--convert", "part-g"], "takes GARMENT=BODY"),
+                       (["--convert", "part-g=part-b", "--convert", "part-g=part-c"],
+                        "names two bodies for part-g"),
+                       (["--convert", "part-g=part-b", "--part", "part-b"], "leaves it out")):
+        assert main([*command, *more]) == 2
+        assert said in capsys.readouterr().err
+    assert main(["run", str(given["source"]), "--output-root", str(given["root"]),
+                 "--convert", "part-g=part-b"]) == 2
+    assert "at least two inputs" in capsys.readouterr().err and len(given["calls"]) == calls
+
+
+def test_a_garment_that_waits_for_a_review_does_not_fail_the_run_for_its_skeleton(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def rejected(part: str, asset: str, *codes: str) -> dict:
+        return {"part_id": part, "source_asset_id": asset, "accepted": False,
+                "reason_codes": list(codes)}
+
+    def stopped(entries: list[dict], waiting: set[str]) -> run_cli.Stopped:
+        plan = {"assembly_id": "assembly-1", "status": "rejected", "parts": entries,
+                "policy": {}, "summary": {"accepted": 0, "part_count": len(entries)}}
+        monkeypatch.setattr(run_cli.cli, "plan", lambda *_, **__: (plan, tmp_path / "plan.json"))
+        monkeypatch.setattr(run_cli, "review_pictures", lambda *_: [])
+        monkeypatch.setattr(run_cli, "files_to_review", lambda *_: [])
+        monkeypatch.setattr(run_cli, "difference_text", lambda _: None)
+        with pytest.raises(run_cli.Stopped) as caught:
+            run_cli.plan_stage(PipelineConfig(), {
+                "workspaces": [tmp_path / "asset-b"], "run_dir": tmp_path, "waiting": waiting,
+                "parts": ["part-b", "part-g"]})
+        return caught.value
+
+    garment = rejected("part-g", "asset-g", "pose_not_validated", "bind_pose_mismatch")
+    body = rejected("part-b", "asset-b", "pose_not_validated")
+    held = stopped([garment, body], {"part-g"})
+    assert held.status == "needs_review"
+    assert "Review the pose of asset-b, asset-g" in held.next_steps[0]
+    # The body it waits for was not chosen: still a review, and not of nothing.
+    held = stopped([rejected("part-g", "asset-g", "bind_pose_mismatch")], {"part-g"})
+    assert held.status == "needs_review" and "asset-b" in held.next_steps[0]
+    # Without a conversion to come, another skeleton is what it was.
+    assert stopped([garment, body], set()).status == "failed"
+
+
 @pytest.mark.parametrize("text, said", [
     (None, "not found"), ("{", "cannot be used"), ("[]", "not a JSON object"),
     (json.dumps({**ANCHORS, "anchors": []}), "lists no anchors"),
@@ -528,7 +600,8 @@ def test_a_run_asked_to_stop_ends_cancelled_before_its_next_stage(stoppable: dic
     assert (report["status"], report["stopped_at"]) == ("cancelled", "segment")
     assert {entry["stage"]: entry["status"] for entry in report["stages"]} == {
         "materials": "skipped", "extract": "passed", **dict.fromkeys(
-            ("segment", "plan", "assemble", "validate", "export"), "not_run")}
+            ("segment", "plan", "assemble", "validate", "export"), "not_run"),
+            "convert": "skipped"}
     assert report["stages"][2]["started_at"] is None and report["stages"][2]["seconds"] is None
     assert [call["stage"] for call in stoppable["calls"]] == ["extract"]
     assert report["stop_request"] == {**asked["stop_request"], "honoured": True,
@@ -612,8 +685,10 @@ def test_a_run_is_asked_once_and_the_marker_says_where_it_stands(stoppable: dict
     assert seen["before"]["stages"] == [
         {"stage": "materials", "status": "skipped", "seconds": None},
         {"stage": "extract", "status": "running", "seconds": None},
+        {"stage": "segment", "status": "pending", "seconds": None},
+        {"stage": "convert", "status": "skipped", "seconds": None},
         *({"stage": stage, "status": "pending", "seconds": None}
-          for stage in ("segment", "plan", "assemble", "validate", "export"))]
+          for stage in ("plan", "assemble", "validate", "export"))]
 
 
 def test_a_request_that_comes_during_the_last_stage_stops_nothing(given: dict, capsys) -> None:

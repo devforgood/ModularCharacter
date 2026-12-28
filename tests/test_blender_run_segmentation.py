@@ -32,7 +32,7 @@ def test_a_mesh_of_body_and_clothing_is_divided_and_stops_for_its_review(
     # A box cut along its edges: the segmentation needs review, and the gate holds it.
     assert code == 1 and report["status"] == "needs_review" and report["stopped_at"] == "plan"
     assert statuses(report) == {"materials": "skipped", "extract": "passed",
-                                "segment": "needs_review",
+                                "segment": "needs_review", "convert": "skipped",
                                 "plan": "needs_review", "assemble": "not_run",
                                 "validate": "not_run", "export": "not_run"}
     assert report["segmentation_labels"]["kind"] == "labels"

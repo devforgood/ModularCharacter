@@ -23,7 +23,7 @@ python -m modularcharacter plan <derived workspace> <target workspace> --target 
 
 Exit codes: `0` converted and waiting for review (or checked), or the same conversion was there already; `1` the conversion failed; `2` the garment is not one that can be converted, or bad input.
 
-`plan`, `assemble` and `run` never convert anything, and no setting makes them.
+`plan` and `assemble` never convert anything, and no setting makes them. `run` converts the garments its command line names with [`--convert`](RUN.md#converting-a-garment-in-a-run), and stops for the same review.
 
 ## What is converted
 

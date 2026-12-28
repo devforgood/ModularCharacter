@@ -298,6 +298,7 @@
     "materials": "재질 정제",
     "extract": "추출",
     "segment": "분할",
+    "convert": "의상 변환",
     "plan": "계획(호환성 게이트)",
     "assemble": "조립",
     "validate": "검증",

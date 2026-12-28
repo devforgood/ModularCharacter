@@ -359,7 +359,7 @@ def test_run_takes_anchors_and_stops_without_them(
     stray = setup.anchors("run-stray", {**good, "part_id": "part-nobody"})
     assert main([*command, "--anchors", str(stray)]) == 1
     failed, _ = report()
-    assert failed["stopped_at"] == "plan" and "part-nobody" in failed["stages"][3]["findings"][0]
+    assert failed["stopped_at"] == "plan" and "part-nobody" in failed["stages"][4]["findings"][0]
     nowhere = setup.anchors("run-nowhere", {**good, "bone": "NoSuchBone"})
     assert main([*command, "--anchors", str(nowhere)]) == 1
     failed, _ = report()
@@ -384,4 +384,4 @@ def test_run_takes_anchors_and_stops_without_them(
     assert main(["resume", str(folder)]) == 0
     again, same = report()
     assert same == folder and again["attachment_anchors"] == done["attachment_anchors"]
-    assert any("not assembled again" in text for text in again["stages"][4]["findings"])
+    assert any("not assembled again" in text for text in again["stages"][5]["findings"])

@@ -2,8 +2,8 @@
 
 Runs the stages one after another, each as its own command would: `extract`
 (which inspects and normalizes the pose), `segment --separate` when labels are
-given for a mesh that holds body and clothing in one object, `plan`,
-`assemble`, `validate`, `export`. It stops at the first stage that does not pass and writes one
+given for a mesh that holds body and clothing in one object, `convert` for the
+garments named with `--convert`, `plan`, `assemble`, `validate`, `export`. It stops at the first stage that does not pass and writes one
 report, `run-report.json`, that says how far it came, what every stage wrote
 (with hashes) and what a person can do next.
 
@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from modularcharacter import __version__
-from modularcharacter import cli, material_cli, segment_cli
+from modularcharacter import cli, convert_cli, material_cli, segment_cli
 from modularcharacter.adapters.process_log import logs_written
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, run_blender_script, script_path,
@@ -51,16 +51,15 @@ from modularcharacter.core.approval.body_reconstruction_store import (
 from modularcharacter.core.approval.records import ApprovalError
 from modularcharacter.core.approval.validation import CHECKS as APPROVABLE, open_reviews, results_of
 from modularcharacter.core.review.page import PAGE_NAME, review_page
+from modularcharacter.core.review.requests import GATE_REASONS as REVIEWABLE
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.10"
-STAGES = ("materials", "extract", "segment", "plan", "assemble", "validate", "export")
+SCHEMA_VERSION = "1.11"
+STAGES = ("materials", "extract", "segment", "convert", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
-# Reasons of the gate that a person's recorded approval can answer.
-REVIEWABLE = {"pose_not_validated": "pose", "segmentation_needs_review": "segmentation"}
 
 
 class Stopped(Exception):
@@ -77,14 +76,17 @@ def run_id(hashes: list[str], name: str | None, mode: str | None,
            labels: tuple[str, str] | None = None,
            materials: dict[str, str] | None = None, anchors: str | None = None,
            parts: list[str] | None = None,
-           body_binding_fingerprint: str | None = None) -> str:
+           body_binding_fingerprint: str | None = None,
+           conversions: dict[str, str] | None = None) -> str:
     key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ()),
                     *(f"material:{material}={profile}"
                       for material, profile in sorted((materials or {}).items())),
                     *((f"anchors:{anchors}",) if anchors else ()),
                     *((f"body-reconstruction:{body_binding_fingerprint}",)
                       if body_binding_fingerprint else ()),
-                    *(f"part:{part}" for part in sorted(set(parts or ())))])
+                    *(f"part:{part}" for part in sorted(set(parts or ()))),
+                    *(f"convert:{garment}={body}"
+                      for garment, body in sorted((conversions or {}).items()))])
     return "run-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -112,7 +114,11 @@ def unchanged(workspace: Path, sha256: str, settings: dict) -> dict | None:
     if not path.is_file():
         return None
     manifest = cli.read_json(path)
-    if manifest.get("source", {}).get("sha256") != sha256 or manifest.get("config") != settings:
+    # Where the output lies changes nothing in it. A relative output root is recorded and
+    # an absolute one is not, and `resume` gives the root of the same run as an absolute one.
+    recorded, wanted = ({key: value for key, value in (config or {}).items()
+                         if key != "output_root"} for config in (manifest.get("config"), settings))
+    if manifest.get("source", {}).get("sha256") != sha256 or recorded != wanted:
         return None
     if manifest.get("tool", {}).get("version") != __version__:
         return None
@@ -393,6 +399,58 @@ def segment_stage(config: PipelineConfig, state: dict) -> dict:
     return {"findings": findings, "outputs": outputs}
 
 
+def convert_stage(config: PipelineConfig, state: dict) -> dict:
+    """Fit the garments named with `--convert` to the skeleton of the first input, as
+    `convert` does, each with the weights of the body named for it. A garment whose own
+    review, or the body's, is still open is not converted: the gate stops the run for that
+    review at `plan`. The same conversion as before is kept, and its approval with it."""
+    target = state["workspaces"][0]
+    where = {part["part_id"]: workspace for workspace in state["workspaces"]
+             for part in cli.load_workspace_parts(workspace)[0]}
+    findings, outputs = [], []
+    state["converted"], state["conversions"], state["waiting"] = {}, {}, set()
+    for garment_id, body_id in sorted(state["convert"].items()):
+        if garment_id not in where or where.get(body_id) != target:
+            raise Stopped("failed", [
+                f"--convert {garment_id}={body_id}: "
+                + (f"no input has a part {garment_id}." if garment_id not in where else
+                   f"the first input, whose skeleton is the target, has no part {body_id}."),
+                *parts_to_choose_from(state)], ["Run again with the IDs listed."], outputs)
+        profile = cli.load_target_profile(target)
+        sides = [(convert_cli.Side(where[garment_id], garment_id, "garment"), garment_id),
+                 (convert_cli.Side(target, body_id, "reference body"), body_id)]
+        codes = {part_id: side.missing(profile) for side, part_id in sides}
+        if (missing := {code for found in codes.values() for code in found}) and (
+                missing <= set(REVIEWABLE)):
+            state["waiting"].add(garment_id)
+            findings.append(
+                f"{garment_id} is not converted yet; first a person has to review "
+                + " and ".join(f"the {REVIEWABLE[code]} of {part_id}"
+                               for part_id, found in codes.items() for code in found) + ".")
+            continue
+        record, workspace = convert_cli.convert(where[garment_id], garment_id, target, body_id,
+                                                config)
+        outputs += [workspace / convert_cli.RECORD_NAME,
+                    *(workspace / picture["file"] for picture in record.get("pictures") or [])]
+        if record["status"] != "needs_review":
+            raise Stopped("failed", [f"{garment_id} could not be converted.",
+                                     *record["reasons"]], outputs=outputs)
+        part_id = record["output"]["part_id"]
+        state["converted"][garment_id], state["conversions"][part_id] = part_id, workspace
+        findings += [f"{garment_id} was converted for {body_id}: {part_id} "
+                     f"({record['conversion_id']}).", *record["reasons"]]
+    return {"findings": findings, "outputs": outputs,
+            **({"status": "needs_review"} if state["waiting"] else {})}
+
+
+def parts_with_conversions(state: dict) -> list[str]:
+    """The parts to plan when garments were converted: the ones chosen, or all of them,
+    with every converted garment in the place of the one it was made of."""
+    parts = state.get("parts") or [part["part_id"] for workspace in state["workspaces"]
+                                   for part in cli.load_workspace_parts(workspace)[0]]
+    return [state["converted"].get(part, part) for part in parts]
+
+
 REVIEW_PICTURES = "review"
 PICTURES_OF = "pictures.json"
 
@@ -515,6 +573,7 @@ def parts_to_choose_from(state: dict) -> list[str]:
 
 def plan_stage(config: PipelineConfig, state: dict) -> dict:
     workspaces = state.get("plan_from") or state["workspaces"]
+    workspaces = [*workspaces, *state.get("conversions", {}).values()]
     # An assembly of the same parts under the same decisions is kept: approvals of
     # what validation sent to review are of that file.
     anchors = state.get("anchors")
@@ -522,9 +581,10 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         raise cli.UsageError(f"Anchor file {anchors[0].name} was changed or removed while the "
                              "run was going; it is not the file this run was given")
     chosen = state.get("parts")
+    planned = parts_with_conversions(state) if state.get("convert") else chosen
     body = state.get("body_reconstruction")
     try:
-        result, path = cli.plan(workspaces, state["workspaces"][0], config, None, chosen,
+        result, path = cli.plan(workspaces, state["workspaces"][0], config, None, planned,
                                 anchor_file=anchors[0] if anchors else None, keep_assembled=True,
                                 # Its own folder: runs of these parts without the evidence
                                 # share the plain plan, and must neither get nor lose it.
@@ -560,18 +620,40 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
     rejected = [entry for entry in result["parts"] if not entry["accepted"]]
     findings += [f"{entry['part_id']}: {', '.join(entry['reason_codes'])}"
                  + (f". {told}" if (told := difference_text(entry)) else "") for entry in rejected]
-    codes = {code for entry in rejected for code in entry["reason_codes"]}
+    # A garment that waits to be converted is on another skeleton still: the conversion
+    # answers that, once the reviews it rests on are given.
+    waiting = state.get("waiting") or set()
+    codes_of = {entry["part_id"]: set(entry["reason_codes"]) - (
+        OTHER_SKELETON if entry["part_id"] in waiting else set()) for entry in rejected}
+    codes = {code for found in codes_of.values() for code in found}
+    if waiting and not codes:       # the body it waits for is not one of the parts planned
+        raise Stopped("needs_review", findings, [
+            f"{', '.join(sorted(waiting))} waits for a review of the body it is converted for, "
+            "which --part leaves out: see stage convert. Record that review with `approve "
+            f'"{state["workspaces"][0]}" --subject <pose or segmentation> --reviewer <name>` '
+            "and run again with the same inputs."], [path])
     if codes <= set(REVIEWABLE):
         # Only reviews stand in the way. A person can look and record an approval.
-        subjects = sorted({REVIEWABLE[code] for code in codes})
-        assets = sorted({entry.get("source_asset_id") or "?" for entry in rejected})
+        asked: dict[str, set[str]] = {}
+        for entry in rejected:
+            for code in codes_of[entry["part_id"]]:
+                # A converted garment rests in the pose of the body's asset.
+                of_body = code == "pose_not_validated" and entry.get("conversion")
+                asked.setdefault(REVIEWABLE[code], set()).add(
+                    entry["conversion"]["body"]["asset_id"] if of_body
+                    else entry.get("source_asset_id") or "?")
+        steps = conversion_steps(asked.pop("conversion", set()), state)
+        if not asked:
+            raise Stopped("needs_review", findings, steps, [path])
         folder = state["run_dir"] / REVIEW_PICTURES
-        pictures = review_pictures(folder, files_to_review(subjects, set(assets), state), config)
-        steps = [
-            f"Review the {subject} of {', '.join(assets)}; if it may pass, record it with "
-            f"`approve <workspace> --subject {subject} --reviewer <name>` and run again "
-            "with the same inputs."
-            for subject in subjects]
+        files = [file for subject in sorted(asked)
+                 for file in files_to_review([subject], asked[subject], state)]
+        pictures = review_pictures(folder, files, config)
+        steps += [
+            f"Review the {subject} of {', '.join(sorted(asked[subject]))}; if it may pass, "
+            f"record it with `approve <workspace> --subject {subject} --reviewer <name>` and "
+            "run again with the same inputs."
+            for subject in sorted(asked)]
         # Something to start from. They show shape and textures as Blender reads the
         # files; an approval is of the result, which the files themselves are.
         steps.append(
@@ -590,8 +672,9 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
         left = [entry["part_id"] for entry in result["parts"] if entry["part_id"] not in others]
         hints.append(
             f"Not on the skeleton of the first input: {', '.join(others)}. Parts of different "
-            "skeletons cannot be combined (docs/COMPATIBILITY.md): no option or approval changes "
-            "that. Use parts that share one skeleton"
+            "skeletons cannot be combined (docs/COMPATIBILITY.md): no approval changes that. "
+            "A garment whose skeleton has the same bones in other places can be fitted with "
+            "`--convert GARMENT=BODY` (docs/CONVERSION.md). Use parts that share one skeleton"
             + (f"; to go on without these, run again with the same inputs and "
                f"{' '.join(f'--part {part}' for part in left)}." if left else
                ", or give the asset whose skeleton they are on first."))
@@ -614,6 +697,25 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
             f"The anchor file does not fit these parts ({', '.join(sorted(misplaced))}). Correct "
             "it (docs/ASSEMBLY.md) and run again with it.")
     raise Stopped("failed", findings, hints, [path])
+
+
+def conversion_steps(assets: set[str], state: dict) -> list[str]:
+    """What a person does about the garments this run converted and nobody approved yet.
+    Their pictures were drawn with them and lie in their own workspaces."""
+    steps = []
+    for workspace in state.get("conversions", {}).values():
+        if workspace.name not in assets:
+            continue
+        record = cli.read_json(workspace / convert_cli.RECORD_NAME)
+        shown = ([picture["file"] for picture in record.get("pictures") or []]
+                 or [record["output"]["review_file"]])
+        steps.append(
+            f"Review the conversion of {record['source']['part_id']}: look at "
+            f"{', '.join(Path(name).name for name in shown)} in {workspace / cli.REVIEW_DIR}. "
+            f'If it may pass, record it with `approve "{workspace}" --subject conversion '
+            "--reviewer <name> --reviewed <what was looked at>` and run again with the same "
+            "inputs. Its skin weights are not the author's.")
+    return steps
 
 
 def assemble_stage(config: PipelineConfig, state: dict) -> dict:
@@ -712,13 +814,16 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         parts: list[str] | None = None, invocation: dict[str, Any] | None = None,
         must_be: str | None = None, command: str = "run",
         body_reconstruction: dict[str, Any] | None = None,
-        body_binding_fingerprint: str | None = None) -> tuple[dict, Path]:
+        body_binding_fingerprint: str | None = None,
+        conversions: dict[str, str] | None = None) -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
     `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
     `materials` asks for material refinement: a profile ID per material name.
     `anchors` is an anchor file for the parts without skin weights (`plan --anchors`).
     `parts` are the IDs of the parts to plan (`plan --part`); all of them when not given.
+    `conversions` names the garments to fit to the first input's skeleton (`convert`) and
+    for each the body whose weights it gets, both by part ID.
     `invocation` is what the command line gave, for the report (`invocation_of`).
     `must_be` is the ID this run has to have (`resume`); with another, nothing is run.
 
@@ -751,6 +856,14 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         anchors = anchors.expanduser().resolve()
         placed = readable_anchors(anchors)
     parts = sorted(set(parts)) if parts else None
+    if conversions:
+        if len(sources) < 2:
+            raise cli.UsageError("A conversion in a run takes at least two inputs: first the "
+                                 "character to fit the garment to, then the garment's asset.")
+        if left_out := sorted(set(conversions) - set(parts or conversions)):
+            raise cli.UsageError(f"--convert names {', '.join(left_out)}, and --part leaves it "
+                                 "out. Name it with --part too: its converted copy takes its "
+                                 "place.")
     # Never relaxed here, whatever the configuration says.
     config.compatibility.require_pose_profile = True
     config.export.require_validated = True
@@ -762,13 +875,15 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         raise cli.UsageError("A body reconstruction binding and its verified fingerprint must be supplied together.")
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
                       (given["kind"], given["sha256"]) if given else None, materials,
-                      placed["sha256"] if placed else None, parts, body_binding_fingerprint)
+                      placed["sha256"] if placed else None, parts, body_binding_fingerprint,
+                      conversions)
     if must_be is not None and identity != must_be:
         raise cli.UsageError(f"These inputs and options are run {identity}, not {must_be}.")
     path = root / "runs" / identity / REPORT_NAME
     marker = running.take(path.parent, identity, cli.now(), __version__, command, {
         "inputs": inputs, "segmentation_labels": given, "attachment_anchors": placed,
-        "chosen_parts": parts, "invocation": invocation} if invocation else None)
+        "chosen_parts": parts, "conversions": conversions_asked(conversions),
+        "invocation": invocation} if invocation else None)
     try:
         if marker.clear_stale_stop_request():
             # Asked of a run that has ended since. Nobody asked this one to stop.
@@ -780,9 +895,15 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                   f"{before['started_at']}) ended at stage {before['stage'] or '(none)'} "
                   "without finishing; its marker was replaced.", file=sys.stderr)
         return carry_out(sources, config, name, labels, materials, inputs, given, identity,
-                         path, invocation, marker, anchors, placed, parts, body_reconstruction)
+                         path, invocation, marker, anchors, placed, parts, body_reconstruction,
+                         conversions)
     finally:
         marker.release()       # however the run ends: a stop, an error, Ctrl-C
+
+
+def conversions_asked(conversions: dict[str, str] | None) -> list[dict[str, str]] | None:
+    return [{"garment": garment, "body": body}
+            for garment, body in sorted(conversions.items())] if conversions else None
 
 
 def readable_anchors(path: Path) -> dict[str, Any]:
@@ -802,17 +923,20 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
               invocation: dict[str, Any] | None, marker: running.Marker,
               anchors: Path | None = None, placed: dict | None = None,
               parts: list[str] | None = None,
-              body_reconstruction: dict[str, Any] | None = None) -> tuple[dict, Path]:
+              body_reconstruction: dict[str, Any] | None = None,
+              conversions: dict[str, str] | None = None) -> tuple[dict, Path]:
     """The stages of a run whose marker is held, and its report."""
     root = Path(config.output_root).resolve()
     state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent,
                              "materials": materials, "parts": parts,
                              "anchors": (anchors, placed["sha256"]) if placed else None,
-                             "body_reconstruction": body_reconstruction}
+                             "body_reconstruction": body_reconstruction,
+                             "convert": conversions}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
         ("materials", (lambda: materials_stage(sources, config, state)) if materials else None),
         ("extract", lambda: extract_stage(sources, config, state)),
         ("segment", (lambda: segment_stage(config, state)) if labels else None),
+        ("convert", (lambda: convert_stage(config, state)) if conversions else None),
         ("plan", lambda: plan_stage(config, state)),
         ("assemble", lambda: assemble_stage(config, state)),
         ("validate", lambda: validate_stage(config, state)),
@@ -883,6 +1007,7 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
         if materials else None,
         "attachment_anchors": placed,
         "chosen_parts": parts,
+        "conversions": conversions_asked(conversions),
         "policy": {"require_pose_profile": True, "require_validated": True,
                    "approvals_used": state.get("approvals_used", []),
                    "validation_approvals": state.get("validation_approvals", [])},
@@ -968,6 +1093,12 @@ def write_page(run_dir: Path, report: dict, state: dict, root: Path) -> Path | N
                 by_stage.setdefault(
                     "segment" if picture.stem.startswith("segmentation") else "extract",
                     []).append(shown)
+        for workspace in state.get("conversions", {}).values():
+            record = cli.read_json(workspace / convert_cli.RECORD_NAME)
+            by_stage.setdefault("convert", []).extend(
+                {"title": picture["shows"],
+                 "path": Path(os.path.relpath(workspace / picture["file"], run_dir)).as_posix()}
+                for picture in record.get("pictures") or [])
         checks, approvals = page_checks(state, by_check) if state.get("plan") else ([], [])
         page = run_dir / PAGE_NAME
         page.write_text(review_page(report, pictures=by_stage, checks=checks,
@@ -1008,6 +1139,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--part", action="append", default=[], metavar="PART_ID",
                         help="use only this part of the inputs (`plan --part`); may be given "
                              "several times. A run without it lists the IDs")
+    parser.add_argument("--convert", action="append", default=[], metavar="GARMENT=BODY",
+                        help="fit this garment of a later input to the skeleton of the first "
+                             "one, with skin weights taken from that body of the first input "
+                             "(`convert --part GARMENT --body BODY`), both by part ID. The "
+                             "result always needs a person's review; may be given several times")
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     parser.add_argument("--output-root", type=Path, help="override output_root")
     parser.add_argument("--blender", type=Path, help="override blender.executable")
@@ -1040,6 +1176,7 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
                                     "sha256": sha256_file(args.body_reconstruction)}}
            if getattr(args, "body_reconstruction", None) else {}),
         "parts": list(args.part),
+        "convert": list(args.convert),
         "config": {"path": absolute(args.config), "sha256": sha256_file(args.config)}
         if args.config else None,
         "output_root": str(Path(config.output_root).resolve()),
@@ -1137,9 +1274,17 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
             raise cli.UsageError(f"--refine-material takes NAME=PROFILE, not {item!r}.")
         if materials.setdefault(material, profile) != profile:
             raise cli.UsageError(f"Material {material!r} was given two profiles.")
+    conversions: dict[str, str] = {}
+    for item in args.convert:
+        garment, separator, body = item.partition("=")
+        if not separator or not garment or not body:
+            raise cli.UsageError(f"--convert takes GARMENT=BODY, not {item!r}.")
+        if conversions.setdefault(garment, body) != body:
+            raise cli.UsageError(f"--convert names two bodies for {garment}.")
     return run(args.inputs, config, args.name, labels, materials or None, anchors=args.anchors,
                parts=args.part, invocation=invocation_of(args, config), must_be=must_be, command=command,
-               body_reconstruction=body_binding, body_binding_fingerprint=body_fingerprint)
+               body_reconstruction=body_binding, body_binding_fingerprint=body_fingerprint,
+               conversions=conversions or None)
 
 
 # 1.1: the status `cancelled`.
@@ -1305,6 +1450,11 @@ def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
         if sorted(set(parts)) != (report.get("chosen_parts") or []):
             raise ValueError("the chosen parts do not match")
         arguments += [f"--part={part}" for part in parts]
+        conversions = given.get("convert") or []
+        if sorted(set(conversions)) != [f"{entry['garment']}={entry['body']}"
+                                        for entry in report.get("conversions") or []]:
+            raise ValueError("the conversions do not match")
+        arguments += [f"--convert={item}" for item in conversions]
         if given.get("config") is not None:
             _same_file(given["config"]["path"], given["config"]["sha256"], "Configuration file")
             arguments.append(f"--config={given['config']['path']}")

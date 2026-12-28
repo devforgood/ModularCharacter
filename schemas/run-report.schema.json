@@ -32,11 +32,12 @@
         "1.7",
         "1.8",
         "1.9",
-        "1.10"
+        "1.10",
+        "1.11"
       ]
     },
     "run_id": {
-      "description": "Derived from the hashes of the inputs, the name, the extraction mode and, when given, the label file, the material profiles, the anchor file, the chosen parts and the files of the body reconstruction: the same run again has the same ID and replaces the report.",
+      "description": "Derived from the hashes of the inputs, the name, the extraction mode and, when given, the label file, the material profiles, the anchor file, the chosen parts, the conversions and the files of the body reconstruction: the same run again has the same ID and replaces the report.",
       "type": "string",
       "pattern": "^run-[0-9a-f]{16}$"
     },
@@ -60,6 +61,7 @@
         "materials",
         "extract",
         "segment",
+        "convert",
         "plan",
         "assemble",
         "validate",
@@ -170,6 +172,32 @@
         "minLength": 1
       }
     },
+    "conversions": {
+      "description": "Since 1.11. The garments the run was asked to fit to the skeleton of the first input (`--convert`), each with the body whose skin weights it gets, by part ID and sorted; null when none was. The converted garment is planned in the place of the one named here.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "garment",
+          "body"
+        ],
+        "properties": {
+          "garment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "material_refinement": {
       "description": "Since 1.3. The profile each named material of the one input was refined with before extraction (the numbers of a profile only; nothing repainted or baked), or null when no refinement was asked for. The stages after `materials` then work on the refined copy, whose asset ID is its own.",
       "type": [
@@ -243,7 +271,7 @@
     "stages": {
       "type": "array",
       "minItems": 5,
-      "maxItems": 7,
+      "maxItems": 8,
       "items": {
         "type": "object",
         "required": [
@@ -261,6 +289,7 @@
               "materials",
               "extract",
               "segment",
+              "convert",
               "plan",
               "assemble",
               "validate",
@@ -268,7 +297,7 @@
             ]
           },
           "status": {
-            "description": "skipped (since 1.1): the stage was not asked for. A segmentation that needs review does not stop the run; the gate decides at `plan`.",
+            "description": "skipped (since 1.1): the stage was not asked for. A segmentation that needs review does not stop the run; the gate decides at `plan`. The same holds for `convert` (since 1.11), which needs review when a garment was not converted yet because a review it rests on is open.",
             "type": "string",
             "enum": [
               "passed",
@@ -442,6 +471,13 @@
         },
         "parts": {
           "description": "Since 1.9. Every `--part PART_ID` as given.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "convert": {
+          "description": "Since 1.11. Every `--convert GARMENT=BODY` as given.",
           "type": "array",
           "items": {
             "type": "string"
