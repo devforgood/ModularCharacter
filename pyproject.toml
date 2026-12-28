@@ -36,6 +36,7 @@ markers = [
   "blender_segmentation: Blender mesh segmentation tests",
   "blender_pipeline: Blender end-to-end pipeline tests",
   "blender_rig: Blender pose, skeleton, extraction, assembly, validation and export tests",
+  "blender_texture: Blender texture, material and contamination tests",
   "blender_assets: other Blender asset and integration tests",
   "sam2: runs a local SAM 2 model; skipped unless SAM2_PYTHON and SAM2_CHECKPOINT are set",
   "landmarks: runs a local MediaPipe model; skipped unless FACE_LANDMARKER_PYTHON, FACE_LANDMARKER_MODEL and FACE_SAMPLE are set",

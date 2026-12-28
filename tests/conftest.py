@@ -88,6 +88,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             "pose", "skeleton", "extraction", "assembly", "customize",
             "validate", "export", "unreal",
         )),
+        "blender_texture": lambda name: any(token in name for token in (
+            "contamination", "material", "texture",
+        )),
     }
     for item in items:
         if item.get_closest_marker("blender") is None:
