@@ -80,6 +80,49 @@ def stored_apart(armature, stored: dict[str, StoredWeights]) -> dict[str, float]
     return {name: weights.largest_distance_cm(carried) for name, weights in stored.items()}
 
 
+def rest_again(armature) -> None:
+    for bone in armature.pose.bones:
+        bone.matrix_basis.identity()
+    bpy.context.view_layer.update()
+
+
+def bends_of(armature, meshes) -> dict[str, list]:
+    """The deform bones that carry weight of any of the meshes, by what turns at once:
+    one bone, or one row of the chains of a cape, which swing together."""
+    weighted = set()
+    for obj in meshes:
+        names = {group.index: group.name for group in obj.vertex_groups}
+        for vertex in obj.data.vertices:
+            weighted.update(names[g.group] for g in vertex.groups if g.weight > 0)
+    turns: dict[str, list] = {}
+    for bone in armature.pose.bones:
+        if bone.bone.use_deform and bone.name in weighted:
+            turns.setdefault(chain_row(bone.name) or bone.name, []).append(bone)
+    return turns
+
+
+def bend(armature, turned, degrees: float) -> None:
+    """Turn a bone about its own X axis; bones of a cape backwards, away from the body."""
+    world = armature.matrix_world
+    for bone in turned:
+        if chain_row(bone.name):
+            pivot = Matrix.Translation(world @ bone.bone.head_local)
+            swing = pivot @ Matrix.Rotation(math.radians(degrees), 4, "X")
+            bone.matrix = (world.inverted() @ swing @ pivot.inverted() @ world
+                           @ bone.bone.matrix_local)
+        else:
+            bone.matrix_basis = Matrix.Rotation(math.radians(degrees), 4, "X")
+    bpy.context.view_layer.update()
+
+
+def edge_factors(before: numpy.ndarray, after: numpy.ndarray) -> numpy.ndarray:
+    """By what factor each edge changed length, shorter or longer."""
+    both = (before > 1e-9) & (after > 1e-9)
+    return numpy.where(both, numpy.maximum(
+        after / numpy.where(both, before, 1.0), before / numpy.where(both, after, 1.0)),
+        numpy.where((before > 1e-9) | (after > 1e-9), 1e9, 1.0))
+
+
 def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits: dict,
                stored: dict[str, StoredWeights], review_file: Path | None = None) -> dict:
     """Move the whole skeleton, then turn each bone, and watch the meshes."""
@@ -87,11 +130,6 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
     edges = {obj.name: edges_of(obj) for obj in meshes}
     rest_lengths = {name: edge_lengths(rest[name], edges[name]) for name in rest}
     finite = all(numpy.isfinite(points).all() for points in rest.values())
-
-    def reset():
-        for bone in armature.pose.bones:
-            bone.matrix_basis.identity()
-        bpy.context.view_layer.update()
 
     # 1. Shift every root bone: a fully and correctly weighted vertex moves exactly as far.
     offset = armature.matrix_world.inverted().to_3x3() @ FOLLOW_OFFSET
@@ -105,39 +143,20 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
         finite &= bool(numpy.isfinite(moved).all())
         error = numpy.linalg.norm(moved - rest[obj.name] - numpy.array(FOLLOW_OFFSET), axis=1)
         follow[obj.name] = storable(float(error.max())) if len(error) else 0.0
-    reset()
+    rest_again(armature)
 
     # 2. Turn each bone that carries weight about its own X axis.
-    weighted = set()
-    for obj in meshes:
-        names = {group.index: group.name for group in obj.vertex_groups}
-        for vertex in obj.data.vertices:
-            weighted.update(names[g.group] for g in vertex.groups if g.weight > 0)
-    bones = [bone for bone in armature.pose.bones
-             if bone.bone.use_deform and bone.name in weighted]
+    turns = bends_of(armature, meshes)
     size = character_size(armature, meshes)
     midpoints = {name: (rest[name][edges[name][:, 0]] + rest[name][edges[name][:, 1]]) / 2
                  for name in rest}
     worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None, "tears": None}
     worst_key, worst_shape, torn_poses = None, None, []
     worst_stored = {"name": None, "largest_distance_cm": dict.fromkeys(stored, 0.0)}
-    # The chains of a cape swing together: the bones of one row are turned at once,
-    # backwards, away from the body.
-    turns: dict[str, list] = {}
-    for bone in bones:
-        turns.setdefault(chain_row(bone.name) or bone.name, []).append(bone)
     world = armature.matrix_world
     for label, turned in turns.items():
         joints = numpy.array([world @ bone.bone.head_local for bone in turned])
-        for bone in turned:
-            if chain_row(bone.name):
-                pivot = Matrix.Translation(world @ bone.bone.head_local)
-                swing = pivot @ Matrix.Rotation(math.radians(bend_degrees), 4, "X")
-                bone.matrix = (world.inverted() @ swing @ pivot.inverted() @ world
-                               @ bone.bone.matrix_local)
-            else:
-                bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
-        bpy.context.view_layer.update()
+        bend(armature, turned, bend_degrees)
         apart = stored_apart(armature, stored)
         if worst_stored["name"] is None or max(apart.values()) > max(
                 worst_stored["largest_distance_cm"].values()):
@@ -170,7 +189,7 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
                 worst_shape = (obj, bent, after)
         for bone in turned:
             bone.matrix_basis.identity()
-    reset()
+    rest_again(armature)
     if worst_shape is not None:  # how much of the mesh the worst edge speaks for
         obj, bent, after = worst_shape
         points, pairs = rest[obj.name], edges[obj.name]
@@ -184,16 +203,12 @@ def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits:
         worst["surface_area_ratio"] = ratio(area_after, area_before)
         worst["volume_ratio"] = ratio(volume_after, volume_before)
         if review_file is not None and worst["tears"]["torn"]:
-            before = rest_lengths[obj.name]
-            both = (before > 1e-9) & (after > 1e-9)
-            factors = numpy.where(both, numpy.maximum(
-                after / numpy.where(both, before, 1.0), before / numpy.where(both, after, 1.0)),
-                numpy.where((before > 1e-9) | (after > 1e-9), 1e9, 1.0))
+            factors = edge_factors(rest_lengths[obj.name], after)
             per_vertex = vertex_factors(pairs.tolist(), factors.tolist(), len(points))
             write_review_file(review_file, [
                 review_object(f"{obj.name}_bent", obj, bent.tolist(), per_vertex, limit)])
             worst["review_file"] = review_file.name
-    return {"finite": bool(finite), "follow_error": follow, "bones_tested": len(bones),
+    return {"finite": bool(finite), "follow_error": follow, "bones_tested": sum(map(len, turns.values())),
             "skeleton_size": round(size, 6), "torn_poses": torn_poses,
             "stored_weights": worst_stored if turns else None, **worst}
 
@@ -208,14 +223,31 @@ def profile_bones(armature) -> list[dict]:
             for bone in bones if not chain_row(bone["name"])]
 
 
+def planned_poses(armature) -> dict:
+    """The compound poses for the limbs the classifier finds on this armature."""
+    bones = profile_bones(armature)
+    return compound_poses(bones, classify_rest_pose(bones))
+
+
+def take_pose(armature, pose: dict) -> None:
+    """Put the armature, at rest, into one of the `planned_poses`."""
+    to_armature = armature.matrix_world.to_quaternion().inverted()
+    for turn in pose["turns"]:
+        bone = armature.pose.bones[turn["bone"]]
+        # The axis is given in the world at rest; the bone turns in its own frame.
+        axis = bone.bone.matrix_local.to_3x3().inverted() @ (
+            to_armature @ Vector(turn["axis"]))
+        bone.matrix_basis = Matrix.Rotation(math.radians(turn["degrees"]), 4, axis)
+    bpy.context.view_layer.update()
+
+
 def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dict,
                         at_rest: list[dict], stored: dict[str, StoredWeights]) -> dict:
     """Pose several bones at once and measure what each pose does: how far edges
     change, whether a mesh tears, and where meshes cut into each other that do not
     at rest. `meshes` follow the armature; `others` have faces and do not.
     Measured and recorded; nothing here is judged."""
-    bones = profile_bones(armature)
-    planned = compound_poses(bones, classify_rest_pose(bones))
+    planned = planned_poses(armature)
     if planned["status"] != "measured":
         return planned
     rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
@@ -225,17 +257,10 @@ def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dic
                  for name in rest}
     size = character_size(armature, meshes)
     crossing_at_rest = {(pair["a"], pair["b"]): pair["face_pairs"] for pair in at_rest}
-    to_armature = armature.matrix_world.to_quaternion().inverted()
     still = [Solid(obj) for obj in others]
     measured = []
     for pose in planned["poses"]:
-        for turn in pose["turns"]:
-            bone = armature.pose.bones[turn["bone"]]
-            # The axis is given in the world at rest; the bone turns in its own frame.
-            axis = bone.bone.matrix_local.to_3x3().inverted() @ (
-                to_armature @ Vector(turn["axis"]))
-            bone.matrix_basis = Matrix.Rotation(math.radians(turn["degrees"]), 4, axis)
-        bpy.context.view_layer.update()
+        take_pose(armature, pose)
         joints = numpy.array([turn["pivot"] for turn in pose["turns"]])
         apart = stored_apart(armature, stored)
         finite, per_mesh, solids = True, {}, []

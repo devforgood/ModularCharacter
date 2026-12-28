@@ -60,7 +60,7 @@ from modularcharacter.core.approval.validation import (
 from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.jsonfile import ChangedSinceRead, read_json_guarded, replace_json
 from modularcharacter.core.review.requests import (
-    ANSWERS, REVIEW_DECISIONS_NAME, REVIEWS_VERSION, DecisionError, gate_reviews,
+    ANSWERS, GATE_REASONS, REVIEW_DECISIONS_NAME, REVIEWS_VERSION, DecisionError, gate_reviews,
     make_decision, make_request, request_id_of, run_state, step_state, validation_reviews,
     with_decision,
 )
@@ -112,7 +112,7 @@ def pictures_in(folder: Path, wanted) -> list[dict[str, Any]]:
 
 def gate_request(root: Path, run_dir: Path, report: dict[str, Any], subject: str,
                  asset_id: str) -> dict[str, Any]:
-    """The request to review the pose or the segmentation of one asset."""
+    """The request to review the pose, the segmentation or the conversion of one asset."""
     folder = root / asset_id
     review_files: list[Path] = []
     try:
@@ -146,6 +146,15 @@ def gate_request(root: Path, run_dir: Path, report: dict[str, Any], subject: str
                             if relative and (place / relative).is_file()]
         except (OSError, AttributeError, TypeError, json.JSONDecodeError):
             pass
+    elif subject == "conversion":       # drawn when it was made, and kept with it
+        record = read_document(folder / cli.CONVERSION_NAME)
+        record = record if isinstance(record, dict) else {}
+        drawn = {Path(picture["file"]).stem: picture for picture in record.get("pictures") or []}
+        pictures = [{**picture, "shows": drawn[Path(picture["name"]).stem]["shows"]}
+                    for picture in pictures_in(folder / PICTURES_DIR, lambda name: name in drawn)]
+        review_file = (record.get("output") or {}).get("review_file")
+        review_files = ([folder / review_file]
+                        if review_file and (folder / review_file).is_file() else [])
     else:
         pictures = pictures_in(run_dir / PICTURES_DIR,
                                lambda name: name.startswith("segmentation_"))
@@ -407,7 +416,7 @@ def list_plan_reviews(plan: Path) -> dict[str, Any]:
     # What no approval can answer: a part rejected for another reason than a
     # review, an assembly that failed, a validation that failed.
     hard = (status not in ("planned", "rejected", "assembled", "validated")
-            or bool(rejected and not codes <= set(run_cli.REVIEWABLE))
+            or bool(rejected and not codes <= set(GATE_REASONS))
             or (status == "rejected" and not rejected)
             or checks.get("result") == "failed")
     listing["state"] = "stale" if bodies is None else step_state(hard, listing["requests"])
@@ -439,8 +448,8 @@ def workspace_folder(workspace: Path) -> Path:
 
 def list_workspace_reviews(workspace: Path) -> dict[str, Any]:
     """What waits for a person in an asset workspace as it is now: the pose of an
-    asset whose parts were extracted there, and its segmentation, each when it
-    did not simply pass. These are the reviews the gate of a plan would turn on
+    asset whose parts were extracted there, its segmentation, and the conversion
+    that made it, each when it did not simply pass. These are the reviews the gate of a plan would turn on
     for its parts, asked before there is a plan. `workspace` says what is there."""
     folder = workspace_folder(workspace)
     manifest = read_document(folder / cli.MANIFEST_NAME)
@@ -460,6 +469,10 @@ def list_workspace_reviews(workspace: Path) -> dict[str, Any]:
         asked.append("pose")
     if report is not None and report.get("status") != "completed":
         asked.append("segmentation")
+    conversion = read_document(folder / cli.CONVERSION_NAME)
+    conversion = conversion if isinstance(conversion, dict) else None
+    if conversion is not None:      # one never passes by itself
+        asked.append("conversion")
     listing["requests"] = [gate_request(folder.parent, folder, {}, subject, folder.name)
                            for subject in asked]
     listing["state"] = step_state((extraction or {}).get("status") == "failed",
@@ -496,7 +509,12 @@ def list_workspace_reviews(workspace: Path) -> dict[str, Any]:
             "shells": {"count": vote.get("shell_count"),
                        "decided": (vote.get("shells_by_outcome") or {}).get("decided", 0),
                        "voted_labels": str(report_path.parent / run_cli.VOTED_LABELS)}
-            if isinstance(vote, dict) else None} if report else None}
+            if isinstance(vote, dict) else None} if report else None,
+        "conversion": {
+            "status": conversion.get("status"), "conversion_id": conversion.get("conversion_id"),
+            "source": conversion.get("source"), "body": (conversion.get("target") or {}).get("body"),
+            "scale": (conversion.get("scale") or {}).get("factor"),
+            "comparison": conversion.get("comparison")} if conversion else None}
     return listing
 
 
@@ -539,7 +557,8 @@ def list_steps(root: Path) -> dict[str, Any]:
                 waiting=sum(1 for request in listing["requests"]
                             if request["state"] == "review_required"),
                 status=listing["plan"]["status"] if kind == "plan"
-                else (listing["workspace"]["extraction"] or {}).get("status"))
+                else (listing["workspace"]["extraction"] or listing["workspace"]["conversion"]
+                      or {}).get("status"))
         except (cli.UsageError, OSError, KeyError, TypeError, AttributeError,
                 json.JSONDecodeError) as error:
             item["problem"] = f"{type(error).__name__}: {error}"

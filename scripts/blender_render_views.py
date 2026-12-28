@@ -70,6 +70,52 @@ def marked_bounds(meshes, attribute: str):
             Vector(max(point[axis] for point in points) for axis in range(3)))
 
 
+def plain_scene(scene, width: int, height: int) -> None:
+    """Settings under which a picture depends on what is drawn and on nothing else."""
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.render.film_transparent = False
+    scene.render.dither_intensity = 0.0  # keep the background one exact colour
+    scene.world = scene.world or bpy.data.worlds.new("ReviewWorld")
+    scene.world.use_nodes = False
+    scene.world.color = (0.35, 0.35, 0.35)
+    # A .blend brings the settings of its own scene. Nothing of them may change what is
+    # drawn: a compositor made for another picture painted this one white.
+    scene.render.use_compositing = scene.render.use_sequencer = False
+    scene.render.use_border = scene.render.use_freestyle = False
+    scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1.0
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.view_settings.exposure, scene.view_settings.gamma = 0.0, 1.0
+    scene.view_settings.use_curve_mapping = False
+    scene.render.resolution_x, scene.render.resolution_y = width, height
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+
+
+def drawn(scene, path: Path) -> numpy.ndarray:
+    """Draw the scene into a file and return its pixels (height, width, 4)."""
+    scene.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
+    if not path.is_file():
+        raise RuntimeError(f"Blender did not write {path.name}.")
+    image = bpy.data.images.load(str(path))
+    width, height = image.size
+    pixels = numpy.empty(width * height * 4, dtype=numpy.float32)
+    image.pixels.foreach_get(pixels)
+    bpy.data.images.remove(image)
+    return pixels.reshape(height, width, 4)
+
+
+def save_picture(pixels: numpy.ndarray, path: Path) -> None:
+    height, width = pixels.shape[:2]
+    sheet = bpy.data.images.new("Sheet", width=width, height=height, alpha=True)
+    sheet.pixels.foreach_set(pixels.ravel())
+    sheet.filepath_raw = str(path)
+    sheet.file_format = "PNG"
+    sheet.save()
+    bpy.data.images.remove(sheet)
+
+
 def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int,
                 attribute: str | None = None) -> dict:
     if source.suffix.lower() == ".blend":
@@ -93,7 +139,7 @@ def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int,
     camera = bpy.data.objects.new("ReviewCamera", camera_data)
     scene.collection.objects.link(camera)
     scene.camera = camera
-    scene.render.engine = "BLENDER_WORKBENCH"
+    plain_scene(scene, width, height)
     scene.display.shading.light = "FLAT"  # the texture as stored, no lighting to read into
     coloured = [obj for obj in meshes
                 if attribute and obj.data.color_attributes.get(attribute) is not None]
@@ -103,23 +149,6 @@ def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int,
     if coloured:  # a mostly white mesh needs light to show its shape
         scene.display.shading.light = "STUDIO"
         scene.display.shading.show_cavity = True
-    scene.render.film_transparent = False
-    scene.render.dither_intensity = 0.0  # keep the background one exact colour
-    scene.world = scene.world or bpy.data.worlds.new("ReviewWorld")
-    scene.world.use_nodes = False
-    scene.world.color = (0.35, 0.35, 0.35)
-    # A .blend brings the settings of its own scene. Nothing of them may change what is
-    # drawn: a compositor made for another picture painted this one white.
-    scene.render.use_compositing = scene.render.use_sequencer = False
-    scene.render.use_border = scene.render.use_freestyle = False
-    scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1.0
-    scene.view_settings.view_transform = "Standard"
-    scene.view_settings.look = "None"
-    scene.view_settings.exposure, scene.view_settings.gamma = 0.0, 1.0
-    scene.view_settings.use_curve_mapping = False
-    scene.render.resolution_x, scene.render.resolution_y = width, height
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
 
     def draw(label: str, middle: Vector, extent: Vector) -> tuple[dict, list]:
         # One scale for all three views, so that they can be compared. ortho_scale spans
@@ -133,22 +162,9 @@ def render_file(source: Path, stem: str, out_dir: Path, width: int, height: int,
             camera.location = middle + direction * distance
             camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
             path = out_dir / f"{label}_{name}.png"
-            scene.render.filepath = str(path)
-            bpy.ops.render.render(write_still=True)
-            if not path.is_file():
-                raise RuntimeError(f"Blender did not write {path.name}.")
+            shots.append(drawn(scene, path))
             names[name] = path.name
-            image = bpy.data.images.load(str(path))
-            pixels = numpy.empty(width * height * 4, dtype=numpy.float32)
-            image.pixels.foreach_get(pixels)
-            shots.append(pixels.reshape(height, width, 4))
-            bpy.data.images.remove(image)
-        sheet = bpy.data.images.new("Sheet", width=width * len(shots), height=height, alpha=True)
-        sheet.pixels.foreach_set(numpy.concatenate(shots, axis=1).ravel())
-        sheet.filepath_raw = str(out_dir / f"{label}.png")
-        sheet.file_format = "PNG"
-        sheet.save()
-        bpy.data.images.remove(sheet)
+        save_picture(numpy.concatenate(shots, axis=1), out_dir / f"{label}.png")
         return names, shots
 
     files, tiles = draw(stem, center, size)

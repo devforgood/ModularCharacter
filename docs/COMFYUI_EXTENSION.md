@@ -73,13 +73,13 @@ Code: `core/review/requests.py` (the logic, standard library only, reads and wri
 
 ### Review requests
 
-A review request is one thing a person is asked to judge in a run: the pose or the segmentation of one asset at the gate, or one validation check of the assembly that did not pass.
+A review request is one thing a person is asked to judge in a run: the pose, the segmentation or the [conversion](CONVERSION.md) of one asset at the gate, or one validation check of the assembly that did not pass.
 
 ```powershell
 python -m modularcharacter reviews <run folder or run-report.json>
 ```
 
-prints one JSON object (`reviews_version` 1.3, which added `scope` and `scope_id` and the listing of a plan or an asset workspace by itself, [below](#a-plan-or-a-workspace-by-itself); 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`; 1.1 had not the state `cancelled`, no `finished_at`, `stages`, `stop_request` and `validation`, no `stages` and `stop_request` inside `running`, and no `held_back` and `next_steps` in a request):
+prints one JSON object (`reviews_version` 1.4, which added the subject `conversion` and `conversion` of a workspace; 1.3 added `scope` and `scope_id` and the listing of a plan or an asset workspace by itself, [below](#a-plan-or-a-workspace-by-itself); 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`; 1.1 had not the state `cancelled`, no `finished_at`, `stages`, `stop_request` and `validation`, no `stages` and `stop_request` inside `running`, and no `held_back` and `next_steps` in a request):
 
 | Field | Meaning |
 |---|---|
@@ -102,15 +102,15 @@ and for each request:
 | Field | Meaning |
 |---|---|
 | `request_id` | `review-` and 16 hex digits, derived from the subject, the asset or assembly ID, the check, the findings and the path and SHA-256 of every file the decision is about. The same thing in the same state has the same ID on every call; when a file or a finding changes it is another request |
-| `subject`, `check`, `stage` | `pose` / `segmentation` (stage `plan`) or `validation` with its check (stage `validate`) |
+| `subject`, `check`, `stage` | `pose` / `segmentation` / `conversion` (stage `plan`) or `validation` with its check (stage `validate`) |
 | `scope`, `scope_id` | `asset` with the asset ID, or `assembly` with the assembly ID |
 | `state` | `review_required`, `approved`, `rejected`, `changes_requested`, or `failed` for something nobody can approve |
 | `result` | What the pipeline says of it (`needs_review`, `failed`, `not_run`) |
 | `approvable`, `refusal` | Whether a person can approve it at all, and the reason when not |
-| `pictures_required` | True for `pose_deformation`: an approval must name pictures |
+| `pictures_required` | True for `pose_deformation` and for a conversion: an approval must name pictures |
 | `findings` | The sentences to judge: the profile's warnings, the segmentation's review reasons, or what validation wrote of the check |
 | `files` | Path (from the asset's or the plan's folder) and SHA-256 of the files a decision would be about |
-| `pictures` | The sheets `run` drew for it: `name`, absolute `path`, `sha256`, and `of`, the hash of the file each was drawn of when known. Empty where Blender could not render |
+| `pictures` | The sheets `run`, or for a conversion `convert`, drew for it (those of a conversion have `shows` as well, a sentence that says what is in the picture): `name`, absolute `path`, `sha256`, and `of`, the hash of the file each was drawn of when known. Empty where Blender could not render |
 | `review_files` | Files to open in Blender: the pose conversion's review file, the parts of a segmentation, the review file `validate` wrote for the check |
 | `approval` | The approval of it that applies now, or null |
 | `history` | Every answer to this request, oldest first: approvals (with `standing` true, or false once replaced or withdrawn) and the decisions that are not approvals |
@@ -262,7 +262,7 @@ Added to ComfyUI's server under `/modularcharacter/review` (ComfyUI also serves 
 Every error is `{status, reason, message}`; a `forbidden` also has `detail`, the rule that refused ([section 8](#a-refusal-says-which-rule)). Besides Core's reasons: `forbidden` (`403`), `not_found` (`404`), `not_configured` (`503`, no `python`), `core_unavailable` (`502`, the process could not be started or printed no JSON; a pipeline from before `stop` answers the stop route so). The `message` is Core's or the adapter's English sentence; the panel shows its own Korean sentence for the `reason` and the message beneath it.
 
 - **A run is named by the number of its output root and its ID**, never by a path. The ID must be a single name, and `<root>/runs/<ID>` must be that very folder once every link is followed: `..`, separators, absolute paths and a link or junction that leads elsewhere are refused.
-- **A picture is named by request ID and name.** The route looks the name up in the listing Core gave for that request and sends the file only when it is a `.png` inside the run's `review` folder. No path from a request is read, and a listing that named a file elsewhere would not be served either.
+- **A picture is named by request ID and name.** The route looks the name up in the listing Core gave for that request and sends the file only when it is a `.png` inside the run's `review` folder, or directly in the `review` folder of an asset workspace under one of the output roots, where the pictures of a converted garment lie. No path from a request is read, and a listing that named a file elsewhere would not be served either.
 - **`reviewed` goes the same way**: only pictures Core listed for that request can be named as looked at.
 - **The adapter judges the form of a decision, not the decision.** What may be approved, what an approval binds, and whether the run is going are asked of Core each time; nothing is cached but where the listed pictures are.
 - **`resume` is one at a time per run** among those started here. One started elsewhere is refused by Core through its marker: the process then ends with exit code `1` and Core's sentence is in `output`. The exit code is `resume`'s: `0` completed, `1` stopped again or refused, `2` the run could not be given again. The process is started as `resume --json`, and the object it prints last is `result` ([Run](RUN.md#for-a-program-run---json-and-resume---json)): the panel says from its `status` and `reason` whether the run stopped again (and at which stage), failed, was refused because it is going, or could not be given again, and falls back on the exit code only when there is no `result` (a pipeline before `--json`). The bookkeeping is in memory: after a restart of ComfyUI `job` is `none`, and a `resume` that is still going shows as the state `running` of the listing. No route ends a process: `POST /stop` asks the run to end itself between stages. A process that is going when ComfyUI is closed is not ended by this code (what the operating system then does with it was not tried).
@@ -884,7 +884,7 @@ A node needs to know how a command ended without reading its sentences, and a st
 - `validate --review-pictures`: the pictures a person approves a check by, in `review/validation/` beside the plan, as `run` draws them in its run folder and when it does: while a check waits or cannot be approved, and not again once every one is approved. What Blender prints while drawing is kept in `logs/validation_pictures.log` beside the plan; the plan does not name that file.
 - `reviews --plan`, `reviews --workspace`, `reviews --steps <output root>`, `decide --plan`, `decide --workspace` (`reviews_version` 1.3): what waits in a plan or a workspace that no run stands behind, and a decision about it. The requests are built by the same code as a run's, so their IDs, their rules (a tear needs pictures, a failed check cannot be approved) and their records are the same, for all five checks a person can approve and for the body regions of a plan that binds a body reconstruction. A listing says its `scope`; one that asks nothing of anybody has the state `clear`. A workspace by itself is not asked for body regions ([section 3](#a-plan-or-a-workspace-by-itself)).
 
-The extension needs `reviews_version` 1.3 and `step_version` 1.0; the setup check says so of an older pipeline.
+The extension needs `reviews_version` 1.4 and `step_version` 1.0; the setup check says so of an older pipeline.
 
 ### The two new references
 

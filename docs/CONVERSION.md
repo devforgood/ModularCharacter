@@ -10,7 +10,7 @@ Implemented in `src/modularcharacter/convert_cli.py`, `scripts/blender_convert.p
 python -m modularcharacter convert <garment workspace> --part <part ID> `
     --target <target workspace> --body <part ID of the target's body>
 python -m modularcharacter approve <derived workspace> --subject conversion `
-    --reviewer NAME --reviewed <derived workspace>\review\conversion.blend
+    --reviewer NAME --reviewed <derived workspace>\review\conversion_poses.png
 python -m modularcharacter plan <derived workspace> <target workspace> --target <target workspace>
 ```
 
@@ -18,7 +18,7 @@ python -m modularcharacter plan <derived workspace> <target workspace> --target 
 |---|---|
 | `--check` | Measure what a conversion would rest on and convert nothing. `--output FILE` writes the measurements as JSON |
 | `--scale FACTOR` | Scale by this factor instead of the ratio of the skeletons' heights |
-| `--again` | Convert again although the same conversion is there and unchanged. That ends its approval, because the new file has another hash |
+| `--again` | Convert again although the same conversion is there and unchanged. That ends its approval, because the new file has another hash. A conversion made before `convert` drew pictures (record version 1.0) gets them this way |
 | `--config`, `--output-root`, `--blender` | As everywhere |
 
 Exit codes: `0` converted and waiting for review (or checked), or the same conversion was there already; `1` the conversion failed; `2` the garment is not one that can be converted, or bad input.
@@ -38,15 +38,35 @@ Refused, with the reason: a garment that is on the target skeleton already; a ga
 1. **Scale and place.** One uniform scale, the target skeleton's height over the garment's. The scaled skeleton stands on the target's ground, with the middle between its hip joints over the target's. Nothing is fitted to the body's shape.
 2. **Weights.** Every vertex takes the weights of the nearest place on the body's surface, blended between the three corners of the triangle it lies on, cut to `max_influences` bones and made to sum to 1 again.
 3. **Bind** to a copy of the target's armature, save, and read the file again: vertices, faces, normals, UVs, colour attributes, shape keys and materials have to be the source's through the recorded scale and offset, and the weights the ones that were written.
-4. **Try it.** The garment is moved on the skeleton, bone by bone and in the compound poses of [validation](VALIDATION.md), beside the body.
+4. **Try it.** The garment is moved on the skeleton, bone by bone and in the compound poses of [validation](VALIDATION.md), beside the body. The garment **as its author made it** goes through the same bends and poses on its own skeleton, so that each figure has something to be compared with.
+5. **Draw it**, for the person who reviews it.
 
 The source workspace and the target's are only read; the hashes of both part files are checked again afterwards.
 
 ## What it writes
 
-A derived asset, `<output_root>/asset-<16 hex>`, with `conversion.json` (`schemas/conversion-record.schema.json`), the part and its record, the target's skeleton profile, `character.json`, `manifest.json` and `review/conversion.blend`, in which the garment stands on the body, coloured by its distance from it. The 16 digits are a hash of the inputs: both part files, the target's skeleton profile, the settings, the given scale and the algorithm's version (`weight-transfer-v1`). The same inputs therefore lead to the same folder, and a second run finds the first one's result and leaves it and its approval alone.
+A derived asset, `<output_root>/asset-<16 hex>`, with `conversion.json` (`schemas/conversion-record.schema.json`), the part and its record, the target's skeleton profile, `character.json`, `manifest.json` and `review/conversion.blend`, in which the garment stands on the body and can be posed, with a copy beside it that is coloured by its distance from the body (and, in a second colour attribute, by what changed). The 16 digits are a hash of the inputs: both part files, the target's skeleton profile, the settings, the given scale and the algorithm's version (`weight-transfer-v1`). The same inputs therefore lead to the same folder, and a second run finds the first one's result and leaves it and its approval alone.
 
 A failed conversion keeps its record with the reasons and no part file. It cannot be approved. It fails when the file does not hold the garment or the target's skeleton, when a vertex has no weight or its weights miss a sum of 1, when weight lies on a bone that does not deform, or when a vertex does not follow the skeleton.
+
+## Reviewing it
+
+`convert` draws these sheets into `review/`. The record lists them with their hashes and says what each shows; they judge nothing.
+
+| Picture | Shows |
+|---|---|
+| `conversion_rest.png` | The garment on the body: front, side, back |
+| `conversion_distance.png` | How far each vertex was from the body: white near, yellow at the inner mark, red beyond the outer one |
+| `conversion_changes.png` | What follows something else than the author's: red the opposite side, magenta a leg for an arm or the other way, yellow a limb for the trunk or the other way, blue a rigid piece that bends now. Only when there is any |
+| `conversion_bones.png` | Each vertex in the colour of the bone it follows most: the author's front and back, then the transferred front and back |
+| `conversion_poses.png` | The four compound poses. Top row: as the author made it; middle: converted; bottom: converted, on the body |
+| `conversion_bend.png` | The single bend that tears the converted garment most, author's left, converted right, whole and close. Only when one does |
+
+`comparison` in the record holds the same as figures: which bones tear the garment with the author's weights, with the transferred ones, and only with the transferred ones; and in each compound pose how many edges change their length by too much under both. **Start there and with `conversion_poses.png`.** The author's row is the measure, not a limit: a garment that tears as much as the original did is no worse for the conversion. The two skeletons rest a little differently, so the bends are alike and not the same.
+
+An approval names what was looked at (`--reviewed`): the pictures, or `conversion.blend` where Blender could not draw. A vertex under another surface shows in no picture; the `.blend` is there for that.
+
+`reviews --workspace`, `reviews --plan` and `decide` know a conversion as the subject `conversion`, and so does the ComfyUI extension ([Review requests](COMFYUI_EXTENSION.md#review-requests)). A conversion can be rejected or sent back there as well; that is a record and undoes nothing.
 
 ## What the findings mean
 
@@ -61,7 +81,9 @@ None of them decides anything, and the marks are not calibrated.
 | `opposite_side`, `arm_against_leg`, `limb_against_trunk` | The limb a vertex follows most is another one than the author's. The last is common at hips and shoulders where nothing is wrong |
 | `rigid_pieces_bend` | Connected pieces that followed one bone alone, such as buckles and plates, now bend |
 | `modifier_kept` | A modifier was kept as it is; a length in it was not scaled |
-| `tears_when_bent`, `tears_in_poses` | Edges change their length by more than validation allows. Whether the author's weights did the same is not compared yet |
+| `tears_when_bent`, `tears_in_poses` | Edges change their length by more than validation allows |
+| `bends_against_author`, `poses_against_author` | The same beside the author's skin weights: how many bones tear the garment under each, and the poses in which more edges change too much than before |
+| `no_pictures` | Blender could not draw here |
 | `crosses_the_body`, `poses_not_measured` | At rest; and why the poses were not tried |
 
 ## In the gate and the export
@@ -86,6 +108,5 @@ Section `conversion` of the configuration file; recorded in every conversion and
 
 - **It can look wrong where the author's garment did not.** On two real characters the converted mesh tore at 12 and 10 of the bones turned one by one, the original at none and 2 ([results](REAL_CHARACTER_RESULTS.md#the-first-conversions)).
 - Weights come from whatever is nearest. Skirts, capes, shoulder plates and anything far from the body follow the wrong thing or bend.
-- No pictures are drawn, and `reviews` and `decide` do not know the subject `conversion`; `approve` does.
 - How the edges of a cut garment lay before it was converted is not carried over, so `seams` asks about them again.
 - **No converted part has been imported into Unreal Engine.** What it does with one is unverified.

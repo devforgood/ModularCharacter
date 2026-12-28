@@ -36,6 +36,8 @@ from modularcharacter.core.conversion.record import (
     RECORD_SCHEMA_VERSION,
     REPLACED,
     ConversionError,
+    against_author,
+    comparison_findings,
     digest,
     failures,
     findings,
@@ -43,6 +45,7 @@ from modularcharacter.core.conversion.record import (
     marks_of,
     place,
     trial_findings,
+    worst_bend,
 )
 from modularcharacter.core.extraction.parts import build_part_record, make_part_id
 from modularcharacter.core.inspection.files import sha256_file
@@ -54,6 +57,8 @@ from modularcharacter.core.rigging.fingerprint import (
 )
 
 REVIEW_FILE = f"{cli.REVIEW_DIR}/conversion.blend"
+NO_PICTURES = ("No pictures could be drawn here. Open review/conversion.blend in Blender, and "
+               "name that file as what was looked at.")
 
 
 class Side:
@@ -160,6 +165,36 @@ def run_script(job: dict[str, Any], staging: Path, garment: Side, body: Side,
     return result
 
 
+def draw_pictures(staging: Path, garment: Side, body: Side, trial: Mapping[str, Any],
+                  part_id: str, limits: Mapping[str, Any], config: PipelineConfig
+                  ) -> list[dict[str, str]]:
+    """Draw the converted garment beside the one it was made from, for the person who
+    reviews it. Returns the sheets' names and what each shows, or nothing when this Blender
+    cannot draw here: the pictures judge nothing and the conversion does not depend on them."""
+    folder = staging / "pictures"
+    job_path, result_path = staging / "pictures-job.json", staging / "pictures-result.json"
+    write_json(job_path, {
+        "review": str(staging / "review.blend"), "source": str(garment.file),
+        "output_dir": str(folder), "part_id": part_id, "body_part_id": body.part["part_id"],
+        "bend": worst_bend(trial), "bend_degrees": limits["bend_degrees"],
+        "limit": limits["max_pose_edge_stretch"], "width": 384, "height": 480})
+    try:
+        blender = find_blender(config.blender.executable)
+        run_blender_script(
+            blender, script_path("blender_convert_pictures.py"),
+            ["--job", str(job_path), "--result", str(result_path)], timeout_seconds=600,
+            **cli.blender_log(staging, "convert_pictures", config, blender,
+                              (garment.folder, "<garment>"), (body.folder, "<target>")))
+        sheets = cli.read_json(result_path)["pictures"]
+        if not sheets or any(sheet["blank"] or not (folder / sheet["file"]).is_file()
+                             for sheet in sheets):
+            return []           # empty pictures: no display driver
+        return [{"file": f"{cli.REVIEW_DIR}/{sheet['file']}", "shows": sheet["shows"],
+                 "sha256": sha256_file(folder / sheet["file"])} for sheet in sheets]
+    except (BlenderRunError, OSError, KeyError, json.JSONDecodeError):
+        return []
+
+
 def converted_part(raw: dict[str, Any], garment: Side, body: Side, target: Mapping[str, Any],
                    record: Mapping[str, Any], asset_id: str, file_sha256: str
                    ) -> dict[str, Any]:
@@ -196,13 +231,15 @@ def converted_part(raw: dict[str, Any], garment: Side, body: Side, target: Mappi
 
 def stands(workspace: Path, wanted: Mapping[str, Any]) -> dict[str, Any] | None:
     """The record of an earlier conversion from exactly these inputs whose files are as it
-    left them; None otherwise. Converting again would end the approval of it."""
+    left them; None otherwise. Converting again would end the approval of it. A record of
+    an earlier version of this tool stands: the same inputs made it."""
     try:
         record = cli.read_json(workspace / RECORD_NAME)
         part = cli.read_json(workspace / cli.PARTS_DIR / f"{record['output']['part_id']}.json")
         file = workspace / part["file"]["path"]
         same = (record["status"] == "needs_review"
-                and all(record.get(key) == value for key, value in wanted.items())
+                and all(record.get(key) == value for key, value in wanted.items()
+                        if key not in ("schema_version", "tool_version"))
                 and sha256_file(file) == record["output"]["file_sha256"]
                 == part["file"]["sha256"])
     except (OSError, KeyError, TypeError, json.JSONDecodeError):
@@ -229,15 +266,19 @@ def write_workspace(workspace: Path, staging: Path, record: dict[str, Any],
         path.replace(workspace / name)
         files.append(name)
 
-    log = staging / cli.LOGS_DIR / "convert.log"
-    if log.is_file():
-        bring(f"{cli.LOGS_DIR}/convert.log", log)
+    for name in ("convert.log", "convert_pictures.log"):
+        if (staging / cli.LOGS_DIR / name).is_file():
+            bring(f"{cli.LOGS_DIR}/{name}", staging / cli.LOGS_DIR / name)
     if part is not None:
         bring(part["file"]["path"], staging / Path(part["file"]["path"]).name)
         bring(REVIEW_FILE, staging / "review.blend")
         # So that `approve --reviewed` knows which part file it was drawn of.
         pictures = f"{cli.REVIEW_DIR}/{cli.PICTURES_OF_NAME}"
-        write_json(workspace / pictures, {Path(REVIEW_FILE).stem: part["file"]["sha256"]})
+        shown = [REVIEW_FILE, *(picture["file"] for picture in record["pictures"])]
+        for name in shown[1:]:
+            bring(name, staging / "pictures" / Path(name).name)
+        write_json(workspace / pictures, {Path(name).stem: part["file"]["sha256"]
+                                          for name in shown})
         write_json(workspace / cli.PARTS_DIR / f"{part['part_id']}.json", part)
         skeleton = f"{cli.SKELETONS_DIR}/{target['skeleton_profile_id']}.json"
         write_json(workspace / skeleton, target)
@@ -367,7 +408,8 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
         record.update(
             blender_version=version,
             preconditions={"joint_distances": placed["joint_distances"]},
-            measurements=result.get("measurements"), trial=result.get("trial"), output=None)
+            measurements=result.get("measurements"), trial=result.get("trial"), output=None,
+            comparison=None, pictures=[])
         found = (findings(record["measurements"], record["scale"], settings)
                  if record["measurements"] else [])
         if check:
@@ -380,7 +422,14 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
                                weight_sum_tolerance=limits["weight_sum_tolerance"],
                                follow_tolerance=limits["follow_tolerance"])
             if result["trial"]:
+                record["comparison"] = against_author(result["trial"], new_id)
+                found += comparison_findings(record["comparison"])
                 found += trial_findings(result["trial"], new_id)
+            if not failed:
+                record["pictures"] = draw_pictures(staging, garment, body, result["trial"],
+                                                   new_id, limits, config)
+                if not record["pictures"]:
+                    found.append({"code": "no_pictures", "text": NO_PICTURES})
         record.update(findings=found, converted_at=cli.now(),
                       status="failed" if failed else "needs_review",
                       reasons=failed or [REPLACED, *(item["text"] for item in found)])
@@ -463,9 +512,11 @@ def main(argv: Sequence[str]) -> int:
         for reason in record["reasons"]:
             print(f"  {reason}")
         if record["status"] == "needs_review":
-            review = workspace / record["output"]["review_file"]
             print(f"  part: {record['output']['part_id']}")
-            print(f"  to look at: {review}")
+            for picture in record.get("pictures") or []:
+                print(f"  to look at: {workspace / picture['file']}")
+                print(f"    {picture['shows']}")
+            print(f"  to open in Blender: {workspace / record['output']['review_file']}")
             print("  When it is good: approve <workspace> --subject conversion --reviewer NAME "
                   "--reviewed <what was looked at>")
         print(f"Workspace: {workspace}")

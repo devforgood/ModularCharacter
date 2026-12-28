@@ -31,7 +31,10 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
     },
     "conversion_id": {
       "type": "string",
@@ -738,6 +741,27 @@
         },
         "compound_poses": {
           "type": "object"
+        },
+        "author": {
+          "type": "object",
+          "description": "Since 1.1. The garment as its author made it (`mesh`), on its own skeleton, in the same bends and poses.",
+          "required": [
+            "mesh",
+            "bend",
+            "compound_poses"
+          ],
+          "properties": {
+            "mesh": {
+              "type": "string",
+              "minLength": 1
+            },
+            "bend": {
+              "type": "object"
+            },
+            "compound_poses": {
+              "type": "object"
+            }
+          }
         }
       }
     },
@@ -771,6 +795,186 @@
     "converted_at": {
       "type": "string",
       "format": "date-time"
+    },
+    "comparison": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Since 1.1. The figures of `trial` with the author's skin weights beside those with the transferred ones; null when nothing was tried. `long_changes` counts edges that changed their length by too much. It decides nothing.",
+      "required": [
+        "bends",
+        "poses"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "bends": {
+          "type": "object",
+          "required": [
+            "bones_tested",
+            "torn",
+            "torn_only_transferred",
+            "torn_only_author"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "bones_tested": {
+              "type": "object",
+              "required": [
+                "author",
+                "transferred"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "transferred": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "torn": {
+              "type": "object",
+              "required": [
+                "author",
+                "transferred"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "transferred": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "torn_only_transferred": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "torn_only_author": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "poses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "author",
+              "transferred"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "author": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "torn",
+                  "long_changes",
+                  "largest_change",
+                  "max_edge_stretch"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "torn": {
+                    "type": "boolean"
+                  },
+                  "long_changes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "largest_change": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "max_edge_stretch": {
+                    "type": "number"
+                  }
+                }
+              },
+              "transferred": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "torn",
+                  "long_changes",
+                  "largest_change",
+                  "max_edge_stretch"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "torn": {
+                    "type": "boolean"
+                  },
+                  "long_changes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "largest_change": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "max_edge_stretch": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "pictures": {
+      "type": "array",
+      "description": "Since 1.1. The sheets that were drawn for the person who reviews the conversion, all of the part file named in `output`; empty when Blender could not draw.",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "sha256",
+          "shows"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^review/[^/]+\\.png$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "shows": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   },
   "allOf": [
@@ -801,6 +1005,21 @@
             "type": "null"
           }
         }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "1.1"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "comparison",
+          "pictures"
+        ]
       }
     }
   ]

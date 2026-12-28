@@ -1,8 +1,8 @@
 """Review requests: what waits for a person in a run, and what they decided.
 
 A run stops where a result needs review. A review request is one such thing put
-so that a screen or an agent can show it and answer it: the pose or the
-segmentation of an asset that the gate holds back, or a check that validation
+so that a screen or an agent can show it and answer it: the pose, the
+segmentation or the conversion of an asset that the gate holds back, or a check that validation
 sent to review. Its ID is worked out from what it is about: the subject, the
 asset or assembly, the check, what was found, and the hash of every file. When
 one of these changes, the request is another one with another ID, and a
@@ -31,7 +31,7 @@ from modularcharacter.core.approval.validation import (
     CHECKS, PICTURES_REQUIRED, SUBJECT as VALIDATION, results_of,
 )
 
-REVIEW_DECISIONS_SCHEMA_VERSION = "1.0"
+REVIEW_DECISIONS_SCHEMA_VERSION = "1.1"   # 1.1: the subject conversion
 REVIEW_DECISIONS_NAME = "review-decisions.json"
 # The format of what `reviews` prints.
 # 1.1: `running` and `resume_command`; the states `running` and `interrupted`.
@@ -40,7 +40,8 @@ REVIEW_DECISIONS_NAME = "review-decisions.json"
 # 1.3: `scope` and `scope_id` of the listing; a plan or an asset workspace that no run
 #      made, listed by itself (`reviews --plan`, `reviews --workspace`) with `plan` or
 #      `workspace` and the state `clear`; `reviews --steps`.
-REVIEWS_VERSION = "1.3"
+# 1.4: the subject `conversion`; `conversion` of a workspace.
+REVIEWS_VERSION = "1.4"
 # The answers that are not an approval.
 DECISIONS = ("rejected", "changes_requested")
 # What a decision is asked as, and the state it leaves the request in.
@@ -50,7 +51,8 @@ SCOPES = {"asset": "asset_id", "assembly": "assembly_id"}
 # The state of one request. "failed" is a result nobody can approve.
 REQUEST_STATES = ("review_required", "approved", "rejected", "changes_requested", "failed")
 # The gate's reasons that a person's approval can answer, and the subject of each.
-GATE_REASONS = {"pose_not_validated": "pose", "segmentation_needs_review": "segmentation"}
+GATE_REASONS = {"pose_not_validated": "pose", "segmentation_needs_review": "segmentation",
+                "conversion_needs_review": "conversion"}
 
 
 class DecisionError(ValueError):
@@ -183,7 +185,7 @@ def make_request(
         "state": state,
         "result": result,
         "approvable": approvable, "refusal": refusal,
-        "pictures_required": check in PICTURES_REQUIRED,
+        "pictures_required": check in PICTURES_REQUIRED or subject == "conversion",
         "findings": findings, "files": files,
         "pictures": [dict(picture) for picture in pictures],
         "review_files": [str(path) for path in review_files],
@@ -200,9 +202,14 @@ def gate_reviews(plan: Mapping[str, Any]) -> list[tuple[str, str]]:
     found = set()
     for entry in plan.get("parts") or []:
         asset = entry.get("source_asset_id")
-        # A converted part is reviewed with `approve` in a terminal; what it rests on
-        # besides was approved in the workspaces it came from.
-        if not asset or entry.get("conversion"):
+        if not asset:
+            continue
+        if entry.get("conversion"):
+            # Its own workspace holds the conversion. The pose it rests in is the target
+            # character's; what else it rests on was approved where it came from.
+            found.add(("conversion", asset))
+            if "pose_not_validated" in (entry.get("reason_codes") or []):
+                found.add(("pose", entry["conversion"]["body"]["asset_id"]))
             continue
         found |= {(GATE_REASONS[code], asset) for code in entry.get("reason_codes") or []
                   if code in GATE_REASONS}

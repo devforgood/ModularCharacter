@@ -425,8 +425,8 @@ Run on 2026-12-28 with Blender 5.3.0, for stage 1 of [Converting a Part to Anoth
 | Single bones whose turn tears the mesh | **12** of 36 | **10** of 34 |
 | The same mesh with its author's weights, on its own skeleton | **0** of 36 | **2** of 36 |
 
-- Both end `needs_review` after 3 to 4 seconds. The first was approved, planned, assembled, validated and exported; validation ends `needs_review` on `pose_deformation`, `intersections` and `seams`.
-- **The transferred weights are worse than the author's.** In the compound poses both tear, the converted mesh at more edges in most: crouching 42 against 16 of the reference body, and 47 against 9 the other way round.
+- Both end `needs_review` after 3 to 4 seconds, 8 with the comparison and the pictures `convert` makes since. The first was approved, planned, assembled, validated and exported; validation ends `needs_review` on `pose_deformation`, `intersections` and `seams`.
+- **The transferred weights are worse than the author's.** Edges that change too much in the compound poses, converted against the same mesh with its author's weights: guard 1 crouching 42 against 9, arms forward 18 against 11, arms raised no more than before; guard 2 crouching 47 against 16, arms forward 34 against 2, arms raised 33 against 10.
 - **Seen in a picture**, resting: as the original. With the arms raised and the hips bent: the limbs follow, spikes stand out of the knees and beside the neck, and the shoulder plates bend.
 - g1 and g2 were refused, as they should be: they are on one rig already.
 - Not tried: a separate garment, a mesh of more than 2,410 vertices, Unreal Engine.

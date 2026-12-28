@@ -15,13 +15,17 @@ from modularcharacter.core.compatibility.gate import (
 )
 from modularcharacter.core.conversion.record import (
     ConversionError,
+    against_author,
     check_conversion,
+    comparison_findings,
     digest,
     failures,
     findings,
     limb_change,
     place,
+    worst_bend,
 )
+from modularcharacter.core.review.requests import gate_reviews, make_request
 
 SETTINGS = ConversionConfig().model_dump(mode="json")
 APPROVAL = {"approval_id": "approval-1", "subject": "conversion", "reviewer": "someone",
@@ -198,6 +202,52 @@ def test_a_broken_file_is_a_failure() -> None:
     for bend in ({"follow_error": {}, "finite": True}, {"follow_error": {"p": 1.0}, "finite": True},
                  {"follow_error": {"p": 0.0}, "finite": False}):
         assert len(failures(good, {"bend": bend}, "p", **limits)) == 1
+
+
+def moved(mesh: str, torn: dict[str, float], poses: dict[str, int], tested: int = 5) -> dict:
+    """What `pose_tests` and `compound_pose_tests` say of one mesh."""
+    return {"bend": {"bones_tested": tested, "torn_poses": [
+                {"bone": bone, "mesh": mesh, "largest_change": change}
+                for bone, change in torn.items()]},
+            "compound_poses": {"status": "measured", "poses": [
+                {"name": name, "meshes": {mesh: {"max_edge_stretch": 2.0, "tears": {
+                    "torn": count > 0, "long_changes": count, "largest_change": 0.1}}}}
+                for name, count in poses.items()]}}
+
+
+def test_the_converted_garment_is_put_beside_the_author_s() -> None:
+    trial = {**moved("part-c", {"Arm": 0.1, "Neck": 0.3, "Leg": 0.2}, {"crouch": 9, "twist": 0}),
+             "author": {"mesh": "Shirt", **moved("Shirt", {"Leg": 0.4, "Hand": 0.1},
+                                                 {"crouch": 2}, tested=6)}}
+    compared = against_author(trial, "part-c")
+    assert compared["bends"] == {
+        "bones_tested": {"author": 6, "transferred": 5},
+        "torn": {"author": ["Hand", "Leg"], "transferred": ["Arm", "Leg", "Neck"]},
+        "torn_only_transferred": ["Arm", "Neck"], "torn_only_author": ["Hand"]}
+    assert [(pose["name"], pose["author"] and pose["author"]["long_changes"],
+             pose["transferred"]["long_changes"]) for pose in compared["poses"]] == [
+        ("crouch", 2, 9), ("twist", None, 0)]
+    bends, poses = comparison_findings(compared)
+    assert "at 3 bones" in bends["text"] and "at 2. Only with the transferred" in bends["text"]
+    assert "crouch (9 against 2)" in poses["text"] and "twist" not in poses["text"]
+    assert worst_bend(trial) == "Neck"
+
+    calm = {**moved("part-c", {}, {}), "author": {"mesh": "Shirt", **moved("Shirt", {}, {})}}
+    assert comparison_findings(against_author(calm, "part-c")) == []
+    assert worst_bend(calm) is None
+
+
+def test_a_conversion_is_asked_about_in_its_own_workspace() -> None:
+    garment, record = converted_part()
+    garment["source_asset_id"] = "asset-converted"
+    plan = build_plan([garment], skeleton(), conversions={"part-c": record})
+    assert gate_reviews(plan) == [("conversion", "asset-converted")]
+    garment["pose_status"] = "needs_review"
+    plan = build_plan([garment], skeleton(), conversions={"part-c": record})
+    assert gate_reviews(plan) == [("pose", "asset-b"), ("conversion", "asset-converted")]
+    request = make_request("conversion", "asset-converted", result="needs_review",
+                           findings=["Look at it."], files={"conversion.json": "a" * 64})
+    assert request["pictures_required"] and request["scope"] == "asset"
 
 
 def test_settings_are_checked() -> None:

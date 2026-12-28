@@ -130,8 +130,8 @@ def make_approval(subject: str, reviewer: str, note: str | None, accepted: list[
         raise ApprovalError("An approval names the files it is about.")
     if subject == "conversion" and not reviewed:
         raise ApprovalError("A conversion is not approved unseen: name what was looked at "
-                            "with --reviewed, the review/conversion.blend that `convert` "
-                            "wrote or pictures of it.")
+                            "with --reviewed, the pictures or the conversion.blend that "
+                            "`convert` wrote into review/.")
     # A person's approval of no pictures keeps the ID it had before kinds existed.
     key = "|".join([subject, reviewer, approved_at,
                     *(f"{path}={digest}" for path, digest in sorted(files.items())),

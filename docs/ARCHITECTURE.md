@@ -103,13 +103,13 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `part` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter extract` / `segment --separate` / `convert` |
 | `manifest` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter inspect` / `extract` / `parameters` / `segment` / `convert` |
 | `skeleton-profile` | 1.1 (1.0 still accepted) | `modularcharacter inspect` / `extract` (source profiles) / `convert` (converted ones) |
-| `conversion-record` | 1.0 | `modularcharacter convert` |
+| `conversion-record` | 1.1 (1.0 still accepted) | `modularcharacter convert` |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
 | `attachment-anchors` | 1.0 | a person; read by `modularcharacter plan --anchors` and `run --anchors` |
 | `assembly-plan` | 1.13 (1.0 to 1.12 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
 | `approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve` |
 | `validation-approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve --subject validation` |
-| `review-decisions` | 1.0 | `modularcharacter decide` (rejections and requests for changes; never an approval; [ComfyUI Extension](COMFYUI_EXTENSION.md)) |
+| `review-decisions` | 1.1 (1.0 still accepted) | `modularcharacter decide` (rejections and requests for changes; never an approval; [ComfyUI Extension](COMFYUI_EXTENSION.md)) |
 | `intersection-baseline` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter extract` / `segment --separate` |
 | `run-report` | 1.10 (1.0 to 1.9 still accepted) | `modularcharacter run` / `resume` |
 | `export-manifest` | 1.15 (1.0 to 1.14 still accepted) | `modularcharacter export` |

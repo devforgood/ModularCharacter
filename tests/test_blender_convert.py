@@ -11,7 +11,8 @@ from conftest import REPO_ROOT, run_blender
 from jsonschema import Draft202012Validator
 
 from modularcharacter import convert_cli
-from modularcharacter.cli import main
+from modularcharacter.cli import UsageError, main
+from modularcharacter.review_cli import decide, listing_of
 
 pytestmark = pytest.mark.blender
 
@@ -149,6 +150,70 @@ def test_the_derived_asset_says_what_was_replaced_and_by_what(
     assert skeleton["profile_kind"] == "converted"
     assert skeleton["conversion_id"] == record["conversion_id"]
     assert (converted / record["output"]["review_file"]).is_file()
+
+
+def test_a_reviewer_gets_the_author_s_skinning_beside_it_and_pictures(
+    setup: Setup, converted: Path, blender: str
+) -> None:
+    record = read(converted / "conversion.json")
+    author = record["trial"]["author"]
+    assert author["mesh"] == "Shirt" and author["bend"]["follow_error"]["Shirt"] < 1e-5
+    compared = record["comparison"]
+    # The author gave the shirt to two bones, the body gives it to two others.
+    assert compared["bends"]["bones_tested"] == {"author": 2, "transferred": 2}
+    assert [pose["name"] for pose in compared["poses"]] == [
+        pose["name"] for pose in record["trial"]["compound_poses"]["poses"]]
+    assert all(pose["author"] for pose in compared["poses"])
+
+    drawn = {Path(picture["file"]).stem for picture in record["pictures"]}
+    if not drawn:       # a machine without a display driver
+        assert "no_pictures" in {item["code"] for item in record["findings"]}
+        return
+    assert {"conversion_rest", "conversion_distance", "conversion_bones",
+            "conversion_poses"} <= drawn
+    of = read(converted / "review" / "pictures.json")
+    for picture in record["pictures"]:
+        assert sha256(converted / picture["file"]) == picture["sha256"]
+        assert of[Path(picture["file"]).stem] == record["output"]["file_sha256"]
+
+
+def test_a_conversion_is_listed_and_decided_like_any_other_review(
+    setup: Setup, converted: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    def listed(**what) -> dict:
+        listing = listing_of(None, **what)
+        [request] = listing["requests"]
+        assert (request["subject"], request["scope_id"]) == ("conversion", converted.name)
+        return {**listing, "request": request}
+
+    copy = tmp_path / "kept"
+    shutil.copytree(converted, copy)
+    try:
+        _, _, path = setup.plan("out/assemblies/asked", converted)
+        found = listed(workspace=converted)
+        assert found["state"] == "review_required" and found["request"]["pictures_required"]
+        assert found["workspace"]["conversion"]["status"] == "needs_review"
+        names = {picture["name"] for picture in found["request"]["pictures"]}
+        assert names == {Path(picture["file"]).name
+                         for picture in read(converted / "conversion.json")["pictures"]}
+        identity = found["request"]["request_id"]
+        assert [Path(name).name for name in found["request"]["review_files"]] == [
+            "conversion.blend"]
+        answer = {"workspace": converted, "kind": "development"}
+        with pytest.raises(UsageError, match="not approved unseen"):
+            decide(None, identity, "approve", "Tester", **answer)
+        decide(None, identity, "reject", "Tester", "The collar bends.", **answer)
+        assert errors("review-decisions.schema.json",
+                      read(converted / "review-decisions.json")) == []
+        assert listed(workspace=converted)["state"] == "rejected"
+        assert listed(plan=path)["state"] == "rejected"
+        decide(None, identity, "approve", "Tester",
+               reviewed=[converted / "review" / "conversion.blend"], **answer)
+        assert listed(workspace=converted)["state"] == "approved"
+        assert setup.plan("decided", converted)[0] == 0
+    finally:
+        shutil.rmtree(converted)
+        shutil.copytree(copy, converted)
 
 
 def test_every_vertex_has_the_weights_of_the_place_it_lies_on(

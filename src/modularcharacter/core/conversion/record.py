@@ -22,7 +22,7 @@ from modularcharacter.core.rigging.stray import limb_bones
 from modularcharacter.core.validation.deformation import body_bones, skeleton_size
 
 ALGORITHM_VERSION = "weight-transfer-v1"
-RECORD_SCHEMA_VERSION = "1.0"
+RECORD_SCHEMA_VERSION = "1.1"   # 1.1: the author's skinning in the same tests; pictures
 RECORD_NAME = "conversion.json"
 STATUSES = ("needs_review", "failed")
 TRUNK = "trunk"
@@ -180,13 +180,70 @@ def findings(measured: Mapping[str, Any], scale: Mapping[str, Any],
     return found
 
 
+def against_author(trial: Mapping[str, Any], part_id: str) -> dict[str, Any]:
+    """The figures of the converted garment beside those of the garment as its author made
+    it, on its own skeleton in the same bends and poses. Bones have the same names on both.
+
+    A reference that rests on no limit nobody has calibrated; it decides nothing."""
+    author, mesh = trial["author"], trial["author"]["mesh"]
+    torn = {whose: sorted({pose["bone"] for pose in bend["torn_poses"]})
+            for whose, bend in (("author", author["bend"]), ("transferred", trial["bend"]))}
+    compared: dict[str, Any] = {
+        "bends": {
+            "bones_tested": {"author": author["bend"]["bones_tested"],
+                             "transferred": trial["bend"]["bones_tested"]},
+            "torn": torn,
+            "torn_only_transferred": sorted(set(torn["transferred"]) - set(torn["author"])),
+            "torn_only_author": sorted(set(torn["author"]) - set(torn["transferred"]))},
+        "poses": []}
+
+    def figures(pose: Mapping[str, Any], name: str) -> dict[str, Any]:
+        entry = pose["meshes"][name]
+        return {"torn": entry["tears"]["torn"], "long_changes": entry["tears"]["long_changes"],
+                "largest_change": entry["tears"]["largest_change"],
+                "max_edge_stretch": entry["max_edge_stretch"]}
+
+    theirs = {pose["name"]: pose for pose in author["compound_poses"].get("poses") or []}
+    for pose in trial["compound_poses"].get("poses") or []:
+        compared["poses"].append({
+            "name": pose["name"],
+            "author": (figures(theirs[pose["name"]], mesh) if pose["name"] in theirs else None),
+            "transferred": figures(pose, part_id)})
+    return compared
+
+
+def comparison_findings(compared: Mapping[str, Any]) -> list[dict[str, str]]:
+    """What the comparison comes to, for the reviewer."""
+    bends = compared["bends"]
+    torn = {whose: len(bones) for whose, bones in bends["torn"].items()}
+    found = []
+    if torn["transferred"] or torn["author"]:
+        only = bends["torn_only_transferred"]
+        found.append({
+            "code": "bends_against_author",
+            "text": f"Turning single bones tears the garment at {torn['transferred']} bones; "
+                    f"with its author's weights, on its own skeleton, at {torn['author']}."
+                    + (f" Only with the transferred weights: {', '.join(only)}." if only else "")})
+    worse = [pose for pose in compared["poses"] if pose["author"]
+             and pose["transferred"]["long_changes"] > pose["author"]["long_changes"]]
+    if worse:
+        found.append({
+            "code": "poses_against_author",
+            "text": "More edges change their length by too much than with the author's weights: "
+                    + ", ".join(f"{pose['name']} ({pose['transferred']['long_changes']} against "
+                                f"{pose['author']['long_changes']})" for pose in worse) + "."})
+    return found
+
+
+def worst_bend(trial: Mapping[str, Any]) -> str | None:
+    """The bone, or row of bones, whose turn tears the converted garment most."""
+    torn = trial["bend"]["torn_poses"]
+    return max(torn, key=lambda pose: pose["largest_change"])["bone"] if torn else None
+
+
 def trial_findings(trial: Mapping[str, Any], part_id: str) -> list[dict[str, str]]:
     """The same for what moving the converted garment on the target skeleton showed."""
     found = []
-    if bones := [pose["bone"] for pose in trial["bend"]["torn_poses"]]:
-        found.append({"code": "tears_when_bent",
-                      "text": f"The garment tears when these bones are turned: "
-                              f"{', '.join(bones)}."})
     compound = trial["compound_poses"]
     if compound["status"] != "measured":
         found.append({"code": "poses_not_measured",

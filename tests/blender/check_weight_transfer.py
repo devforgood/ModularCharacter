@@ -66,8 +66,9 @@ def test_a_piece_on_one_bone_that_bends_is_counted() -> None:
         bones=numpy.array([[0, 1]] * 9),
         values=numpy.array([[0.7, 0.3]] * 3 + [[1.0, 0.0], [1.0, 0.0], [0.9, 0.1]]
                            + [[1.0, 0.0]] * 3))
-    assert rigid_pieces(before, after, edges, numpy.arange(9)) == {
-        "count": 2, "bending": 1, "bending_vertices": 3}
+    found, bent = rigid_pieces(before, after, edges, numpy.arange(9))
+    assert found == {"count": 2, "bending": 1, "bending_vertices": 3}
+    assert bent.tolist() == [False] * 3 + [True] * 3 + [False] * 3
 
 
 def test_the_distribution_of_distances() -> None:

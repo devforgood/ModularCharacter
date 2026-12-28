@@ -44,6 +44,7 @@ from modularcharacter.adapters.blender.posing import (  # noqa: E402
     compound_pose_tests,
     edges_of,
     pose_tests,
+    rest_again,
     weight_symmetries,
 )
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
@@ -75,6 +76,12 @@ from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
 # shares of the target's height, and how far the direction of a normal may be off.
 POSITION_SHARE = 1e-5
 NORMAL_TOLERANCE = 1e-3
+# In the review file, the vertices of a piece that bends now, and those whose limb changed.
+CHANGE_ATTRIBUTE = "changes"
+CHANGE_COLOURS = {"rigid_pieces_bend": (0.0, 0.3, 1.0, 1.0),
+                  "limb_against_trunk": (1.0, 0.8, 0.0, 1.0),
+                  "arm_against_leg": (1.0, 0.0, 1.0, 1.0),
+                  "opposite_side": (1.0, 0.0, 0.0, 1.0)}
 
 
 class Refused(Exception):
@@ -223,8 +230,10 @@ def give_weights(garment, armature, bone_names: set[str], weights, names: list[s
 
 
 def limb_agreement(before: numpy.ndarray, before_names: list[str], after: numpy.ndarray,
-                   after_names: list[str], source: dict, target: dict) -> dict:
-    """By vertex, the limb the author gave most weight to against the one it has now."""
+                   after_names: list[str], source: dict, target: dict
+                   ) -> tuple[dict, dict[str, numpy.ndarray]]:
+    """By vertex, the limb the author gave most weight to against the one it has now.
+    Also which vertices changed, by the kind of change."""
     limbs = ["trunk", "left_arm", "right_arm", "left_leg", "right_leg"]
 
     def strongest(table, names, belongs):
@@ -237,13 +246,15 @@ def limb_agreement(before: numpy.ndarray, before_names: list[str], after: numpy.
                          strongest(after, after_names, target)], axis=1)
     found, counts = numpy.unique(pairs, axis=0, return_counts=True)
     changed = {"opposite_side": 0, "arm_against_leg": 0, "limb_against_trunk": 0}
+    marked = {kind: numpy.zeros(len(pairs), dtype=bool) for kind in changed}
     moved = []
     for (old, new), count in zip(found.tolist(), counts.tolist(), strict=True):
         if kind := limb_change(limbs[old], limbs[new]):
             changed[kind] += count
+            marked[kind] |= (pairs == (old, new)).all(axis=1)
             moved.append({"from": limbs[old], "to": limbs[new], "vertices": count})
     return {"vertex_count": len(pairs), "changed": changed,
-            "moves": sorted(moved, key=lambda move: -move["vertices"])}
+            "moves": sorted(moved, key=lambda move: -move["vertices"])}, marked
 
 
 def dense(weights, columns: int) -> numpy.ndarray:
@@ -261,7 +272,9 @@ def body_area_under(solid: Solid, low: float, high: float) -> float:
 
 def measure(garment, own, body, armature, job: dict, points: numpy.ndarray) -> tuple:
     """Find the nearest place on the body for every vertex at `points`, blend its weights
-    and say what can be said of the result."""
+    and say what can be said of the result. Returns the measurements, the weights with
+    the names of their bones, and what is worth showing: every vertex' distance and which
+    ones changed limb or belong to a piece that now bends."""
     settings, height = job["settings"], job["target_height"]
     tolerance = job["weld_tolerance"]
     solid = Solid(body)
@@ -288,6 +301,10 @@ def measure(garment, own, body, armature, job: dict, points: numpy.ndarray) -> t
     before = summing_to_one(author)
     histogram = numpy.unique(weights.counts, return_counts=True)
     lost = weights.over > 0
+    limbs, marked = limb_agreement(author, author_names, after, names,
+                                   job["source_limbs"], job["target_limbs"])
+    pieces, marked["rigid_pieces_bend"] = rigid_pieces(before, weights, edges_of(garment),
+                                                       own_welded)
     measured = {
         "transfer_distance": distance,
         "body_under_garment": {
@@ -310,14 +327,13 @@ def measure(garment, own, body, armature, job: dict, points: numpy.ndarray) -> t
              "weight": round(float(author[:, index].sum()), 6)}
             for index, name in enumerate(author_names)],
         "one_bone_share": round(float((before.max(axis=1) >= 0.999).mean()), 6),
-        "limb_agreement": limb_agreement(author, author_names, after, names,
-                                         job["source_limbs"], job["target_limbs"]),
-        "rigid_pieces": rigid_pieces(before, weights, edges_of(garment), own_welded),
+        "limb_agreement": limbs,
+        "rigid_pieces": pieces,
         "other_modifiers": [f"{modifier.name} ({modifier.type.lower()})"
                             for modifier in garment.modifiers if modifier.type != "ARMATURE"],
         "weight_symmetry": {"author": weight_symmetries(own, [garment])},
     }
-    return measured, weights, names, distances
+    return measured, weights, names, {"distances": distances, "marked": marked}
 
 
 def distance_colour(distance: float, near: float, far: float) -> tuple:
@@ -329,9 +345,10 @@ def distance_colour(distance: float, near: float, far: float) -> tuple:
     return 1.0, 1.0 - 0.6 * (distance - near) / (far - near), 0.0, 1.0
 
 
-def write_review(path: Path, garment, body, armature, distances, job: dict) -> None:
+def write_review(path: Path, garment, body, armature, shown: dict, job: dict) -> None:
     """The garment on the body, both on the skeleton so that it can be posed, and beside
-    them the garment coloured by how far it lay from the body."""
+    them the garment coloured by how far it lay from the body, with a second colour
+    attribute for what changed limb or bends now."""
     near, far = job["settings"]["distance_marks"]
     marked = bpy.data.meshes.new("transfer_distance")
     aside = numpy.array([job["target_height"], 0.0, 0.0])
@@ -339,11 +356,18 @@ def write_review(path: Path, garment, body, armature, distances, job: dict) -> N
                        [tuple(polygon.vertices) for polygon in garment.data.polygons])
     marked.update()
     attribute = marked.color_attributes.new("transfer_distance", "FLOAT_COLOR", "POINT")
-    for item, distance in zip(attribute.data, distances, strict=True):
+    for item, distance in zip(attribute.data, shown["distances"], strict=True):
         item.color = distance_colour(float(distance), near, far)
     marked.color_attributes.active_color = attribute
     marked.color_attributes.render_color_index = 0
     marked["marks_share_of_height"] = [near, far]
+    colours = numpy.ones((len(marked.vertices), 4), dtype=numpy.float32)
+    for kind, colour in CHANGE_COLOURS.items():     # the ones named last cover the others
+        colours[shown["marked"][kind]] = colour
+        marked[f"{kind}_colour"] = list(colour)
+    changes = marked.color_attributes.new(CHANGE_ATTRIBUTE, "FLOAT_COLOR", "POINT")
+    changes.data.foreach_set("color", colours.ravel())
+    marked.color_attributes.active_color = marked.color_attributes["transfer_distance"]
     scene = bpy.data.scenes.new("Review")
     for obj in (armature, body, garment, bpy.data.objects.new("transfer_distance", marked)):
         scene.collection.objects.link(obj)
@@ -428,6 +452,17 @@ def describe(garment, armature, job: dict) -> dict:
     }
 
 
+def author_trial(garment, own, limits: dict) -> dict:
+    """The garment as its author made it, on its own skeleton, through the same bends and
+    poses as the converted one: what its figures are to be compared with."""
+    rest_again(own)
+    stored = {garment.name: StoredWeights(garment, own)}
+    settings = (limits["max_pose_edge_stretch"], limits["tear"])
+    return {"mesh": garment.name,
+            "bend": pose_tests(own, [garment], limits["bend_degrees"], *settings, stored),
+            "compound_poses": compound_pose_tests(own, [garment], [], *settings, [], stored)}
+
+
 def convert(job: dict) -> dict:
     reset_to_empty_scene()
     garment, own = load_skinned(Path(job["garment"]), "garment", job["source_skeleton"])
@@ -443,11 +478,12 @@ def convert(job: dict) -> dict:
     if armature.matrix_world.is_negative:
         raise Refused("The target's armature is mirrored by its transform.")
     points = scale * rest_positions(garment) + offset
-    measured, weights, names, distances = measure(garment, own, body, armature, job, points)
+    measured, weights, names, shown = measure(garment, own, body, armature, job, points)
     result = {"blender": {"version": bpy.app.version_string}, "refused": None,
               "measurements": measured}
     if not job["output"]:
         return result
+    author = author_trial(garment, own, job["limits"])
 
     try:  # a .blend part must not depend on where the source's textures lie
         bpy.ops.file.pack_all()
@@ -508,8 +544,9 @@ def convert(job: dict) -> dict:
         "intersections": at_rest,
         "compound_poses": compound_pose_tests(
             armature, [garment, body], [], limits["max_pose_edge_stretch"], limits["tear"],
-            at_rest, stored)}
-    write_review(Path(job["review"]), garment, body, armature, distances, job)
+            at_rest, stored),
+        "author": author}
+    write_review(Path(job["review"]), garment, body, armature, shown, job)
     return result
 
 

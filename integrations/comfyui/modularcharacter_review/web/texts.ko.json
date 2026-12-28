@@ -74,6 +74,7 @@
   "request": {
     "subject_pose": "자세",
     "subject_segmentation": "분할",
+    "subject_conversion": "의상 변환",
     "subject_validation": "검증",
     "subject_body_reconstruction": "신체 메시 지역",
     "region": "지역",

@@ -144,10 +144,11 @@ def spread(distances: numpy.ndarray, inside: numpy.ndarray, marks: Sequence[floa
 
 
 def rigid_pieces(table: numpy.ndarray, after: Weights, edges: numpy.ndarray,
-                 welded: numpy.ndarray, change: float = 0.05) -> dict:
+                 welded: numpy.ndarray, change: float = 0.05) -> tuple[dict, numpy.ndarray]:
     """The connected pieces that followed one bone alone by `table` (the author's weights,
     rows summing to 1), and how many of them bend with the weights `after`: a bone's weight
-    differs by more than `change` between two of their vertices."""
+    differs by more than `change` between two of their vertices. Also which vertices those
+    that bend have."""
     parent = numpy.arange(int(welded.max()) + 1)
 
     def root(index: int) -> int:
@@ -165,7 +166,8 @@ def rigid_pieces(table: numpy.ndarray, after: Weights, edges: numpy.ndarray,
     main = table.argmax(axis=1)
     rows = numpy.argsort(piece, kind="stable")
     starts = numpy.flatnonzero(numpy.diff(piece[rows], prepend=-1))
-    count = bending = vertices = 0
+    count = bending = 0
+    bent = numpy.zeros(len(table), dtype=bool)
     for chosen in numpy.split(rows, starts[1:]):
         if len(chosen) < 3 or not alone[chosen].all() or len(set(main[chosen].tolist())) != 1:
             continue
@@ -176,5 +178,5 @@ def rigid_pieces(table: numpy.ndarray, after: Weights, edges: numpy.ndarray,
                      after.values[chosen])
         if (dense.max(axis=0) - dense.min(axis=0)).max() > change:
             bending += 1
-            vertices += len(chosen)
-    return {"count": count, "bending": bending, "bending_vertices": vertices}
+            bent[chosen] = True
+    return {"count": count, "bending": bending, "bending_vertices": int(bent.sum())}, bent

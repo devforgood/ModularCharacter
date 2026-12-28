@@ -33,7 +33,7 @@ from modularcharacter_review.settings import KEYS, PREFIX, Settings, load
 
 VERSIONS = {"versions_version": "1.0", "tool": {"name": "modularcharacter", "version": "0.1.0"},
             "python": "3.11.4",
-            "interfaces": {"reviews_version": "1.3", "result_version": "1.1",
+            "interfaces": {"reviews_version": "1.4", "result_version": "1.1",
                            "step_version": "1.0",
                            "run_report_version": "1.6", "marker_version": "1.2",
                            "stop_version": "1.0"},
@@ -178,7 +178,7 @@ def test_a_working_setup_passes_every_check_and_says_what_it_found(place: dict) 
     assert result["check_version"] == "1.0"
     assert result["counts"] == {"ok": 7, "warning": 0, "problem": 0, "not_checked": 3}
     assert result["versions"] == {
-        "extension": version.VERSION, "needs": {"reviews_version": "1.3",
+        "extension": version.VERSION, "needs": {"reviews_version": "1.4",
                                                 "result_version": "1.1",
                                                 "step_version": "1.0"},
         "python": "3.11.4", "core": "0.1.0", "core_interfaces": VERSIONS["interfaces"],
@@ -213,7 +213,7 @@ def test_the_extension_has_a_version_and_names_what_it_needs_of_the_pipeline() -
     assert version.NEEDS == {"reviews_version": REVIEWS_VERSION,
                              "result_version": run_cli.RESULT_VERSION,
                              "step_version": cli.STEP_VERSION}
-    assert version.NEEDS == {"reviews_version": "1.3", "result_version": "1.1",
+    assert version.NEEDS == {"reviews_version": "1.4", "result_version": "1.1",
                              "step_version": "1.0"}
     assert set(KEYS) == set(json.loads(
         (PACKAGE / "settings.example.json").read_text(encoding="utf-8")))
@@ -370,11 +370,11 @@ def test_a_pipeline_that_is_missing_older_or_newer_is_told_apart(place: dict) ->
 
     older = {**VERSIONS, "interfaces": {**VERSIONS["interfaces"], "reviews_version": "1.1"}}
     core = core_of(versions=older)
-    assert core["status"] == "problem" and "reviews_version 1.1 (1.3)" in core["message"]
+    assert core["status"] == "problem" and "reviews_version 1.1 (1.4)" in core["message"]
     assert "result_version" not in core["message"] and core["all_ok"] is False
     assert core["versions"]["core_interfaces"]["reviews_version"] == "1.1"
 
-    lacking = {**VERSIONS, "interfaces": {"reviews_version": "1.3"},
+    lacking = {**VERSIONS, "interfaces": {"reviews_version": "1.4"},
                "commands": ["decide", "inspect", "resume", "reviews", "run"]}
     core = core_of(versions=lacking)
     assert core["status"] == "problem"
@@ -387,7 +387,7 @@ def test_a_pipeline_that_is_missing_older_or_newer_is_told_apart(place: dict) ->
 
     other = {**VERSIONS, "interfaces": {**VERSIONS["interfaces"], "reviews_version": "2.0"}}
     core = core_of(versions=other)
-    assert core["status"] == "problem" and "reviews_version 2.0 (1.3)" in core["message"]
+    assert core["status"] == "problem" and "reviews_version 2.0 (1.4)" in core["message"]
     assert "custom_nodes" in core["action"]                  # it is the extension that is old
 
     core = core_of(versions="this is not JSON", plain="", plain_code=1)

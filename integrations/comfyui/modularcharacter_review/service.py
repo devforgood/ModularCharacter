@@ -14,7 +14,8 @@ question on and the answer back. It adds three things of its own:
   and, for work done a step at a time, the asset workspaces and the plans
   under those roots, named by root number and their ID in the same way;
 - which pictures may be read: those Core listed for a request of that run, and
-  only when they lie in the run's `review` folder;
+  only when they lie in the run's `review` folder, or in that of an asset
+  workspace under the same roots (the pictures of a converted garment);
 - the bookkeeping of `resume` processes it started (one per run at a time, the
   exit code and the last lines of output), in memory only, and the last lines
   of what a process started by a node printed (`Tails`).
@@ -51,6 +52,7 @@ MANIFEST_NAME = "manifest.json"
 KINDS = ("run", "plan", "workspace")
 PICTURES_DIR = "review"
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+ASSET_ID = re.compile(r"asset-[0-9a-f]{16}")
 REQUEST_ID = re.compile(r"review-[0-9a-f]{16}")
 DECISIONS = ("approve", "reject", "request-changes")
 PASSED = ("approved", "completed")
@@ -401,7 +403,9 @@ def picture(settings: Settings, run_dir: Path, request_id: Any, name: Any,
     """The file of a picture Core listed for a request of this run.
 
     Looked up by request ID and name in the listing; the path the listing gives
-    is served only when it is a PNG file inside the run's `review` folder."""
+    is served only when it is a PNG file inside the run's `review` folder, or directly
+    in the `review` folder of an asset workspace under one of the output roots: there
+    lie the pictures of a conversion, which a plan or a run only refers to."""
     if not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id) \
             or not isinstance(name, str) or not name:
         raise Problem("bad_input", "A picture is named by `request` and `name`.", 400)
@@ -415,8 +419,10 @@ def picture(settings: Settings, run_dir: Path, request_id: Any, name: Any,
         found = path.resolve()
     except OSError as error:
         raise Problem("not_found", f"The picture {name} cannot be read.", 404) from error
-    folder = run_dir / PICTURES_DIR
-    if folder not in found.parents or found.suffix.lower() != ".png" or not found.is_file():
+    folder, workspace = run_dir / PICTURES_DIR, found.parent.parent
+    of_an_asset = (found.parent.name == PICTURES_DIR and ASSET_ID.fullmatch(workspace.name)
+                   and workspace.parent in settings.output_roots)
+    if not (folder in found.parents or of_an_asset) or found.suffix.lower() != ".png" or not found.is_file():
         raise Problem("not_found", f"The picture {name} is not in the run's review folder.",
                       404)
     return found

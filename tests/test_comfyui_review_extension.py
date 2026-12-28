@@ -1221,6 +1221,35 @@ def test_an_input_file_symlink_cannot_escape_its_configured_root(
     assert refused.value.reason == "outside_input_roots"
 
 
+def test_a_picture_in_an_asset_workspace_is_served_and_none_beside_it(root: Path) -> None:
+    """A conversion's pictures lie with the converted garment, not with the plan."""
+    run, asset, identity = gate_run(root), "asset-" + "c" * 16, "review-" + "3" * 16
+    places = {"served.png": root / asset / "review",
+              "deeper.png": root / asset / "review" / "more",
+              "beside.png": root / asset / "parts",
+              "other.png": root / "assemblies" / "review",
+              "nested.png": root / "elsewhere" / asset / "review",
+              "listed.json": root / asset / "review"}
+    for name, folder in places.items():
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"picture")
+
+    def listed(arguments, settings):
+        return 1, json.dumps({"state": "review_required", "requests": [{
+            "request_id": identity, "state": "review_required", "pictures": [
+                {"name": name, "path": str(folder / name)}
+                for name, folder in places.items()]}]}), ""
+
+    served = routes_of(root, listed)
+    for name, folder in places.items():
+        reply = served.picture(call({"root": 0, "run": run.name,
+                                     "request": identity, "name": name}))
+        if name == "served.png":
+            assert reply.status == 200 and reply.file == folder / name
+        else:
+            assert reply.status == 404 and reply.file is None, name
+
+
 def test_a_review_picture_symlink_cannot_serve_a_file_outside_the_run(root: Path) -> None:
     run = gate_run(root)
     secret = root / "outside-secret.png"
