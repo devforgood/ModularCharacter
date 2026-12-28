@@ -2,7 +2,7 @@
 
 For people who install and use the extension there is a guide in Korean: [ModularCharacter ComfyUI 확장: 사용 안내](COMFYUI_EXTENSION_GUIDE.ko.md) (install on Windows, settings, the setup check, reviewing, the nodes, update, removal, troubleshooting by symptom). This document is the developer's.
 
-Status: **four slices are written, and all four were run in a real ComfyUI on 2026-12-27** ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). [Issue #37](https://github.com/devforgood/ModularCharacter/issues/37) asks for a ComfyUI extension with a human approval workflow. Built: the interface in Core that a review screen calls (sections 1 to 3); in `integrations/comfyui/modularcharacter_review/` a review panel, the routes behind it and a gate node ([section 5](#5-the-extension-the-first-slice)); five nodes that load a character, show its inspection, give Core's `run` and `resume` and show what was exported, passing references between them and stopping at reviews ([section 6](#6-references-and-the-nodes-that-start-pipeline-work)); a way to ask a going run to stop, a processing monitor in the panel and two nodes that only read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read)); and a setup check (a route, a settings view in the panel, and a command for a terminal), refusals that say which rule refused, and the Korean guide ([section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why)). The extension's automated tests need no ComfyUI: its Python runs against stand-ins and its panel script against a stand-in page. What was tried in a real one, on one machine and one version, and what was not, is in [the record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27). There are no nodes for analysis, segmentation, textures or rigging as steps of their own, and no registry package. [What is not built](#what-is-not-built) lists the rest.
+Status: **five slices are written. The first four were run in a real ComfyUI on 2026-12-27; the fifth, the nodes for the single steps, has not been run in any ComfyUI** ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). [Issue #37](https://github.com/devforgood/ModularCharacter/issues/37) asks for a ComfyUI extension with a human approval workflow. Built: the interface in Core that a review screen calls (sections 1 to 3); in `integrations/comfyui/modularcharacter_review/` a review panel, the routes behind it and a gate node ([section 5](#5-the-extension-the-first-slice)); five nodes that load a character, show its inspection, give Core's `run` and `resume` and show what was exported, passing references between them and stopping at reviews ([section 6](#6-references-and-the-nodes-that-start-pipeline-work)); a way to ask a going run to stop, a processing monitor in the panel and two nodes that only read a run ([section 7](#7-stopping-a-run-the-processing-monitor-and-the-nodes-that-only-read)); a setup check (a route, a settings view in the panel, and a command for a terminal), refusals that say which rule refused, and the Korean guide ([section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why)); and nodes for the pipeline's single steps (`extract`, `segment`, `plan`, `assemble`, `validate`, `export`, and two commands that only measure) with a gate of their own, references to a workspace and to a plan, and the panel listing both ([section 9](#9-the-single-steps-as-nodes-not-yet-run-in-comfyui)). The extension's automated tests need no ComfyUI: its Python runs against stand-ins and its panel script against a stand-in page. What was tried in a real one, on one machine and one version, and what was not, is in [the record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27). The step nodes were written after that try and are in no record: until somebody goes through items 30 to 42 of [the checklist](#to-try-in-a-real-comfyui) they must not be taken to work in ComfyUI. There are no nodes for materials, parameters, customization or any repair, and no registry package. [What is not built](#what-is-not-built) lists the rest.
 
 The plan of the issue in one sentence: the pipeline stays a standalone program that runs and is tested without ComfyUI; a ComfyUI extension is a second way to look at a run and to answer what it asks of a person; approvals are managed and stored by Core, and the extension is a thin layer over Core's interface.
 
@@ -79,7 +79,7 @@ A review request is one thing a person is asked to judge in a run: the pose or t
 python -m modularcharacter reviews <run folder or run-report.json>
 ```
 
-prints one JSON object (`reviews_version` 1.2; 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`; 1.1 had not the state `cancelled`, no `finished_at`, `stages`, `stop_request` and `validation`, no `stages` and `stop_request` inside `running`, and no `held_back` and `next_steps` in a request):
+prints one JSON object (`reviews_version` 1.3, which added `scope` and `scope_id` and the listing of a plan or an asset workspace by itself, [below](#a-plan-or-a-workspace-by-itself); 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`; 1.1 had not the state `cancelled`, no `finished_at`, `stages`, `stop_request` and `validation`, no `stages` and `stop_request` inside `running`, and no `held_back` and `next_steps` in a request):
 
 | Field | Meaning |
 |---|---|
@@ -92,6 +92,8 @@ prints one JSON object (`reviews_version` 1.2; 1.0 had no `running`, no `resume_
 | `validation` | Null, or what the plan's validation says: `result` and `checks`, the result of every check by name, the passed ones too. Null when the plan was not validated, while the run is going, and for a stale report |
 | `resume_command` | The command that gives the run again from its report, or null when the report does not say how it was given (before run report 1.5) |
 | `requests` | The review requests. None while the state is `running`: nothing is read of files a run may be writing |
+
+Since 1.3 the listing also says what it is of: `scope` is `run` and `scope_id` the run ID.
 
 A first run that has not ended has a marker and no report. `reviews` then answers with `report` null, the run ID from the marker, the state `running` (or `interrupted`) and no requests. An `interrupted` one has a `resume_command` when its marker says how it was given (marker 1.3).
 
@@ -117,6 +119,15 @@ and for each request:
 | `records` | The folder the records are in |
 
 The requests are read from the files as they are when the command runs, not from what the report said then. The report only tells which plan and which run folder. Requests that were answered stay in the list with their state, so a screen can show what was decided. Exit code `0` when the run is `completed` or `approved`, `1` otherwise (a `cancelled` run included), `2` when there is neither a report nor a marker to read.
+
+### A plan or a workspace by itself
+
+`reviews --plan <plan or its folder>`, `reviews --workspace <asset workspace>` and `decide --plan` / `decide --workspace` are for work that was done a step at a time and that no run stands behind ([Run](RUN.md#a-plan-or-a-workspace-without-a-run)). The requests are built by the same functions as a run's (`gate_request`, `validation_requests`, `body_region_requests`), so the IDs, the rules and the records are the same, and a request approved through a run is approved here.
+
+- A plan is asked for what its gate turns on (pose, segmentation), for every check its validation sent to review (all five that can be approved), and, when it carries a `body_reconstruction` binding, for its body regions. Evidence of such a binding that changed makes the listing `stale` with no requests, as it does a run's.
+- A workspace is asked for the pose and the segmentation of its asset. **It is not asked for body regions**: those exist only through the binding of a plan, or through `body-review list` with the report and its artifacts named, and a workspace alone names neither.
+- `state` is `clear` when nothing is asked of a person, otherwise one of the request states, `failed`, or `stale`. It says nothing of how far the work is; `plan.status` and `workspace` do.
+- `reviews --steps <output root>` lists every workspace and plan under an output root with its state in one call.
 
 ### Recording a decision
 
@@ -191,7 +202,8 @@ Run inside a real ComfyUI on 2026-12-27 ([record](COMFYUI_RUNTIME_VALIDATION.md#
 | `service.py` | The adapter: calls Core's commands as a process, names run folders, finds pictures, passes on a request to stop, keeps the `resume` processes it started and the last lines of a process a node started. Standard library only |
 | `routes.py` | The routes as plain functions from a `Call` to a `Reply`, the rules of who may call (`guard`), and `register`, which wraps them for aiohttp |
 | `pipeline.py` | The adapter of the nodes of sections 6 and 7: references, which input files may be read, Core's long commands as processes that can be stopped, what the reading nodes show. Standard library only |
-| `nodes.py` | The eight nodes: ModularCharacter Review Gate, the five of section 6 and the two of section 7 |
+| `nodes.py` | Eight nodes: ModularCharacter Review Gate, the five of section 6 and the two of section 7 |
+| `steps.py`, `step_nodes.py` | The adapter and the nine nodes of [section 9](#9-the-single-steps-as-nodes-not-yet-run-in-comfyui): the single steps and their gate |
 | `texts.py`, `web/texts.ko.json` | Every sentence a person reads, in Korean, in one file that the panel and the node both read |
 | `web/review_panel.js`, `web/review_model.js` | The sidebar panel (plain ES modules, no build step) and its logic apart from the page |
 
@@ -199,7 +211,7 @@ The extension imports nothing of `modularcharacter`, and nothing under `src/` kn
 
 ### Core is called as a command, not imported
 
-The adapter runs `<python> -m modularcharacter reviews|decide|resume|stop|inspect|run ...` with the Python named in the settings and reads the JSON it prints. It was not made to import the package because ComfyUI runs custom nodes in its own Python environment, where every extension's dependencies are installed side by side, and the pipeline needs `pydantic` and `PyYAML` (`pyproject.toml`); Core's logic is standard library only, but the commands go through `cli.py` and `config.py`, which are not. As a command the extension has no dependencies at all, it always meets the same code and rules as the command line, and a pipeline of another version only has to print the same JSON.
+The adapter runs `<python> -m modularcharacter reviews|decide|resume|stop|inspect|run ...` (and for the step nodes `extract|segment|plan|assemble|validate|export`, `texture-contamination inspect` and `face diagnose`) with the Python named in the settings and reads the JSON it prints. It was not made to import the package because ComfyUI runs custom nodes in its own Python environment, where every extension's dependencies are installed side by side, and the pipeline needs `pydantic` and `PyYAML` (`pyproject.toml`); Core's logic is standard library only, but the commands go through `cli.py` and `config.py`, which are not. As a command the extension has no dependencies at all, it always meets the same code and rules as the command line, and a pipeline of another version only has to print the same JSON.
 
 The price: a Python is started for every question (some tenths of a second each). The list of runs asks once per run, four at a time, and only about the 40 newest runs of each output root. The process's output is read as UTF-8 (`PYTHONIOENCODING` is set for it), and what a person typed is passed as one argument each (`--reviewer=<text>`, `--comment=<text>`), never through a shell.
 
@@ -245,6 +257,8 @@ Added to ComfyUI's server under `/modularcharacter/review` (ComfyUI also serves 
 | `POST /stop` with `{root, run, reviewer}` | Calls `modularcharacter stop <run> --by=<reviewer>`: asks the run to end before its next stage. Ends no process ([section 7](#stop-after-this-stage-and-interrupt-are-two-things)) | `200` Core's object, `status` `requested` or `already_requested`; `409` Core's refusal with `reason` `not_running`, `interrupted`, `cannot_check` or `conflict`; `400` `bad_input` (no name) |
 | `GET /check` | The setup check ([section 8](#8-the-setup-check-the-settings-view-and-refusals-that-say-why)). Takes nothing from the request | `200` `{check_version, checked_at, ok, configured, counts, checks: [{id, status, message, action, detail}], settings, versions, comfyui}` |
 
+`GET /reviews`, `GET /picture` and `POST /decision` also take `scope` (`plan` or `workspace`), and `GET /runs` gives each root's `steps` ([section 9](#the-step-gate-the-routes-and-the-panel)).
+
 Every error is `{status, reason, message}`; a `forbidden` also has `detail`, the rule that refused ([section 8](#a-refusal-says-which-rule)). Besides Core's reasons: `forbidden` (`403`), `not_found` (`404`), `not_configured` (`503`, no `python`), `core_unavailable` (`502`, the process could not be started or printed no JSON; a pipeline from before `stop` answers the stop route so). The `message` is Core's or the adapter's English sentence; the panel shows its own Korean sentence for the `reason` and the message beneath it.
 
 - **A run is named by the number of its output root and its ID**, never by a path. The ID must be a single name, and `<root>/runs/<ID>` must be that very folder once every link is followed: `..`, separators, absolute paths and a link or junction that leads elsewhere are refused.
@@ -280,7 +294,8 @@ A sidebar tab ("ModularCharacter 검토"):
 - when a node of this package begins or ends in the page, the list and the chosen run are asked for once more, so a run given again by a workflow does not stay as it was; nodes of other packages ask nothing;
 - "이어서 실행" (continue the run) when the run is `approved`, `interrupted` or `cancelled` and its report says how it was given, then the process's state and its last output, asked for every three seconds while it goes;
 - "다음 단계 전에 중지" (stop before the next stage) while the run is `running`;
-- "설정 점검" (the settings view of [section 8](#the-settings-view)), which the panel opens by itself, once, when the settings name no output root or no Python.
+- "설정 점검" (the settings view of [section 8](#the-settings-view)), which the panel opens by itself, once, when the settings name no output root or no Python;
+- under the runs of each output root "단계별 작업": its asset workspaces and plans with their state, each of which can be chosen like a run and has the same request cards, without the two buttons of a run ([section 9](#the-step-gate-the-routes-and-the-panel)). This part was not in the page that was tried on 2026-12-27.
 
 The panel refuses to send what Core would refuse as badly formed (no name; no comment for a "no"; no picture ticked for `pose_deformation`) and offers no button for a request that is not approvable, for a run that is going, or for a stale report. Those are conveniences: Core decides again on every call. Text from files is put on the page as text, never as markup. A decision that Core refuses is shown with the Korean sentence for its reason and Core's own message, and the list is read again.
 
@@ -291,6 +306,8 @@ While a run is `running` no request is shown, as Core lists none.
 Category `ModularCharacter`. A run in, the same run out: named by `run_folder` (text), by `run` (a run reference of [section 6](#the-two-references)), or by both when they are the same run; out go the folder as text and a reference as the run is now. It asks Core for the run's reviews through the adapter and **raises an error**, which is how a ComfyUI workflow fails, unless the run's state is `approved` or `completed` and every request listed is approved. The message names the run, its state and each open request. A folder that is not a run under an output root of the settings, a reference that cannot be read, two inputs that name different runs, a Core that cannot be called, and an answer that cannot be read all keep it closed. It is asked on every execution (`IS_CHANGED` returns NaN), because the answer lies in files that change while the input stays the same. The state a reference carries opens nothing: only what Core says at that moment does.
 
 It approves nothing, starts nothing, and there is no node that approves. `approved` means that the requests are approved, not that the run went on: the gate passes a run, and what is in its folder is as far as the run came.
+
+It takes runs only, and is as it was when it was tried. What the step nodes pass on goes through a node of its own, the [Step Review Gate](#the-step-gate-the-routes-and-the-panel).
 
 ### Tests, and what kind they are
 
@@ -318,9 +335,14 @@ It approves nothing, starts nothing, and there is no node that approves. `approv
 | `test_the_check_route_...`, `test_a_refusal_names_its_rule_...`, `test_a_refusal_is_logged_...` | Without ComfyUI: the route functions with a `Call`, once through the fake aiohttp request and route table; the log through `caplog`, the clock a stand-in | The check route and its guards, `detail` of every rule, what a refusal does not say, one log line per refusal and no more than the limit |
 | `test_what_comfyui_says_of_itself_...` | Mock: stand-ins for `server`, `aiohttp`, `comfyui_version` and `comfy.cli_args` | That `__init__.py` reads version, listen address and port when they are there, and goes on without them |
 | The settings view in `tests/js/` (both files) | Mock, under Node.js; skipped without Node | That the view is asked for and drawn, opens by itself once when nothing is configured, changes nothing, and that every refusal and every answer that is not the package's has a Korean sentence |
+| `tests/test_step_reviews.py` | Without Blender: Core's real code in this process on files built by hand; once a stand-in for `validate` and for the drawing | `reviews` and `decide` for a plan and a workspace, the five checks and the body regions of a plan by itself, `--steps`, the state `clear`, what `--json` prints where a step ends before Blender, the options that hold a gate against a configuration, when pictures are drawn |
+| `tests/test_comfyui_step_nodes.py` | Without ComfyUI and without Blender. The steps that start Blender are a **stand-in** (`FakeCore`) that writes the files they leave; what Core says of those files (`reviews`, `decide`, the refusals of `export --require-validated`, `face diagnose` without its model) is real, in the same process | The step nodes and their adapter: the command lines, what is refused before anything is started, stale and forged references, the Step Review Gate, the routes with `scope`, the Korean texts |
+| The same file, `test_no_command_line_of_any_step_relaxes_a_rule_or_decides` and `test_the_step_nodes_are_nodes_and_none_has_an_input_that_relaxes_a_rule` | The same | Every step node with every choice it has: no command line names `--allow-unknown-pose`, `--allow-unvalidated`, `approve` or `decide`, and no node has an input that could |
+| The steps in `tests/js/` (both files) | Mock, under Node.js; skipped without Node | That the panel lists workspaces and plans, shows one, and sends a decision with its `scope` |
+| `tests/test_blender_comfyui_nodes.py`, the two tests of the step nodes | With Blender, through real processes of Core: the chain from Load to Export on a sound asset, and on one that stops at the pose and at validation and is exported after approvals through the panel's own call. Run with Blender 4.5.18 on 2026-12-28, passed | That the step nodes and Core fit together. Segment and the two measuring nodes are not in it |
 | Against a real ComfyUI | No automated test. Gone through once with a scripted browser ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)) | What the record says, for that version |
 
-No test starts ComfyUI, loads the panel in a browser, or sends an HTTP request. No test of the extension starts Blender except `tests/test_blender_comfyui_nodes.py`; the setup check's `blender --version` is only ever given a stand-in.
+No test starts ComfyUI, loads the panel in a browser, or sends an HTTP request. The step nodes of section 9 have only these tests: they were not in the ComfyUI that was tried. No test of the extension starts Blender except `tests/test_blender_comfyui_nodes.py`; the setup check's `blender --version` is only ever given a stand-in.
 
 ### To try in a real ComfyUI
 
@@ -341,7 +363,7 @@ The setup check, first (section 8):
 
 Then the panel, the routes and the gate:
 
-1. ComfyUI starts without an import error for `modularcharacter_review`, and its log (at level INFO) has the line "ModularCharacter review: 8 routes added under /modularcharacter/review". The node menu has the category `ModularCharacter` with eight nodes under their Korean names.
+1. ComfyUI starts without an import error for `modularcharacter_review`, and its log (at level INFO) has the line "ModularCharacter review: 8 routes added under /modularcharacter/review". The node menu has the category `ModularCharacter` with seventeen nodes under their Korean names (eight when this was gone through on 2026-12-27, before the step nodes).
 2. The sidebar shows the tab with an icon (the icon class `pi pi-check-square` is of a set the documentation calls phased out; if nothing shows, it is to be changed to a Lucide class the frontend has).
 3. Without `settings.json` the panel opens on the settings view (A3); back at the list it says that settings are missing, and nothing else happens.
 4. With the settings, the runs of an output root are listed with their states. Opened as `http://<machine name>:8188`, the panel reports that it was refused, and why (A8).
@@ -377,9 +399,25 @@ Stopping, the monitor and the reading nodes (section 7):
 28. View Report connected to the `run` output of Prepare Character or the gate: its text shows stages, findings and next steps; whether the text shows on the node without a text preview node. Validation Result on a run that stopped at validation: every check with its status, the findings, the names of the pictures, and after an approval in the panel (queue again) the approval.
 29. Every state once in the panel (`running`, `review_required`, `approved`, `rejected`, `changes_requested`, `failed`, `cancelled`, `interrupted`, `stale`, `completed`): the label and the sentence under it fit what the run really is.
 
+The single steps (section 9). **None of 30 to 42 has been gone through**: the step nodes were written after the try of 2026-12-27.
+
+30. The nine nodes of section 9 are in the node list under "ModularCharacter" with their Korean names, and each shows its description (`DESCRIPTION`) where the frontend shows one. If none is shown anywhere, say so: the attribute is not verified. ComfyUI starts without an import error for `steps.py` and `step_nodes.py`.
+31. An output `workspace` connects only to inputs `workspace` (Segment, Plan, the Step Review Gate), an output `plan` only to inputs `plan`; neither connects to a `run` or a `source` input, and neither shows as a field to type in.
+32. Load Character → Extract Parts → Plan → Assemble → Validate → Export on an asset that needs no review: one queue goes through, and the export folder is under `assemblies/<ID>/export`. Queued a second time unchanged: Extract Parts, Plan and Assemble say that nothing was done again; Validate and Export work again (they are asked every time). How long the second queue takes.
+33. The same on an asset whose pose is converted: Extract Parts ends without an error and **its sentence shows on the node** ("사람의 검토가 필요합니다"; the panel's script puts it there, as for the run nodes); a Step Review Gate after it stops the workflow with the request's ID; the panel lists the workspace under "단계별 작업" of its output root **without "새로 고침" being pressed** (the panel asks again when a node of this package ends); approving there and queueing again lets the gate pass without anything extracted again.
+34. Plan's three optional `workspace_2..4` inputs left unconnected: the node runs with one workspace. The Step Review Gate with only `workspace` connected, with only `plan`, with both, and with neither (it fails with "확인할 것이 없습니다", if ComfyUI calls it at all).
+35. Validate on a plan with checks that need review: no error, the panel lists the plan with its requests and **shows the pictures** drawn beside the plan; a picture opens large; the tear (`pose_deformation`) can be approved only with a picture ticked. Export before the approvals fails with "파이프라인이 내보내기를 거부했습니다"; after them and a new queue it exports, the summary says `validated: false` and the node's text that it rests on approvals. Queued once more, Validate does not draw the pictures again.
+36. A plan chosen in the panel has no "이어서 실행" and no stop button, and says why. A run-made plan appears in both lists. A long plan or workspace path wraps in the narrow panel.
+37. Segment with a hand-made label file on a one-mesh asset; with `words` where SAM 2 and Grounding DINO are installed, and where they are not (the error is the pipeline's sentence about what is missing). Shells left open keep Plan from running, and the sentence names the voted file.
+38. Detect Contamination and Face Diagnosis: the text and the report path; Face Diagnosis without MediaPipe fails with "로컬 모델이 설정되어 있지 않습니다" and the pipeline's sentence. Nothing appears under "단계별 작업" for `analysis/`.
+39. ComfyUI's stop button while Assemble works: the process and its Blender end (Task Manager), ComfyUI reports an interrupted execution, and the plan is left as Core leaves it; queueing again assembles.
+40. A step's progress bar: it only goes from nothing to done. Whether that reads as "working" on the node.
+41. The template `character_preparation` and a workflow saved before the step nodes still open and run as before: the Review Gate has its two inputs and two outputs, unchanged.
+42. The setup check with a pipeline from before the step nodes (`reviews_version` 1.2, no `step_version`): the `core` check is a problem and names what is missing; the panel says under "단계별 작업" that the list could not be had, and the runs are listed all the same.
+
 ### What ComfyUI offers, as far as verified
 
-Read on 2026-12-24. The documentation pages do not say which ComfyUI version they describe. Nothing here was tried against a running ComfyUI. The rows the extension uses were read again when its code was written; the V3, bottom panel, `ExecutionBlocker`, publishing, standards, ComfyUI-Manager and dependency rows are from the audit before it, the same day. The rows from "A custom data type" on are for the nodes of section 6, read the same day. Section 7 relies on no ComfyUI API beyond these: its route is added like the others, its nodes are declared like the others, and the panel's new parts are drawn into the same sidebar element and call `api.fetchApi` as before. Section 8 adds two things read of ComfyUI, both for display only: `comfyui_version.__version__` and `comfy.cli_args.args` (the rows on `cli_args.py` and `server.py` below, read on 2026-12-24).
+Read on 2026-12-24. The documentation pages do not say which ComfyUI version they describe. Nothing here was tried against a running ComfyUI when it was read; what the try of 2026-12-27 showed is marked in the list below. The rows the extension uses were read again when its code was written; the V3, bottom panel, `ExecutionBlocker`, publishing, standards, ComfyUI-Manager and dependency rows are from the audit before it, the same day. The rows from "A custom data type" on are for the nodes of section 6, read the same day. Section 7 relies on no ComfyUI API beyond these: its route is added like the others, its nodes are declared like the others, and the panel's new parts are drawn into the same sidebar element and call `api.fetchApi` as before. Section 8 adds two things read of ComfyUI, both for display only: `comfyui_version.__version__` and `comfy.cli_args.args` (the rows on `cli_args.py` and `server.py` below, read on 2026-12-24).
 
 | Fact | Used for | Source |
 |---|---|---|
@@ -418,9 +456,15 @@ Read on 2026-12-24. The documentation pages do not say which ComfyUI version the
 | `comfy.utils.ProgressBar(total, node_id=None)` with `update_absolute(value, total=None, preview=None)` sends progress through a hook; the first update and the one that reaches the total are always sent, others at most every 0.1 s | progress by stage | https://github.com/comfyanonymous/ComfyUI/blob/master/comfy/utils.py |
 | A custom node package's `.json` workflows in a folder `example_workflows` (also `workflow`, `workflows`, `example`, `examples`) are shown in the template browser under the package's name; a `.jpg` of the same name is the thumbnail | why no template yet, and where one goes | https://docs.comfy.org/custom-nodes/workflow_templates |
 | The workflow file's schema, version 1.0: `version`, `state`, `nodes` required; a node has `id`, `type`, `pos`, `size`, `flags`, `order`, `mode`, `properties` and optional `inputs`, `outputs`, `widgets_values`; links are objects with `id`, `origin_id`, `origin_slot`, `target_id`, `target_slot`, `type`. Version 0.4 is named as the legacy one and not described | the same | https://docs.comfy.org/specs/workflow_json |
+| "`optional` inputs will be included only if they are connected"; the function's default then applies | Plan's `workspace_2..4`; the Step Review Gate's `workspace` and `plan` | https://docs.comfy.org/custom-nodes/backend/server_overview (read again for section 9) |
 
 Relied on and **not verified**:
 
+- That a node class's `DESCRIPTION` text is shown to the user (a tooltip or the node's help). The step nodes carry one each; the page read for section 9 (`server_overview`) does not name the attribute. Nothing depends on it: the same is said in the guide.
+- That two custom type names of one package (`MODULARCHARACTER_WORKSPACE`, `MODULARCHARACTER_PLAN`) beside the two there were behave as those do. The rule read is the one in the table (a unique upper-case string connects only to itself).
+- That an output node with outputs (every step node is `OUTPUT_NODE = True` so that it runs when nothing is connected after it) still passes its outputs on. The gate and Export Info rest on this too, and did so in the try of 2026-12-27; the step nodes were not in it.
+- That a node which is asked every time (`IS_CHANGED` NaN) makes every node after it run again too. If ComfyUI compared the outputs instead, a step whose reference came out equal would let the next be answered from the cache; the steps are written so that either is right (a node that is run asks Core, one that is not changes nothing).
+- That the panel's script, which shows a node's sentence and asks the lists again for every node whose type begins with `ModularCharacter`, does so for the step nodes as it did for the eight that were tried.
 - (Tried 2026-12-27: it does not; the panel's script does now.) That the page shows a node's `ui` text for a custom node that has no script for it. View Report and Validation Result return their text as an output too, for that reason.
 - (Tried 2026-12-27: so it is.) That a node which raises an ordinary exception is not answered from ComfyUI's cache when the workflow is queued again. The node for `run` fails for a cancelled run (as for a failed one) so that queueing again gives the run again; this rests on that.
 - How the sidebar element behaves when the panel redraws itself every three seconds while a run goes (focus, scroll position in a long stage list). The panel keeps its own scroll position; nothing else was tried.
@@ -726,7 +770,7 @@ The fourth slice. The first person who tries the extension has many places to ge
 |---|---|---|---|
 | `settings_file`, `settings_keys`, `settings_variables`, `settings_values` | The file `settings.json` (or the one the variable names): there, a JSON object; keys the extension does not know; which documented variables stand in for values; values `load` could not use | No file and no variable; not JSON (with the parser's words) | Unknown keys (a typing error is likely); a value that was replaced by its default |
 | `python` | `python`: set; a file (a bare name: on `PATH`); runs `-c` and prints its version within 30 seconds | Any of these is not so | – |
-| `core` | `<python> -m modularcharacter versions` ([Run](RUN.md#for-a-program-versions)) with the environment and folder Core is always started with; compares `reviews_version` and `result_version` with what the extension needs (`version.NEEDS`: 1.2 and 1.1) and looks for the six commands it gives | No answer (no pipeline there); a pipeline from before `versions` (it is asked for `--version` then, and the version is shown); a lower version than needed, or a command missing; another first number (then it is the extension that is old) | – |
+| `core` | `<python> -m modularcharacter versions` ([Run](RUN.md#for-a-program-versions)) with the environment and folder Core is always started with; compares `reviews_version`, `result_version` and `step_version` with what the extension needs (`version.NEEDS`: 1.3, 1.1 and 1.0) and looks for the eleven commands it gives and reads the answer of (`version.COMMANDS`) | No answer (no pipeline there); a pipeline from before `versions` (it is asked for `--version` then, and the version is shown); a lower version than needed, or a command missing; another first number (then it is the extension that is old) | – |
 | `blender` | The Blender a command would use, as Core looks for it: `blender` of the settings, then `BLENDER_BIN`, then `blender` on `PATH`; that it is a file; `--version` within 20 seconds | None found; the one named is no file | It ran and printed no version. One that does not answer in time is ended and the check is `ok`, saying that the version was not learned |
 | `output_roots`, `output_root.<n>` | Every entry as written: absolute (judged before the file system is asked), there, a folder, and writable, which is learned by making one empty file in it and removing it. Says the number a node names it by | None; an entry that fails; a list that holds something that is no text (as `load`, none is used then) | – |
 | `output_root.<n>.in_input`, `output_root.<n>.in_comfyui` | Where an output root lies | – | Inside an input root, or the same folder; inside ComfyUI's folder |
@@ -786,7 +830,7 @@ In the extension's folder, with any Python from 3.10 on (the pipeline's, ComfyUI
 - No input roots is a `warning`, not a `problem`.
 - The check writes one empty file into each output root and removes it. The alternative (`os.access`) says little about a folder on Windows.
 - The check starts Blender for `--version`, for at most 20 seconds, and treats no answer in that time as `ok` with the version unknown.
-- Needed of Core: the same first number and at least the second, for `reviews_version` and `result_version`. A pipeline whose first number is higher is refused as too new, not tried.
+- Needed of Core: the same first number and at least the second, for `reviews_version`, `result_version` and `step_version`. A pipeline from before the step nodes therefore fails the check as a whole, also for somebody who uses only the panel and the run nodes. A pipeline whose first number is higher is refused as too new, not tried.
 - `forbidden` names its rule in the reply. The alternative was the log only.
 - Refusals are logged at WARNING, five a minute. Debug level would hide them from the person who has to find out why a panel is refused.
 - The panel opens on the settings view by itself only once per page load.
@@ -794,10 +838,151 @@ In the extension's folder, with any Python from 3.10 on (the pipeline's, ComfyUI
 - The extension's version is `0.1.0`, in `version.py`, apart from the pipeline's.
 - Core gained the command `versions` for this ([Run](RUN.md#for-a-program-versions)).
 
+## 9. The single steps as nodes (not yet run in ComfyUI)
+
+The fifth slice, written after the try of 2026-12-27 and **not run in any ComfyUI**: what the automated tests show is in [its test list](#tests-and-what-kind-they-are-1), and what is to be tried in items 30 to 42 of [the checklist](#to-try-in-a-real-comfyui). Until here a node could give the whole pipeline (`run`) or continue it (`resume`). Now six of Core's steps and two of its measuring commands are nodes of their own, with a gate for what they pass on: `steps.py` (the adapter) and `step_nodes.py` (the nodes). Each is a thin layer over one Core command; no rule of the pipeline is written a second time, no node approves, and no node can give a command the option that relaxes it.
+
+### The audit: every command, and whether it is a node
+
+"Changes what approvals rest on" means: a run of the command writes files whose hashes an approval names, so an approval given before no longer holds. "Stops for review" means: its result can be one a person has to decide.
+
+| Command | Reads | Writes | Changes what approvals rest on | Stops for review | Needs | As a node |
+|---|---|---|---|---|---|---|
+| `inspect` | an asset file | `<root>/<asset>/` (manifest, inspection report) | no (no approval is of these) | no | Blender | **Asset Info** (section 6) |
+| `pose` | an asset file | the pose profile in the workspace; a converted copy as a derived asset | **yes**: the pose profile is what a pose approval is of | yes (pose `needs_review`) | Blender | **no.** `extract` does it and Extract Parts shows its result; alone it would only rewrite the profile |
+| `extract` | an asset file, a configuration | the pose profile, the parts and their records; a derived workspace when the pose is converted | **yes**, unless nothing changed (`--keep-unchanged`) | yes (pose) | Blender | **Extract Parts** |
+| `segment` | an asset file, a label file (or words and local models), a workspace | `segmentation/` in the workspace: report, parts, records | **yes**: a segmentation approval is of the report and the part files | yes (segmentation `needs_review`; shells a vote left open) | Blender; for `words` SAM 2 and Grounding DINO | **Segment** (labels, shell labels, words). Its other options are not exposed |
+| `segment-score` | a segmentation and a reference labelling | a score file | no | no | – | **no.** A measurement against a reference somebody labelled, for development; not a step of making a character |
+| `plan` | workspaces (parts, pose profiles, approvals), anchors; `--part` to choose among them | `assemblies/<ID>/assembly-plan.json` | **yes** for the checks of a plan that was validated (a new plan has no validation), unless it stands (`--keep-assembled`) | yes (parts rejected only for pose or segmentation review) | – | **Plan**, without `--part`: a node plans every part of the workspaces it is given |
+| `approve` | – | approvals | – | – | – | **never** |
+| `decide` | – | approvals, decisions | – | – | – | **never.** The panel calls it for a person who pressed a button |
+| `parameters` | a workspace with extracted parts | the deformation profile in the workspace | no | no | Blender for bone parameters | **not built.** Bone parameters are experimental ([Customization Parameters](PARAMETERS.md)); no reference for a profile exists yet |
+| `assemble` | a plan, the part files | the assembled file; the plan's status and output | **yes**: validation approvals are of the assembled file, unless it stands (`--keep-assembled`) | no (it fails or it does not) | Blender | **Assemble** |
+| `validate` | an assembled plan | the plan's `validation`; review files; pictures with `--review-pictures` | the findings a validation approval names, when they come out different | **yes** (`seams`, `intersections`, `pose_deformation`, `bone_influences`, `engine_import` at `needs_review`) | Blender | **Validate** |
+| `export` | an assembled or validated plan, validation approvals; the body-region approvals of a plan that binds a body reconstruction | `assemblies/<ID>/export/` | no | no: it exports or refuses | Blender | **Export**, always with `--require-validated` |
+| `customize` | a plan, a preset | a customized copy and its result | no (a copy) | no | Blender | **not built.** No reference for a preset or a customized plan yet |
+| `material inspect` / `validate` | an asset, or a refined asset | a material profile / a validation report | no | `validate` can end in review | Blender | **not built** |
+| `material refine` | an asset, a profile, a configuration | a new asset under an output root (the source is not changed) | no | yes in `full` mode (a person looks at what was repainted) | Blender; repaint needs a ComfyUI Core reaches itself | **no.** Its result is a new asset no reference names yet, its review has no request in `reviews`, and its repaint client is Core's own business (a host that is not loopback stays refused; no node input for it) |
+| `face diagnose` | an asset file | `<output root>/<asset>/face/` | no | its result is a suspicion for a person, not a request | Blender, MediaPipe Face Landmarker | **Face Diagnosis** (measures only) |
+| `face regions` | an asset file | the same folder | no | – | the same | **no**: `diagnose` includes it |
+| `face repair` / `apply` / `run` / `validate` | a diagnosed asset | repainted textures, a copy of the asset | no (copies) | yes, outside `reviews` | Blender, MediaPipe, a ComfyUI for repaint | **no.** They repaint; their review is not a request the panel can list, so a node would have nothing to stop at |
+| `texture-contamination inspect` | an asset file, a label file | `<output root>/<asset>/texture-contamination/` | no | a suspicion, not a request | Blender | **Detect Contamination** (measures only) |
+| `texture-contamination repair` / `inpaint` | an inspected asset | repaired textures, a copy | no (copies) | yes, outside `reviews` | Blender; a ComfyUI for `inpaint` | **no**, for the same reason as `face repair` |
+| `run`, `resume` | – | a run | – | yes | Blender | **Prepare Character**, **Continue Run** (section 6). `run --part`, `--anchors`, `--refine-material` and `--body-reconstruction` are not offered by a node |
+| `body-review list` / `decide` | a workspace, a body reconstruction report and its three artifacts, each named by a path | `body-region-approvals.json`, `body-region-decisions.json` in the workspace | – | it lists and records the reviews of body regions | – | **no node, and `decide` never.** Nothing in the pipeline makes the report it reads: a caller writes it and binds it to a run (`run --body-reconstruction`). A plan so bound lists its regions through `reviews`, for a run and by itself, and the panel records decisions about them there; the paths of `body-review` have no reference a node could pass on |
+| `stop` | a run | a stop request | no | – | – | no node: the panel's button (section 7) |
+| `reviews` | a run, a plan, a workspace, an output root | nothing | no | – | – | no node of its own: the two gates, the panel and every step node ask it |
+| `versions` | – | nothing | no | – | – | no node: the setup check (section 8) |
+
+### What Core gained for this
+
+A node needs to know how a command ended without reading its sentences, and a step that is queued again must not undo an approval. So Core gained, all tested without Blender in `tests/test_step_reviews.py` and described in [Run](RUN.md#for-a-program-the-single-steps):
+
+- `--json` for `inspect`, `pose`, `extract`, `plan`, `assemble`, `validate`, `export`: one object (`step_version` 1.0) with `status` `completed`, `stopped` (the work was done and the result does not pass), `failed` or `error`. The sentences go to standard error, among them `export`'s "Validated with approvals", which the object gives as `validation_approvals` (the checks) beside `validated`.
+- `extract --keep-unchanged`, `plan --keep-assembled`, `assemble --keep-assembled`: what was made before from the same inputs and is unchanged is not made again. `run` always did this inside; the plain commands did not.
+- `plan --require-pose-profile` and `export --require-validated`: the rule holds whatever a configuration file says. With the option that relaxes the same rule the command ends as a usage error.
+- `validate --review-pictures`: the pictures a person approves a check by, in `review/validation/` beside the plan, as `run` draws them in its run folder and when it does: while a check waits or cannot be approved, and not again once every one is approved. What Blender prints while drawing is kept in `logs/validation_pictures.log` beside the plan; the plan does not name that file.
+- `reviews --plan`, `reviews --workspace`, `reviews --steps <output root>`, `decide --plan`, `decide --workspace` (`reviews_version` 1.3): what waits in a plan or a workspace that no run stands behind, and a decision about it. The requests are built by the same code as a run's, so their IDs, their rules (a tear needs pictures, a failed check cannot be approved) and their records are the same, for all five checks a person can approve and for the body regions of a plan that binds a body reconstruction. A listing says its `scope`; one that asks nothing of anybody has the state `clear`. A workspace by itself is not asked for body regions ([section 3](#a-plan-or-a-workspace-by-itself)).
+
+The extension needs `reviews_version` 1.3 and `step_version` 1.0; the setup check says so of an older pipeline.
+
+### The two new references
+
+Beside the source and the run reference ([section 6](#the-two-references)):
+
+- **A workspace reference** (`MODULARCHARACTER_WORKSPACE`): `{"kind": "modularcharacter.workspace", "version": "1.0", "output_root": 0, "asset_id": "asset-…", "manifest_sha256": "…", "parts_from": "extraction" | "segmentation", "state": …, "waiting": n, "source_sha256": …, "derived_from": …, "pose": …, "part_count": …, "segmentation": {"status", "parts", "open_shells"} | null}`. It names a folder by the number of its output root and its ID, never by a path.
+- **A plan reference** (`MODULARCHARACTER_PLAN`): `{"kind": "modularcharacter.plan", "version": "1.0", "output_root": 0, "assembly_id": "assembly-…", "plan_sha256": "…", "status": "planned" | "rejected" | "assembled" | "validated" | "failed", "state": …, "waiting": n, "validation": …, "assets": […], "exported": bool}`. `assembly_id` is the name of the plan's folder under `assemblies/`, which for the plan of a run with a body reconstruction is the assembly ID with `-body-<digits>` after it.
+
+Both hold only JSON. `state` is Core's word from `reviews` (`clear`, `review_required`, `approved`, `rejected`, `changes_requested`, `failed`, `stale`); everything but the two hashes and the names is for showing.
+
+**Staleness.** Every function that is given one asks Core again and compares `manifest_sha256` or `plan_sha256` with the file as it is now. A different hash is the error `stale_reference`: the workspace was extracted or segmented again, or the plan was planned, assembled, validated or exported again, and what the reference said may no longer be so. Nothing a reference says is believed: a forged `"state": "approved"` opens nothing, because the gate and the steps go by Core's answer.
+
+An approval does not make a reference stale (it is written to `approvals.json`, not to the manifest or the plan), so the reference a node made before a person approved is still good after. A step does: Assemble's output is a new reference and the one it was given is stale.
+
+### The nodes
+
+All are in the category `ModularCharacter`, are output nodes, and are asked every time they are queued (`IS_CHANGED` NaN): their answer lies in files that change while their inputs stay the same. Display names are Korean with the English name in brackets. Each returns its sentence for the page as the run nodes do (`{"ui": {"text": [...]}, "result": (...)}`), and the panel's script, which goes by the prefix `ModularCharacter` of a node's type, shows it on the node; the same text is an output.
+
+| Node | Inputs | Outputs | Core's command |
+|---|---|---|---|
+| Step Review Gate (`ModularCharacterStepGate`) | optional `workspace`, `plan` | `workspace`, `plan` | `reviews --workspace`, `reviews --plan` ([below](#the-step-gate-the-routes-and-the-panel)) |
+| Extract Parts | `source`, `output_root` (number), `mode`, `config_file` | `workspace`, `state`, `summary` | `extract <file> --json --keep-unchanged --output-root=… [--mode] [--config]` |
+| Segment | `source`, `workspace`, `segmentation` (`labels`, `shell-labels`, `words`), `segmentation_file` | `workspace` (its parts from the segmentation), `state`, `summary` | `segment <file> --job-workspace=… <label option> [--converted-from=…] --separate`, with the options `run` gives for each kind |
+| Plan | `workspace`, optional `workspace_2..4`, `anchors_file` | `plan`, `state`, `summary` | `plan <folders> --target=<first> --json --keep-assembled --require-pose-profile --output-root=… [--anchors]`. No configuration file |
+| Assemble | `plan`, `config_file` | `plan`, `state`, `summary` | `assemble <plan> --json --keep-assembled` |
+| Validate | `plan`, `config_file` | `plan`, `state`, `text`, `validation_json` | `validate <plan> --json --review-pictures` |
+| Export | `plan`, `name`, `config_file` | `export_folder`, `summary`, `validated`, `plan` | `export <plan> --json --require-validated [--name]` |
+| Detect Contamination | `source`, `labels_file`, `output_root` | `text`, `report_json`, `report_path`, `source` | `texture-contamination inspect <file> --output-root=<root>/analysis --labels=…` |
+| Face Diagnosis | `source`, `output_root` | the same | `face diagnose <file> --output-root=<root>/analysis` |
+
+What each does with Core's answer:
+
+- **A result that needs review is not an error.** Extract Parts with a pose to review, Segment with a segmentation to review, Plan with parts rejected only for those reviews, and Validate with checks to review all return a reference whose `state` is `review_required` and a summary that says a person is needed and that the node approved nothing. The next step's own rule then holds, with or without a gate node between: Core's gate rejects the parts, Assemble refuses a rejected plan (`not_ready`), Export is refused by Core (`export_refused`), also for body regions that wait. **No workflow of these nodes passes an unapproved result on**: what holds it back is Core's own command each time, and the Step Review Gate only stops earlier.
+- **What nobody can approve is an error**: a plan rejected for another reason than a review (`plan_rejected`), a validation that failed (`validation_failed`), a segmentation that failed or made no parts (`segment_failed`), a step that Blender failed (`step_failed`), a command Core would not carry out (`step_refused`), a model that is not installed (`model_missing`, with Core's own sentence).
+- **A plan made without requiring Pose Profiles** (by a person in a terminal with `--allow-unknown-pose`, or by a configuration) is not acted on by any node and not passed by the gate (`policy_relaxed`).
+- **A workspace whose vote left shells without a label** is not planned (`shells_open`): a part with a share nobody named would be assembled.
+- **Segment** does not segment again what `run` would keep (the same file, the same labels, the parts unchanged): Core's listing says so (`stands`), and the node goes by it. `segment` itself has no `--json`; the node reads what it left through `reviews --workspace`, and treats a report that did not change as "nothing was written".
+- **The two that measure** write under `<output root>/analysis/<asset ID>/`, apart from the asset workspaces, so that nothing an approval rests on is near and the panel's list does not show them. They repair nothing and start no repaint. Their numbers are not calibrated, and the descriptions say so.
+
+**What is not exposed, on purpose.** No input for `--allow-unknown-pose` or `--allow-unvalidated`; no reviewer, no kind of decision; no threshold; no Blender path; no address of a ComfyUI for Core's repaint client; no free text that becomes arguments. A configuration file is taken only from under an input root, for the steps where Core reads one, and cannot relax `plan` (it is given none) or `export` (`--require-validated`). A test carries out every node with every choice and reads every command line that was started (`test_no_command_line_of_any_step_relaxes_a_rule_or_decides`).
+
+**What is labelled.** The docs call none of these eight commands experimental. What they do say is said in the node descriptions: `words` needs local models and leaves shells for a person; the thresholds of segmentation, validation, contamination and the face diagnosis are not calibrated.
+
+### The step gate, the routes and the panel
+
+- **Step Review Gate** (`ModularCharacterStepGate`, "단계 검토 관문") has two optional inputs and two outputs, `workspace` and `plan`. Every input that is given has to pass, and one has to be given; an output whose input was not given is empty. A workspace or a plan passes when Core gives it the state `approved` or `clear` and lists no request that is not approved; a plan besides only when it was made with Pose Profiles required and is planned, assembled or validated (a rejected plan whose reviews are all approved has to be planned again); a workspace only when no shell is left open. Otherwise the node fails and says which requests wait and that they are decided under "단계별 작업". A stale reference, a reference of the other kind, a Core that cannot be called and an answer that cannot be read all keep it closed. It approves nothing.
+- **The Review Gate of the runs is unchanged.** The commits this slice was first written as gave that node two more inputs and outputs. It was made a node of its own instead: the Review Gate was tried in a real ComfyUI as it is, the template `character_preparation` holds it as ComfyUI saved it, and a test holds the template to the nodes.
+- **Routes.** `GET /reviews`, `GET /picture` and `POST /decision` take `scope` (`plan` or `workspace`; a run when absent), with `run` then the ID of the plan or the workspace. The folder is found as a run's is: a single name, judged before the file system is asked, under an output root named by its number, the very folder once links are followed. A plan's pictures are served from `review/` beside the plan. `GET /runs` gives for each output root `steps`: what `reviews --steps` lists. `kind` in a decision's body still means nothing: a decision through the panel is a person's.
+- **The panel** shows "단계별 작업" under the runs of each output root: every asset workspace and plan with its state, a plan with its status. Choosing one shows how far it is, its requests with their pictures and the same three buttons; a body region of a plan is shown as in a run. It has no "이어서 실행" and no stop: it is no run. After a decision the workflow is queued again, and the step nodes go on from the approval. The list is asked again when a node of this package begins or ends, as the runs are.
+
+A plan a run made is in both lists. Its pictures are with the run; the panel says so.
+
+### The flow, and what queueing again does
+
+`Load Character → Extract Parts → Step Review Gate → Plan → Step Review Gate → Assemble → Validate → Step Review Gate → Export`
+
+1. First queue. Extract Parts extracts. If the pose waits, the first gate fails the workflow there.
+2. The person approves in the panel and queues again. Extract Parts finds its parts unchanged and extracts nothing (the approval is of those files), the gate passes, Plan accepts the parts on the approval, Assemble and Validate work. If checks wait, the third gate fails the workflow.
+3. The person looks at the pictures in the panel, approves, queues again. Extract Parts, Plan and Assemble each find that their work stands. **Validate works again**: Core has no "keep" for it, and its result is the same for the same file, so the approvals (which name the file and the findings) still hold; the pictures are not drawn again. Export exports.
+
+Without the gates the same holds with later errors: Assemble refuses a rejected plan and Export a plan whose checks wait. The gates only stop earlier and say where to look.
+
+There is no template of this flow. The one of section 6 was saved by a ComfyUI; a file of the same format written by hand would be offered in the template browser without ever having been opened by one.
+
+### Tests, and what kind they are
+
+- `tests/test_step_reviews.py` (17): Core's real code in this process on files built by hand. `reviews`/`decide` for a plan and a workspace, the five checks and the body regions of a plan by itself, `--steps`, the state `clear`, what `--json` prints where a step ends before Blender, the options that strengthen a gate against a configuration, and (with a stand-in for `validate` and for the drawing) when pictures are drawn.
+- `tests/test_comfyui_step_nodes.py` (18): the nodes and the adapter. The steps that start Blender are a **stand-in** that writes the files they leave; what Core says of those files (`reviews`, `decide`, the refusal of `export --require-validated`, `face diagnose` without its model) is **real**. Containment refusals, stale and forged references, the Step Review Gate, the command lines, the Korean texts, the routes with `scope`.
+- `tests/js/review_model_check.mjs`, `review_panel_check.mjs`: the panel's logic and drawing for steps under Node, against a stand-in page.
+- `tests/test_blender_comfyui_nodes.py`, two tests: the whole chain through real processes of Core and a real Blender, once on a sound asset and once on one that stops for review at the pose and at validation, approved through the panel's own call (`service.decide` with the pictures Core listed), after which the plan is exported on the approvals. Both were run with Blender 4.5.18 on the development machine (Windows) on 2026-12-28 and passed, with the three older tests of that file; the review pictures were drawn there.
+
+Not shown by any test: anything in a real ComfyUI; `segment` through its node with Blender or with models; the two measuring nodes with Blender; an interruption during a step; a plan with a body reconstruction through a node (Core's listing and decision of one are tested without a node).
+
+### Decisions an owner can overrule
+
+- **Core gained options** (`--json`, `--keep-unchanged`, `--keep-assembled`, `--require-pose-profile`, `--require-validated`, `--review-pictures`) and `reviews`/`decide` for a plan and a workspace. The alternative was to rebuild `run`'s keeping and the request listing in the extension, which would have been a second copy of the rules.
+- **A gate of its own for the steps**, and the Review Gate left as it was tried. One gate with four inputs was the first design; it would have changed a node that a saved workflow and the template hold.
+- **No template of the step flow**, because none could be saved by a ComfyUI.
+- **`validate --review-pictures` draws only while a check is open**, as `run` does. Drawn on every queue, the pictures a person named in an approval would be replaced by new files after it.
+- **A plan with a body reconstruction lists its regions by itself too**, and goes `stale` with its evidence; a workspace by itself does not list them.
+- **A new state, `clear`**, for a plan or workspace that asks nothing of a person. `approved` would have claimed an approval nobody gave; `completed` is a run's word.
+- **Every step node is asked every time.** So Validate and Export work again on every queue of a workflow that holds them, which costs Blender time. A `validate --keep-validated` in Core would end that for Validate; an Export that does not export again would need a rule for when an export still stands.
+- **Plan is given no configuration file**, so that no file can turn off the Pose Profile requirement. Nothing else of a configuration reaches `plan` today.
+- **A rejected plan whose reviews are all approved does not pass the gate** until it is planned again; the gate could also have let it through to a Plan node placed after it, which no workflow has.
+- **A plan made without Pose Profiles required is refused by every node**, also for looking. A diagnostic assembly stays a terminal matter.
+- **Hard results are errors** (a failed validation, a plan rejected for a category). They could be references with the state `failed` for a node that shows them; then every later node would have to refuse them.
+- **The measuring nodes write to `<output root>/analysis/`**, not beside the asset's workspace as the command's default would.
+- **No pictures of a pose or a segmentation are drawn for single-step work.** `run` draws them; `extract` and `segment` have no option for it. The request shows its findings and the review files to open in Blender. Validation pictures are drawn.
+- **The wire name is `scope`**, because `kind` in a decision's body is the word Core uses for who stands behind a decision, and a request must not be able to look as if it set that.
+- **That open shells keep a workspace from being planned is checked in the adapter** (`shells_open`), as `run` checks it in its segment stage: Core's `plan` command alone would plan such parts.
+- **Segment takes only the three kinds of labels `run` takes**, with `run`'s options. `segment`'s other options (thresholds, views, reconstruction) are not exposed.
+- **No node for `pose`, `parameters`, `customize`, materials, `body-review`, or any repair** (the table above says why for each).
+
 ## What is not built
 
-- A try from another computer, with another ComfyUI version, or with the portable or desktop build ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)).
-- Nodes for single steps: analysis, pose, segmentation, textures and materials, rigging, assembly, validation or export on their own. The nodes give `inspect`, `run` and `resume` whole. A node that approves (there will be none).
+- A try from another computer, with another ComfyUI version, or with the portable or desktop build ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). **Any try of the step nodes of section 9 in a ComfyUI.**
+- Nodes for `pose` alone, `parameters`, `customize`, materials, `body-review`, and every command that repairs or repaints (`material refine`, `face repair/apply/run`, `texture-contamination repair/inpaint`): [the audit](#the-audit-every-command-and-whether-it-is-a-node) says why for each. A node that approves (there will be none).
+- For single-step work: pictures of a pose or a segmentation to review; progress within a step; a Validate that keeps a validation that stands; `segment`'s options beyond the three kinds of labels; a choice of parts (`plan --part`); a body reconstruction bound to a plan a node makes; a template; a schema for a step's `--json`.
 - Several assets in one run, material refinement in a run, and a choice of Blender, from a node.
 - A node that makes a run reference from a run ID or lists runs; the gate makes one from a folder.
 - A start of a new run from the panel: `resume` gives an existing run again; the first `run` needs the Prepare Character node or its command line.
@@ -815,7 +1000,7 @@ In the extension's folder, with any Python from 3.10 on (the pipeline's, ComfyUI
 
 ## Next steps
 
-Done: the interface in Core, with a Blender test of a real run through its reviews; `resume`, the marker of a run that is going, and `--json` for how `run` and `resume` ended; the first slice of the extension (panel, routes, gate node) and the second (references and the nodes that give `inspect`, `run` and `resume`), both tested without ComfyUI; and the third: `stop` and the status `cancelled` in Core, the stop route and button, the processing monitor, View Report and Validation Result, and the words after a "no", tested without ComfyUI and without Blender; and the fourth: the setup check as a route, a view and a command, refusals that name their rule, and the Korean guide, tested the same way.
+Done: the interface in Core, with a Blender test of a real run through its reviews; `resume`, the marker of a run that is going, and `--json` for how `run` and `resume` ended; the first slice of the extension (panel, routes, gate node) and the second (references and the nodes that give `inspect`, `run` and `resume`), both tested without ComfyUI; and the third: `stop` and the status `cancelled` in Core, the stop route and button, the processing monitor, View Report and Validation Result, and the words after a "no", tested without ComfyUI and without Blender; and the fourth: the setup check as a route, a view and a command, refusals that name their rule, and the Korean guide, tested the same way; and the fifth: the step nodes with their gate, and in Core `--json` and the keeping options of the single steps and `reviews`/`decide` for a plan and a workspace, tested without ComfyUI and with Blender.
 
 1. Done on 2026-12-27: the Blender tests of the nodes and of `stop`, and the checklist in a real ComfyUI ([record](COMFYUI_RUNTIME_VALIDATION.md#record-2026-12-27)). Left of it: what needs a second computer.
 2. Decide the open points an owner can overrule: those of the first slice (the settings file's place, the routes' paths, whether reading routes may be opened wider than deciding ones, the gate passing at `approved` and not only at `completed`), [those of the nodes](#decisions-an-owner-can-overrule) and [those of stopping and the monitor](#decisions-an-owner-can-overrule-1).
@@ -823,4 +1008,4 @@ Done: the interface in Core, with a Blender test of a real run through its revie
 4. Decide what a "no" is to lead to. Today it is a record. A re-run after `changes_requested` needs a recorded statement of what to change (labels, configuration, a threshold), and a rule for which approvals and files of the earlier run still count; neither exists.
 5. Decide whether ComfyUI's interruption should first ask the run to stop and end the process only after a time, so that an interruption on Windows leaves no marker.
 6. Registry packaging, once the publisher and the place of the package are decided.
-7. Only then nodes for single pipeline steps, and a Compare node once Core says what is compared.
+7. The single steps are nodes now ([section 9](#9-the-single-steps-as-nodes-not-yet-run-in-comfyui)), tested with stand-ins and with Blender, and untried in ComfyUI: go through checklist items 30 to 42 and add what is found to [the record](COMFYUI_RUNTIME_VALIDATION.md). Decide [its open points](#decisions-an-owner-can-overrule-3). Still to build, each needing a decision first: a review request for a repaint (materials, face, contamination) before any of those is a node; a reference for a deformation profile and a preset before `parameters` and `customize` are; pictures of a pose and a segmentation for single-step work; a Compare node once Core says what is compared.
