@@ -400,6 +400,15 @@ The real pairs could not show what happens to equal names with different content
 
 One defect was found and fixed on the way: `export` printed neither the approvals of validation checks it rested on nor `DEVELOPMENT APPROVAL` when the only development approval was one of those; the manifest had both.
 
+## What the gate says of other skeletons
+
+Run on 2026-12-28 for stage 0 of [Converting a Part to Another Skeleton](CONVERTIBLE.md#11-stages): 39 skeleton profiles of 24 real characters, which earlier runs had left (some hold more than one skeleton, or are there before and after their pose conversion). Every profile was planned against every other, 1,482 ordered pairs, with a stand-in part record; no part file was opened and nothing was assembled.
+
+- **The verdicts are the same as before the change** on all 1,482 pairs, `skeleton_size_mismatch` aside: 4 are accepted (copies of g1 and g2, which are one rig), the others rejected for the same reasons.
+- `skeleton_size_mismatch` is given on 1,026 pairs, never alone. The ratios run on without a gap from 1.0 to 1.43 and start again at 2.16, so no figure in the first stretch parts like from unlike: 1.1 is a word for a figure that is given with it. Where units differ the ratio is a hundred and more.
+- **Bones under another parent were never named.** The comparison read the parent under the name the inspector uses, and a skeleton profile has another. 52 pairs have such bones and say so now.
+- **Heights.** On four game rigs a point for gunfire hangs 22 metres under the floor or a weapon bone 4 metres over the head: 23.9 to 24.3 and 9.2 scene units high counted from all bones, 1.7 to 2.2 and 4.7 without them. The rule validation uses for this, without its knowledge of which bones move the mesh, took the legs off a rig with most of its bones in the face (0.65 instead of 1.66); the gate therefore leaves a far bone out only behind a gap. On two rigs an arrowhead or an effect bone near the body still makes the height up to a tenth larger.
+
 ## A game rig with helper bones, and a character without a rig
 
 Run on 2026-12-27 with Blender 5.3.0 and Unreal Engine 5.9.0. Neither file can be redistributed.

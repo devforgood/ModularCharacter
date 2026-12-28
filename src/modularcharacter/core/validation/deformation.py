@@ -18,6 +18,7 @@ from typing import Any
 # 0.025 on the real characters whose sound folds passed 0.03, 0.013 or less on the others.
 COARSE_MESH = 0.015
 _FAR_BONE = 6.0  # times the median distance from the middle of the skeleton
+_GAP = 2.0
 COLLAPSED = 1e9  # the factor recorded for an edge that has length on one side only
 _TINY = 1e-9
 PERCENTILES = (("p50", 0.50), ("p90", 0.90), ("p99", 0.99), ("p999", 0.999))
@@ -64,6 +65,28 @@ def measured_bones(parents: Mapping[str, str | None], weighted: Collection[str],
             kept.add(parent)
             parent = parents.get(parent)
     return kept | {name for name in parents if away[name] <= _FAR_BONE * usual}
+
+
+def body_bones(parents: Mapping[str, str | None], heads: Mapping[str, Sequence[float]]
+               ) -> set[str]:
+    """`measured_bones` for a skeleton of which nobody says what moves the mesh.
+
+    The usual distance is small on a rig with most of its bones in the face, and its feet
+    are then far away by it. So a far bone is only left out behind a gap: when, going
+    outwards, it is more than `_GAP` times as far as the one before it. Legs lead to the
+    feet; nothing leads to a point for shots under the floor."""
+    kept = measured_bones(parents, (), heads)
+    if len(kept) == len(parents):
+        return kept
+    middle = [median(heads[name][axis] for name in parents) for axis in range(3)]
+    away = {name: math.dist(heads[name], middle) for name in parents}
+    reached = max(away[name] for name in kept)
+    for name in sorted(set(parents) - kept, key=lambda name: (away[name], name)):
+        if away[name] > _GAP * reached:
+            break
+        kept.add(name)
+        reached = max(reached, away[name])
+    return kept
 
 
 def skeleton_size(heads: Sequence[Sequence[float]]) -> float:

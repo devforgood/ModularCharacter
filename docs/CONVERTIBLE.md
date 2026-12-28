@@ -1,6 +1,6 @@
 # Converting a Part to Another Skeleton (design)
 
-**Status: design only. Nothing on this page is implemented.** No command, record, reason code, schema or setting named here exists yet, unless the page says "today". It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
+**Status: stage 0 is implemented, nothing else.** The project owner settled questions Q1, Q2 and Q3 as recommended on 2026-12-28 ([section 13](#13-questions-for-the-owner)), and the gate says since then how large both skeletons are ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). Beyond that no command, record, reason code, schema or setting named here exists yet, unless the page says "today". It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
 
 **Written on 2026-12-24 against the pipeline of that day, and checked against main on 2026-12-28.** The measurements of [section 2](#2-what-was-measured-for-this-design) were not made again. What changed in between and bears on this page:
 
@@ -453,7 +453,7 @@ Rigid pieces **inside** a skinned garment (a buckle on a belt) are measured ([se
 
 Each stage is testable on generated assets ([`tests/conftest.py`](../tests/conftest.py), `tests/blender/make_fixture.py`) and names the real figures it should be checked against. The six real characters stay outside the repository.
 
-**Stage 0: say what differs (no Blender).** The gate records both skeleton heights and their ratio on every skinned plan entry, gives `skeleton_size_mismatch` beside `bind_pose_mismatch`, and for `skeleton_structure_mismatch` names the bones only one side has. *Tests:* records only, no Blender. *Real check:* the 30 pairs are rejected as before; 1 with 2 says 2.07; the pairs with 3 and 4 name the ribbon and sleeve bones. Useful without anything that follows.
+**Stage 0: say what differs (no Blender). Done on 2026-12-28.** The bones that differ were named since 2026-12-24, except those under another parent, which a fault left out until now. As built: plan schema 1.12, `skeleton_size` on the entry; the band is the same both ways (1.1 and 1/1.1, not 0.9); bones far from the body do not count for the height. Checked on 39 skeleton profiles of real characters ([results](REAL_CHARACTER_RESULTS.md#what-the-gate-says-of-other-skeletons)); the workspaces of the six characters behind section 2 were not all there any more, so the figures named below were not made again. The plan was: the gate records both skeleton heights and their ratio on every skinned plan entry, gives `skeleton_size_mismatch` beside `bind_pose_mismatch`, and for `skeleton_structure_mismatch` names the bones only one side has. *Tests:* records only, no Blender. *Real check:* the 30 pairs are rejected as before; 1 with 2 says 2.07; the pairs with 3 and 4 name the ribbon and sleeve bones. Useful without anything that follows.
 
 **Stage 1: the smallest conversion.** `convert` and `convert --check` for a skinned `clothing` part whose skeleton has the **same structural fingerprint** as the target and another bind pose; uniform scale; method A; the conversion record; the derived workspace; `rig.conversion`; the gate's class `converted` with its reason codes; `approve --subject conversion`; the plan's and the export manifest's fields. No mapping file, no pair baseline, no pictures beyond the review `.blend`, not in `run`.
 
@@ -475,7 +475,7 @@ By the rule of [Architecture §7.2](ARCHITECTURE.md#72-schema-versions): an opti
 
 | Schema | Change | Stage |
 |---|---|---|
-| `assembly-plan` | 1.8: sizes and ratio per part, bones that differ. Later minor: `parts[].conversion`, `policy.conversions_used`, the class `converted`; then the origin `approved_pair`, `measurements.fit` | 0, 1, 3 |
+| `assembly-plan` | 1.8: bones that differ; 1.12: sizes and ratio per part. Later minor: `parts[].conversion`, `policy.conversions_used`, the class `converted`; then the origin `approved_pair`, `measurements.fit` | 0, 1, 3 |
 | `conversion-record` | new, 1.0 | 1 |
 | `part` | next minor: the fields of `rig.conversion` spelled out (the object exists and is empty today) | 1 |
 | `skeleton-profile` | 1.1: `converted_from`, `conversion_id`; the first writer of `profile_kind: converted` | 1 |
@@ -492,15 +492,15 @@ Unchanged: fingerprint algorithm v2 and the gate's policy version (plans without
 
 ## 13. Questions for the owner
 
-Each with a recommendation. Q1 to Q5 are the questions the measurement of 2026-12-24 left; the design above assumes the recommended answers, and the first three have to be settled before stage 1 starts.
+Each with a recommendation. Q1 to Q5 are the questions the measurement of 2026-12-24 left; the design above assumes the recommended answers, and the first three had to be settled before stage 1 starts. **Q1, Q2 and Q3 were decided by the project owner on 2026-12-28, each as recommended.** Q4 to Q11 are open.
 
-**Q1. Retarget to the target character's skeleton, or to a canonical one?**
+**Q1 (decided as recommended). Retarget to the target character's skeleton, or to a canonical one?**
 *Recommendation: the target character's.* A canonical skeleton does not exist ([KI-17](KNOWN_ISSUES.md)); there is no canonical body to take weights from; and it would mean converting every body as well, which replaces the skinning of the parts that least need it. With the target's skeleton the garment is the only thing changed, the gate's existing comparison does the rest, and no bone table is needed for the weights. The cost is one conversion per garment and body. A canonical skeleton, if the project gets one with a body of its own, is then one more target for the same command, so this choice does not rule it out.
 
-**Q2. A uniform scale step first?**
+**Q2 (decided as recommended). A uniform scale step first?**
 *Recommendation: yes, inside `convert`, as its first step, recorded.* Without it no garment of 1 or 4 comes near another body. It is one number, measured from the skeletons or given by a person, and it is the only change of shape the first implementation makes.
 
-**Q3. Normalize size at extraction, or report it at the gate?**
+**Q3 (decided as recommended). Normalize size at extraction, or report it at the gate?**
 *Recommendation: report it at the gate (stage 0); do not normalize at extraction.* Normalizing changes the author's asset unasked, would need a new fingerprint version and a new extraction of everything, and guesses that size is units. If a source really is in other units, `unit_scale` is the field for it and finding it out is [KI-4](KNOWN_ISSUES.md).
 
 **Q4. Thresholds, or a baseline keyed on a pair, for crossings between assets?**

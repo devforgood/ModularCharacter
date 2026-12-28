@@ -33,6 +33,7 @@ Decided from the part's `rig` section and the target profile.
 | `exact` | Skinned; same fingerprint version and structural fingerprint as the target, and the same bind pose: equal bind-pose fingerprints, or every deform bone within tolerance of the target's | none |
 | `incompatible` | Structural fingerprint differs | `skeleton_structure_mismatch` |
 | `incompatible` | Bind pose differs: the fingerprints differ and the rest transforms are not within tolerance, or the part's skeleton profile is not in its workspace to compare | `bind_pose_mismatch` |
+| `incompatible` | Beside one of the two above, never alone: the part's skeleton is at least 1.1 times as high as the target's, or the target's as the part's | `skeleton_size_mismatch` |
 | `incompatible` | Has an armature but no weighted vertex | `weights_missing` |
 | `anchored` | Not bound to a skeleton, or parented to a bone without skin weights, and a person gave an [anchor](#attachment) for it | none |
 | `unknown` | Not bound to a skeleton, no anchor | `not_rigged` |
@@ -78,12 +79,13 @@ Equal bind-pose fingerprints settle it. When they differ, the gate reads the par
 
 ### What a rejection says
 
-The verdict is the reason codes. For the two about the skeleton, `plan` and `run` also print where it differs, and the plan entry holds it in full (assembly plan 1.8):
+The verdict is the reason codes. For those about the skeleton, `plan` and `run` also print where it differs, and the plan entry holds it in full (assembly plan 1.8):
 
 - `skeleton_structure_mismatch`: `skeleton_difference` names the target's deform bones the part's skeleton lacks (`missing`), the ones only the part has (`extra`), and those under another deform parent (`reparented`). A renamed bone is one missing and one extra. No distance is measured then: the bones are not the same ones.
 - `bind_pose_mismatch` alone: `bind_pose_match` has the largest distance (`position_error`, scene units), the bone it is at (`bone`), the target's height to compare it with (`target_height`) and `axis_error`.
+- `skeleton_size` (since 1.12), on every skinned part whose skeleton could be compared, accepted or not: the height of its skeleton and of the target's in scene units, from the lowest to the highest deform bone, and the first as a multiple of the second (`ratio`). `skeleton_size_mismatch` puts it into words for a part that is rejected for its skeleton anyway, so that "twice as large" can be told from "another character". It rejects nothing by itself. The mark of 1.1 is uncalibrated; the ratio is what counts. Bones far away from the body are left out, such as a point for gunfire metres under the floor: those farther than six times the usual distance from the middle, behind a gap (more than twice as far as the bone before them). What lies nearer, a light above the head or a weapon on the back, counts, so the height of a game rig can be up to a tenth too large.
 
-Both need the part's skeleton profile in its workspace; without it only the codes are given. None of it changes what is accepted.
+All need the part's skeleton profile in its workspace; without it only the codes are given. None of it changes what is accepted.
 
 ## Pose requirement
 

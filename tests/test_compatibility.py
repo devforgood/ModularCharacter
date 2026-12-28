@@ -13,6 +13,7 @@ from modularcharacter.core.compatibility.gate import (
     REASONS,
     build_plan,
     classify_skeleton,
+    compare_sizes,
     difference_text,
     evaluate_part,
 )
@@ -22,6 +23,7 @@ from modularcharacter.core.rigging.fingerprint import (
     profile_rest_matrices,
     structure_difference,
 )
+from modularcharacter.core.validation.deformation import measured_bones
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
@@ -139,6 +141,79 @@ def test_a_rejection_names_the_bones_that_differ() -> None:
     same = evaluate_part(part(), skeleton(), skeleton=skeleton())
     assert same["accepted"] and same["skeleton_difference"] is None
     assert difference_text(same) is None
+
+
+def limbs(hand_on: str = "Spine", *, scale: float = 1.0, more: tuple = ()) -> dict:
+    """Three bones one above the other, and `more` as (name, parent, x, z)."""
+    placed = [("Root", None, 0.0, 0.0), ("Spine", "Root", 0.0, 0.5), ("Hand", hand_on, 0.0, 0.8),
+              *more]
+    return build_skeleton_profile(
+        "Rig", [{"name": name, "parent": parent, "use_deform": True,
+                 "matrix_local": at(x * scale, z * scale)} for name, parent, x, z in placed],
+        IDENTITY, asset_id="asset-t", unit_scale=1.0)
+
+
+def test_a_bone_on_another_parent_is_told_from_the_profiles() -> None:
+    other = limbs("Root")
+    entry = evaluate_part(part(on=other), limbs(), skeleton=other)
+    assert entry["reason_codes"] == ["skeleton_structure_mismatch"]
+    assert entry["skeleton_difference"] == {"missing": [], "extra": [], "reparented": [
+        {"bone": "Hand", "parent": "Root", "target_parent": "Spine"}]}
+    assert difference_text(entry) == (
+        "Deform bones: on another parent 1 (Hand on Root, in the target on Spine).")
+
+
+@pytest.mark.parametrize(("scale", "said"), [
+    (1.0, False), (1.05, False), (1 / 1.05, False), (1.2, True), (1 / 1.2, True), (2.0, True)])
+def test_a_skeleton_of_another_size_is_told(scale: float, said: bool) -> None:
+    other = limbs(scale=scale)
+    entry = evaluate_part(part(on=other), limbs(), rest=profile_rest_matrices(other),
+                          skeleton=other)
+    assert entry["skeleton_size"] == {
+        "height": pytest.approx(0.8 * scale, abs=1e-6), "target_height": 0.8,
+        "ratio": pytest.approx(scale, abs=1e-5)}
+    assert entry["accepted"] is (scale == 1.0)
+    expected = ["bind_pose_mismatch"] if scale != 1.0 else []
+    assert entry["reason_codes"] == expected + (["skeleton_size_mismatch"] if said else [])
+    assert ("times as high" in (difference_text(entry) or "")) is said
+
+
+def test_the_size_is_told_beside_the_bones_that_differ() -> None:
+    other = limbs("Root", scale=2.0)
+    entry = evaluate_part(part(on=other), limbs(), skeleton=other)
+    assert entry["reason_codes"] == [
+        "skeleton_structure_mismatch", "bind_pose_mismatch", "skeleton_size_mismatch"]
+    said = difference_text(entry)
+    assert said is not None and said.startswith("Deform bones: ") and said.endswith(
+        "The skeleton is 2 times as high as the target's (1.6 against 0.8 scene units).")
+
+
+def test_no_size_is_given_where_no_skeleton_was_compared() -> None:
+    other = limbs(scale=2.0)
+    # The verdict without the profile is the one it always was.
+    unsaid = evaluate_part(part(on=other), limbs())
+    assert unsaid["skeleton_size"] is None and unsaid["reason_codes"] == ["bind_pose_mismatch"]
+    rigid = evaluate_part(part(armature=None), limbs(), skeleton=other)
+    assert rigid["skeleton_size"] is None and rigid["reason_codes"] == ["not_rigged"]
+    flat = build_skeleton_profile("Rig", [{"name": "Root", "parent": None, "use_deform": True,
+                                           "matrix_local": at(0.0, 0.0)}],
+                                  IDENTITY, asset_id="asset-t", unit_scale=1.0)
+    assert compare_sizes(flat, limbs()) is None and compare_sizes(limbs(), flat) is None
+
+
+def test_far_points_are_no_part_of_the_height_and_far_feet_are() -> None:
+    # Most bones in the face, as on some real rigs: the usual distance from the middle is
+    # small, and the feet are many times as far away as that.
+    face = tuple((f"Face{n}", "Hand", 0.05 * (n % 5 - 2), 1.5 + 0.05 * (n % 4))
+                 for n in range(40))
+    legs = tuple((f"Leg{n}", f"Leg{n - 1}" if n else "Root", 0.1, 1.2 - 0.3 * n) for n in range(5))
+    whole = limbs(more=(*face, *legs))
+    heads = {bone["name"]: [row[3] for row in bone["rest_matrix"][:3]] for bone in whole["bones"]}
+    parents = {bone["name"]: bone["parent_name"] for bone in whole["bones"]}
+    assert "Leg4" not in measured_bones(parents, (), heads)
+    assert compare_sizes(whole, limbs())["height"] == pytest.approx(1.65, abs=1e-6)
+    shots = limbs(more=(*face, *legs, ("Shots", "Root", 0.0, -22.0)))
+    assert compare_sizes(shots, whole)["ratio"] == 1.0
 
 
 def test_a_bone_on_another_parent_is_told_and_long_lists_are_cut() -> None:
@@ -277,10 +352,12 @@ def test_duplicate_part_is_an_error() -> None:
     [],
     [part()],
     [part("part-a"), part("part-b", armature=None), part("part-c", on=skeleton(tip="Head"))],
+    [part("part-a"), part("part-d", on=limbs(scale=2.0))],
 ])
 def test_plan_matches_the_schema(parts: list[dict]) -> None:
     schema = json.loads((SCHEMAS / "assembly-plan.schema.json").read_text(encoding="utf-8"))
-    plan = build_plan(parts, skeleton())
+    plan = build_plan(parts, skeleton(), skeletons={"part-a": skeleton(),
+                                                    "part-d": limbs(scale=2.0)})
     assert [error.message for error in Draft202012Validator(schema).iter_errors(plan)] == []
     for entry in plan["parts"]:
         assert entry["accepted"] == (not entry["reason_codes"])

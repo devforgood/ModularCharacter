@@ -135,6 +135,13 @@ def profile_rest_matrices(profile: Mapping[str, Any]) -> dict[str, list]:
             for bone in profile["bones"] if bone["use_deform"]}
 
 
+def profile_bones(profile: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A skeleton profile's bones as the inspector writes them: a profile calls the
+    parent `parent_name`."""
+    return [{"name": bone["name"], "parent": bone.get("parent_name"),
+             "use_deform": bone["use_deform"]} for bone in profile["bones"]]
+
+
 def structure_difference(found: Sequence[Bone], target: Sequence[Bone]) -> dict[str, list]:
     """Where the deform bones of two skeletons differ, by name: the target's that are not
     in `found` (`missing`), the ones only `found` has (`extra`), and those both have under

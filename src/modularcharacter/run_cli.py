@@ -503,7 +503,7 @@ def files_to_review(subjects: list[str], assets: set[str], state: dict) -> list[
     return files
 
 
-OTHER_SKELETON = {"skeleton_structure_mismatch", "bind_pose_mismatch"}
+OTHER_SKELETON = {"skeleton_structure_mismatch", "bind_pose_mismatch", "skeleton_size_mismatch"}
 
 
 def parts_to_choose_from(state: dict) -> list[str]:

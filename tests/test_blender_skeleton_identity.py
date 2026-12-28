@@ -71,3 +71,4 @@ def test_another_character_on_the_same_bone_names_is_not(
         assert part["reason_codes"][:1] == ["bind_pose_mismatch"]
         assert part["bind_pose_match"]["by"] == "tolerance"
         assert part["bind_pose_match"]["position_error"] > 0.01
+        assert part["skeleton_size"]["ratio"] == pytest.approx(1.037, abs=0.001)

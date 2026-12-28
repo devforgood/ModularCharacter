@@ -17,12 +17,15 @@ from modularcharacter.core.approval.records import kind_of
 from modularcharacter.core.assembly.anchors import BONE_ANCHOR, scene_transform
 from modularcharacter.core.rigging.fingerprint import (
     FINGERPRINT_VERSION,
+    deform_parents,
+    profile_bones,
     profile_rest_matrices,
     same_bind_pose,
     structure_difference,
 )
+from modularcharacter.core.validation.deformation import body_bones, skeleton_size
 
-PLAN_SCHEMA_VERSION = "1.11"
+PLAN_SCHEMA_VERSION = "1.12"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
@@ -31,6 +34,10 @@ ANCHORED = "anchored"
 RIGID_STATUSES = ("unrigged", "rigid_attached")
 TARGET_POSE = "a_pose"
 UNIT_SCALE_TOLERANCE = 1e-9
+# A skeleton this many times as high as the other, or more, is said to be of another size.
+# Uncalibrated, and no more than a word for a figure that is given with it: the ratios of
+# real characters run on without a gap from 1.0 to 1.4 (docs/REAL_CHARACTER_RESULTS.md).
+SIZE_BAND = 1.1
 
 REASONS = {
     # the skeleton comparison could not be made
@@ -63,6 +70,7 @@ REASONS = {
     "weights_missing": "Part has an armature but no vertex is weighted to it.",
     "skeleton_structure_mismatch": "Deform bone names or hierarchy differ from the target.",
     "bind_pose_mismatch": "Deform bones rest in different places than the target's.",
+    "skeleton_size_mismatch": "The skeleton is of another size than the target's.",
     # the skeleton matches but something the assembler needs is missing
     "category_unknown": "Part has no category.",
     "weights_partial": "Some vertices have no weight on the skeleton.",
@@ -139,12 +147,45 @@ def classify_skeleton(
     return ("incompatible", reasons) if reasons else ("exact", [])
 
 
+def compare_sizes(skeleton: Mapping[str, Any], target: Mapping[str, Any]
+                  ) -> dict[str, float] | None:
+    """How high the deform bones of a skeleton profile stand and those of the target, in
+    scene units, and the first as a multiple of the second; None when one has no size.
+
+    Bones far away from the body do not count: a point for gunfire metres under the
+    floor is no part of a character's height."""
+    heights = []
+    for profile in (skeleton, target):
+        origins = {name: [row[3] for row in matrix]
+                   for name, matrix in profile_rest_matrices(profile).items()}
+        kept = body_bones(deform_parents(profile_bones(profile)), origins)
+        heights.append(skeleton_size([origins[name] for name in sorted(kept)]))
+    height, target_height = heights
+    if min(heights) <= 0:
+        return None
+    return {"height": round(height, 6), "target_height": round(target_height, 6),
+            "ratio": round(height / target_height, 6)}
+
+
 BONES_NAMED = 6
 
 
 def difference_text(entry: Mapping[str, Any]) -> str | None:
-    """A sentence on where a plan entry's skeleton differs from the target's, or None when
+    """What a plan entry says of where its skeleton differs from the target's, or None when
     it does not or nothing was measured."""
+    told = [said for said in (_bones_text(entry), _size_text(entry)) if said]
+    return " ".join(told) or None
+
+
+def _size_text(entry: Mapping[str, Any]) -> str | None:
+    size = entry.get("skeleton_size")
+    if not size or "skeleton_size_mismatch" not in (entry.get("reason_codes") or []):
+        return None
+    return (f"The skeleton is {size['ratio']:.3g} times as high as the target's "
+            f"({size['height']:.4g} against {size['target_height']:.4g} scene units).")
+
+
+def _bones_text(entry: Mapping[str, Any]) -> str | None:
     def named(bones: Sequence[str]) -> str:
         more = len(bones) - BONES_NAMED
         return ", ".join(bones[:BONES_NAMED]) + (f" and {more} more" if more > 0 else "")
@@ -276,7 +317,8 @@ def evaluate_part(
     the standing approvals of reviews of this part's asset, by subject. `anchor` is
     what a person said about where this part is attached (core.assembly.anchors);
     `skeleton_planned` whether a skinned part is planned with it. `skeleton` is the part's
-    skeleton profile: it judges nothing, and says which bones differ when the structure does.
+    skeleton profile: it accepts nothing, and says how the skeleton of a rejected part
+    differs, in its bones and in its size.
     """
     match: dict[str, Any] = {}
     rigid = (part.get("rig") or {}).get("status") in RIGID_STATUSES
@@ -289,8 +331,15 @@ def evaluate_part(
         compatibility_class, codes = classify_skeleton(part, target, rest, match)
         if anchor is not None:
             codes = codes + ["anchor_not_applicable"]
-    difference = (structure_difference(skeleton["bones"], target["bones"])
+    difference = (structure_difference(profile_bones(skeleton), profile_bones(target))
                   if skeleton and "skeleton_structure_mismatch" in codes else None)
+    size = (compare_sizes(skeleton, target)
+            if skeleton and compatibility_class in ("exact", "incompatible") else None)
+    # Said of a part that is rejected already, so that "rests in different places" can be
+    # told from "is twice as large". It never rejects one by itself.
+    if (size and {"skeleton_structure_mismatch", "bind_pose_mismatch"} & set(codes)
+            and not 1 / SIZE_BAND < size["ratio"] < SIZE_BAND):
+        codes = codes + ["skeleton_size_mismatch"]
     used: list[Mapping[str, Any]] = []
     codes = codes + missing_requirements(
         part, target, require_pose_profile=require_pose_profile, file_state=file_state,
@@ -320,6 +369,8 @@ def evaluate_part(
         "bind_pose_match": match or None,
         # Which deform bones differ, when names or hierarchy do.
         "skeleton_difference": difference,
+        # How high both skeletons stand, whether or not the part fits.
+        "skeleton_size": size,
         # Reviews a person approved, without which this part would have been rejected.
         "approvals": [{**{key: approval.get(key) for key in (
             "approval_id", "subject", "reviewer", "approved_at", "accepted")},

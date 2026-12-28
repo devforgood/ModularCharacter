@@ -27,7 +27,8 @@
         "1.8",
         "1.9",
         "1.10",
-        "1.11"
+        "1.11",
+        "1.12"
       ]
     },
     "assembly_id": {
@@ -287,6 +288,34 @@
                 "description": "Since 1.8. From the target's lowest to its highest bone origin, in scene units: what position_error is a share of.",
                 "type": "number",
                 "minimum": 0
+              }
+            }
+          },
+          "skeleton_size": {
+            "description": "Since 1.12. How high the part's skeleton stands and the target's, from the lowest to the highest deform bone in scene units; bones far away from the body do not count. `skeleton_size_mismatch` is given from it, and only beside another mismatch of the skeleton. Null for a part without a skeleton to compare, or when its skeleton profile is not in its workspace.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "height",
+              "target_height",
+              "ratio"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "target_height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "ratio": {
+                "description": "The part's height as a multiple of the target's.",
+                "type": "number",
+                "exclusiveMinimum": 0
               }
             }
           },
