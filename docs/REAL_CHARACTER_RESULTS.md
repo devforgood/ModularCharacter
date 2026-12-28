@@ -453,7 +453,28 @@ No draft of the 374 pairs contradicts the landmarks, and none of the 6 ordered p
 
 - 8 seconds; scale 1.389; the median distance to the body is 0.017 of the height, the farthest 0.067; 63 % lie inside the body. No vertex changed sides or went between arm and leg.
 - **It cannot be worn like this.** The guard's legs are short for his height, so the garment's knees lie at his thighs: 1,473 vertices went from a leg to the hips, and in a crouch 55 edges change too much against 0 with the author's weights. The pictures show the knees crumple.
-- So the mapping does its work, and one scale for a whole garment does not bridge another build.
+- So the mapping does its work, and one scale for a whole garment does not bridge another build. [Fitting the limbs](#fitting-the-limbs) does it better.
+
+## Fitting the limbs
+
+Run on 2026-12-29 with Blender 5.3.0: two garments converted onto guard 2 with `--fit-limbs` and without. A development test; nobody reviewed the results.
+
+| | Stockings of Eleanor, 5,412 vertices | | Outfit of guard 1, 2,410 vertices | |
+|---|---|---|---|---|
+| | one scale | fitted | one scale | fitted |
+| Median distance to the body, shares of the height | 0.0166 | 0.0174 | 0.0069 | 0.0036 |
+| Farthest | 0.067 | 0.042 | 0.061 | 0.044 |
+| Inside the body | 63 % | 86 % | 33 % | 34 % |
+| Vertices that went between limb and trunk | 1,473 | 0 | 34 | 47 |
+| Bones that tear it, one by one (author's: 0) | 2 | 0 | 12 | 8 |
+| Edges that change too much, arms raised (author's: 0 and 9) | 0 | 0 | 9 | 29 |
+| The same, arms forward (0 and 11) | 0 | 0 | 18 | 39 |
+| The same, crouch (0 and 9) | 55 | 31 | 42 | 24 |
+| Pairs of triangles that cross the body | 1,261 | 581 | 4,488 | 6,560 |
+
+- **On another build it is what was missing.** Thighs became 0.66 and calves 0.59 times as long; knees and ankles lie where the guard's are, and the pictures show stockings around his legs and not behind them. More of them lies inside, because his legs are thicker, which nothing here fits. A crouch still crumples them at the thighs.
+- **On nearly the same build it is no clear gain.** The outfit lies twice as near to the body and tears at fewer bones, but more of its edges change too much when the arms move, and it crosses the body more often because it hugs it; the knee guards crumple in a crouch. This is why it is not on by default.
+- 16 of the outfit's 9,195 custom normals are up to 0.0035 off, by how Blender stores them.
 
 ## A game rig with helper bones, and a character without a rig
 

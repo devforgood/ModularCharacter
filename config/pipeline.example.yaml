@@ -95,6 +95,9 @@ conversion:
   distance_marks: [0.02, 0.05]
   # A scale of this factor or more, or of its inverse or less, is a finding.
   size_ratio_band: 1.1
+  # On: also turn and lengthen the garment between the joints to those of the
+  # target. Its width stays. Recorded only where it is on.
+  fit_limbs: false
 
 assembly:
   # File format of the assembled character: blend, fbx or glb. This is the file

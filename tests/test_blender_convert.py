@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 from pathlib import Path
 
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.blender
 RULES = ("extraction:\n  category_rules:\n"
          "    - {match: body, category: body, applies_to: object}\n"
          "    - {match: shirt, category: clothing, subcategory: top, applies_to: object}\n"
+         "    - {match: shirtsleeve, category: clothing, applies_to: object}\n"
          "    - {match: vest, category: clothing, subcategory: top, applies_to: object}\n"
          "    - {match: buckle, category: clothing, applies_to: object}\n")
 # Of make_conversion_fixture.py: the heights of the two skeletons, and where its lowest is.
@@ -629,6 +631,84 @@ def test_other_bones_are_converted_through_a_reviewed_mapping(
     assert errors("assembly-plan.schema.json", plan) == []
     assert code == 0 and entry["compatibility_class"] == "converted"
     assert entry["conversion"]["mapping_sha256"] == record["mapping"]["sha256"]
+
+
+def test_a_sleeve_is_fitted_to_the_joints_of_the_target_when_asked(
+    setup: Setup, tmp_path: Path
+) -> None:
+    def joints(workspace: Path) -> dict[str, list[float]]:
+        return {mark["name"]: mark["position"]
+                for mark in read(workspace / "pose-profile.json")["joint_landmarks"]}
+
+    def rings(points: list) -> list[tuple[list[float], float]]:
+        """Middle and radius of the sleeve's three rings, from the shoulder down. GLB splits
+        the corners and may order them anew, so places are put together."""
+        places = sorted({tuple(round(value, 5) for value in point) for point in points})
+        shoulder = joints(setup.target)["left_shoulder"]
+        places.sort(key=lambda point: math.dist(point, shoulder))
+        assert len(places) == 12
+        found = []
+        for start in (0, 4, 8):
+            ring = places[start:start + 4]
+            middle = [sum(point[axis] for point in ring) / 4 for axis in range(3)]
+            found.append((middle, max(math.dist(point, middle) for point in ring)))
+        return found
+
+    plain, out = tmp_path / "plain", tmp_path / "fitted"
+    assert setup.convert(garment="ShirtSleeve", out=plain) == 0
+    assert setup.convert("--fit-limbs", garment="ShirtSleeve", out=out) == 0
+    [before], [after] = conversions_in(plain), conversions_in(out)
+    assert before.name != after.name
+    record, other = read(after / "conversion.json"), read(before / "conversion.json")
+    assert errors("conversion-record.schema.json", record) == []
+    assert errors("conversion-record.schema.json", other) == []
+    assert other["fit"] is None and "fit_limbs" not in other["settings"]
+    assert record["settings"]["fit_limbs"] is True
+    assert "limbs_fitted" in {item["code"] for item in record["findings"]}
+    assert "limbs_fitted" not in {item["code"] for item in other["findings"]}
+    assert record["measurements"]["preservation"]["problems"] == []
+    assert record["measurements"]["fit"]["largest_move"] > 0.01
+
+    [entry] = read(after / "character.json")["parts"]
+    now = setup.measure(after / entry["file"])
+    ours, theirs = joints(setup.garment), joints(setup.target)
+
+    def between(marks: dict, first: str, second: str, share: float) -> list[float]:
+        return [a + share * (b - a) for a, b in zip(
+            marks[f"left_{first}"], marks[f"left_{second}"], strict=True)]
+
+    for points, radius in ((now["positions"], 0.03), (now["keys"]["Wide"], 0.045)):
+        for (middle, wide), way in zip(rings(points), (
+                ("shoulder", "elbow", 0.3), ("elbow", "wrist", 0.0),
+                ("elbow", "wrist", 0.7)), strict=True):
+            assert middle == pytest.approx(between(theirs, *way), abs=2e-4)
+            assert wide == pytest.approx(SCALE * radius, rel=0.03)
+    # The author's normals point away from the arm, and still do. Blender keeps 16 bits.
+    corners = [corner for polygon in now["polygons"] for corner in polygon]
+    middles = [middle for middle, _ in rings(now["positions"])]
+    seen = 0
+    for corner, normal in zip(corners, now["normals"], strict=True):
+        point = now["positions"][corner]
+        middle = min(middles, key=lambda one: math.dist(one, point))
+        if middle is not middles[1]:        # at the elbow the arm has two directions
+            away = math.dist(point, middle)
+            assert normal == pytest.approx(
+                [(a - b) / away for a, b in zip(point, middle, strict=True)], abs=6e-3)
+            seen += 1
+    assert seen >= 16        # of 32 corners; GLB has triangles
+    # The other one is where scale and offset leave it: not on the arm.
+    [entry] = read(before / "character.json")["parts"]
+    [first, *_] = rings(setup.measure(before / entry["file"])["positions"])
+    x, y, z = between(ours, "shoulder", "elbow", 0.3)
+    assert first[0] == pytest.approx([SCALE * x, SCALE * y, SCALE * (z - LOW) + 0.1], abs=1e-4)
+    assert math.dist(first[0], between(theirs, "shoulder", "elbow", 0.3)) > 0.01
+
+    # Its openings went with it: each recorded edge lies between two of its vertices.
+    [part] = read(after / "intersection-baseline.json")["open_edges"]["parts"].values()
+    assert part["count"] == 8
+    for edge in part["edges"]:
+        for end in (edge[:3], edge[3:]):
+            assert min(math.dist(end, point) for point in now["positions"]) < 1e-5
 
 
 def test_check_measures_and_converts_nothing(setup: Setup, tmp_path: Path) -> None:

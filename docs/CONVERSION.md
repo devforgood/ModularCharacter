@@ -19,6 +19,7 @@ python -m modularcharacter plan <derived workspace> <target workspace> --target 
 | `--check` | Measure what a conversion would rest on and convert nothing. `--output FILE` writes the measurements as JSON |
 | `--propose-mapping FILE` | For skeletons with other bones: draft a [mapping file](#skeletons-with-other-bones) and convert nothing. Needs no Blender and never writes over a file |
 | `--mapping FILE` | The mapping file a person went through |
+| `--fit-limbs` | Also [fit the limbs](#fitting-the-limbs) to the target's joints. The same as the setting `fit_limbs` |
 | `--scale FACTOR` | Scale by this factor instead of the ratio of the skeletons' heights |
 | `--again` | Convert again although the same conversion is there and unchanged. That ends its approval, because the new file has another hash. A conversion made before `convert` drew pictures (record version 1.0) gets them this way |
 | `--config`, `--output-root`, `--blender` | As everywhere |
@@ -72,11 +73,25 @@ python -m modularcharacter convert ... --mapping mapping.json
 
 **The draft** pairs the upper arms, forearms, thighs and calves that were found on both, and goes on from there by the hierarchy and by how the bones lie to each other. `role`, `distance` (shares of the height) and `names_equal` say what a guess rests on; they are ignored when the file is read, and no pair is made because of a name. Go through all of it. On real characters with ordinary rigs it had 98 of 100 bones of the trunk and the limbs right and 82 of 100 of the fingers; on game rigs with hundreds of helper bones it was often wrong ([results](REAL_CHARACTER_RESULTS.md#a-garment-on-a-skeleton-with-other-bones)).
 
+## Fitting the limbs
+
+One scale for a whole garment leaves it beside the arms and legs of a character with other proportions: its knees at the other's thighs, its sleeves ending above the hands. With `--fit-limbs` the scaled garment is also **turned and made longer or shorter between the joints**, before the weights are taken. It is off unless asked for, because it changes the shape the author made.
+
+- The joints are those the pose profiles found on both characters: shoulders, elbows, wrists, hips, knees, ankles. All twelve have to be known. No bone of the target has to answer to one of the garment's, so a mapping file plays no part in it.
+- Each upper arm, forearm, thigh and calf goes from joint to joint of the target; the trunk from the middle of the hips to the middle of the shoulders; what hangs on a collar bone takes the shoulder to the target's.
+- Hands and feet keep their size: a hand turns with the forearm, a foot is only moved. So do the neck and the head. Bones of a skirt that rest below the hips are fitted from the hips to the ankles.
+- **Only length and direction change, not width.** A sleeve too narrow for the other's arm stays too narrow, and a heel that stands on the ground may no longer do so.
+- A vertex between two of these goes by the author's weights, as it would if the skeleton were moved. Shape keys, custom normals and the recorded open edges go with it.
+
+`fit` in the record says how long each segment became and how far it was turned, and the finding `limbs_fitted` tells the reviewer. It is refused where a joint is missing or two limbs point 90 degrees or more apart.
+
+**Use it where the proportions differ, and compare.** On a stout guard it turned stockings that could not be worn into some that follow his legs; between two guards of nearly one build it was better in some figures and worse in others ([results](REAL_CHARACTER_RESULTS.md#fitting-the-limbs)). Both conversions can stand side by side: they have different IDs.
+
 ## What is done
 
-1. **Scale and place.** One uniform scale, the target skeleton's height over the garment's. The scaled skeleton stands on the target's ground, with the middle between its hip joints over the target's. Nothing is fitted to the body's shape.
+1. **Scale and place.** One uniform scale, the target skeleton's height over the garment's. The scaled skeleton stands on the target's ground, with the middle between its hip joints over the target's. Nothing is fitted to the body's shape, unless `--fit-limbs` asks for [the limbs](#fitting-the-limbs).
 2. **Weights.** Every vertex takes the weights of the nearest place on the body's surface, blended between the three corners of the triangle it lies on, cut to `max_influences` bones and made to sum to 1 again.
-3. **Bind** to a copy of the target's armature, save, and read the file again: vertices, faces, normals, UVs, colour attributes, shape keys and materials have to be the source's through the recorded scale and offset, and the weights the ones that were written.
+3. **Bind** to a copy of the target's armature, save, and read the file again: vertices, faces, normals, UVs, colour attributes, shape keys and materials have to be the source's through the recorded scale, offset and fit, and the weights the ones that were written.
 4. **Try it.** The garment is moved on the skeleton, bone by bone and in the compound poses of [validation](VALIDATION.md), beside the body. The garment **as its author made it** goes through the same bends and poses on its own skeleton, so that each figure has something to be compared with.
 5. **Draw it**, for the person who reviews it.
 
@@ -116,6 +131,7 @@ None of them decides anything, and the marks are not calibrated.
 | Finding | Meaning |
 |---|---|
 | `scale_large` | Scaled by `size_ratio_band` or more, or by its inverse or less |
+| `limbs_fitted` | The shape was changed between the joints: the limb whose length changed most, the one turned most, and how far a vertex moved |
 | `off_the_body`, `far_vertices` | Vertices farther from the body than the two `distance_marks`. The farther away, the less the nearest place on the body has to do with the garment |
 | `inside_the_body` | Vertices behind the body's surface |
 | `body_ends_under_garment` | More than 5 % of the vertices are nearest to an open rim of the body: there is no body under the garment there, and they got the weights of the rim |
@@ -146,11 +162,13 @@ Section `conversion` of the configuration file; recorded in every conversion and
 | `min_weight` | 1/255 | smaller weights are dropped |
 | `distance_marks` | 0.02, 0.05 | shares of the height; choose what a finding says |
 | `size_ratio_band` | 1.1 | both ways |
+| `fit_limbs` | false | [fit the limbs](#fitting-the-limbs) to the target's joints. Recorded only where it is on, so that conversions made without it keep their IDs |
 
 ## Limits
 
 - **It can look wrong where the author's garment did not.** On two real characters the converted mesh tore at 12 and 10 of the bones turned one by one, the original at none and 2 ([results](REAL_CHARACTER_RESULTS.md#the-first-conversions)).
-- **A mapping does not make a garment fit another build.** Stockings from long legs on a stout character end up with their knees above the body's and crumple in a crouch.
+- **Nothing makes a garment wider or narrower.** One scale puts the knees of long stockings above a stout character's; [`--fit-limbs`](#fitting-the-limbs) brings them to his, and the stockings still lie inside his thicker legs.
+- Blender keeps a custom normal in 16 bits, so where `--fit-limbs` had to turn one it can be up to 0.0056 off its direction (0.3 degrees; on the guard 16 of 9,195 were more than 0.001 off).
 - Weights come from whatever is nearest. Skirts, capes, shoulder plates and anything far from the body follow the wrong thing or bend.
 - Which open edges are the garment's own is carried over from the workspace it came from (`intersection-baseline.json`), so [`seams`](VALIDATION.md#seams) does not ask about its sleeves and hems. A conversion made before that has no such record, and neither has one whose source has none; `--again` writes it, and ends the approval.
 - Two converted garments were imported into Unreal Engine 5.9, and their weights arrived whole ([results](UNREAL_VERIFICATION.md#converted-garments)). Not tried there: animation clips, and a garment with 8 bones on a vertex.

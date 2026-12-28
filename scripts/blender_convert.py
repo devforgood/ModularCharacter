@@ -76,6 +76,9 @@ from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
 # shares of the target's height, and how far the direction of a normal may be off.
 POSITION_SHARE = 1e-5
 NORMAL_TOLERANCE = 1e-3
+# Blender keeps a custom normal as two cosines in 16 bits, which near an angle of 0 cannot
+# say it closer than this, in radians. Only for normals this script had to turn.
+STORED_NORMAL = (1 / 32767) ** 0.5 * 1.01
 # In the review file, the vertices of a piece that bends now, those whose limb changed,
 # and those of bones the target does not have.
 CHANGE_ATTRIBUTE = "changes"
@@ -181,10 +184,61 @@ def kept_apart(taken: dict[str, str], name: str) -> dict[str, str]:
                     ("attribute position of", "attribute custom_normal of"))))}
 
 
-def move_to(garment, armature, scale: float, offset) -> bool:
+def fitted_matrices(garment, own, fit: dict, tolerance: float) -> numpy.ndarray:
+    """For every vertex the matrix (3 rows of 4) that brings it, once scaled and in place, to
+    the target's joints: those of the segments of its bones, by the author's weights.
+    Vertices at one place get one matrix, or a seam would open between them."""
+    author, names = weight_table(garment, own)
+    segments = list(fit["segments"])
+    column = {name: index for index, name in enumerate(segments)}
+    shares = numpy.zeros((len(author), len(segments)))
+    for index, bone in enumerate(names):
+        shares[:, column[fit["bones"][bone]]] += author[:, index]
+    if (loose := int((shares.sum(axis=1) <= 0).sum())):
+        raise Refused(f"{loose} vertices of the garment follow no deform bone, so nothing says "
+                      "with which limb they go when limbs are fitted.")
+    places = numpy.array(weld_by_position(rest_positions(garment).tolist(), tolerance))
+    together = numpy.zeros((places.max() + 1, len(segments)))
+    numpy.add.at(together, places, summing_to_one(shares))
+    each = numpy.array([fit["segments"][name]["matrix"] for name in segments])
+    matrices = numpy.einsum("vs,srk->vrk", summing_to_one(together)[places], each)
+    if not (numpy.linalg.det(matrices[:, :, :3]) > 0).all():
+        raise Refused("Fitting the limbs would turn a part of the garment inside out.")
+    return matrices
+
+
+def moved_by(points: numpy.ndarray, matrices: numpy.ndarray | None) -> numpy.ndarray:
+    """Every vertex' place moved by its own matrix."""
+    if matrices is None:
+        return points
+    return numpy.einsum("vrk,vk->vr", matrices[:, :, :3], points) + matrices[:, :, 3]
+
+
+def edges_moved(edges: list, before: numpy.ndarray, after: numpy.ndarray,
+                tolerance: float) -> list | None:
+    """Edges recorded by the places of their ends, where the vertices there went. None when
+    one is not of this mesh."""
+    if not edges:
+        return []
+    ends = numpy.array(edges).reshape(-1, 3)
+    near = [int(numpy.linalg.norm(before - end, axis=1).argmin()) for end in ends]
+    if numpy.linalg.norm(before[near] - ends, axis=1).max() > tolerance:
+        return None
+    return numpy.round(after[near], 6).reshape(-1, 6).tolist()
+
+
+def move_to(garment, armature, scale: float, offset,
+            matrices: numpy.ndarray | None = None) -> tuple[bool, numpy.ndarray]:
     """Put the scale and the place into the mesh data, bound to `armature`, with nothing
-    left in the object's own transform. Returns whether normals had to be written."""
+    left in the object's own transform, and move every vertex by its matrix when `matrices`
+    are given. Returns whether normals had to be written, and what the file has to hold."""
     wanted = corner_normals(garment)
+    if matrices is not None:
+        corners = numpy.empty(len(garment.data.loops), dtype=numpy.int64)
+        garment.data.loops.foreach_get("vertex_index", corners)
+        inverse = numpy.linalg.inv(matrices[:, :, :3])[corners]
+        wanted = numpy.einsum("cr,crk->ck", wanted, inverse)
+        wanted /= numpy.maximum(numpy.linalg.norm(wanted, axis=1, keepdims=True), 1e-12)
     world = numpy.array(garment.matrix_world)
     moved = numpy.diag([scale, scale, scale, 1.0])
     moved[:3, 3] = offset
@@ -200,16 +254,33 @@ def move_to(garment, armature, scale: float, offset) -> bool:
     garment.matrix_parent_inverse = Matrix.Identity(4)
     garment.matrix_basis = Matrix.Identity(4)
     garment.data.transform(Matrix(matrix.tolist()), shape_keys=True)
+    if matrices is not None:
+        world = numpy.array(armature.matrix_world)
+        back = numpy.linalg.inv(world)
+        keys = garment.data.shape_keys.key_blocks if garment.data.shape_keys else []
+        for points in (garment.data.vertices, *(key.data for key in keys)):
+            flat = numpy.empty(len(points) * 3)
+            points.foreach_get("co", flat)
+            here = moved_by(flat.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3], matrices)
+            points.foreach_set("co", (here @ back[:3, :3].T + back[:3, 3]).ravel())
     garment.data.update()
     bpy.context.view_layer.update()
+    # Where the author wrote no normals they are those of the shape, also of the new one.
+    if matrices is not None and not garment.data.has_custom_normals:
+        return False, corner_normals(garment)
     # A turn and one scale leave normals as they were. An object that was squashed does
     # not: what its shading was is then written as custom normals.
     if numpy.abs(corner_normals(garment) - wanted).max(initial=0.0) <= NORMAL_TOLERANCE:
-        return False
+        return False, wanted
     local = wanted @ numpy.array(armature.matrix_world)[:3, :3]
     local /= numpy.maximum(numpy.linalg.norm(local, axis=1, keepdims=True), 1e-12)
     garment.data.normals_split_custom_set(local.tolist())
-    return True
+    if matrices is None:
+        return True, wanted
+    held = corner_normals(garment)
+    if (off := float(numpy.linalg.norm(held - wanted, axis=1).max())) > STORED_NORMAL:
+        raise RuntimeError(f"Blender kept a normal of the fitted garment {off:g} off.")
+    return True, held
 
 
 def give_weights(garment, armature, bone_names: set[str], weights, names: list[str]) -> None:
@@ -416,7 +487,7 @@ def compare(garment, armature, expected: dict, job: dict) -> dict:
         return {"problems": problems, "checked": ["vertex count"], "largest_offset": None}
     off = float(numpy.linalg.norm(points - expected["points"], axis=1).max())
     if not off <= allowed:
-        problems.append(f"a vertex is {off:g} units from where the scale puts it")
+        problems.append(f"a vertex is {off:g} units from where it was put")
     normals = corner_normals(garment)
     if normals.shape != expected["normals"].shape:
         problems.append("the faces have other corners")
@@ -507,10 +578,19 @@ def convert(job: dict) -> dict:
     body, armature = load_skinned(Path(job["body"]), "reference body", job["target_skeleton"])
     if armature.matrix_world.is_negative:
         raise Refused("The target's armature is mirrored by its transform.")
-    points = scale * rest_positions(garment) + offset
+    given = rest_positions(garment)
+    matrices = (fitted_matrices(garment, own, job["fit"], job["weld_tolerance"])
+                if job["fit"] else None)
+    points = moved_by(scale * given + offset, matrices)
     measured, weights, names, shown = measure(garment, own, body, armature, job, points)
     result = {"blender": {"version": bpy.app.version_string}, "refused": None,
               "measurements": measured}
+    if matrices is not None:
+        away = numpy.linalg.norm(points - (scale * given + offset), axis=1) / job["target_height"]
+        measured["fit"] = {"median_move": round(float(numpy.median(away)), 6),
+                           "largest_move": round(float(away.max()), 6)}
+        result["fitted_edges"] = edges_moved(job["open_edges"], given, points,
+                                             job["weld_tolerance"])
     if not job["output"]:
         return result
     author = author_trial(garment, own, job["limits"])
@@ -519,10 +599,11 @@ def convert(job: dict) -> dict:
         bpy.ops.file.pack_all()
     except RuntimeError as error:
         print(f"Some textures could not be packed into the part file: {error}")
-    expected = {"points": points, "normals": corner_normals(garment), "attributes": before,
-                "keys": {key: scale * place + offset
+    expected = {"points": points, "attributes": before,
+                "keys": {key: moved_by(scale * place + offset, matrices)
                          for key, place in key_positions(garment).items()}}
-    expected["wrote_normals"] = move_to(garment, armature, scale, offset)
+    expected["wrote_normals"], expected["normals"] = move_to(garment, armature, scale, offset,
+                                                             matrices)
     bone_names = {bone.name for skeleton in (own, armature) for bone in skeleton.data.bones}
     give_weights(garment, armature, bone_names, weights, names)
     rig_name = own.name

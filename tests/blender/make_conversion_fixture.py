@@ -81,6 +81,51 @@ def shrink() -> object:
     return rig
 
 
+def sleeve(rig) -> None:
+    """A tube around the left arm of the rig as it is, with a ring of four vertices at three
+    tenths of the upper arm, at the elbow and at seven tenths of the forearm, weighted to
+    the upper arm, to both alike and to the forearm."""
+    forearm = next(bone for bone in rig.data.bones
+                   if bone.head_local.x > 0 and bone.parent and bone.parent.parent
+                   and bone.children and bone.children[0].head_local.x > bone.head_local.x
+                   and not bone.children[0].children)
+    upper = forearm.parent
+    joints = [bone.head_local.copy() for bone in (upper, forearm, forearm.children[0])]
+    corners, weights, outwards = [], [], []
+    for start, end, share, given in (
+            (joints[0], joints[1], 0.3, {upper.name: 1.0}),
+            (joints[0], joints[1], 1.0, {upper.name: 0.5, forearm.name: 0.5}),
+            (joints[1], joints[2], 0.7, {forearm.name: 1.0})):
+        middle = start.lerp(end, share)
+        along = (end - start).normalized()
+        across = along.cross((0.0, 1.0, 0.0)).normalized()
+        corners += [tuple(middle + a * across + b * along.cross(across))
+                    for a, b in ((0.03, 0), (0, 0.03), (-0.03, 0), (0, -0.03))]
+        outwards += [tuple(a * across + b * along.cross(across))
+                     for a, b in ((1, 0), (0, 1), (-1, 0), (0, -1))]
+        weights += [given] * 4
+    data = bpy.data.meshes.new("ShirtSleeve")
+    data.from_pydata(corners, [], [
+        (ring + at, ring + (at + 1) % 4, ring + 4 + (at + 1) % 4, ring + 4 + at)
+        for ring in (0, 4) for at in range(4)])
+    obj = bpy.data.objects.new("ShirtSleeve", data)
+    bpy.context.scene.collection.objects.link(obj)
+    data.materials.append(bpy.data.materials.new("Cloth"))
+    for vertex, given in enumerate(weights):
+        for bone, value in given.items():
+            group = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
+            group.add([vertex], value, "REPLACE")
+    obj.modifiers.new("Armature", "ARMATURE").object = rig
+    obj.parent = rig
+    data.normals_split_custom_set([outwards[loop.vertex_index] for loop in data.loops])
+    obj.shape_key_add(name="Basis")
+    wide = obj.shape_key_add(name="Wide")
+    for ring in range(0, 12, 4):
+        middle = sum((data.vertices[ring + at].co for at in range(4)), start=0 * along) / 4
+        for at in range(ring, ring + 4):
+            wide.data[at].co = middle + 1.5 * (data.vertices[at].co - middle)
+
+
 def build(out: Path) -> None:
     rig = shrink()
     # The corners come to lie on the edges of the box around the target's spine bone, between its ends.
@@ -106,6 +151,7 @@ def build(out: Path) -> None:
           [{"Bone02": 1.0}] * 4 + [{"Bone03": 0.75, "Bone02": 0.25}] * 4, "Cloth",
           sides_only=True)
     dress(rig, "Buckle", box(0.02, 1.1, 1.15), [{"Bone01": 1.0}] * 8, "Metal")
+    sleeve(rig)
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "smaller.blend"))
 
 

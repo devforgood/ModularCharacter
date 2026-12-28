@@ -12,6 +12,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from modularcharacter.core.conversion.fit import dot, smallest_turn
 from modularcharacter.core.conversion.record import (
     ConversionError,
     limb_change,
@@ -234,7 +235,7 @@ def propose(source: Mapping[str, Any], source_pose: Mapping[str, Any],
         for bone in below(ours, above):
             if bone in pairs:
                 continue
-            at = [end[row] + size * _dot(turn[row], [here[bone][axis] - start[axis]
+            at = [end[row] + size * dot(turn[row], [here[bone][axis] - start[axis]
                                                      for axis in range(3)]) for row in range(3)]
             near += [(skipped, math.dist(at, there[name]), bone, name)
                      for name, skipped in free.items()
@@ -286,19 +287,7 @@ def _turn(ours: Mapping[str, str | None], here: Mapping[str, Sequence[float]],
         if length <= 1e-9:
             return still, start, end
         ways.append([(tip[axis] - root[axis]) / length for axis in range(3)])
-    a, b = ways
-    cosine = _dot(a, b)
-    if cosine < 0:  # The two do not lead the same way: nothing to go by.
-        return still, start, end
-    x, y, z = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-    cross = [[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]]
-    return ([[still[row][column] + cross[row][column]
-              + _dot(cross[row], [cross[k][column] for k in range(3)]) / (1 + cosine)
-              for column in range(3)] for row in range(3)], start, end)
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return sum(x * y for x, y in zip(a, b, strict=True))
+    return smallest_turn(*ways) or still, start, end
 
 
 def _down(parents: Mapping[str, str | None]) -> Sequence[str]:

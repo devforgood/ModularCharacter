@@ -103,7 +103,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `part` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter extract` / `segment --separate` / `convert` |
 | `manifest` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter inspect` / `extract` / `parameters` / `segment` / `convert` |
 | `skeleton-profile` | 1.1 (1.0 still accepted) | `modularcharacter inspect` / `extract` (source profiles) / `convert` (converted ones) |
-| `conversion-record` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter convert` |
+| `conversion-record` | 1.3 (1.0 to 1.2 still accepted) | `modularcharacter convert` |
 | `bone-mapping` | 1.0 | a person, from a draft of `modularcharacter convert --propose-mapping`; read by `convert --mapping` |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
 | `attachment-anchors` | 1.0 | a person; read by `modularcharacter plan --anchors` and `run --anchors` |

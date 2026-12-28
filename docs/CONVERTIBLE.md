@@ -1,6 +1,6 @@
 # Converting a Part to Another Skeleton (design)
 
-**Status: stages 0 to 2, most of stage 3 and stage 4 are done; what exists is described in [Converting a Garment](CONVERSION.md).** The project owner settled questions Q1, Q2 and Q3 as recommended on 2026-12-28 ([section 13](#13-questions-for-the-owner)), and the gate says since then how large both skeletons are ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). What is left of stage 3, and stage 5, does not exist yet ([section 11](#11-stages)). It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
+**Status: stages 0 to 2, most of stage 3 and stage 4 are done; what exists is described in [Converting a Garment](CONVERSION.md).** The project owner settled questions Q1, Q2 and Q3 as recommended on 2026-12-28 ([section 13](#13-questions-for-the-owner)), and the gate says since then how large both skeletons are ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). On 2026-12-29 the owner also asked for limbs to be fitted, which this design had left out ([section 8](#8-fit)). What is left of stage 3, and stage 5, does not exist yet ([section 11](#11-stages)). It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
 
 **Written on 2026-12-24 against the pipeline of that day, and checked against main on 2026-12-28.** The measurements of [section 2](#2-what-was-measured-for-this-design) were not made again. What changed in between and bears on this page:
 
@@ -24,7 +24,7 @@ Words used here: the **garment** is the part to be converted; the **source skele
 | 7 | First method: weights of the nearest point of the reference body's surface. No proxy, no heat weights, no filling in. | [6](#6-the-transfer) |
 | 8 | A conversion ends `needs_review` or `failed`. The first implementation never ends `passed`. Failures cannot be approved. | [7](#7-acceptance-and-review) |
 | 9 | An approval is of the converted file, and through the record of the pair garment and reference body. It is given once and holds in every assembly that uses that file. A crossing between two part files that a person accepted is kept as a baseline of that pair. | [7.3](#73-what-an-approval-is-bound-to), [7.4](#74-a-baseline-of-a-pair-of-part-files) |
-| 10 | Fit is measured and reported, not corrected. Shape fitting, automatic rigging and completing a body are not part of this. | [8](#8-fit) |
+| 10 | Fit is measured and reported, not corrected, but for the length and direction of the limbs where a person asks for it (since 2026-12-29). Other shape fitting, automatic rigging and completing a body are not part of this. | [8](#8-fit) |
 | 11 | `layer_follow` is not adopted. Hidden body faces can be measured and exported as metadata later, as its own work. Rigid parts stay with anchors. | [9](#9-side-topics) |
 
 ## 2. What was measured for this design
@@ -185,7 +185,7 @@ For a part whose record has `rig.conversion`:
 
 - *Extraction* could scale every asset to a common height. Rejected: it changes what the author made without anyone asking; it would move every bind pose, so every existing workspace would need a new fingerprint version; and it guesses that a character of twice the height is a matter of units and not a giant. [KI-4](KNOWN_ISSUES.md) already says source units cannot be recovered from the file.
 - *The gate* could accept a part whose skeleton matches after scaling. Rejected: nothing matches after scaling (the closest pair is still 0.027 of the height apart), and a gate that scales would be a gate that converts.
-- *The conversion* scales, and this is the decision: one uniform factor, target height over source height, applied to the derived copy of the garment before the transfer, recorded with both heights. A person can give the factor instead (`--scale`), recorded as `given`. No scale per axis and no scale per limb: that is fitting ([section 8](#8-fit)).
+- *The conversion* scales, and this is the decision: one uniform factor, target height over source height, applied to the derived copy of the garment before the transfer, recorded with both heights. A person can give the factor instead (`--scale`), recorded as `given`. No scale per axis and, unless a person asks with `--fit-limbs`, no scale per limb: that is fitting ([section 8](#8-fit)).
 
 The gate **reports** size, and that part needs no conversion: every plan entry for a skinned part records the two heights and their ratio, which today hide inside `bind_pose_mismatch`. A reason code `skeleton_size_mismatch` is given beside `bind_pose_mismatch` when the ratio is outside a band around 1. It accepts and rejects nothing by itself, since the part is rejected already; it turns "bones rest in different places" into "this character is 2.07 times the size of the target". The band (0.9 to 1.1 as a start) is uncalibrated; the six give ratios of 1.02 and 1.03 for the pairs of like size and 2.07 and beyond for the others.
 
@@ -260,7 +260,7 @@ For a pair with equal structural fingerprints there is no such bone by definitio
 | B | **Nearest surface, kept only where it can be trusted, the rest filled in over the garment.** A match counts when it is close and the two surfaces face the same way; vertices without one get weights spread from their neighbours along the garment's own surface. Known from the literature on skin weight transfer for garments ([section 14](#14-sources)) | **Second**, as a named method of its own, after A has figures on real garments. The filled share is reported and such a result is never passed without a person |
 | C | **Distribution over a bone family.** Weights from a body with fewer bones are split among the target bones that cover one source bone's region, by distance to each bone (the MIT reference does this from a template body to a rig with twist bones) | **Not needed here.** The reference body already has the target's bones, twist bones included. It would be needed with a template body or a canonical skeleton |
 | D | **Stand-in and heat.** A closed remesh of body and garment together, automatic weights on it from the bones, copied back by nearest surface (two of the references) | **Later, and it is automatic rigging.** It does not use the body's authored weights at all, so it is the candidate for a target whose body is missing under the garment. It needs its own measures: whether the remesh lost a piece, whether the heat solve covered it. A way to choose between D and A is to run both and compare what the test poses do to each, which the pipeline can already measure |
-| E | **Keep the author's weights, move the bones.** Where the bones correspond one to one, pose the garment's own skeleton onto the target's joints, bake, and bind to the target by the mapping | **Not for the first stages.** It preserves the author's skinning, which speaks for it, but it changes the garment's shape by bones: it is fitting. One reference notes that turning the trunk bones of a template threw hips and shoulders 15 to 44 cm off. It belongs to [section 8](#8-fit) |
+| E | **Keep the author's weights, move the bones.** Where the bones correspond one to one, pose the garment's own skeleton onto the target's joints, bake, and bind to the target by the mapping | **Not for the first stages.** It preserves the author's skinning, which speaks for it, but it changes the garment's shape by bones: it is fitting. One reference notes that turning the trunk bones of a template threw hips and shoulders 15 to 44 cm off. It belongs to [section 8](#8-fit), where the half of it that moves the shape was built since |
 
 Method A is written with the pipeline's own surface queries (the ones the crossing measurement uses), not with Blender's data transfer modifier: the distance, the face and the side are needed for every vertex, and the result must not depend on a modifier's defaults.
 
@@ -393,9 +393,17 @@ Not covered: `seams` and `pose_deformation` approvals stay per assembled file. B
 
 **In scope for the first implementation:** one uniform scale, one translation, method A, the measurements, the review.
 
+**Fitting the limbs, added on 2026-12-29 at the owner's wish.** `convert --fit-limbs` moves the scaled garment between the joints of the target before method A takes the weights: the shape by the bones, as in method E, the weights still from the body. What was decided:
+
+- *Off by default*, recorded, and part of the ID only where it is on. The review stays as it is.
+- *Joints, not bones.* The twelve landmarks exist on both sides whatever the bones are called, so no pairing is needed and a wrong pair in a mapping file cannot bend the garment.
+- *Along the limb only.* A scale across it would guess at the body's girth from its bones, which say nothing of it.
+- *The trunk goes from hips to shoulders as one piece* and is not bent joint by joint, which is what threw hips and shoulders off in the reference.
+- *One matrix for all vertices at one place*, or the seams of an unwelded mesh would open.
+
 **Explicitly not in scope**, and not claimed by anything this design adds:
 
-- changing the garment's shape to the body: shrinking onto it, cages, registration, simulation, scaling per axis or per limb, moving the garment by bones (method E);
+- changing the garment's shape to the body: shrinking onto it, cages, registration, simulation, scaling across a limb, keeping the author's weights through a move of the bones (the rest of method E);
 - automatic rigging: weights from stand-ins or heat (method D), a skeleton for a part that has none;
 - filling in weights where the transfer is not trusted (method B) until it is added as its own method;
 - completing a body under clothes ([issue #38](https://github.com/devforgood/ModularCharacter/issues/38));
@@ -501,7 +509,7 @@ By the rule of [Architecture §7.2](ARCHITECTURE.md#72-schema-versions): an opti
 | Schema | Change | Stage |
 |---|---|---|
 | `assembly-plan` | 1.8: bones that differ; 1.12: sizes and ratio per part. Later minor: `parts[].conversion`, `policy.conversions_used`, the class `converted`; 1.14: the origin `approved_pair`, `measurements.fit`; 1.15: `convertible`, `bone_mappings` | 0, 1, 2, 3 |
-| `conversion-record` | new, 1.0; 1.1: `comparison`, `pictures`, `trial.author`; 1.2: `mapping`, `measurements.dropped_bones`, the finding `bone_dropped` | 1, 2, 3 |
+| `conversion-record` | new, 1.0; 1.1: `comparison`, `pictures`, `trial.author`; 1.2: `mapping`, `measurements.dropped_bones`, the finding `bone_dropped`; 1.3: `fit`, `measurements.fit`, the finding `limbs_fitted` | 1, 2, 3, fit |
 | `review-decisions` | 1.1: the subject `conversion` | 3 |
 | `part` | next minor: the fields of `rig.conversion` spelled out (the object exists and is empty today) | 1 |
 | `skeleton-profile` | 1.1: `converted_from`, `conversion_id`; the first writer of `profile_kind: converted` | 1 |

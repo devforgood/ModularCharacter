@@ -30,6 +30,7 @@ from modularcharacter.core.compatibility.gate import (
     classify_skeleton,
     missing_requirements,
 )
+from modularcharacter.core.conversion.fit import fit_limbs
 from modularcharacter.core.conversion.mapping import (
     contradictions,
     equal_names,
@@ -61,7 +62,11 @@ from modularcharacter.core.rigging.fingerprint import (
     SKELETON_PROFILE_SCHEMA_VERSION,
     profile_rest_matrices,
 )
-from modularcharacter.core.validation.baseline import BASELINE_NAME, carried_over
+from modularcharacter.core.validation.baseline import (
+    BASELINE_NAME,
+    carried_over,
+    seam_baseline,
+)
 
 REVIEW_FILE = f"{cli.REVIEW_DIR}/conversion.blend"
 NO_PICTURES = ("No pictures could be drawn here. Open review/conversion.blend in Blender, and "
@@ -279,6 +284,9 @@ def converted_part(raw: dict[str, Any], garment: Side, body: Side, target: Mappi
                  for key in ("asset_id", "part_id", "file_sha256")}}
     part["warnings"].append("The skin weights are not the author's; they were taken from the "
                             f"body {body.part['part_id']}.")
+    if record["fit"]:
+        part["warnings"].append("The shape is not the author's; it was fitted to the target's "
+                                "joints.")
     return part
 
 
@@ -303,7 +311,8 @@ def stands(workspace: Path, wanted: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def write_workspace(workspace: Path, staging: Path, record: dict[str, Any],
                     part: dict[str, Any] | None, target: Mapping[str, Any], garment: Side,
-                    config: PipelineConfig, blender_version: str | None) -> None:
+                    config: PipelineConfig, blender_version: str | None,
+                    fitted_edges: list[list[float]] | None = None) -> None:
     """The derived asset. What an earlier conversion left is replaced; approvals stay on
     record and no longer apply, because the files they name are others."""
     manifest_path = workspace / cli.MANIFEST_NAME
@@ -338,11 +347,13 @@ def write_workspace(workspace: Path, staging: Path, record: dict[str, Any],
         write_json(workspace / skeleton, target)
         files += [pictures, f"{cli.PARTS_DIR}/{part['part_id']}.json", skeleton]
         # Without it `validate` compares the open edges by count, and a person looks.
-        if edges := carried_over(garment.baseline, record["source"], asset_id=workspace.name,
-                                 part_id=part["part_id"], sha256=part["file"]["sha256"],
-                                 scale=record["scale"]["factor"], offset=record["offset"],
-                                 conversion_id=record["conversion_id"],
-                                 tool_version=__version__):
+        # Nor is it written for a fitted garment whose edges were not found again.
+        if (not record["fit"] or fitted_edges is not None) and (edges := carried_over(
+                garment.baseline, record["source"], asset_id=workspace.name,
+                part_id=part["part_id"], sha256=part["file"]["sha256"],
+                scale=record["scale"]["factor"], offset=record["offset"],
+                conversion_id=record["conversion_id"], tool_version=__version__,
+                fitted=fitted_edges)):
             write_json(workspace / BASELINE_NAME, edges)
             files.append(BASELINE_NAME)
     write_json(workspace / RECORD_NAME, record)
@@ -405,10 +416,12 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
     said = refusals(garment, body, target, pairs)
     if said:
         raise cli.UsageError("This garment is not converted. " + " ".join(said))
-    settings = config.conversion.model_dump(mode="json")
+    settings = config.conversion.recorded()
     try:
-        placed = place(garment.skeleton, target, marks_of(garment.pose), marks_of(body.pose),
-                       scale)
+        marks = marks_of(garment.pose), marks_of(body.pose)
+        placed = place(garment.skeleton, target, *marks, scale)
+        fit = (fit_limbs(garment.skeleton, garment.pose, *marks, placed)
+               if config.conversion.fit_limbs else None)
     except ConversionError as error:
         raise cli.UsageError(f"This garment is not converted. {error}") from error
 
@@ -435,6 +448,7 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
         "method": settings["method"], "settings": settings,
         "scale": placed["scale"],
         "offset": placed["offset"],
+        "fit": fit,
         "mapping": mapped,
         "limits": limits,
     }
@@ -455,7 +469,9 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
         "cut_edges": garment.part["geometry"].get("cut_boundary_edge_count") or 0,
         "source_limbs": limbs_by_bone(garment.skeleton, garment.pose),
         "target_limbs": limbs_by_bone(target, body.pose),
-        "mapping": pairs,
+        "mapping": pairs, "fit": fit,
+        "open_edges": (seam_baseline(garment.baseline, garment.part["part_id"],
+                                     garment.part["file"]["sha256"]) or {}).get("edges") or [],
         "part_id": new_id, "body_part_id": body_id,
         "extraction": {"method": "conversion", "object_name": extraction.get("object_name")
                        or part_id, "material_name": extraction.get("material_name")},
@@ -478,7 +494,7 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
             preconditions={"joint_distances": placed["joint_distances"]},
             measurements=result.get("measurements"), trial=result.get("trial"), output=None,
             comparison=None, pictures=[])
-        found = (findings(record["measurements"], record["scale"], settings)
+        found = (findings(record["measurements"], record["scale"], settings, fit)
                  if record["measurements"] else [])
         if check:
             return {**record, "status": "checked", "reasons": [item["text"] for item in found],
@@ -511,7 +527,8 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
                                   asset_id, file_hash)
             record["output"] = {"part_id": new_id, "file_sha256": file_hash,
                                 "review_file": REVIEW_FILE}
-        write_workspace(workspace, staging, record, part, profile, garment, config, version)
+        write_workspace(workspace, staging, record, part, profile, garment, config, version,
+                        result.get("fitted_edges"))
         return record, workspace
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -553,6 +570,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="part ID of the target's body, whose weights are taken")
     parser.add_argument("--scale", type=float,
                         help="scale the garment by this factor, not by the skeletons' heights")
+    parser.add_argument("--fit-limbs", action="store_true",
+                        help="also turn and lengthen the garment between the joints to those "
+                             "of the target; the same as conversion.fit_limbs in the "
+                             "configuration")
     parser.add_argument("--mapping", type=Path, metavar="FILE",
                         help="JSON file in which a person says which bone of the target "
                              "answers to which of the garment's; needed where the skeletons "
@@ -581,9 +602,9 @@ def main(argv: Sequence[str]) -> int:
         if args.check and args.again:
             raise cli.UsageError("--check converts nothing, so there is nothing to do again.")
         if args.propose_mapping:
-            if args.mapping or args.check or args.again:
+            if args.mapping or args.check or args.again or args.fit_limbs:
                 raise cli.UsageError("--propose-mapping only writes a draft; it does not go "
-                                     "with --mapping, --check or --again.")
+                                     "with --mapping, --check, --again or --fit-limbs.")
             bones = draft_mapping(args.workspace, args.part, args.target, args.body,
                                   args.propose_mapping, args.scale)["bones"]
             print(f"Draft of a mapping: {args.propose_mapping}")
@@ -597,6 +618,8 @@ def main(argv: Sequence[str]) -> int:
         config = load_config(args.config)
         if args.output_root:
             config.output_root = args.output_root
+        if args.fit_limbs:
+            config.conversion.fit_limbs = True
         if args.blender:
             config.blender.executable = args.blender
         record, workspace = convert(args.workspace, args.part, args.target, args.body, config,

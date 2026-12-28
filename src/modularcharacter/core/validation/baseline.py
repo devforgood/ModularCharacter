@@ -78,17 +78,18 @@ def seam_baseline(baseline: Mapping[str, Any] | None, part_id: str,
 
 def carried_over(baseline: Mapping[str, Any] | None, source: Mapping[str, Any], *,
                  asset_id: str, part_id: str, sha256: str, scale: float,
-                 offset: Sequence[float], conversion_id: str, tool_version: str
-                 ) -> dict[str, Any] | None:
+                 offset: Sequence[float], conversion_id: str, tool_version: str,
+                 fitted: Sequence[Sequence[float]] | None = None) -> dict[str, Any] | None:
     """The baseline of a converted garment, from that of the part it was made of: its open
     edges where the scale and the offset put them, and which of them the asset the garment
-    is from does not have. Nothing is measured again. None when `baseline` cannot speak for
+    is from does not have. Nothing is measured again. `fitted` are the same edges where the
+    conversion put them, when it did more than scale and move the garment. None when `baseline` cannot speak for
     the part (`source`: `asset_id`, `part_id`, `file_sha256`)."""
     seams = seam_baseline(baseline, source["part_id"], source["file_sha256"])
     if seams is None:
         return None
     edges = [[round(scale * value + offset[at % 3], 6) for at, value in enumerate(edge)]
-             for edge in seams["edges"]]
+             for edge in seams["edges"]] if fitted is None else [list(edge) for edge in fitted]
     return {
         "schema_version": BASELINE_SCHEMA_VERSION,
         "asset_id": asset_id,

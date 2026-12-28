@@ -23,7 +23,8 @@ from modularcharacter.core.validation.deformation import body_bones, skeleton_si
 
 ALGORITHM_VERSION = "weight-transfer-v1"
 # 1.1: the author's skinning in the same tests; pictures. 1.2: bones by a mapping file.
-RECORD_SCHEMA_VERSION = "1.2"
+# 1.3: limbs fitted to the target's joints.
+RECORD_SCHEMA_VERSION = "1.3"
 RECORD_NAME = "conversion.json"
 STATUSES = ("needs_review", "failed")
 TRUNK = "trunk"
@@ -129,7 +130,8 @@ def _percent(share: float) -> str:
 
 
 def findings(measured: Mapping[str, Any], scale: Mapping[str, Any],
-             settings: Mapping[str, Any]) -> list[dict[str, str]]:
+             settings: Mapping[str, Any], fit: Mapping[str, Any] | None = None
+             ) -> list[dict[str, str]]:
     """What a reviewer is told, as code and sentence. None of it decides anything."""
     found: list[dict[str, str]] = []
 
@@ -139,6 +141,20 @@ def findings(measured: Mapping[str, Any], scale: Mapping[str, Any],
     band, factor = settings["size_ratio_band"], scale["factor"]
     if not 1 / band < factor < band:
         say("scale_large", f"The garment was scaled {factor:.4g} times.")
+    if fit:
+        # Of the limbs this garment is on.
+        worn = {name: fit["segments"][name] for name in sorted(
+            {fit["bones"][bone["bone"]] for bone in measured["author_bones"]})}
+        long, turned = ((name.replace("_", " "), worn[name][key]) for name, key in (
+            (max(worn, key=lambda name: abs(math.log(worn[name]["length_factor"]))),
+             "length_factor"),
+            (max(worn, key=lambda name: worn[name]["turned_degrees"]), "turned_degrees")))
+        say("limbs_fitted",
+            "The garment's shape was changed: between the joints it was turned and made longer "
+            f"or shorter to those of the target, most of all the {long[0]} ({long[1]:.3g} times "
+            f"as long) and the {turned[0]} (turned by {turned[1]:.3g} degrees). A vertex moved "
+            f"by up to {measured['fit']['largest_move']:.3g} of the height. How wide the garment "
+            "is was not fitted.")
     near, far = settings["distance_marks"]
     distance = measured["transfer_distance"]
     beyond = distance["beyond"]

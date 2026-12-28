@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -141,6 +141,17 @@ class ConversionConfig(_Section):
     size_ratio_band: float = Field(
         default=1.1, ge=1, description="A scale of this factor or more, or of its inverse or "
                                        "less, is a finding. Uncalibrated.")
+    fit_limbs: bool = Field(
+        default=False, description="Turn and lengthen the garment between the joints to those "
+                                   "of the target before the weights are taken.")
+
+    def recorded(self) -> dict[str, Any]:
+        """As a conversion records them. `fit_limbs` is left out where it is off: a setting
+        that did nothing would give every conversion there is another ID."""
+        settings = self.model_dump(mode="json")
+        if not settings["fit_limbs"]:
+            del settings["fit_limbs"]
+        return settings
 
     @model_validator(mode="after")
     def _marks_in_order(self) -> ConversionConfig:
