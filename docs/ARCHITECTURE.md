@@ -58,7 +58,7 @@ Canonicalize serialization order and quantize floating-point values with a docum
 ### 5.3 Compatibility classes
 - `exact`: structural and bind-pose fingerprints match.
 - `compatible`: approved profile equivalence with validated mapping/deformation tests.
-- `convertible`: a mapping exists but retargeting or weight transfer is required.
+- `convertible`: a mapping exists but retargeting or weight transfer is required. Not produced; a design for it, not implemented, is in [Converting a Part to Another Skeleton](CONVERTIBLE.md).
 - `incompatible`: hierarchy, pose, or required weights contradict the target.
 - `unknown`: insufficient evidence.
 
