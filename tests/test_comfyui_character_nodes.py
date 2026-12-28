@@ -40,7 +40,7 @@ import modularcharacter_review as extension
 from modularcharacter import cli, run_cli
 from modularcharacter.core import running
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
-from modularcharacter_review import nodes, pipeline, service, texts
+from modularcharacter_review import nodes, pipeline, service, step_nodes, texts
 from modularcharacter_review.settings import Settings, load
 
 
@@ -96,7 +96,12 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
         "ModularCharacterReviewGate", "ModularCharacterLoadCharacter",
         "ModularCharacterAssetInfo", "ModularCharacterPrepareCharacter",
         "ModularCharacterContinueRun", "ModularCharacterExportInfo",
-        "ModularCharacterViewReport", "ModularCharacterValidationResult"}
+        "ModularCharacterViewReport", "ModularCharacterValidationResult",
+        # The single steps (`step_nodes.py`; `test_comfyui_step_nodes.py`).
+        "ModularCharacterStepGate",
+        "ModularCharacterExtractParts", "ModularCharacterSegment", "ModularCharacterPlan",
+        "ModularCharacterAssemble", "ModularCharacterValidate", "ModularCharacterExport",
+        "ModularCharacterDetectContamination", "ModularCharacterFaceDiagnosis"}
     assert set(extension.NODE_DISPLAY_NAME_MAPPINGS) == set(extension.NODE_CLASS_MAPPINGS)
     for name, node in extension.NODE_CLASS_MAPPINGS.items():
         assert node.CATEGORY == "ModularCharacter" and callable(getattr(node, node.FUNCTION))
@@ -107,7 +112,8 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
             for field, (kind, options) in group.items():
                 if isinstance(kind, list):
                     assert all(isinstance(choice, str) for choice in kind), field
-                elif kind in (nodes.SOURCE_TYPE, nodes.RUN_TYPE):
+                elif kind in (nodes.SOURCE_TYPE, nodes.RUN_TYPE, nodes.WORKSPACE_TYPE,
+                              nodes.PLAN_TYPE):
                     assert options == {"forceInput": True}, field    # a link, never a widget
                 else:
                     assert kind in ("STRING", "INT") and "default" in options, field
@@ -115,7 +121,7 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
         assert "ModularCharacter" in extension.NODE_DISPLAY_NAME_MAPPINGS[name]
     # Nothing in the nodes or their adapter records a decision, relaxes the export,
     # or passes on text as extra arguments.
-    for name in ("nodes.py", "pipeline.py"):
+    for name in ("nodes.py", "pipeline.py", "steps.py", "step_nodes.py"):
         source = (PACKAGE / name).read_text(encoding="utf-8")
         for word in ('"decide"', "decide(", "ResumeJobs", "allow-unvalidated", '"approve"',
                      "--allow", "shell=True", "shlex"):
@@ -125,7 +131,8 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
               if hasattr(node, "IS_CHANGED") and node.IS_CHANGED() != node.IS_CHANGED()}
     assert always == {"ModularCharacterReviewGate", "ModularCharacterContinueRun",
                       "ModularCharacterExportInfo", "ModularCharacterViewReport",
-                      "ModularCharacterValidationResult"}
+                      "ModularCharacterValidationResult",
+                      *step_nodes.NODE_CLASS_MAPPINGS}
     # The two that only show take a run and give text; they have no field to type in.
     for node in (nodes.ModularCharacterViewReport, nodes.ModularCharacterValidationResult):
         assert node.INPUT_TYPES() == {"required": {"run": (nodes.RUN_TYPE,

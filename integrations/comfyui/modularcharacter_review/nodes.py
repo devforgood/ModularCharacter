@@ -12,6 +12,9 @@
 - View Report shows a run's stages, findings and next steps, and Validation
   Result what validation said check by check. Both only read, through Core.
 
+The nodes that give the pipeline's single steps are in `step_nodes.py`, with a
+gate of their own for what they pass on (a workspace or a plan reference).
+
 No node approves anything, and there is none that could. Between nodes go
 references (`pipeline.py`), never meshes. A file is read only under an input
 root of the settings and written only under an output root; a node passes no
@@ -31,6 +34,7 @@ from .texts import text
 # The custom ComfyUI types of the two references. Any Python object may travel
 # under a custom type name; these are plain dicts (docs/COMFYUI_EXTENSION.md).
 SOURCE_TYPE, RUN_TYPE = "MODULARCHARACTER_SOURCE", "MODULARCHARACTER_RUN"
+WORKSPACE_TYPE, PLAN_TYPE = "MODULARCHARACTER_WORKSPACE", "MODULARCHARACTER_PLAN"
 CATEGORY = "ModularCharacter"
 # What ComfyUI offers a long call (interruption, progress); `__init__.py` puts
 # ComfyUI's in place of this stand-in when ComfyUI is there.
@@ -91,11 +95,8 @@ def check_reference(run_folder: Any = None, run: Any = None, settings: Settings 
     lines = [text("node", "closed", run_id=listing.get("run_id"),
                   state=text("state", str(listing.get("state"))))]
     if open_requests:
-        named = ", ".join(
-            f"{request.get('check') or request.get('subject')} "
-            f"[{text('state', str(request.get('state')))}] {request.get('request_id')}"
-            for request in open_requests)
-        lines.append(text("node", "open_requests", count=len(open_requests), requests=named))
+        lines.append(text("node", "open_requests", count=len(open_requests),
+                          requests=_named(open_requests)))
     lines.append(text("node", "how"))
     raise ReviewGateClosed("\n".join(lines))
 
@@ -104,6 +105,13 @@ def check_run(run_folder: Any, settings: Settings | None = None,
               runner: service.Runner = service.run_core) -> str:
     """The folder of a run given by its folder, when it may be passed on."""
     return check_reference(run_folder, None, settings, runner)[0]
+
+
+def _named(requests: list[dict[str, Any]]) -> str:
+    return ", ".join(
+        f"{request.get('check') or request.get('subject')} "
+        f"[{text('state', str(request.get('state')))}] {request.get('request_id')}"
+        for request in requests)
 
 
 class ModularCharacterReviewGate:
@@ -371,17 +379,21 @@ class ModularCharacterExportInfo:
 
     def show(self, run: Any) -> dict[str, Any]:
         info = export_info(run)
-        summary = info["summary"]
-        lines = [text("node", "export_ui", name=summary["name"], parts=len(summary["parts"]),
-                      validated=text("node", "yes" if info["validated"] else "no"),
-                      warnings=len(summary["warnings"]), folder=info["folder"])]
-        if not info["validated"]:
-            lines.append(text("node", "export_not_validated"))
-        if summary["missing_files"]:
-            lines.append(text("node", "export_missing",
-                              files=", ".join(summary["missing_files"])))
-        return shown("\n".join([*lines, *summary["warnings"]]), info["folder"],
-                     as_json(summary), info["validated"], info["reference"])
+        return shown("\n".join(export_lines(info)), info["folder"],
+                     as_json(info["summary"]), info["validated"], info["reference"])
+
+
+def export_lines(info: dict[str, Any]) -> list[str]:
+    """The sentences for an export: what its manifest says, and Core's warnings."""
+    summary = info["summary"]
+    lines = [text("node", "export_ui", name=summary["name"], parts=len(summary["parts"]),
+                  validated=text("node", "yes" if info["validated"] else "no"),
+                  warnings=len(summary["warnings"]), folder=info["folder"])]
+    if not info["validated"]:
+        lines.append(text("node", "export_not_validated"))
+    if summary["missing_files"]:
+        lines.append(text("node", "export_missing", files=", ".join(summary["missing_files"])))
+    return [*lines, *summary["warnings"]]
 
 
 # --- the nodes that only show ---------------------------------------------------------------
@@ -494,7 +506,16 @@ def validation_result(run: Any, settings: Settings | None = None,
                           "validation_none"))
         return "\n".join(lines), found
     lines.append(text("node", "validation_result", result=_status(view["result"])))
-    for check in view["checks"]:
+    lines += check_lines(view["checks"])
+    lines.append(text("node", "validation_how"))
+    return "\n".join(lines), found
+
+
+def check_lines(checks: list[dict[str, Any]]) -> list[str]:
+    """The sentences for the checks of a validation, as `pipeline.checks_of`
+    gives them: each with its findings and the approval that covers it."""
+    lines: list[str] = []
+    for check in checks:
         lines.append(text("node", "validation_check", check=check["check"],
                           result=_status(check["result"])))
         lines += [f"    {finding}" for finding in check["findings"]]
@@ -518,8 +539,7 @@ def validation_result(run: Any, settings: Settings | None = None,
                                        names=", ".join(check["pictures"])))
         elif check["approvable"]:
             lines.append("    " + text("node", "validation_no_pictures"))
-    lines.append(text("node", "validation_how"))
-    return "\n".join(lines), found
+    return lines
 
 
 class ModularCharacterValidationResult:

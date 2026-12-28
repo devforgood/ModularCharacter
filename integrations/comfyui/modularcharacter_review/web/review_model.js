@@ -13,6 +13,12 @@ export const DECISIONS = ["approve", "reject", "request-changes"];
 // There is no `queued`: the pipeline has no queue.
 export const STATES = ["running", "review_required", "approved", "rejected",
   "changes_requested", "failed", "cancelled", "interrupted", "stale", "completed"];
+// What the panel can look at. A plan or an asset workspace that was made a step
+// at a time has no run; the pipeline lists it by itself, and gives it one state
+// more: `clear`, when it asks nothing of a person.
+export const KINDS = ["run", "plan", "workspace"];
+export const STEP_STATES = ["review_required", "approved", "rejected", "changes_requested",
+  "failed", "clear"];
 
 /** A sentence of the texts file with its values put in; the key when it is missing. */
 export function text(texts, key, values = {}) {
@@ -38,9 +44,63 @@ export function query(values) {
     .join("&");
 }
 
+/** What names the thing that was chosen, for a route: the root's number and the
+ *  ID, and the scope when it is not a run. */
+export function chosenQuery(chosen) {
+  const named = { root: chosen.root, run: chosen.run };
+  if (chosen.kind && chosen.kind !== "run") named.scope = chosen.kind;
+  return named;
+}
+
 /** The route of a picture: named by run, request and name, never by a path. */
-export function pictureRoute(root, run, requestId, name) {
-  return `${API}/picture?${query({ root, run, request: requestId, name })}`;
+export function pictureRoute(root, run, requestId, name, kind) {
+  return `${API}/picture?${query({ ...chosenQuery({ root, run, kind }),
+                                   request: requestId, name })}`;
+}
+
+/** Whether a listing is of a plan or an asset workspace by itself. */
+export function isStep(listing) {
+  return Boolean(listing && (listing.scope === "plan" || listing.scope === "workspace"));
+}
+
+/** The rows of "steps" under one output root: the asset workspaces and plans
+ *  as the pipeline lists them, each with its kind in words. */
+export function stepRows(texts, root) {
+  const found = (root && root.steps && root.steps.items) || [];
+  return found.filter((item) => KINDS.includes(item.kind) && item.kind !== "run")
+    .map((item) => ({
+      kind: item.kind, id: item.id, state: item.state, waiting: item.waiting || 0,
+      label: text(texts, `panel.kind_${item.kind}`),
+      status: item.kind === "plan" && item.status ? planStatusLabel(texts, item.status) : null,
+      problem: item.problem || null, modified: item.modified || null,
+    }));
+}
+
+export function planStatusLabel(texts, status) {
+  const key = `plan_status.${status}`;
+  const found = text(texts, key);
+  return found === key ? String(status) : found;
+}
+
+/** The lines that say how far a plan or a workspace is, from what the pipeline
+ *  lists of it. The state above them says only what it asks of a person. */
+export function stepSummary(texts, listing) {
+  if (!isStep(listing)) return [];
+  if (listing.scope === "plan") {
+    const plan = listing.plan || {};
+    const lines = [`${planStatusLabel(texts, plan.status)} · ${text(texts, "panel.plan_parts",
+      { count: plan.part_count, accepted: plan.accepted })}`];
+    for (const part of plan.rejected || []) {
+      lines.push(`${text(texts, "panel.plan_rejected")}: ${part.part_id} `
+        + `(${(part.reason_codes || []).join(", ")})`);
+    }
+    return lines;
+  }
+  const found = listing.workspace || {};
+  return [text(texts, "panel.workspace_parts", {
+    count: (found.extraction || {}).part_count,
+    pose: (found.pose || {}).status,
+    segmentation: (found.segmentation || {}).status })];
 }
 
 /** Whether the pipeline would take a decision about this request at all. */
@@ -77,8 +137,10 @@ export function stopBody(root, run, reviewer) {
 }
 
 /** The sentence under a state: what it means and what the person can do. */
-export function stateHelp(texts, state) {
-  const key = `state_help.${state}`;
+export function stateHelp(texts, state, listing) {
+  // An approved plan or workspace is not continued from the panel.
+  const key = isStep(listing) && state === "approved"
+    ? "state_help.approved_step" : `state_help.${state}`;
   const found = text(texts, key);
   return found === key ? null : found;
 }
@@ -179,10 +241,10 @@ export function formProblem(request, decision, form) {
 }
 
 /** The body of POST /decision. */
-export function decisionBody(root, run, request, decision, form) {
+export function decisionBody(root, run, request, decision, form, kind) {
   const comment = String(form.comment || "").trim();
   return {
-    root, run, request_id: request.request_id, decision,
+    ...chosenQuery({ root, run, kind }), request_id: request.request_id, decision,
     reviewer: String(form.reviewer || "").trim(),
     comment: comment || null,
     reviewed: [...(form.reviewed || [])],

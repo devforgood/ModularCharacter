@@ -673,15 +673,25 @@ def export_info(settings: Settings, reference: Any, runner: service.Runner = ser
                       "describes: it changed since, or another export replaced it.", 409)
     manifest = read_json(path)
     folder = path.parent
+    summary = {"run_id": current["run_id"], **export_summary(manifest, folder)}
+    return {"reference": current, "folder": str(folder), "summary": summary,
+            "validated": summary["validated"], "manifest": manifest}
+
+
+def export_summary(manifest: Any, folder: Path) -> dict[str, Any]:
+    """What an export manifest says, for a node to show: the name, whether the
+    plan was validated, the approvals it rests on, the files, and which of them
+    are not there."""
+    path = folder / "export.json"
     try:
         files = [manifest["combined"]["file"], manifest["review"]["file"],
                  *(part["file"] for part in manifest.get("parts") or []),
                  *(texture["file"] for texture in manifest.get("textures") or [])]
     except (KeyError, TypeError, AttributeError) as error:
         raise Problem("core_unavailable", f"{path} is not an export manifest.", 502) from error
-    summary = {
-        "run_id": current["run_id"], "export_folder": str(folder), "manifest": str(path),
-        "manifest_sha256": recorded["sha256"], "name": manifest.get("name"),
+    return {
+        "export_folder": str(folder), "manifest": str(path),
+        "manifest_sha256": sha256_of(path), "name": manifest.get("name"),
         "assembly_id": manifest.get("assembly_id"), "exported_at": manifest.get("exported_at"),
         "validated": manifest.get("validated") is True,
         "validation_result": manifest.get("validation_result"),
@@ -694,8 +704,6 @@ def export_info(settings: Settings, reference: Any, runner: service.Runner = ser
                    "mesh_name": part.get("mesh_name")} for part in manifest.get("parts") or []],
         "texture_count": len(manifest.get("textures") or []),
         "missing_files": sorted(name for name in files if not (folder / name).is_file())}
-    return {"reference": current, "folder": str(folder), "summary": summary,
-            "validated": summary["validated"], "manifest": manifest}
 
 
 # --- reading a run: its report, and what its validation says --------------------------------
@@ -744,6 +752,16 @@ def validation_view(settings: Settings, reference: Any,
     run did not come that far, is going, or its report is stale)."""
     current, listing = _listed(settings, reference, runner)
     validation = listing.get("validation")
+    view = {"run_id": current["run_id"], "state": listing["state"],
+            "stale": listing.get("stale"),
+            "result": (validation or {}).get("result"), "checks": checks_of(listing)}
+    return {"reference": current, "view": view}
+
+
+def checks_of(listing: dict[str, Any]) -> list[dict[str, Any]]:
+    """The checks of a validation as Core lists them, of a run or of a plan by
+    itself: the result of each, and for one that did not pass its request."""
+    validation = listing.get("validation")
     requests = {request.get("check"): request for request in listing["requests"]
                 if request.get("subject") == "validation"}
     checks = []
@@ -760,7 +778,4 @@ def validation_view(settings: Settings, reference: Any,
             "held_back": request.get("held_back"),
             "pictures": [picture.get("name") for picture in request.get("pictures") or []],
             "request_id": request.get("request_id")})
-    view = {"run_id": current["run_id"], "state": listing["state"],
-            "stale": listing.get("stale"),
-            "result": (validation or {}).get("result"), "checks": checks}
-    return {"reference": current, "view": view}
+    return checks

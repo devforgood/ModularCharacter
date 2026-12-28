@@ -572,6 +572,93 @@ try {
   assert.equal(element.all((found) => found.className.includes("mcr-run")).length, 2);
   assert.ok(!element.textContent.includes(texts.settings_view.intro));
 
+  // What was made a step at a time: the plans and asset workspaces under a root are
+  // listed below its runs, and one is chosen and decided as a run is.
+  const seam = { ...pose, request_id: "review-00000000000000aa", subject: "validation",
+                 check: "seams", stage: "validate", scope: "assembly", scope_id: "assembly-1",
+                 pictures: [{ name: "seams.png", path: "C:/out/assemblies/assembly-1/x.png",
+                              sha256: "3".repeat(64), of: null }],
+                 history: [], review_files: [] };
+  let planListing = {
+    reviews_version: "1.3", scope: "plan", scope_id: "assembly-1", run_id: null, report: null,
+    run_status: null, stopped_at: null, state: "review_required", stale: null, running: null,
+    resume_command: null, finished_at: null, stages: null, stop_request: null,
+    validation: { result: "needs_review", checks: { seams: "needs_review" } },
+    next_steps: [], requests: [seam],
+    plan: { status: "assembled", part_count: 3, accepted: 2,
+            rejected: [{ part_id: "part-9", reason_codes: ["pose_not_validated"] }] } };
+  answers["GET /modularcharacter/review/runs"] = () => [200, {
+    configured: true, settings: "settings.json", problems: [], allow_remote: false,
+    roots: [{ index: 0, path: "C:/out", more: 0, problem: null, runs: [],
+              steps: { more: 0, problem: null, reason: null, items: [
+                { kind: "plan", id: "assembly-1", state: planListing.state,
+                  status: "assembled", requests: 1, waiting: 1, problem: null,
+                  modified: "2026-12-24" },
+                { kind: "workspace", id: "asset-aaaa", state: "clear", status: "completed",
+                  requests: 0, waiting: 0, problem: null, modified: "2026-12-23" },
+                { kind: "run", id: "run-9", state: "clear" }] } }] }];
+  const runReviews = answers["GET /modularcharacter/review/reviews"];
+  answers["GET /modularcharacter/review/reviews"] = () =>
+    [200, { root: 0, run: "assembly-1", scope: "plan", listing: planListing, job, node }];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  view = element.textContent;
+  assert.ok(view.includes(texts.panel.steps) && view.includes(texts.panel.steps_hint));
+  const stepButtons = element.all((found) => found.className.includes("mcr-run"));
+  assert.deepEqual(stepButtons.map((found) => found.textContent), [
+    `${texts.panel.kind_plan} assembly-1${texts.plan_status.assembled}`
+      + `${model.text(texts, "panel.waiting", { count: 1 })}${texts.state.review_required}`,
+    `${texts.panel.kind_workspace} asset-aaaa${texts.state.clear}`]);
+  await stepButtons[0].fire("click");
+  await settle();
+  assert.ok(asked.some((call) =>
+    call.route === "/modularcharacter/review/reviews?root=0&run=assembly-1&scope=plan"));
+  view = element.textContent;
+  for (const expected of [texts.panel.step_status, texts.panel.step_no_resume,
+                          model.text(texts, "panel.plan_parts", { count: 3, accepted: 2 }),
+                          `${texts.panel.plan_rejected}: part-9 (pose_not_validated)`,
+                          seam.request_id, texts.state_help.review_required]) {
+    assert.ok(view.includes(expected), expected);
+  }
+  // It is no run: nothing to continue, nothing to stop, no monitor.
+  assert.equal(buttons(element, texts.resume.button).length, 0);
+  assert.equal(buttons(element, texts.stop.button).length, 0);
+  assert.ok(!view.includes(texts.monitor.title));
+  const [stepImage] = element.all((found) => found.tag === "img");
+  assert.equal(stepImage.src, "/api/modularcharacter/review/picture?root=0&run=assembly-1"
+    + "&scope=plan&request=review-00000000000000aa&name=seams.png");
+  const stepsBefore = posts().length;
+  answers["POST /modularcharacter/review/decision"] = () => {
+    planListing = { ...planListing, state: "approved",
+                    requests: [{ ...seam, state: "approved" }] };
+    return [200, { status: "recorded", request_id: seam.request_id, decision: "approved",
+                   written_to: "C:/out/assemblies/assembly-1/validation-approvals.json",
+                   run_state: "approved" }];
+  };
+  await buttons(element, texts.request.approve)[0].fire("click");
+  await settle();
+  assert.equal(posts().length, stepsBefore + 1);
+  const stepSent = JSON.parse(posts()[stepsBefore].options.body);
+  assert.deepEqual([stepSent.root, stepSent.run, stepSent.scope, stepSent.request_id,
+                    stepSent.decision],
+    [0, "assembly-1", "plan", seam.request_id, "approve"]);
+  assert.equal("kind" in stepSent, false);
+  view = element.textContent;
+  assert.ok(view.includes(texts.state_help.approved_step));
+  assert.ok(!view.includes(texts.state_help.approved));
+  assert.equal(buttons(element, texts.resume.button).length, 0);
+  // A pipeline that does not list steps: the runs stay, and the panel says why.
+  answers["GET /modularcharacter/review/runs"] = () => [200, {
+    configured: true, settings: "settings.json", problems: [], allow_remote: false,
+    roots: [{ index: 0, path: "C:/out", more: 0, problem: null, runs: [],
+              steps: { items: [], more: 0, reason: "core_outdated",
+                       problem: "This ModularCharacter does not list workspaces." } }] }];
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(texts.panel.steps_problem));
+  assert.ok(element.textContent.includes("This ModularCharacter does not list workspaces."));
+  answers["GET /modularcharacter/review/reviews"] = runReviews;
+
   // Not set up yet: the panel opens on the settings view by itself, with the steps.
   answers["GET /modularcharacter/review/runs"] = () => [200, {
     configured: false, settings: null, problems: [], allow_remote: false, roots: [] }];
