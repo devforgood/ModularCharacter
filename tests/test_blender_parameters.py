@@ -57,7 +57,7 @@ def test_parts_record_what_their_shape_keys_do(blender: str, assets: Path,
     workspace, _config = extract(blender, assets / "humanoid_a_morph.fbx", tmp_path)
     parts = records(workspace)
     assert all(errors("part.schema.json", record) == [] for record in parts.values())
-    assert parts["Body"]["schema_version"] == "1.3"
+    assert parts["Body"]["schema_version"] == "1.4"
     assert parts["Body"]["attributes"]["shape_key_details"] == [
         {"name": "Wide", "value": 0.0, "moved_vertices": 4, "max_offset": 0.05},
         {"name": "Tall", "value": 0.5, "moved_vertices": 4, "max_offset": 0.16}]
@@ -165,7 +165,7 @@ def test_export_carries_the_parameters_by_exported_mesh(
     assert main(["export", str(plan_path), *root, "--blender", blender, "--name", "Hero"]) == 0
     manifest = read(plan_path.parent / "export" / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.14" and manifest["customization"] is None
+    assert manifest["schema_version"] == "1.15" and manifest["customization"] is None
 
     assert main(["parameters", str(workspace), "--config", str(config)]) == 0
     capsys.readouterr()

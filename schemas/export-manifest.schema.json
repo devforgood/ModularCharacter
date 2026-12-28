@@ -37,7 +37,8 @@
         "1.11",
         "1.12",
         "1.13",
-        "1.14"
+        "1.14",
+        "1.15"
       ]
     },
     "assembly_id": {
@@ -99,7 +100,8 @@
             "type": "string",
             "enum": [
               "pose",
-              "segmentation"
+              "segmentation",
+              "conversion"
             ]
           },
           "reviewer": {
@@ -330,6 +332,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "skinning": {
+            "enum": [
+              "author",
+              "transferred",
+              "anchor"
+            ],
+            "description": "Since 1.15. Whose skin weights the mesh has: its author's, ones taken from another body (`conversions` says from which), or the one bone an anchor names."
           }
         }
       }
@@ -838,6 +848,107 @@
         },
         "additionalProperties": false
       }
+    },
+    "conversions": {
+      "type": "array",
+      "description": "Since 1.15. The parts whose skin weights were taken from another body, from what and by what. Empty when every skinned part has its author's.",
+      "items": {
+        "type": "object",
+        "required": [
+          "part_id",
+          "conversion_id",
+          "algorithm_version",
+          "tool_version",
+          "method",
+          "scale",
+          "source",
+          "body",
+          "mapping_sha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "part_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversion_id": {
+            "type": "string",
+            "pattern": "^conversion-[0-9a-f]{16}$"
+          },
+          "algorithm_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tool_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "method": {
+            "enum": [
+              "nearest_surface"
+            ]
+          },
+          "scale": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "description": "The garment it was made from.",
+            "required": [
+              "asset_id",
+              "part_id",
+              "file_sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "asset_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "part_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "body": {
+            "type": "object",
+            "description": "The reference body the weights were taken from.",
+            "required": [
+              "asset_id",
+              "part_id",
+              "file_sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "asset_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "part_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "mapping_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the file that says which bone answers to which; null when equal names did."
+          }
+        }
+      }
     }
   },
   "allOf": [
@@ -869,7 +980,8 @@
               "1.11",
               "1.12",
               "1.13",
-              "1.14"
+              "1.14",
+              "1.15"
             ]
           }
         },

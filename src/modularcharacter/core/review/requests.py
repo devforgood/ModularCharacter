@@ -200,7 +200,9 @@ def gate_reviews(plan: Mapping[str, Any]) -> list[tuple[str, str]]:
     found = set()
     for entry in plan.get("parts") or []:
         asset = entry.get("source_asset_id")
-        if not asset:
+        # A converted part is reviewed with `approve` in a terminal; what it rests on
+        # besides was approved in the workspaces it came from.
+        if not asset or entry.get("conversion"):
             continue
         found |= {(GATE_REASONS[code], asset) for code in entry.get("reason_codes") or []
                   if code in GATE_REASONS}

@@ -135,7 +135,7 @@ def test_an_approval_from_before_kinds_is_read_and_not_taken_for_a_persons() -> 
     # Adding to an old document keeps what it held and says nothing new of it.
     cut = approval("segmentation", files={"segmentation/segmentation-report.json": "3" * 64})
     document = with_approval(document, ASSET, cut)
-    assert document["schema_version"] == "1.1" and "kind" not in document["approvals"][0]
+    assert document["schema_version"] == "1.2" and "kind" not in document["approvals"][0]
     assert errors("approvals.schema.json", document) == []
 
 
@@ -304,7 +304,7 @@ def test_the_kind_and_the_pictures_named_are_written_down(tmp_path: Path, capsys
     out = capsys.readouterr().out
     assert "development" in out and "no sign-off" in out and "pose_source.png" in out
     document = json.loads((folder / "approvals.json").read_text(encoding="utf-8"))
-    assert errors("approvals.schema.json", document) == [] and document["schema_version"] == "1.1"
+    assert errors("approvals.schema.json", document) == [] and document["schema_version"] == "1.2"
     [found] = document["approvals"]
     assert found["kind"] == "development"
     assert found["reviewed"] == [

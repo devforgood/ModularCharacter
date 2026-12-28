@@ -15,6 +15,11 @@ from typing import Any
 
 from modularcharacter.core.approval.records import kind_of
 from modularcharacter.core.assembly.anchors import BONE_ANCHOR, scene_transform
+from modularcharacter.core.conversion.record import (
+    record_problem,
+    summary,
+    transferred_sentence,
+)
 from modularcharacter.core.rigging.fingerprint import (
     FINGERPRINT_VERSION,
     deform_parents,
@@ -25,12 +30,15 @@ from modularcharacter.core.rigging.fingerprint import (
 )
 from modularcharacter.core.validation.deformation import body_bones, skeleton_size
 
-PLAN_SCHEMA_VERSION = "1.12"
+PLAN_SCHEMA_VERSION = "1.13"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
 # The class of a rigid part a person gave an anchor for. It has no skeleton to compare.
 ANCHORED = "anchored"
+# The class of a garment whose skin weights were taken from a body on the target skeleton
+# (core.conversion). Its fingerprints are the target's, and it is still never `exact`.
+CONVERTED = "converted"
 RIGID_STATUSES = ("unrigged", "rigid_attached")
 TARGET_POSE = "a_pose"
 UNIT_SCALE_TOLERANCE = 1e-9
@@ -85,6 +93,17 @@ REASONS = {
         "Part was cut out of a mesh by face labels, and that segmentation needs review "
         "or did not keep what the source had."
     ),
+    # the part's skin weights were converted (docs/CONVERSION.md)
+    "conversion_needs_review": (
+        "Part's skin weights were taken from another body, and nobody approved that "
+        "(`approve <its workspace> --subject conversion`)."
+    ),
+    "conversion_record_missing": "The record of the part's conversion is not in its workspace.",
+    "conversion_record_unsupported": (
+        "The record of the part's conversion is of a kind this tool does not read."
+    ),
+    "conversion_record_mismatch": "The record of the part's conversion is not of this part file.",
+    "conversion_failed": "The part's conversion failed.",
     "part_file_missing": "Part file is missing.",
     "part_file_changed": "Part file does not match the hash in its record.",
 }
@@ -145,6 +164,28 @@ def classify_skeleton(
     else:
         reasons.append("bind_pose_mismatch")
     return ("incompatible", reasons) if reasons else ("exact", [])
+
+
+def classify_conversion(
+    part: Mapping[str, Any], target: Mapping[str, Any], rest: Mapping[str, Any] | None,
+    match: dict[str, Any], conversion: Mapping[str, Any] | None,
+    approvals: Mapping[str, Mapping[str, Any]], used: list[Mapping[str, Any]],
+) -> tuple[str, list[str]]:
+    """Return (compatibility class, reason codes) for a part whose skin weights were
+    converted. `conversion` is the conversion record of its workspace, None without one.
+
+    Looked at before the fingerprints: those are the target's, because the part is bound
+    to a copy of the target's skeleton, and do not say that its weights were replaced."""
+    problem = record_problem(part, conversion)
+    if problem is not None:
+        return "incompatible" if problem == "conversion_failed" else "unknown", [problem]
+    compatibility_class, codes = classify_skeleton(part, target, rest, match)
+    if compatibility_class != "exact":      # converted for another skeleton than this one
+        return compatibility_class, codes
+    if "conversion" not in approvals:
+        return CONVERTED, ["conversion_needs_review"]
+    used.append(approvals["conversion"])
+    return CONVERTED, []
 
 
 def compare_sizes(skeleton: Mapping[str, Any], target: Mapping[str, Any]
@@ -298,6 +339,13 @@ def missing_requirements(
     return reasons
 
 
+def approval_entry(approval: Mapping[str, Any]) -> dict[str, Any]:
+    """An approval as a plan keeps it."""
+    return {**{key: approval.get(key) for key in (
+        "approval_id", "subject", "reviewer", "approved_at", "accepted")},
+        "kind": kind_of(approval)}
+
+
 def evaluate_part(
     part: Mapping[str, Any],
     target: Mapping[str, Any],
@@ -309,6 +357,7 @@ def evaluate_part(
     anchor: Mapping[str, Any] | None = None,
     skeleton_planned: bool = True,
     skeleton: Mapping[str, Any] | None = None,
+    conversion: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build one entry of an assembly plan's `parts` list.
 
@@ -318,9 +367,14 @@ def evaluate_part(
     what a person said about where this part is attached (core.assembly.anchors);
     `skeleton_planned` whether a skinned part is planned with it. `skeleton` is the part's
     skeleton profile: it accepts nothing, and says how the skeleton of a rejected part
-    differs, in its bones and in its size.
+    differs, in its bones and in its size. `conversion` is the conversion record in the
+    workspace of a part that says its skin weights were converted; the standing `approvals`
+    of such a part are of its conversion and of the pose of the target it now rests in.
     """
     match: dict[str, Any] = {}
+    approvals = approvals or {}
+    used: list[Mapping[str, Any]] = []
+    converted = bool((part.get("rig") or {}).get("conversion"))
     rigid = (part.get("rig") or {}).get("status") in RIGID_STATUSES
     if anchor is not None and rigid:
         compatibility_class, codes = classify_anchor(anchor, target, skeleton_planned)
@@ -328,24 +382,33 @@ def evaluate_part(
         # is not asked of a part without bones: its place is given on the target's.
         require_pose_profile = False
     else:
-        compatibility_class, codes = classify_skeleton(part, target, rest, match)
+        if converted:
+            compatibility_class, codes = classify_conversion(
+                part, target, rest, match, conversion, approvals, used)
+        else:
+            compatibility_class, codes = classify_skeleton(part, target, rest, match)
         if anchor is not None:
             codes = codes + ["anchor_not_applicable"]
     difference = (structure_difference(profile_bones(skeleton), profile_bones(target))
                   if skeleton and "skeleton_structure_mismatch" in codes else None)
     size = (compare_sizes(skeleton, target)
-            if skeleton and compatibility_class in ("exact", "incompatible") else None)
+            if skeleton and compatibility_class in ("exact", CONVERTED, "incompatible")
+            else None)
     # Said of a part that is rejected already, so that "rests in different places" can be
     # told from "is twice as large". It never rejects one by itself.
     if (size and {"skeleton_structure_mismatch", "bind_pose_mismatch"} & set(codes)
             and not 1 / SIZE_BAND < size["ratio"] < SIZE_BAND):
         codes = codes + ["skeleton_size_mismatch"]
-    used: list[Mapping[str, Any]] = []
     codes = codes + missing_requirements(
         part, target, require_pose_profile=require_pose_profile, file_state=file_state,
         approvals=approvals, used=used,
     )
-    accepted = compatibility_class in (*ACCEPTED_CLASSES, ANCHORED) and not codes
+    accepted = compatibility_class in (*ACCEPTED_CLASSES, ANCHORED, CONVERTED) and not codes
+    if accepted and converted:
+        # What the garment rested on where it came from, it still rests on.
+        known = {approval["approval_id"] for approval in used}
+        used += [approval for approval in conversion["source"].get("approvals") or []
+                 if approval["approval_id"] not in known]
     anchored = accepted and compatibility_class == ANCHORED
     transform = part.get("transform") or {}
     return {
@@ -372,10 +435,9 @@ def evaluate_part(
         # How high both skeletons stand, whether or not the part fits.
         "skeleton_size": size,
         # Reviews a person approved, without which this part would have been rejected.
-        "approvals": [{**{key: approval.get(key) for key in (
-            "approval_id", "subject", "reviewer", "approved_at", "accepted")},
-            "kind": kind_of(approval)}
-            for approval in used] if accepted else [],
+        "approvals": [approval_entry(approval) for approval in used] if accepted else [],
+        # What the skin weights were taken from, for a part they were converted for.
+        "conversion": (summary(conversion) if compatibility_class == CONVERTED else None),
     }
 
 
@@ -396,13 +458,15 @@ def approval_kind_warnings(kinds: Iterable[str]) -> list[str]:
 
 def assembly_id(target_profile_id: str, part_ids: Sequence[str], require_pose_profile: bool,
                 approval_ids: Sequence[str] = (),
-                anchors: Mapping[str, Mapping[str, Any]] | None = None) -> str:
+                anchors: Mapping[str, Mapping[str, Any]] | None = None,
+                conversion_ids: Sequence[str] = ()) -> str:
     # A plan that rests on approvals is another plan than the one without them, and so
     # is one that puts a part elsewhere. What a note says changes nothing.
     placed = [json.dumps([part_id, anchor["bone"], anchor["space"], anchor["transform"]])
               for part_id, anchor in sorted((anchors or {}).items())]
     key = "|".join([POLICY_VERSION, str(require_pose_profile), target_profile_id,
-                    *sorted(part_ids), *sorted(set(approval_ids)), *placed])
+                    *sorted(part_ids), *sorted(set(approval_ids)), *placed,
+                    *sorted(set(conversion_ids))])
     return "assembly-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -416,12 +480,14 @@ def build_plan(
     rests: Mapping[str, Mapping[str, Any]] | None = None,
     anchors: Mapping[str, Mapping[str, Any]] | None = None,
     skeletons: Mapping[str, Mapping[str, Any]] | None = None,
+    conversions: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every part against the target and return an assembly plan.
 
     `rests` has, by part ID, the rest transforms of the part's skeleton profile,
     `anchors` the anchors a person gave for rigid parts, and `skeletons` the profiles
-    themselves, which only tell a rejected part's bones from the target's.
+    themselves, which only tell a rejected part's bones from the target's. `conversions`
+    has the conversion records of the parts whose skin weights were converted.
 
     The plan is "planned" only when there is at least one part and every part
     was accepted. One rejected part rejects the plan: the caller asked for that
@@ -441,7 +507,8 @@ def build_plan(
                       approvals=approvals.get(part["part_id"]),
                       rest=(rests or {}).get(part["part_id"]),
                       anchor=anchors.get(part["part_id"]), skeleton_planned=skeleton_planned,
-                      skeleton=(skeletons or {}).get(part["part_id"]))
+                      skeleton=(skeletons or {}).get(part["part_id"]),
+                      conversion=(conversions or {}).get(part["part_id"]))
         for part in sorted(parts, key=lambda part: part["part_id"])
     ]
     accepted = sum(1 for entry in entries if entry["accepted"])
@@ -463,6 +530,19 @@ def build_plan(
         warnings.append(
             f"{anchored} parts are placed by anchors a person gave. That they follow their "
             "bone is checked; that this is where they belong is not.")
+    converted = [entry for entry in entries if entry["conversion"]]
+    hashes = {part["part_id"]: (part.get("file") or {}).get("sha256") for part in parts}
+    for entry in converted:
+        body = entry["conversion"]["body"]
+        warnings.append(transferred_sentence(entry["part_id"], entry["conversion"]))
+        if body["part_id"] not in hashes:
+            warnings.append(f"Part {entry['part_id']} is planned without the body "
+                            f"{body['part_id']} its weights were taken from; how it sits on "
+                            "another was not looked at.")
+        elif hashes[body["part_id"]] != body["file_sha256"]:
+            warnings.append(f"The body {body['part_id']} changed since part "
+                            f"{entry['part_id']} was converted on it.")
+    conversion_ids = sorted({entry["conversion"]["conversion_id"] for entry in converted})
     if not require_pose_profile:
         warnings.append(
             "Experimental override: parts were not required to have a passed pose profile. "
@@ -472,13 +552,15 @@ def build_plan(
     return {
         "schema_version": PLAN_SCHEMA_VERSION,
         "assembly_id": assembly_id(target["skeleton_profile_id"], part_ids,
-                                   require_pose_profile, approved, anchors),
+                                   require_pose_profile, approved, anchors, conversion_ids),
         "compatibility_policy_version": POLICY_VERSION,
         "policy": {
-            "accepted_classes": [*ACCEPTED_CLASSES, *([ANCHORED] if anchors else [])],
+            "accepted_classes": [*ACCEPTED_CLASSES, *([ANCHORED] if anchors else []),
+                                 *([CONVERTED] if converted else [])],
             "require_pose_profile": require_pose_profile,
             "experimental_override": not require_pose_profile,
             "approvals_used": approved,
+            "conversions_used": conversion_ids,
         },
         "target_skeleton_profile_id": target["skeleton_profile_id"],
         "target_fingerprint_version": target.get("fingerprint_version"),

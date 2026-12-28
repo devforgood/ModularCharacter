@@ -86,7 +86,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         },
         "blender_rig": lambda name: any(token in name for token in (
             "pose", "skeleton", "extraction", "assembly", "customize",
-            "validate", "export", "unreal",
+            "validate", "export", "unreal", "convert",
         )),
         "blender_texture": lambda name: any(token in name for token in (
             "contamination", "material", "texture",

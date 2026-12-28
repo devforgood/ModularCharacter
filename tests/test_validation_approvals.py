@@ -147,7 +147,7 @@ def test_export_says_which_approvals_of_validation_it_rests_on(
     manifest = {
         "validated": False, "name": "Hero", "parts": [], "customization": None,
         "combined": {"file": "SK_Hero.fbx"}, "review": {"file": "Hero_review.glb"},
-        "approvals_used": [],
+        "approvals_used": [], "conversions": [],
         "validation_approvals": [{"approval_id": "approval-1", "check": "intersections",
                                   "reviewer": "Kim", "kind": kind, "accepted": []}],
     }

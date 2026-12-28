@@ -21,7 +21,8 @@
         "1.0",
         "1.1",
         "1.2",
-        "1.3"
+        "1.3",
+        "1.4"
       ]
     },
     "asset_id": {
@@ -455,6 +456,58 @@
             }
           },
           "additionalProperties": true
+        },
+        "conversion": {
+          "type": "object",
+          "description": "Since 1.4. Written by `modularcharacter convert`: this asset is a garment whose skin weights were taken from another character's body.",
+          "required": [
+            "status",
+            "completed_at",
+            "result",
+            "conversion_id",
+            "record",
+            "files"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "status": {
+              "enum": [
+                "completed",
+                "failed"
+              ]
+            },
+            "completed_at": {
+              "type": "string"
+            },
+            "result": {
+              "enum": [
+                "needs_review",
+                "failed"
+              ]
+            },
+            "conversion_id": {
+              "type": "string",
+              "pattern": "^conversion-[0-9a-f]{16}$"
+            },
+            "blender_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "record": {
+              "type": "string"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "error": {
+              "type": "string"
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -468,12 +521,11 @@
       }
     },
     "derived_from": {
-      "description": "Present when the asset is the output of a pose conversion: the asset it was made from and the profile that describes the conversion.",
+      "description": "Present when the asset is the output of a pose conversion or, since 1.4, of the conversion of a garment: the asset it was made from and the profile or the conversion that describes it. For a garment, sha256 is of its part file.",
       "type": "object",
       "required": [
         "asset_id",
-        "sha256",
-        "pose_profile_id"
+        "sha256"
       ],
       "properties": {
         "asset_id": {
@@ -485,8 +537,24 @@
         },
         "pose_profile_id": {
           "type": "string"
+        },
+        "conversion_id": {
+          "type": "string",
+          "pattern": "^conversion-[0-9a-f]{16}$"
         }
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "pose_profile_id"
+          ]
+        },
+        {
+          "required": [
+            "conversion_id"
+          ]
+        }
+      ]
     }
   },
   "additionalProperties": true

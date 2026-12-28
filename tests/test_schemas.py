@@ -38,6 +38,7 @@ def test_expected_schemas_exist() -> None:
         "character.schema.json",
         "customization-preset.schema.json",
         "customization-result.schema.json",
+        "conversion-record.schema.json",
         "deformation-profile.schema.json",
         "intersection-baseline.schema.json",
         "face-apply.schema.json",

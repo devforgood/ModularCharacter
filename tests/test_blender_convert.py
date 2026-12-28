@@ -1,0 +1,327 @@
+"""`modularcharacter convert`, from two characters to an exported one, against a real Blender."""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from conftest import REPO_ROOT, run_blender
+from jsonschema import Draft202012Validator
+
+from modularcharacter import convert_cli
+from modularcharacter.cli import main
+
+pytestmark = pytest.mark.blender
+
+RULES = ("extraction:\n  category_rules:\n"
+         "    - {match: body, category: body, applies_to: object}\n"
+         "    - {match: shirt, category: clothing, subcategory: top, applies_to: object}\n"
+         "    - {match: buckle, category: clothing, applies_to: object}\n")
+# Of make_conversion_fixture.py: the heights of the two skeletons, and where its lowest is.
+SCALE, LOW = 1.5 / 0.8175, 0.0575
+
+
+def read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def errors(schema_name: str, document: dict) -> list[str]:
+    schema = read(REPO_ROOT / "schemas" / schema_name)
+    return [error.message for error in Draft202012Validator(schema).iter_errors(document)]
+
+
+class Setup:
+    def __init__(self, root: Path, blender: str, assets: Path, part_format: str) -> None:
+        self.root, self.blender, self.out = root, blender, root / "out"
+        script = REPO_ROOT / "tests" / "blender" / "make_conversion_fixture.py"
+        made = run_blender(blender, "--factory-startup", "--python-exit-code", "1",
+                           "--python", str(script), "--", str(root / "made"))
+        assert made.returncode == 0, made.stdout + made.stderr
+        self.config = root / "pipeline.yaml"
+        self.config.write_text(RULES + f"  export_format: {part_format}\n", encoding="utf-8")
+        self.garment = self.extract(root / "made" / "smaller.blend")
+        self.target = self.extract(assets / "humanoid_a_every_bone.fbx")
+
+    def extract(self, source: Path) -> Path:
+        assert main(["extract", str(source), "--output-root", str(self.out), "--blender",
+                     self.blender, "--config", str(self.config)]) == 0
+        return self.out / ("asset-" + sha256(source)[:16])
+
+    def part(self, workspace: Path, name: str) -> str:
+        return next(entry["part_id"] for entry in read(workspace / "character.json")["parts"]
+                    if read(workspace / entry["record"])["source_objects"] == [name])
+
+    def convert(self, *extra: str, garment: str = "Shirt", target: Path | None = None,
+                out: Path | None = None) -> int:
+        target = target or self.target
+        return main(["convert", str(self.garment), "--part", self.part(self.garment, garment),
+                     "--target", str(target), "--body", self.part(target, "Body"),
+                     "--output-root", str(out or self.out), "--blender", self.blender,
+                     "--config", str(self.config), *extra])
+
+    def measure(self, part: Path) -> dict:
+        result = self.root / "measured.json"
+        script = REPO_ROOT / "tests" / "blender" / "measure_converted.py"
+        done = run_blender(self.blender, "--factory-startup", "--python-exit-code", "1",
+                           "--python", str(script), "--", str(part), str(result))
+        assert done.returncode == 0, done.stdout + done.stderr
+        return read(result)
+
+    def plan(self, label: str, *workspaces: Path) -> tuple[int, dict, Path]:
+        path = self.root / label / "assembly-plan.json"
+        code = main(["plan", *map(str, workspaces), "--target", str(self.target),
+                     "--output", str(path), "--output-root", str(self.out)])
+        return code, read(path), path
+
+
+def conversions_in(out: Path) -> list[Path]:
+    return [path.parent for path in out.glob("asset-*/conversion.json")]
+
+
+def approve(workspace: Path, *extra: str) -> int:
+    return main(["approve", str(workspace), "--subject", "conversion", "--reviewer", "Tester",
+                 "--kind", "development", *extra])
+
+
+@pytest.fixture(scope="module", params=["blend", "glb"])
+def setup(request, blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) -> Setup:
+    return Setup(tmp_path_factory.mktemp("convert"), blender, assets, request.param)
+
+
+@pytest.fixture(scope="module")
+def converted(setup: Setup) -> Path:
+    before = {path: sha256(path) for path in
+              (*setup.garment.rglob("*"), *setup.target.rglob("*")) if path.is_file()}
+    assert setup.convert() == 0
+    assert {path: sha256(path) for path in
+            (*setup.garment.rglob("*"), *setup.target.rglob("*")) if path.is_file()} == before
+    assert not list(setup.out.glob(".converting-*"))
+    [workspace] = conversions_in(setup.out)
+    return workspace
+
+
+def test_the_derived_asset_says_what_was_replaced_and_by_what(
+    setup: Setup, converted: Path
+) -> None:
+    record = read(converted / "conversion.json")
+    assert errors("conversion-record.schema.json", record) == []
+    assert converted.name == "asset-" + record["conversion_id"].removeprefix("conversion-")
+    assert record["status"] == "needs_review" and record["author_skinning"] == "replaced"
+    assert record["scale"]["from"] == "skeleton_height"
+    assert record["scale"]["factor"] == pytest.approx(SCALE, abs=1e-5)
+    assert record["offset"] == pytest.approx([0, 0, 0.1 - SCALE * LOW], abs=1e-5)
+    assert "scale_large" in {item["code"] for item in record["findings"]}
+    assert record["measurements"]["preservation"]["problems"] == []
+    assert record["measurements"]["transfer_distance"]["largest"] < 1e-5
+    # The lower half followed the spine alone, the upper half the chest to three quarters.
+    # GLB splits the corners of a box, so the vertices are counted as a share.
+    author = {bone["bone"]: bone for bone in record["measurements"]["author_bones"]}
+    count = record["measurements"]["transfer_distance"]["vertex_count"]
+    assert {name: (bone["vertices"] / count, bone["weight"] / count)
+            for name, bone in author.items()} == {
+        "Bone02": pytest.approx((1.0, 0.625)), "Bone03": pytest.approx((0.5, 0.375))}
+    assert len(record["trial"]["compound_poses"]["poses"]) == 4
+
+    manifest = read(converted / "manifest.json")
+    assert errors("manifest.schema.json", manifest) == []
+    assert manifest["derived_from"]["asset_id"] == setup.garment.name
+    assert all(sha256(converted / name) == digest for name, digest in manifest["files"].items())
+    character = read(converted / "character.json")
+    assert errors("character.schema.json", character) == []
+    [entry] = character["parts"]
+    part = read(converted / entry["record"])
+    assert errors("part.schema.json", part) == []
+    assert (part["category"], part["subcategory"]) == ("clothing", "top")
+    assert part["source_objects"] == ["Shirt"] and part["source_asset_id"] == converted.name
+    assert part["rig"]["conversion"]["source"]["part_id"] == setup.part(setup.garment, "Shirt")
+    target = read(setup.target / read(setup.target / "character.json")[
+        "skeleton_profiles"][0]["record"])
+    for key in ("skeleton_profile_id", "skeleton_fingerprint", "bind_pose_fingerprint"):
+        assert part["rig"][key] == target[key]
+    skeleton = read(converted / character["skeleton_profiles"][0]["record"])
+    assert errors("skeleton-profile.schema.json", skeleton) == []
+    assert skeleton["profile_kind"] == "converted"
+    assert skeleton["conversion_id"] == record["conversion_id"]
+    assert (converted / record["output"]["review_file"]).is_file()
+
+
+def test_every_vertex_has_the_weights_of_the_place_it_lies_on(
+    setup: Setup, converted: Path
+) -> None:
+    """The shirt lies on the box around the spine bone, whose lower end follows spine and
+    hips alike and whose upper end the spine alone."""
+    [entry] = read(converted / "character.json")["parts"]
+    now = setup.measure(converted / entry["file"])
+    before = setup.measure(setup.garment / read(
+        setup.garment / "parts" / f"{setup.part(setup.garment, 'Shirt')}.json")["file"]["path"])
+    assert now["scale"] == pytest.approx([1, 1, 1], abs=1e-6)
+    for position, weights in zip(now["positions"], now["weights"], strict=True):
+        up = (position[2] - 1.22) / 0.16
+        assert weights == pytest.approx({"Bone02": 0.5 + 0.5 * up, "Bone01": 0.5 - 0.5 * up},
+                                        abs=1e-4)
+    assert {round(position[2], 4) for position in now["positions"]} == {1.26, 1.34}
+
+    def carried(points: list) -> list:
+        return [[SCALE * x, SCALE * y, SCALE * (z - LOW) + 0.1] for x, y, z in points]
+
+    for key in ("polygons", "uvs", "colours", "materials", "name"):
+        assert now[key] == before[key], key
+    for one, other in zip(now["normals"], before["normals"], strict=True):
+        assert one == pytest.approx(other, abs=1e-3)
+    assert len(now["positions"]) == len(before["positions"])
+    for one, other in zip(now["positions"], carried(before["positions"]), strict=True):
+        assert one == pytest.approx(other, abs=1e-5)
+    assert now["keys"].keys() == before["keys"].keys() and "Loose" in now["keys"]
+    for name, points in now["keys"].items():
+        for one, other in zip(points, carried(before["keys"][name]), strict=True):
+            assert one == pytest.approx(other, abs=1e-5)
+
+
+def test_the_gate_takes_a_converted_garment_only_as_approved_and_unchanged(
+    setup: Setup, converted: Path, capsys: pytest.CaptureFixture, tmp_path: Path
+) -> None:
+    copy = setup.out / "kept"
+    shutil.copytree(converted, copy)
+    try:
+        code, plan, _ = setup.plan("unapproved", converted)
+        [entry] = plan["parts"]
+        assert code == 1 and entry["compatibility_class"] == "converted"
+        assert entry["reason_codes"] == ["conversion_needs_review"]
+        capsys.readouterr()
+        assert approve(converted) == 2 and "--reviewed" in capsys.readouterr().err
+        assert approve(converted, "--reviewed", str(converted / "review" / "conversion.blend")) == 0
+        assert errors("approvals.schema.json", read(converted / "approvals.json")) == []
+        code, plan, _ = setup.plan("approved", converted)
+        [entry] = plan["parts"]
+        assert code == 0 and errors("assembly-plan.schema.json", plan) == []
+        assert entry["compatibility_class"] == "converted" and entry["reason_codes"] == []
+        assert [item["subject"] for item in entry["approvals"]] == ["conversion"]
+        said = " ".join(plan["warnings"])
+        assert "are not its author's" in said and "planned without the body" in said
+        assert "development approvals" in said
+        assert plan["policy"]["accepted_classes"] == ["exact", "converted"]
+
+        # The same conversion again is the one that is there, and its approval stands.
+        assert setup.convert() == 0
+        assert setup.plan("again", converted)[0] == 0
+
+        record = read(converted / "conversion.json")
+        record["reasons"] = ["Nothing to see."]
+        (converted / "conversion.json").write_text(json.dumps(record), encoding="utf-8")
+        code, plan, _ = setup.plan("edited", converted)
+        assert code == 1
+        assert plan["parts"][0]["reason_codes"] == ["conversion_needs_review"]
+        (converted / "conversion.json").unlink()
+        code, plan, _ = setup.plan("gone", converted)
+        assert plan["parts"][0]["reason_codes"] == ["conversion_record_missing"]
+    finally:
+        shutil.rmtree(converted)
+        copy.replace(converted)
+
+
+def test_a_converted_garment_is_assembled_and_exported_and_the_export_says_so(
+    setup: Setup, converted: Path, capsys: pytest.CaptureFixture
+) -> None:
+    review = str(converted / "review" / "conversion.blend")
+    assert approve(converted, "--reviewed", review) == 0
+    code, plan, path = setup.plan("dressed", converted, setup.target)
+    assert code == 0, plan["parts"]
+    assert not any("planned without the body" in warning for warning in plan["warnings"])
+    options = ["--output-root", str(setup.out), "--blender", setup.blender]
+    assert main(["assemble", str(path), *options]) == 0
+    main(["validate", str(path), *options])
+    assert read(path)["validation"]["shared_skeleton"] == "passed"
+    assert read(path)["validation"]["weight_integrity"] == "passed"
+    capsys.readouterr()
+    assert main(["export", str(path), *options, "--allow-unvalidated"]) == 0
+    assert "are not its author's" in capsys.readouterr().out
+    manifest = read(path.parent / "export" / "export.json")
+    assert errors("export-manifest.schema.json", manifest) == []
+    assert {part["category"]: part["skinning"] for part in manifest["parts"]} == {
+        "body": "author", "clothing": "transferred"}
+    [entry] = manifest["conversions"]
+    assert entry["conversion_id"] == read(converted / "conversion.json")["conversion_id"]
+    assert any("are not its author's" in warning for warning in manifest["warnings"])
+
+
+def test_what_is_not_converted_is_refused_and_leaves_nothing(
+    setup: Setup, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    def refused(said: str, **options) -> None:
+        capsys.readouterr()
+        assert setup.convert(out=tmp_path / "none", **options) == 2
+        assert said in capsys.readouterr().err
+        assert not list((tmp_path / "none").glob("**/*.json"))
+
+    refused("follows one bone", garment="Buckle")
+    refused("only clothing", garment="Body")
+    refused("other bones or another hierarchy",
+            target=setup.extract(assets / "humanoid_a_plain.fbx"))
+    refused("on the target skeleton already", target=setup.garment)
+    waiting = tmp_path / "waiting"
+    shutil.copytree(setup.target, waiting)
+    record = waiting / "parts" / f"{setup.part(waiting, 'Body')}.json"
+    record.write_text(json.dumps({**read(record), "pose_status": "needs_review"}),
+                      encoding="utf-8")
+    refused("needs review", target=waiting)
+
+
+def test_check_measures_and_converts_nothing(setup: Setup, tmp_path: Path) -> None:
+    report = tmp_path / "report.json"
+    assert setup.convert("--check", "--output", str(report), out=tmp_path / "none") == 0
+    found = read(report)
+    assert found["status"] == "checked" and found["output"] is None
+    assert found["measurements"]["transfer_distance"]["vertex_count"] >= 8
+    assert not [path for path in (tmp_path / "none").rglob("*")]
+
+
+def test_a_given_scale_is_another_conversion_and_may_lie_far_from_the_body(
+    setup: Setup, converted: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "given"
+    assert setup.convert("--scale", "3.0", out=out) == 0
+    [workspace] = conversions_in(out)
+    record = read(workspace / "conversion.json")
+    assert record["scale"]["from"] == "given" and record["scale"]["factor"] == 3.0
+    assert record["conversion_id"] != read(converted / "conversion.json")["conversion_id"]
+    assert record["measurements"]["transfer_distance"]["median"] > 0.01
+
+
+def test_a_conversion_that_broke_something_is_failed_and_cannot_be_approved(
+    setup: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    real = convert_cli.run_script
+
+    def broken(*args, **options):
+        result = real(*args, **options)
+        result["output"]["weights"]["unweighted_vertices"] = 3
+        return result
+
+    monkeypatch.setattr(convert_cli, "run_script", broken)
+    out = tmp_path / "failed"
+    assert setup.convert(out=out) == 1
+    [workspace] = conversions_in(out)
+    record = read(workspace / "conversion.json")
+    assert errors("conversion-record.schema.json", record) == []
+    assert record["status"] == "failed" and record["reasons"] == ["3 vertices have no weight."]
+    assert errors("manifest.schema.json", read(workspace / "manifest.json")) == []
+    assert not list(workspace.rglob("*.blend"))
+    capsys.readouterr()
+    assert approve(workspace, "--reviewed", str(workspace / "conversion.json")) == 2
+    assert "cannot be approved" in capsys.readouterr().err
+    assert main(["plan", str(workspace), "--target", str(setup.target), "--output",
+                 str(tmp_path / "plan.json")]) == 2
+
+
+def test_the_arithmetic_of_the_transfer(blender: str) -> None:
+    script = REPO_ROOT / "tests" / "blender" / "check_weight_transfer.py"
+    done = run_blender(blender, "--factory-startup", "--python-exit-code", "1",
+                       "--python", str(script))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.count("OK test_") == 5

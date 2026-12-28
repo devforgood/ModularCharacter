@@ -28,7 +28,8 @@
         "1.9",
         "1.10",
         "1.11",
-        "1.12"
+        "1.12",
+        "1.13"
       ]
     },
     "assembly_id": {
@@ -93,9 +94,10 @@
               "convertible",
               "incompatible",
               "unknown",
-              "anchored"
+              "anchored",
+              "converted"
             ],
-            "description": "How the part's skeleton compares with the target. anchored, since 1.5: a rigid part, which has none, that a person gave an anchor for."
+            "description": "How the part's skeleton compares with the target. anchored, since 1.5: a rigid part, which has none, that a person gave an anchor for. converted, since 1.13: a garment whose skin weights were taken from a body on the target skeleton; never exact, although its fingerprints are the target's."
           },
           "attachment_anchor": {
             "type": [
@@ -221,7 +223,8 @@
                 "subject": {
                   "enum": [
                     "pose",
-                    "segmentation"
+                    "segmentation",
+                    "conversion"
                   ]
                 },
                 "reviewer": {
@@ -375,6 +378,102 @@
                     }
                   }
                 }
+              }
+            }
+          },
+          "conversion": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Since 1.13. For a part of the class converted: what its skin weights were taken from and by what. Its approval is under `approvals`, with those the garment rested on before. Null for any other part.",
+            "required": [
+              "conversion_id",
+              "algorithm_version",
+              "tool_version",
+              "method",
+              "scale",
+              "source",
+              "body",
+              "mapping_sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "conversion_id": {
+                "type": "string",
+                "pattern": "^conversion-[0-9a-f]{16}$"
+              },
+              "algorithm_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tool_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "method": {
+                "enum": [
+                  "nearest_surface"
+                ]
+              },
+              "scale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "source": {
+                "type": "object",
+                "description": "The garment it was made from.",
+                "required": [
+                  "asset_id",
+                  "part_id",
+                  "file_sha256"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "part_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "file_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "body": {
+                "type": "object",
+                "description": "The reference body the weights were taken from.",
+                "required": [
+                  "asset_id",
+                  "part_id",
+                  "file_sha256"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "part_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "file_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "mapping_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "SHA-256 of the file that says which bone answers to which; null when equal names did."
               }
             }
           }
@@ -821,6 +920,14 @@
             "pattern": "^approval-[0-9a-f]{16}$"
           },
           "description": "Approvals without which some part of this plan would have been rejected. Empty when the plan rests on checks alone."
+        },
+        "conversions_used": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^conversion-[0-9a-f]{16}$"
+          },
+          "description": "Since 1.13. The conversions of the parts whose skin weights are not their author's."
         }
       },
       "additionalProperties": true

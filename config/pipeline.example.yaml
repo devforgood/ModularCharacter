@@ -82,6 +82,20 @@ compatibility:
   # equal bind-pose fingerprints alone, and the plan is marked as such.
   require_pose_profile: true
 
+conversion:
+  # Settings of `convert`, which fits a garment to another character's skeleton
+  # (docs/CONVERSION.md). It runs only when you give the command. Every setting is
+  # recorded and part of the result's ID.
+  method: nearest_surface
+  # Bones a vertex may follow, and the smallest weight kept (one step of 8 bits).
+  max_influences: 8
+  min_weight: 0.00392156862745098
+  # Distances from the body, as shares of the height, that choose what a finding
+  # says. They refuse nothing. Not calibrated.
+  distance_marks: [0.02, 0.05]
+  # A scale of this factor or more, or of its inverse or less, is a finding.
+  size_ratio_band: 1.1
+
 assembly:
   # File format of the assembled character: blend, fbx or glb. This is the file
   # that validation and export read; export writes the FBX and GLB for delivery.

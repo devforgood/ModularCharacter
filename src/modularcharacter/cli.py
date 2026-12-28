@@ -41,6 +41,9 @@ from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
 )
+from modularcharacter.core.conversion.record import (
+    RECORD_NAME as CONVERSION_NAME, ConversionError, check_conversion, transferred_sentence,
+)
 from modularcharacter.core.approval.body_reconstruction_store import (
     body_region_open_items, current_artifact_hashes, standing_body_region_approvals,
 )
@@ -108,7 +111,7 @@ from modularcharacter.core.validation.baseline import (
     BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
 )
 
-MANIFEST_SCHEMA_VERSION = "1.3"
+MANIFEST_SCHEMA_VERSION = "1.4"
 REPORT_SCHEMA_VERSION = "1.3"
 MANIFEST_NAME = "manifest.json"
 INSPECTION_NAME = "inspection.json"
@@ -273,7 +276,8 @@ class Job:
 
     def recorded_config(self) -> dict[str, Any]:
         """The settings used, without machine-specific paths unless asked for."""
-        recorded = self.config.model_dump(mode="json")
+        # `convert` keeps its settings in its own record; nothing here depends on them.
+        recorded = self.config.model_dump(mode="json", exclude={"conversion"})
         if not self.config.inspection.include_absolute_paths:
             recorded["blender"]["executable"] = None
             if self.config.output_root.is_absolute():
@@ -720,8 +724,11 @@ def load_workspace_parts(workspace: Path) -> tuple[list[dict[str, Any]], dict[st
     if not (workspace / CHARACTER_NAME).is_file():
         raise UsageError(f"Not a job workspace (no {CHARACTER_NAME}): {workspace}")
     manifest_path = workspace / MANIFEST_NAME
-    stage = read_json(manifest_path)["stages"].get("extraction") if manifest_path.is_file() else {}
-    if (stage or {}).get("status") != "completed":
+    stages = read_json(manifest_path)["stages"] if manifest_path.is_file() else {}
+    if (stages.get("conversion") or {}).get("status") == "failed":
+        raise UsageError(f"The conversion in {workspace} failed; it has no part "
+                         f"({CONVERSION_NAME} says why).")
+    if (stages.get("extraction") or stages.get("conversion") or {}).get("status") != "completed":
         raise UsageError(f"No completed extraction in {workspace}; run `extract` first.")
     parts, states = [], {}
     for entry in read_json(workspace / CHARACTER_NAME).get("parts", []):
@@ -769,6 +776,8 @@ def approval_subject(folder: Path, subject: str) -> tuple[list[str], dict[str, s
             "pose_profile_id": profile.get("pose_profile_id"),
             "source_pose": profile.get("source_pose"), "result_pose": profile.get("result_pose"),
             "normalization_method": profile.get("normalization_method")}
+    if subject == "conversion":
+        return conversion_subject(folder)
     directory = folder / "segmentation"
     path = directory / SEGMENTATION_REPORT_NAME
     if not path.is_file():
@@ -788,6 +797,33 @@ def approval_subject(folder: Path, subject: str) -> tuple[list[str], dict[str, s
         "confidence": report.get("confidence"), "target_object": report.get("target_object"),
         "part_ids": [part["part_id"] for part in report["separation"]["parts"]],
         "label_source": (report.get("label_source") or {}).get("kind")}
+
+
+def conversion_subject(folder: Path) -> tuple[list[str], dict[str, str], dict]:
+    """`approval_subject` for a garment whose skin weights were converted."""
+    path = folder / CONVERSION_NAME
+    if not path.is_file():
+        raise ApprovalError(f"No conversion in {folder}; run `convert`.")
+    record = read_json(path)
+    try:
+        accepted = check_conversion(record)
+    except ConversionError as error:
+        raise ApprovalError(str(error)) from error
+    part_id = record["output"]["part_id"]
+    listed = f"{PARTS_DIR}/{part_id}.json"
+    if not (folder / listed).is_file():
+        raise ApprovalError(f"Part record missing: {folder / listed}")
+    name = read_json(folder / listed)["file"]["path"]
+    files = {CONVERSION_NAME: sha256_file(path), listed: sha256_file(folder / listed)}
+    if not (folder / name).is_file():
+        raise ApprovalError(f"Part file missing: {folder / name}")
+    files[name] = sha256_file(folder / name)
+    if files[name] != record["output"]["file_sha256"]:
+        raise ApprovalError(f"Part file {name} is not the one the conversion made.")
+    return accepted, files, {
+        "conversion_id": record["conversion_id"], "part_id": part_id,
+        "method": record["method"], "garment_part_id": record["source"]["part_id"],
+        "body_part_id": record["target"]["body"]["part_id"]}
 
 
 def reviewed_pictures(paths: Sequence[Path]) -> list[dict[str, Any]]:
@@ -901,14 +937,8 @@ def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: 
     return approval, path
 
 
-def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
-    """The standing approvals that apply to each of a workspace's parts, by part ID.
-
-    An approval stands while every file it was about has the hash it had. The
-    pose approval is of the profile the part names; the segmentation approval
-    names the parts it covers.
-    """
-    folder = asset_folder(workspace)
+def standing_in(folder: Path) -> dict[str, dict[str, Any]]:
+    """The approvals in an asset's folder that still apply, by subject."""
     path = folder / APPROVALS_NAME
     if not path.is_file():
         return {}
@@ -916,7 +946,17 @@ def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dic
     current = {name: (sha256_file(folder / name) if (folder / name).is_file() else None)
                for approval in document.get("approvals", [])
                for name in approval.get("files") or {}}
-    standing = standing_approvals(document, current)
+    return standing_approvals(document, current)
+
+
+def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
+    """The standing approvals that apply to each of a workspace's parts, by part ID.
+
+    An approval stands while every file it was about has the hash it had. The
+    pose approval is of the profile the part names; the segmentation approval
+    names the parts it covers, the conversion approval the one part it made.
+    """
+    standing = standing_in(asset_folder(workspace))
     found: dict[str, dict] = {}
     for part in parts:
         mine = {}
@@ -926,9 +966,38 @@ def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dic
         cut = standing.get("segmentation")
         if cut and part["part_id"] in (cut["details"].get("part_ids") or []):
             mine["segmentation"] = cut
+        made = standing.get("conversion")
+        if made and part["part_id"] == made["details"].get("part_id"):
+            mine["conversion"] = made
         if mine:
             found[part["part_id"]] = mine
     return found
+
+
+def conversions_of(workspace: Path, parts: list[dict[str, Any]], roots: Sequence[Path]
+                   ) -> tuple[dict[str, dict], dict[str, dict]]:
+    """For the parts of a workspace whose skin weights were converted: the conversion
+    record by part ID, where there is one, and the standing approval of the pose they rest
+    in. That pose is the target character's, so its approval is looked for in the folder
+    of the asset the reference body is of, among `roots`."""
+    folder = asset_folder(workspace)
+    records: dict[str, dict] = {}
+    poses: dict[str, dict] = {}
+    for part in parts:
+        said = (part.get("rig") or {}).get("conversion")
+        if not said:
+            continue
+        try:
+            records[part["part_id"]] = read_json(folder / CONVERSION_NAME)
+        except (OSError, json.JSONDecodeError):
+            pass                # the gate rejects a converted part without its record
+        body_asset = (said.get("body") or {}).get("asset_id")
+        for root in (*roots, folder.parent / str(body_asset)):
+            pose = standing_in(root).get("pose") if root.name == body_asset else None
+            if pose and pose["details"].get("pose_profile_id") == part.get("pose_profile_id"):
+                poses[part["part_id"]] = pose
+                break
+    return records, poses
 
 
 def load_anchors(path: Path, profile: dict[str, Any]) -> tuple[dict[str, dict], dict[str, Any]]:
@@ -994,12 +1063,18 @@ def plan(
     states: dict[str, str] = {}
     approvals: dict[str, dict] = {}
     skeletons: dict[str, dict] = {}
+    conversions: dict[str, dict] = {}
+    roots = [asset_folder(path) for path in (*workspaces, target) if path.is_dir()]
     for workspace in workspaces:
         found, found_states = load_workspace_parts(workspace)
         parts += found
         states.update(found_states)
         approvals.update(approvals_for(workspace, found))
         skeletons.update(part_skeletons(workspace, found))
+        records, poses = conversions_of(workspace, found, roots)
+        conversions.update(records)
+        for part_id, pose in poses.items():
+            approvals.setdefault(part_id, {})["pose"] = pose
     if stray := sorted(set(anchors) - {part["part_id"] for part in parts}):
         raise UsageError("Anchors for parts that are not in the given workspaces: "
                          + ", ".join(stray))
@@ -1016,7 +1091,7 @@ def plan(
             require_pose_profile=config.compatibility.require_pose_profile,
             file_states=states, approvals=approvals, anchors=anchors,
             rests={name: profile_rest_matrices(found) for name, found in skeletons.items()},
-            skeletons=skeletons,
+            skeletons=skeletons, conversions=conversions,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
@@ -1800,6 +1875,9 @@ def export(
             # A plan from before kinds were recorded does not say.
             "kind": approval.get("kind") or UNRECORDED_KIND}
             for entry in result["parts"] for approval in entry.get("approvals") or []}.values()),
+        # Parts whose skin weights were taken from another body, from what and by what.
+        "conversions": [{"part_id": entry["part_id"], **entry["conversion"]}
+                        for entry in result["parts"] if entry.get("conversion")],
         "skeleton": {
             "skeleton_profile_id": result["target_skeleton_profile_id"],
             "fingerprint_version": result.get("target_fingerprint_version"),
@@ -1822,6 +1900,11 @@ def export(
                 # The bone a person attached a rigid part to, and where in the scene.
                 "anchor": anchored.get(part["part_id"]),
                 "mesh_name": part["mesh_name"],
+                # Whose skin weights the mesh has: its author's, ones taken from another
+                # body, or the one bone an anchor names.
+                "skinning": ("anchor" if part["part_id"] in anchored else
+                             "transferred" if by_id[part["part_id"]].get("conversion")
+                             else "author"),
                 "file": part["file"],
                 "sha256": sha256_file(target / part["file"]),
                 **{key: done["files"][part["file"]]["meshes"][part["mesh_name"]][key]
@@ -1865,6 +1948,8 @@ def export(
         f"({lost['inputs']}); FBX did not carry that link. The texture file is exported."
         for file_name, found in done["files"].items()
         for lost in found.get("unreferenced_textures", [])})
+    manifest["warnings"] += [transferred_sentence(entry["part_id"], entry)
+                             for entry in manifest["conversions"]]
     manifest["warnings"] += result["validation"].get("engine_notes", [])
     manifest["warnings"] += [
         warning + (" Not a production export." if "development" in warning else "")
@@ -2077,8 +2162,8 @@ def build_parser() -> argparse.ArgumentParser:
                           help="job workspace of the asset; for --subject validation the "
                                "assembly plan or its folder")
     approver.add_argument("--subject", required=True, choices=(*SUBJECTS, "validation"),
-                          help="what was reviewed: the pose profile, the segmentation, or "
-                               "a check that validation sent to review")
+                          help="what was reviewed: the pose profile, the segmentation, "
+                               "the conversion of a garment, or a check that validation sent to review")
     approver.add_argument("--check", choices=APPROVABLE_CHECKS,
                           help="with --subject validation: the check that was reviewed")
     approver.add_argument("--reviewer", help="who reviewed it")
@@ -2248,6 +2333,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["stop"]:
         from modularcharacter.run_cli import stop_main
         return stop_main(effective_argv[1:])
+    if effective_argv[:1] == ["convert"]:
+        from modularcharacter.convert_cli import main as convert_main
+        return convert_main(effective_argv[1:])
     if effective_argv[:1] == ["segment"]:
         from modularcharacter.segment_cli import main as segment_main
         return segment_main(effective_argv[1:])
@@ -2303,6 +2391,8 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
                 if entry["attachment_anchor"] == BONE_ANCHOR:
                     print(f"  {entry['part_id']}: attached to {entry['anchor']['bone']} by the "
                           "anchor file")
+                if entry["conversion"]:
+                    print("  " + transferred_sentence(entry["part_id"], entry["conversion"]))
                 for approval in entry["approvals"]:
                     print(f"  {entry['part_id']}: {approval['subject']} approved by "
                           f"{approval['reviewer']} ({approval['approval_id']}, "
@@ -2397,6 +2487,8 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
             elif not manifest["validated"]:
                 print("NOT VALIDATED: exported from a plan whose validation did not pass. "
                       "Not a production export.")
+            for entry in manifest["conversions"]:
+                print(transferred_sentence(entry["part_id"], entry))
             for approval in manifest["approvals_used"]:
                 print(f"Rests on an approval: {approval['subject']} approved by "
                       f"{approval['reviewer']} ({approval['approval_id']}, {approval['kind']}).")

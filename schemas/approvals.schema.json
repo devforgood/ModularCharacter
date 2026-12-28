@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/approvals.schema.json",
   "title": "Approvals",
-  "description": "Approvals of results of one asset that were sent to review (approvals.json in the asset's folder). Nothing in the pipeline writes an approval by itself. A record of what somebody said they reviewed: neither the name nor the kind is verified. 1.1 adds `kind` and `reviewed`; approvals written by 1.0 have neither.",
+  "description": "Approvals of results of one asset that were sent to review (approvals.json in the asset's folder). Nothing in the pipeline writes an approval by itself. A record of what somebody said they reviewed: neither the name nor the kind is verified. 1.1 adds `kind` and `reviewed`; approvals written by 1.0 have neither. 1.2 adds the subject `conversion`.",
   "type": "object",
   "required": [
     "schema_version",
@@ -15,7 +15,8 @@
     "schema_version": {
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "asset_id": {
@@ -47,9 +48,10 @@
           "subject": {
             "enum": [
               "pose",
-              "segmentation"
+              "segmentation",
+              "conversion"
             ],
-            "description": "What was reviewed: the asset's pose profile, or its segmentation into parts."
+            "description": "What was reviewed: the asset's pose profile, its segmentation into parts, or, since 1.2, the conversion that made it."
           },
           "reviewer": {
             "type": "string",
@@ -170,9 +172,10 @@
           "subject": {
             "enum": [
               "pose",
-              "segmentation"
+              "segmentation",
+              "conversion"
             ],
-            "description": "What was reviewed: the asset's pose profile, or its segmentation into parts."
+            "description": "What was reviewed: the asset's pose profile, its segmentation into parts, or, since 1.2, the conversion that made it."
           },
           "reviewer": {
             "type": "string",

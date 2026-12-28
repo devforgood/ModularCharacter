@@ -34,7 +34,7 @@ VERIFY_AXIS_TOLERANCE = 1e-3  # between the bones' axes, each made unit length
 # the same rig read from GLB or FBX moved by up to 0.000013 of it, and from an armature
 # whose scale was applied by 0.00003; two characters on the same bone names by 0.04.
 SAME_POSITION_SHARE = 1e-4
-SKELETON_PROFILE_SCHEMA_VERSION = "1.0"
+SKELETON_PROFILE_SCHEMA_VERSION = "1.1"
 _PROFILE_ID_LENGTH = 16
 
 Matrix = Sequence[Sequence[float]]

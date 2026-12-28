@@ -409,6 +409,28 @@ Run on 2026-12-28 for stage 0 of [Converting a Part to Another Skeleton](CONVERT
 - **Bones under another parent were never named.** The comparison read the parent under the name the inspector uses, and a skeleton profile has another. 52 pairs have such bones and say so now.
 - **Heights.** On four game rigs a point for gunfire hangs 22 metres under the floor or a weapon bone 4 metres over the head: 23.9 to 24.3 and 9.2 scene units high counted from all bones, 1.7 to 2.2 and 4.7 without them. The rule validation uses for this, without its knowledge of which bones move the mesh, took the legs off a rig with most of its bones in the face (0.65 instead of 1.66); the gate therefore leaves a far bone out only behind a gap. On two rigs an arrowhead or an effect bone near the body still makes the height up to a tenth larger.
 
+## The first conversions
+
+Run on 2026-12-28 with Blender 5.3.0, for stage 1 of [Converting a Part to Another Skeleton](CONVERTIBLE.md#11-stages). Two castle guards from one library have the same bones in other places. Each is **one mesh, body and clothes together**: no pair of real characters at hand has equal bones and clothes of their own. So one was declared clothing and the other body, which says how the transfer behaves and nothing about how a real garment fits. Poses and conversions were approved as `development`.
+
+| | Guard 1 on guard 2 | Guard 2 on guard 1 |
+|---|---|---|
+| Scale (heights 2.056 and 2.152) | 1.047 | 0.955 |
+| Vertices | 2,410 | 2,374 |
+| Distance to the body, as shares of the height: median, 99 %, farthest | 0.007, 0.046, 0.061 | 0.006, 0.030, 0.039 |
+| Inside the body | 33.0 % | 44.1 % |
+| Nearest to an open rim of the body | 8.8 % | below 5 % |
+| Follow the opposite side; go between limb and trunk | 4; 34 | 5; 96 |
+| Pieces on one bone that bend now | 9 of 11 | 8 of 8 |
+| Single bones whose turn tears the mesh | **12** of 36 | **10** of 34 |
+| The same mesh with its author's weights, on its own skeleton | **0** of 36 | **2** of 36 |
+
+- Both end `needs_review` after 3 to 4 seconds. The first was approved, planned, assembled, validated and exported; validation ends `needs_review` on `pose_deformation`, `intersections` and `seams`.
+- **The transferred weights are worse than the author's.** In the compound poses both tear, the converted mesh at more edges in most: crouching 42 against 16 of the reference body, and 47 against 9 the other way round.
+- **Seen in a picture**, resting: as the original. With the arms raised and the hips bent: the limbs follow, spikes stand out of the knees and beside the neck, and the shoulder plates bend.
+- g1 and g2 were refused, as they should be: they are on one rig already.
+- Not tried: a separate garment, a mesh of more than 2,410 vertices, Unreal Engine.
+
 ## A game rig with helper bones, and a character without a rig
 
 Run on 2026-12-27 with Blender 5.3.0 and Unreal Engine 5.9.0. Neither file can be redistributed.

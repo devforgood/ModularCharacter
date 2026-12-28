@@ -20,7 +20,7 @@ Blender is not needed for this command.
 
 ## Decision
 
-A part is **accepted** when its compatibility class is `exact`, or `anchored` for a rigid part, and no requirement is missing. Everything else is rejected, each with one or more reason codes. Missing information is always a reason to reject.
+A part is **accepted** when its compatibility class is `exact`, `anchored` for a rigid part, or `converted` for a [converted garment](CONVERSION.md), and no requirement is missing. Everything else is rejected, each with one or more reason codes. Missing information is always a reason to reject.
 
 A plan is **`planned`** when it has at least one part and every part was accepted. One rejected part makes the plan `rejected`: the plan describes the combination that was asked for, and leaving a part out quietly would describe a different one.
 
@@ -41,13 +41,17 @@ Decided from the part's `rig` section and the target profile.
 | `unknown` | The anchor's bone is not in the target, or deforms nothing | `anchor_bone_unknown`, `anchor_bone_not_deform` |
 | `anchored` | No skinned part is planned with it, so there is no skeleton to hang it on (rejected) | `anchor_without_skeleton` |
 | as without it | An anchor was given for a part that is not rigid (rejected) | `anchor_not_applicable` |
+| `converted` | The part's skin weights were taken from a body on the target skeleton, its conversion record holds for this file, and a person approved it | none |
+| `converted` | The same without a standing approval (rejected) | `conversion_needs_review` |
+| `unknown` | The part says it was converted, and its conversion record is gone, of an unknown kind, or of another file | `conversion_record_missing`, `conversion_record_unsupported`, `conversion_record_mismatch` |
+| `incompatible` | The conversion failed | `conversion_failed` |
 | `unknown` | Rig status missing or unrecognized | `rig_status_unknown` |
 | `unknown` | Part has no fingerprints | `fingerprints_missing` |
 | `unknown` | Target has no fingerprints or no deform bones | `target_fingerprints_missing` |
 | `unknown` | Fingerprint algorithm versions differ | `fingerprint_version_mismatch` |
 | `unknown` | Part and target agree on a fingerprint version this tool no longer computes (a workspace written before the algorithm changed); extract the assets again | `fingerprint_version_unsupported` |
 
-`compatible` and `convertible` are never produced. They need approved profile aliases and conversion, which do not exist. A skeleton that matches in structure but not in bind pose is reported as `incompatible`, not `convertible`.
+`compatible` and `convertible` are never produced: the gate accepts no part because it could be converted. [`convert`](CONVERSION.md) is a command of its own. A skeleton that matches in structure but not in bind pose is reported as `incompatible`, not `convertible`.
 
 ### Requirements
 
