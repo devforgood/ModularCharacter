@@ -2,6 +2,13 @@
 
 **Status: design only. Nothing on this page is implemented.** No command, record, reason code, schema or setting named here exists yet, unless the page says "today". It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
 
+**Written on 2026-12-24 against the pipeline of that day, and checked against main on 2026-12-28.** The measurements of [section 2](#2-what-was-measured-for-this-design) were not made again. What changed in between and bears on this page:
+
+- More than 8 bones on a vertex is now a check of its own in validation, `bone_influences`, which ends `needs_review` and which a person can approve ([Validation](VALIDATION.md#approving-a-check-that-needs-review)). Where [section 6.3](#63-what-is-measured-and-reported) reports influences, a converted part meets that check like any other part.
+- Completing a body that is missing under its clothes has its own work and its own records under issue #38 ([Body Reconstruction](BODY_RECONSTRUCTION.md)). The finding of [section 2.1](#21-how-far-a-garment-lies-from-another-characters-body), that a garment takes wrong weights where the reference body is not there, is a reason to convert onto a completed body once one exists; this page still completes nothing itself.
+- Unreal Engine 5.9 has been run on exports since ([Unreal Verification](UNREAL_VERIFICATION.md)), and two real characters reached an export on the owner's approvals. No converted part exists, so what Unreal does with one is as unverified as before.
+- `run --part` chooses parts and a rejection by the gate names the bones that differ ([Roadmap](ROADMAP.md#order-of-work)), which the 2026-12-24 measurement listed as missing.
+
 Words used here: the **garment** is the part to be converted; the **source skeleton** is the one its author skinned it to; the **target skeleton** is the one of the character it is to be worn on; the **reference body** is the body part of the target character whose weights the garment receives.
 
 ## 1. Summary of the decisions

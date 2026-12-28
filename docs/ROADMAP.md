@@ -73,7 +73,7 @@ Set with the project owner on 2026-12-24. The phases below stay the full checkli
 - Running a failed stage again, and recovery from a run that broke off: done for `run` on 2026-12-24. `resume` goes on after a failure or a kill in any stage, also when no report was written yet, and no Blender outlives a killed run ([Run](RUN.md#while-a-run-is-going)). A lock left by a killed process is taken over by the next command ([Run](RUN.md#lock-files)). Open: the single commands have no marker.
 
 **Stage 3 — the wider goal**
-- Weight transfer between different skeletons ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34)).
+- Weight transfer between different skeletons ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34)). The design the issue asks for is written ([Converting a Part to Another Skeleton](CONVERTIBLE.md), 2026-12-24, with questions for the project owner); nothing of it is implemented.
 - Pose and rig for unrigged models.
 - Fitting of garments.
 - Part swapping at runtime in Unreal.
