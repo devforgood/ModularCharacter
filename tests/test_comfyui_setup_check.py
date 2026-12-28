@@ -24,7 +24,7 @@ from test_comfyui_review_extension import (
 )
 
 import modularcharacter_review as extension
-from modularcharacter import __version__, run_cli
+from modularcharacter import __version__, cli, run_cli
 from modularcharacter.core import running
 from modularcharacter.core.review.requests import REVIEWS_VERSION
 from modularcharacter_review import routes, service, setup_check, texts, version
@@ -33,10 +33,12 @@ from modularcharacter_review.settings import KEYS, PREFIX, Settings, load
 
 VERSIONS = {"versions_version": "1.0", "tool": {"name": "modularcharacter", "version": "0.1.0"},
             "python": "3.11.4",
-            "interfaces": {"reviews_version": "1.2", "result_version": "1.1",
+            "interfaces": {"reviews_version": "1.3", "result_version": "1.1",
+                           "step_version": "1.0",
                            "run_report_version": "1.6", "marker_version": "1.2",
                            "stop_version": "1.0"},
-            "commands": ["decide", "inspect", "resume", "reviews", "run", "stop", "versions"]}
+            "commands": ["assemble", "decide", "export", "extract", "inspect", "plan", "pose",
+                         "resume", "reviews", "run", "stop", "validate", "versions"]}
 
 PYTHON = """
 import json, sys
@@ -176,8 +178,9 @@ def test_a_working_setup_passes_every_check_and_says_what_it_found(place: dict) 
     assert result["check_version"] == "1.0"
     assert result["counts"] == {"ok": 7, "warning": 0, "problem": 0, "not_checked": 3}
     assert result["versions"] == {
-        "extension": version.VERSION, "needs": {"reviews_version": "1.2",
-                                                "result_version": "1.1"},
+        "extension": version.VERSION, "needs": {"reviews_version": "1.3",
+                                                "result_version": "1.1",
+                                                "step_version": "1.0"},
         "python": "3.11.4", "core": "0.1.0", "core_interfaces": VERSIONS["interfaces"],
         "blender": "4.2.1", "comfyui": None}
     assert result["settings"] == {
@@ -208,8 +211,10 @@ def test_the_extension_has_a_version_and_names_what_it_needs_of_the_pipeline() -
     assert extension.__version__ == version.VERSION == "0.1.0"
     # What it needs is what this pipeline prints.
     assert version.NEEDS == {"reviews_version": REVIEWS_VERSION,
-                             "result_version": run_cli.RESULT_VERSION}
-    assert version.NEEDS == {"reviews_version": "1.2", "result_version": "1.1"}
+                             "result_version": run_cli.RESULT_VERSION,
+                             "step_version": cli.STEP_VERSION}
+    assert version.NEEDS == {"reviews_version": "1.3", "result_version": "1.1",
+                             "step_version": "1.0"}
     assert set(KEYS) == set(json.loads(
         (PACKAGE / "settings.example.json").read_text(encoding="utf-8")))
     # No requirements file and no install script: the extension installs nothing.
@@ -365,15 +370,16 @@ def test_a_pipeline_that_is_missing_older_or_newer_is_told_apart(place: dict) ->
 
     older = {**VERSIONS, "interfaces": {**VERSIONS["interfaces"], "reviews_version": "1.1"}}
     core = core_of(versions=older)
-    assert core["status"] == "problem" and "reviews_version 1.1 (1.2)" in core["message"]
+    assert core["status"] == "problem" and "reviews_version 1.1 (1.3)" in core["message"]
     assert "result_version" not in core["message"] and core["all_ok"] is False
     assert core["versions"]["core_interfaces"]["reviews_version"] == "1.1"
 
-    lacking = {**VERSIONS, "interfaces": {"reviews_version": "1.2"},
+    lacking = {**VERSIONS, "interfaces": {"reviews_version": "1.3"},
                "commands": ["decide", "inspect", "resume", "reviews", "run"]}
     core = core_of(versions=lacking)
     assert core["status"] == "problem"
     assert "result_version None (1.1)" in core["message"] and "stop (-)" in core["message"]
+    assert "step_version None (1.0)" in core["message"] and "plan (-)" in core["message"]
 
     newer = {**VERSIONS, "interfaces": {**VERSIONS["interfaces"], "reviews_version": "1.7",
                                         "result_version": "1.9"}}
@@ -381,7 +387,7 @@ def test_a_pipeline_that_is_missing_older_or_newer_is_told_apart(place: dict) ->
 
     other = {**VERSIONS, "interfaces": {**VERSIONS["interfaces"], "reviews_version": "2.0"}}
     core = core_of(versions=other)
-    assert core["status"] == "problem" and "reviews_version 2.0 (1.2)" in core["message"]
+    assert core["status"] == "problem" and "reviews_version 2.0 (1.3)" in core["message"]
     assert "custom_nodes" in core["action"]                  # it is the extension that is old
 
     core = core_of(versions="this is not JSON", plain="", plain_code=1)
@@ -399,7 +405,7 @@ def test_the_real_pipeline_through_a_real_process_is_new_enough(place: dict) -> 
     assert result["versions"]["core"] == __version__
     assert result["versions"]["core_interfaces"] == {
         "reviews_version": REVIEWS_VERSION, "result_version": run_cli.RESULT_VERSION,
-        "run_report_version": run_cli.SCHEMA_VERSION,
+        "step_version": cli.STEP_VERSION, "run_report_version": run_cli.SCHEMA_VERSION,
         "marker_version": running.MARKER_VERSION, "stop_version": running.STOP_VERSION}
     assert result["ok"] is True
 

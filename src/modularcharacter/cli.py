@@ -13,6 +13,7 @@ The source file is read in place and never modified.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import shutil
 import sys
@@ -127,6 +128,9 @@ CUSTOMIZED_DIR = "customized"
 REVIEW_DIR = "review"
 SEAM_BASELINE_NAME = "seam-baseline.json"
 
+
+# The format of what the single steps print with `--json` (`step_result`).
+STEP_VERSION = "1.0"
 
 APPROVALS_NAME = "approvals.json"
 # Written beside the pictures `run` draws for a review: the SHA-256 of the file each
@@ -2019,11 +2023,21 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--config", type=Path, help="YAML configuration file")
         command.add_argument("--output-root", type=Path, help="override output_root")
         command.add_argument("--blender", type=Path, help="override blender.executable")
+        add_json(command)
+
+    def add_json(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--json", action="store_true",
+                             help="print one JSON object that says how the command ended, "
+                                  "for a program, in place of the sentences (docs/RUN.md)")
 
     add_common(commands.add_parser("inspect", help="write an inspection report"))
     extract = commands.add_parser("extract", help="extract parts into separate files")
     add_common(extract)
     extract.add_argument("--mode", choices=["objects", "materials"], help="override the mode")
+    extract.add_argument("--keep-unchanged", action="store_true",
+                         help="do not extract again what was extracted before from the same "
+                              "file with the same settings and is unchanged since, as `run` "
+                              "does: extracting again ends the approvals of those files")
 
     add_common(commands.add_parser(
         "pose", help="classify the asset's pose and write its pose profile"
@@ -2046,6 +2060,16 @@ def build_parser() -> argparse.ArgumentParser:
                               "attached to, and where (docs/ASSEMBLY.md)")
     planner.add_argument("--allow-unknown-pose", action="store_true",
                          help="do not reject parts for lacking a pose profile")
+    planner.add_argument("--require-pose-profile", action="store_true",
+                         help="require a pose profile of every part whatever the "
+                              "configuration says, as `run` does; not together with "
+                              "--allow-unknown-pose")
+    planner.add_argument("--keep-assembled", action="store_true",
+                         help="leave a plan as it is that was already assembled from the same "
+                              "parts with the same decisions and whose assembled file is "
+                              "unchanged, as `run` does: approvals of its validation are of "
+                              "that file")
+    add_json(planner)
 
     approver = commands.add_parser(
         "approve", help="record a person's approval of a result that needs review")
@@ -2093,6 +2117,10 @@ def build_parser() -> argparse.ArgumentParser:
     assembler.add_argument("--blender", type=Path, help="override blender.executable")
     assembler.add_argument("--format", choices=["glb", "fbx", "blend"],
                            help="override assembly.export_format")
+    assembler.add_argument("--keep-assembled", action="store_true",
+                           help="do not assemble again a plan that is assembled and whose "
+                                "file is the one it describes, as `run` does")
+    add_json(assembler)
 
     validator = commands.add_parser(
         "validate", help="check an assembled character and record the results in its plan"
@@ -2101,6 +2129,11 @@ def build_parser() -> argparse.ArgumentParser:
     validator.add_argument("--config", type=Path, help="YAML configuration file")
     validator.add_argument("--output-root", type=Path, help="override output_root")
     validator.add_argument("--blender", type=Path, help="override blender.executable")
+    validator.add_argument("--review-pictures", action="store_true",
+                           help="when checks need review, draw the assembled character and "
+                                "what each check marks into review/validation beside the "
+                                "plan, as `run` draws them into its folder")
+    add_json(validator)
 
     customizer = commands.add_parser(
         "customize",
@@ -2124,10 +2157,63 @@ def build_parser() -> argparse.ArgumentParser:
                                "output_root")
     exporter.add_argument("--allow-unvalidated", action="store_true",
                           help="export a plan whose validation did not pass, marked as such")
+    exporter.add_argument("--require-validated", action="store_true",
+                          help="refuse a plan that is not validated and has checks without "
+                               "a standing approval, whatever the configuration says, as "
+                               "`run` does; not together with --allow-unvalidated")
     exporter.add_argument("--config", type=Path, help="YAML configuration file")
     exporter.add_argument("--output-root", type=Path, help="override output_root")
     exporter.add_argument("--blender", type=Path, help="override blender.executable")
+    add_json(exporter)
     return parser
+
+
+STEP_FACTS = ("result", "kept", "workspace", "asset_id", "source_file", "converted_from",
+              "part_count", "plan", "assembly_id", "output", "export", "validated",
+              "validation_approvals", "pictures")
+
+
+def step_result(command: str, code: int, facts: dict[str, Any]) -> dict[str, Any]:
+    """What a single step prints with `--json`: one object that tells a program how
+    the command ended, which the exit code alone does not (1 is both a plan the
+    gate rejected and a Blender that failed).
+
+    `status` is `completed` (exit 0), `stopped` when the command did its work and
+    the result is not one that passes (a rejected plan, a validation that needs
+    review or failed; exit 1), `failed` when the work could not be done (Blender
+    failed, a record changed meanwhile; exit 1) and `error` when it could not be
+    carried out as given (exit 2; `reason` `bad_input` or `blender_not_found`).
+    `result` is the word of the record the step wrote: the pose profile's status
+    for `extract` and `pose`, the plan's status for `plan` and `assemble`, the
+    validation's result for `validate`. `kept` says that nothing was done again
+    because what was there still stands. Nothing here is decided: the fields are
+    what the command printed as sentences."""
+    failure = facts.get("failure")
+    return {"step_version": STEP_VERSION, "command": command,
+            "status": ("error" if code == 2 else "failed") if failure
+            else "completed" if code == 0 else "stopped",
+            "reason": failure[0] if failure else None,
+            "message": failure[1] if failure else None,
+            **{name: facts.get(name) for name in STEP_FACTS}}
+
+
+def assembled_already(plan_path: Path, config: PipelineConfig
+                      ) -> tuple[dict[str, Any], Path] | None:
+    """The plan and its assembled file when the plan is assembled, in the format
+    asked for, and the file is still the one the plan describes; None otherwise."""
+    plan_path = plan_path.expanduser().resolve()
+    try:
+        earlier = read_json(plan_path) if plan_path.is_file() else None
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(earlier, dict) or earlier.get("status") not in ("assembled", "validated"):
+        return None
+    made = earlier.get("output") or {}
+    file = plan_path.parent / str(made.get("path"))
+    if (made.get("format") != config.assembly.export_format or not file.is_file()
+            or sha256_file(file) != made.get("sha256")):
+        return None
+    return earlier, file
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2166,6 +2252,21 @@ def main(argv: list[str] | None = None) -> int:
         from modularcharacter.segment_cli import main as segment_main
         return segment_main(effective_argv[1:])
     args = build_parser().parse_args(argv)
+    facts: dict[str, Any] = {}
+    if not getattr(args, "json", False):
+        return carry_out(args, facts)
+    # The one thing on standard output is the object; the sentences go to standard error.
+    printed = sys.stdout
+    with contextlib.redirect_stdout(sys.stderr):
+        code = carry_out(args, facts)
+    print(json.dumps(step_result(args.command, code, facts), indent=2, ensure_ascii=False),
+          file=printed)
+    return code
+
+
+def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
+    """Do what a command line asks for and print what came of it: the exit code.
+    `facts` is given what `--json` prints of it."""
     try:
         config = load_config(args.config)
         if args.output_root:
@@ -2175,10 +2276,18 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, "mode", None):
             config.extraction.mode = args.mode
         if args.command == "plan":
+            if args.allow_unknown_pose and args.require_pose_profile:
+                raise UsageError("--require-pose-profile and --allow-unknown-pose contradict "
+                                 "each other.")
             if args.allow_unknown_pose:
                 config.compatibility.require_pose_profile = False
+            if args.require_pose_profile:
+                config.compatibility.require_pose_profile = True
             result, path = plan(args.workspaces, args.target, config, args.output, args.part,
-                                args.anchors)
+                                args.anchors, keep_assembled=args.keep_assembled)
+            kept = result["status"] in ("assembled", "validated")
+            facts.update(plan=str(path), assembly_id=result["assembly_id"],
+                         result=result["status"], kept=kept)
             summary = result["summary"]
             if not config.compatibility.require_pose_profile:
                 print("EXPERIMENTAL: pose profiles were not required. This plan is for "
@@ -2198,8 +2307,11 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {entry['part_id']}: {approval['subject']} approved by "
                           f"{approval['reviewer']} ({approval['approval_id']}, "
                           f"{approval['kind']})")
+            if kept:
+                print("  assembled before from the same parts with the same decisions and "
+                      "unchanged since; the plan was left as it is.")
             print(f"Plan: {path}")
-            return 0 if result["status"] == "planned" else 1
+            return 0 if result["status"] == "planned" or kept else 1
         if args.command == "approve":
             if not args.withdraw and not (args.reviewer or "").strip():
                 raise UsageError("Say who reviewed it with --reviewer.")
@@ -2246,7 +2358,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "assemble":
             if args.format:
                 config.assembly.export_format = args.format
-            result, path = assemble(args.plan, config, args.workspace)
+            standing = assembled_already(args.plan, config) if args.keep_assembled else None
+            result, path = standing or assemble(args.plan, config, args.workspace)
+            facts.update(plan=str(args.plan.expanduser().resolve()), output=str(path),
+                         assembly_id=result["assembly_id"], result=result["status"],
+                         kept=standing is not None)
+            if standing:
+                print(f"Assembly {result['assembly_id']}: assembled before and unchanged "
+                      "since, not assembled again.")
+                print(f"Output: {path}")
+                return 0
             if result["validation"]["pose_profiles"] != "passed":
                 print("EXPERIMENTAL: assembled from a plan that did not require pose "
                       "profiles. Not a production assembly.")
@@ -2257,9 +2378,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Output: {path}")
             return 0
         if args.command == "export":
+            if args.allow_unvalidated and args.require_validated:
+                raise UsageError("--require-validated and --allow-unvalidated contradict "
+                                 "each other.")
             if args.allow_unvalidated:
                 config.export.require_validated = False
+            if args.require_validated:
+                config.export.require_validated = True
             manifest, path = export(args.plan, config, args.name, args.workspace)
+            facts.update(plan=str(args.plan.expanduser().resolve()), export=str(path),
+                         assembly_id=manifest.get("assembly_id"), result="exported",
+                         validated=manifest["validated"],
+                         validation_approvals=[approval["check"] for approval
+                                               in manifest["validation_approvals"]])
             if manifest["validation_approvals"]:
                 print("Validated with approvals: the checks alone did not pass the plan; what "
                       "they sent to review was approved, as listed here.")
@@ -2309,12 +2440,48 @@ def main(argv: list[str] | None = None) -> int:
             for check in ("categories", "pose_profiles"):
                 if checks.get(check) != "passed":
                     print(f"  {checks.get(check, 'not_run')} {check}")
+            plan_path = args.plan.expanduser().resolve()
             for review in checks.get("review_files", []):
-                print(f"  to look at ({review['check']}): "
-                      f"{args.plan.expanduser().resolve().parent / review['file']}")
+                print(f"  to look at ({review['check']}): {plan_path.parent / review['file']}")
+            pictures: list[Path] = []
+            # As `run` draws them: only while a check waits for a person or cannot be
+            # approved. Once every one is approved the pictures a person named stay.
+            if args.review_pictures and checks["result"] == "needs_review" and any(
+                    open_reviews(checks, validation_approvals(plan_path, result))):
+                from modularcharacter.run_cli import validation_pictures
+                pictures = validation_pictures({"plan": plan_path, "run_dir": plan_path.parent},
+                                               result, config)
+                print(f"  pictures: {pictures[0].parent} "
+                      f"({', '.join(picture.name for picture in pictures)})" if pictures else
+                      "  pictures of what is to be reviewed could not be drawn by this Blender.")
+            facts.update(plan=str(plan_path), assembly_id=result["assembly_id"],
+                         result=checks["result"],
+                         pictures=[picture.name for picture in pictures])
             return 0 if result["status"] == "validated" else 1
         job = Job(args.input, config)
         source_job = job
+        before = None
+        if args.command == "extract" and args.keep_unchanged:
+            from modularcharacter.run_cli import extracted_before
+            before = extracted_before(job)
+        if before is not None:
+            # Extracting again would write the same parts under new dates, and end
+            # every approval a person gave for the files as they are.
+            workspace, manifest = before
+            derived = workspace != job.workspace
+            pose = manifest["stages"].get("pose_normalization", {})
+            count = manifest["stages"]["extraction"]["part_count"]
+            facts.update(
+                workspace=str(workspace), asset_id=manifest["asset_id"], kept=True,
+                result=pose.get("result"), part_count=count,
+                source_file=str(job.workspace / DERIVED_DIR / f"{manifest['asset_id']}.blend"
+                                if derived else job.source),
+                converted_from=str(job.source) if derived else None)
+            print(f"Asset {manifest['asset_id']}: {count} parts, pose "
+                  f"{pose.get('result_pose')} ({pose.get('result')}); extracted before with "
+                  "the same settings and unchanged since, not extracted again.")
+            print(f"Workspace: {workspace}")
+            return 0
         if args.command == "pose":
             job, profile = job.normalize_pose()
             print(f"Asset {source_job.asset_id}: rig {profile['rig_status']}, pose "
@@ -2341,14 +2508,28 @@ def main(argv: list[str] | None = None) -> int:
         if args.command != "inspect" and conversion_review.is_file():
             print(f"  to look at (pose conversion): {conversion_review}")
         print(f"Workspace: {job.workspace}")
-    except (ConfigError, UsageError, BlenderNotFoundError, FileNotFoundError,
-            json.JSONDecodeError) as error:
+        facts.update(workspace=str(job.workspace), asset_id=job.asset_id, kept=False)
+        if args.command == "extract":
+            facts.update(result=job.pose["status"], part_count=len(records),
+                         source_file=str(job.source),
+                         converted_from=str(job.converted_from) if job.converted_from
+                         else None)
+        elif args.command == "pose":
+            facts.update(result=profile["status"])
+    except BlenderNotFoundError as error:
+        facts["failure"] = ("blender_not_found", str(error))
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    except (ConfigError, UsageError, FileNotFoundError, json.JSONDecodeError) as error:
+        facts["failure"] = ("bad_input", str(error))
         print(f"error: {error}", file=sys.stderr)
         return 2
     except ChangedSinceRead as error:
+        facts["failure"] = ("conflict", str(error))
         print(f"error: {error}", file=sys.stderr)
         return 1
     except BlenderRunError as error:
+        facts["failure"] = ("blender_failed", str(error))
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

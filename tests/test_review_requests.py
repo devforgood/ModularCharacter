@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from modularcharacter.cli import main
+from modularcharacter.cli import STEP_VERSION, main
 from modularcharacter.core import jsonfile
 from modularcharacter.core.approval.records import make_approval, with_approval, without_approval
 from modularcharacter.core.approval.validation import (
@@ -365,7 +365,7 @@ def test_reviews_lists_the_pose_that_waits_at_the_gate(tmp_path: Path, capsys) -
     assert main(["reviews", str(run)]) == 1
     listing = said(capsys)
     assert listing["state"] == "review_required" and listing["stopped_at"] == "plan"
-    assert listing["reviews_version"] == "1.2" and listing["stale"] is None
+    assert listing["reviews_version"] == "1.3" and listing["stale"] is None
     # Reviews 1.2: the stages of the report as a screen shows them, without the files.
     assert listing["stages"] == [{"stage": "plan", "status": "needs_review",
                                   "started_at": None, "seconds": None, "findings": []}]
@@ -747,12 +747,15 @@ def test_versions_names_the_pipeline_and_what_its_commands_print(capsys) -> None
         "python": ".".join(str(part) for part in sys.version_info[:3]),
         "interfaces": {"reviews_version": REVIEWS_VERSION,
                        "result_version": run_cli.RESULT_VERSION,
+                       "step_version": STEP_VERSION,
                        "run_report_version": run_cli.SCHEMA_VERSION,
                        "marker_version": running.MARKER_VERSION,
                        "stop_version": running.STOP_VERSION},
-        "commands": ["body-review", "decide", "inspect", "resume", "reviews", "run", "stop", "versions"]}
-    assert printed["interfaces"]["reviews_version"] == "1.2"
+        "commands": ["assemble", "body-review", "decide", "export", "extract", "inspect", "plan",
+                     "pose", "resume", "reviews", "run", "stop", "validate", "versions"]}
+    assert printed["interfaces"]["reviews_version"] == "1.3"
     assert printed["interfaces"]["result_version"] == "1.1"
+    assert printed["interfaces"]["step_version"] == "1.0"
     with pytest.raises(SystemExit) as refused:      # it takes no arguments
         main(["versions", "something"])
     assert refused.value.code == 2
