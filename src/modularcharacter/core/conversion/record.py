@@ -22,7 +22,8 @@ from modularcharacter.core.rigging.stray import limb_bones
 from modularcharacter.core.validation.deformation import body_bones, skeleton_size
 
 ALGORITHM_VERSION = "weight-transfer-v1"
-RECORD_SCHEMA_VERSION = "1.1"   # 1.1: the author's skinning in the same tests; pictures
+# 1.1: the author's skinning in the same tests; pictures. 1.2: bones by a mapping file.
+RECORD_SCHEMA_VERSION = "1.2"
 RECORD_NAME = "conversion.json"
 STATUSES = ("needs_review", "failed")
 TRUNK = "trunk"
@@ -38,11 +39,12 @@ class ConversionError(ValueError):
 
 
 def digest(garment_sha256: str, body_sha256: str, target_profile_id: str,
-           settings: Mapping[str, Any], given_scale: float | None) -> str:
+           settings: Mapping[str, Any], given_scale: float | None,
+           mapping_sha256: str | None = None) -> str:
     """Sixteen hex digits that are the same for the same inputs only. They cannot come
     from the output: a .blend does not hash the same twice."""
     key = json.dumps([ALGORITHM_VERSION, garment_sha256, body_sha256, target_profile_id,
-                      None, dict(settings), given_scale], sort_keys=True)
+                      mapping_sha256, dict(settings), given_scale], sort_keys=True)
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -174,27 +176,36 @@ def findings(measured: Mapping[str, Any], scale: Mapping[str, Any],
         say("rigid_pieces_bend",
             f"{pieces['bending']} of {pieces['count']} connected pieces that followed one bone "
             "alone, as buckles and plates do, now bend.")
+    for bone in measured.get("dropped_bones") or []:
+        say("bone_dropped",
+            f"{bone['vertices']} vertices were weighted to {bone['bone']}, a bone the target "
+            "does not have; they now follow the body.")
     for name in measured.get("other_modifiers") or []:
         say("modifier_kept", f"The modifier {name} was kept as it is; a length in it was not "
                              "scaled.")
     return found
 
 
-def against_author(trial: Mapping[str, Any], part_id: str) -> dict[str, Any]:
+def against_author(trial: Mapping[str, Any], part_id: str,
+                   mapping: Mapping[str, str | None] | None = None) -> dict[str, Any]:
     """The figures of the converted garment beside those of the garment as its author made
-    it, on its own skeleton in the same bends and poses. Bones have the same names on both.
+    it, on its own skeleton in the same bends and poses. Bones have the same names on both,
+    or `mapping` gives the target's bone for one of the garment's. Each list names the
+    bones of the skeleton it is about.
 
     A reference that rests on no limit nobody has calibrated; it decides nothing."""
     author, mesh = trial["author"], trial["author"]["mesh"]
     torn = {whose: sorted({pose["bone"] for pose in bend["torn_poses"]})
             for whose, bend in (("author", author["bend"]), ("transferred", trial["bend"]))}
+    answers = {bone: bone if mapping is None else mapping.get(bone) for bone in torn["author"]}
     compared: dict[str, Any] = {
         "bends": {
             "bones_tested": {"author": author["bend"]["bones_tested"],
                              "transferred": trial["bend"]["bones_tested"]},
             "torn": torn,
-            "torn_only_transferred": sorted(set(torn["transferred"]) - set(torn["author"])),
-            "torn_only_author": sorted(set(torn["author"]) - set(torn["transferred"]))},
+            "torn_only_transferred": sorted(set(torn["transferred"]) - set(answers.values())),
+            "torn_only_author": sorted(
+                bone for bone, other in answers.items() if other not in torn["transferred"])},
         "poses": []}
 
     def figures(pose: Mapping[str, Any], name: str) -> dict[str, Any]:
@@ -354,7 +365,7 @@ def summary(record: Mapping[str, Any]) -> dict[str, Any]:
         "scale": record["scale"]["factor"],
         "source": {key: source[key] for key in ("asset_id", "part_id", "file_sha256")},
         "body": {key: body[key] for key in ("asset_id", "part_id", "file_sha256")},
-        "mapping_sha256": None,
+        "mapping_sha256": (record.get("mapping") or {}).get("sha256"),
     }
 
 

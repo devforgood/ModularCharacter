@@ -2,7 +2,7 @@
 
 `convert` fits a piece of clothing of one character to the skeleton of another. It scales a copy of the garment, stands it where the target character stands, and **replaces the author's skin weights** by weights taken from the surface of the target's body. The result is a new asset. It never passes by itself: a person has to look at it and approve it.
 
-Implemented in `src/modularcharacter/convert_cli.py`, `scripts/blender_convert.py` and `src/modularcharacter/core/conversion/`. Why it works this way, and what is planned beyond it, is in the design, [Converting a Part to Another Skeleton](CONVERTIBLE.md); this page is what exists (its stage 1).
+Implemented in `src/modularcharacter/convert_cli.py`, `scripts/blender_convert.py` and `src/modularcharacter/core/conversion/`. Why it works this way, and what is planned beyond it, is in the design, [Converting a Part to Another Skeleton](CONVERTIBLE.md); this page is what exists.
 
 ## Run
 
@@ -17,6 +17,8 @@ python -m modularcharacter plan <derived workspace> <target workspace> --target 
 | Option | Meaning |
 |---|---|
 | `--check` | Measure what a conversion would rest on and convert nothing. `--output FILE` writes the measurements as JSON |
+| `--propose-mapping FILE` | For skeletons with other bones: draft a [mapping file](#skeletons-with-other-bones) and convert nothing. Needs no Blender and never writes over a file |
+| `--mapping FILE` | The mapping file a person went through |
 | `--scale FACTOR` | Scale by this factor instead of the ratio of the skeletons' heights |
 | `--again` | Convert again although the same conversion is there and unchanged. That ends its approval, because the new file has another hash. A conversion made before `convert` drew pictures (record version 1.0) gets them this way |
 | `--config`, `--output-root`, `--blender` | As everywhere |
@@ -28,10 +30,45 @@ Exit codes: `0` converted and waiting for review (or checked), or the same conve
 ## What is converted
 
 - a part of the category `clothing` that is skinned, against a part of the category `body` that lies on the target skeleton;
-- whose skeleton has the **same bones under the same parents** as the target's (equal structural fingerprints) and rests in other places. Other bones need a mapping a person gives, which is not implemented;
+- whose skeleton has the **same bones under the same parents** as the target's (equal structural fingerprints) and rests in other places, or for which a person says in a [mapping file](#skeletons-with-other-bones) which bone answers to which;
 - where both parts meet every other [requirement of the gate](COMPATIBILITY.md#requirements): a passed or approved A-pose, equal unit scale and coordinate system, unchanged part files.
 
 Refused, with the reason: a garment that is on the target skeleton already; a garment on one bone alone (that is a rigid part, for which there are [anchors](ASSEMBLY.md#anchors-for-rigid-parts)); a mirrored object; a garment that is a converted part itself (convert the one it was made from).
+
+## Skeletons with other bones
+
+The transfer needs no such file: the weights come from the target's body and are for the target's bones. The file says what becomes of the garment's own bones, so that nothing its author made is dropped unsaid and the two skinnings can be compared.
+
+```powershell
+python -m modularcharacter convert <garment workspace> --part <part ID> `
+    --target <target workspace> --body <part ID of the target's body> --propose-mapping mapping.json
+# go through mapping.json, then
+python -m modularcharacter convert ... --mapping mapping.json
+```
+
+```json
+{
+  "schema_version": "1.0",
+  "source_skeleton_profile_id": "skeleton-<id>",
+  "target_skeleton_profile_id": "skeleton-<id>",
+  "reviewed_by": "<name>",
+  "bones": [
+    {"source": "Bip01-Spine", "target": "Spine"},
+    {"source": "Ribbon1", "target": null, "policy": "drop", "note": "hangs from the collar"}
+  ]
+}
+```
+
+(`schemas/bone-mapping.schema.json`.)
+
+- **A person says it.** `reviewed_by` is empty in a draft, and such a file is refused. Nobody verifies the name.
+- Several bones may go to one: twist bones to the limb they belong to, four fingers to the one of a mitten.
+- `null` says that a bone has no counterpart and needs `"policy": "drop"`. Its vertices then follow the body like all others, which is the finding `bone_dropped`, with their number.
+- Every bone with weight in this garment has to be listed. One that is left out refuses the conversion and is named.
+- The file is for these two skeletons and no others. It is refused where both have the same bones: there each answers to the one of its name.
+- **What the pose profiles found of arms and legs has to agree**, for a file and for equal bones alike: the left upper arm to the left upper arm, and nothing of an arm to a leg or to the other side. Where the pairs are right and are refused all the same, the pose profile took other bones for limbs, such as those of a skirt. Nothing overrides that, because where the garment is placed is measured from the same bones.
+
+**The draft** pairs the upper arms, forearms, thighs and calves that were found on both, and goes on from there by the hierarchy and by how the bones lie to each other. `role`, `distance` (shares of the height) and `names_equal` say what a guess rests on; they are ignored when the file is read, and no pair is made because of a name. Go through all of it. On real characters with ordinary rigs it had 98 of 100 bones of the trunk and the limbs right and 82 of 100 of the fingers; on game rigs with hundreds of helper bones it was often wrong ([results](REAL_CHARACTER_RESULTS.md#a-garment-on-a-skeleton-with-other-bones)).
 
 ## What is done
 
@@ -45,7 +82,7 @@ The source workspace and the target's are only read; the hashes of both part fil
 
 ## What it writes
 
-A derived asset, `<output_root>/asset-<16 hex>`, with `conversion.json` (`schemas/conversion-record.schema.json`), the part and its record, the target's skeleton profile, `character.json`, `manifest.json` and `review/conversion.blend`, in which the garment stands on the body and can be posed, with a copy beside it that is coloured by its distance from the body (and, in a second colour attribute, by what changed). The 16 digits are a hash of the inputs: both part files, the target's skeleton profile, the settings, the given scale and the algorithm's version (`weight-transfer-v1`). The same inputs therefore lead to the same folder, and a second run finds the first one's result and leaves it and its approval alone.
+A derived asset, `<output_root>/asset-<16 hex>`, with `conversion.json` (`schemas/conversion-record.schema.json`), the part and its record, the target's skeleton profile, `character.json`, `manifest.json` and `review/conversion.blend`, in which the garment stands on the body and can be posed, with a copy beside it that is coloured by its distance from the body (and, in a second colour attribute, by what changed). The 16 digits are a hash of the inputs: both part files, the target's skeleton profile, the settings, the given scale, the content of the mapping file where there is one, and the algorithm's version (`weight-transfer-v1`). The same inputs therefore lead to the same folder, and a second run finds the first one's result and leaves it and its approval alone.
 
 A failed conversion keeps its record with the reasons and no part file. It cannot be approved. It fails when the file does not hold the garment or the target's skeleton, when a vertex has no weight or its weights miss a sum of 1, when weight lies on a bone that does not deform, or when a vertex does not follow the skeleton.
 
@@ -57,8 +94,8 @@ A failed conversion keeps its record with the reasons and no part file. It canno
 |---|---|
 | `conversion_rest.png` | The garment on the body: front, side, back |
 | `conversion_distance.png` | How far each vertex was from the body: white near, yellow at the inner mark, red beyond the outer one |
-| `conversion_changes.png` | What follows something else than the author's: red the opposite side, magenta a leg for an arm or the other way, yellow a limb for the trunk or the other way, blue a rigid piece that bends now. Only when there is any |
-| `conversion_bones.png` | Each vertex in the colour of the bone it follows most: the author's front and back, then the transferred front and back |
+| `conversion_changes.png` | What follows something else than the author's: red the opposite side, magenta a leg for an arm or the other way, yellow a limb for the trunk or the other way, blue a rigid piece that bends now, green a vertex of a bone the target does not have. Only when there is any |
+| `conversion_bones.png` | Each vertex in the colour of the bone it follows most: the author's front and back, then the transferred front and back. With a mapping file, a bone of the garment has the colour of the one it answers to, and black where there is none |
 | `conversion_poses.png` | The four compound poses. Top row: as the author made it; middle: converted; bottom: converted, on the body |
 | `conversion_bend.png` | The single bend that tears the converted garment most, author's left, converted right, whole and close. Only when one does |
 
@@ -81,6 +118,7 @@ None of them decides anything, and the marks are not calibrated.
 | `inside_the_body` | Vertices behind the body's surface |
 | `body_ends_under_garment` | More than 5 % of the vertices are nearest to an open rim of the body: there is no body under the garment there, and they got the weights of the rim |
 | `opposite_side`, `arm_against_leg`, `limb_against_trunk` | The limb a vertex follows most is another one than the author's. The last is common at hips and shoulders where nothing is wrong |
+| `bone_dropped` | Vertices followed a bone the mapping file gives no counterpart; they follow the body now |
 | `rigid_pieces_bend` | Connected pieces that followed one bone alone, such as buckles and plates, now bend |
 | `modifier_kept` | A modifier was kept as it is; a length in it was not scaled |
 | `tears_when_bent`, `tears_in_poses` | Edges change their length by more than validation allows |
@@ -110,6 +148,8 @@ Section `conversion` of the configuration file; recorded in every conversion and
 ## Limits
 
 - **It can look wrong where the author's garment did not.** On two real characters the converted mesh tore at 12 and 10 of the bones turned one by one, the original at none and 2 ([results](REAL_CHARACTER_RESULTS.md#the-first-conversions)).
+- **A mapping does not make a garment fit another build.** Stockings from long legs on a stout character end up with their knees above the body's and crumple in a crouch.
+- `run --convert` takes no mapping file, and the gate does not say that a garment with other bones could be converted. Convert it with `convert` and plan the workspace it writes.
 - Weights come from whatever is nearest. Skirts, capes, shoulder plates and anything far from the body follow the wrong thing or bend.
 - Which open edges are the garment's own is carried over from the workspace it came from (`intersection-baseline.json`), so [`seams`](VALIDATION.md#seams) does not ask about its sleeves and hems. A conversion made before that has no such record, and neither has one whose source has none; `--again` writes it, and ends the approval.
 - **No converted part has been imported into Unreal Engine.** What it does with one is unverified.

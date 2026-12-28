@@ -30,6 +30,12 @@ from modularcharacter.core.compatibility.gate import (
     classify_skeleton,
     missing_requirements,
 )
+from modularcharacter.core.conversion.mapping import (
+    contradictions,
+    equal_names,
+    parse_mapping,
+    propose,
+)
 from modularcharacter.core.conversion.record import (
     ALGORITHM_VERSION,
     RECORD_NAME,
@@ -123,9 +129,12 @@ class Side:
         }
 
 
-def refusals(garment: Side, body: Side, target: Mapping[str, Any]) -> list[str]:
+def refusals(garment: Side, body: Side, target: Mapping[str, Any],
+             mapping: Mapping[str, str | None] | None = None, *, drafting: bool = False
+             ) -> list[str]:
     """Why these two parts are not converted: what docs/CONVERTIBLE.md section 4 asks for
-    and the records can answer."""
+    and the records can answer. `mapping` is what a person's file says of the bones;
+    `drafting` when such a file is being drafted."""
     said = garment.problems(target) + body.problems(target)
     if garment.part.get("category") != "clothing":
         said.append(f"The garment has the category {garment.part.get('category')}; only "
@@ -142,15 +151,45 @@ def refusals(garment: Side, body: Side, target: Mapping[str, Any]) -> list[str]:
     if kind != "exact":
         said += [f"The reference body: {REASONS[code]}" for code in codes]
     kind, codes = classify_skeleton(garment.part, target, rests(garment))
+    other_bones = "skeleton_structure_mismatch" in codes
     if kind == "exact":
         said.append("The garment is on the target skeleton already; `plan` takes it as it is.")
-    elif "skeleton_structure_mismatch" in codes:
+    elif other_bones and mapping is None and not drafting:
         said.append("The garment's skeleton has other bones or another hierarchy than the "
-                    "target's. Which bone answers to which has to be given, and that is not "
-                    "implemented yet.")
-    elif codes != ["bind_pose_mismatch"]:
+                    "target's. A person has to say which bone answers to which: `convert "
+                    "--propose-mapping FILE` drafts a file to go through, and `convert "
+                    "--mapping FILE` takes it.")
+    elif not other_bones and (mapping is not None or drafting):
+        said.append("Both skeletons have the same bones, so each answers to the one of its "
+                    "name and no mapping file is taken.")
+    elif not other_bones and codes != ["bind_pose_mismatch"]:
         said += [f"The garment: {REASONS[code]}" for code in codes]
+    if not said and not drafting:
+        said += contradictions(equal_names(garment.skeleton) if mapping is None else mapping,
+                               garment.skeleton, garment.pose, target, body.pose)
+        if said:
+            said.append("Where the pairs are right, the pose profile of one of the two took "
+                        "other bones for arms or legs, such as those of a skirt or a sleeve. "
+                        "Such a character cannot be used here: where it stands is measured "
+                        "from the same bones.")
     return said
+
+
+def load_mapping(path: Path, garment: Side, target: Mapping[str, Any]
+                 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """The bones of a person's mapping file, and what the record says of the file."""
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise cli.UsageError(f"Mapping file not found: {path}")
+    if garment.skeleton is None:
+        raise cli.UsageError("The garment's skeleton profile is not in its workspace.")
+    try:
+        document = cli.read_json(path)
+        bones = parse_mapping(document, garment.skeleton, target)
+    except (ConversionError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise cli.UsageError(f"Mapping file {path.name} cannot be used: {error}.") from error
+    return bones, {"by": "file", "file": path.name, "sha256": sha256_file(path),
+                   "reviewed_by": document["reviewed_by"].strip()}
 
 
 def skeleton_wanted(profile: Mapping[str, Any]) -> dict[str, Any]:
@@ -179,7 +218,8 @@ def run_script(job: dict[str, Any], staging: Path, garment: Side, body: Side,
 
 
 def draw_pictures(staging: Path, garment: Side, body: Side, trial: Mapping[str, Any],
-                  part_id: str, limits: Mapping[str, Any], config: PipelineConfig
+                  part_id: str, limits: Mapping[str, Any], config: PipelineConfig,
+                  mapping: Mapping[str, str | None] | None = None
                   ) -> list[dict[str, str]]:
     """Draw the converted garment beside the one it was made from, for the person who
     reviews it. Returns the sheets' names and what each shows, or nothing when this Blender
@@ -190,7 +230,7 @@ def draw_pictures(staging: Path, garment: Side, body: Side, trial: Mapping[str, 
         "review": str(staging / "review.blend"), "source": str(garment.file),
         "output_dir": str(folder), "part_id": part_id, "body_part_id": body.part["part_id"],
         "bend": worst_bend(trial), "bend_degrees": limits["bend_degrees"],
-        "limit": limits["max_pose_edge_stretch"], "width": 384, "height": 480})
+        "mapping": mapping, "limit": limits["max_pose_edge_stretch"], "width": 384, "height": 480})
     try:
         blender = find_blender(config.blender.executable)
         run_blender_script(
@@ -245,14 +285,15 @@ def converted_part(raw: dict[str, Any], garment: Side, body: Side, target: Mappi
 def stands(workspace: Path, wanted: Mapping[str, Any]) -> dict[str, Any] | None:
     """The record of an earlier conversion from exactly these inputs whose files are as it
     left them; None otherwise. Converting again would end the approval of it. A record of
-    an earlier version of this tool stands: the same inputs made it."""
+    an earlier version of this tool stands: the same inputs made it. So does one whose
+    mapping file had another name; what was in it is part of the ID."""
     try:
         record = cli.read_json(workspace / RECORD_NAME)
         part = cli.read_json(workspace / cli.PARTS_DIR / f"{record['output']['part_id']}.json")
         file = workspace / part["file"]["path"]
         same = (record["status"] == "needs_review"
                 and all(record.get(key) == value for key, value in wanted.items()
-                        if key not in ("schema_version", "tool_version"))
+                        if key not in ("schema_version", "tool_version", "mapping"))
                 and sha256_file(file) == record["output"]["file_sha256"]
                 == part["file"]["sha256"])
     except (OSError, KeyError, TypeError, json.JSONDecodeError):
@@ -346,16 +387,22 @@ def write_workspace(workspace: Path, staging: Path, record: dict[str, Any],
 
 def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_id: str,
             config: PipelineConfig, *, scale: float | None = None, check: bool = False,
-            again: bool = False) -> tuple[dict[str, Any], Path | None]:
+            again: bool = False, mapping: Path | None = None) -> tuple[dict[str, Any], Path | None]:
     """Convert one garment for one target skeleton and reference body.
 
     Returns the conversion record and the derived workspace, or with `check` a report of
     what a conversion would rest on and None. When these inputs were converted before and
-    nothing changed since, that record is returned and nothing is written, unless `again`."""
+    nothing changed since, that record is returned and nothing is written, unless `again`.
+    `mapping` is the file that says which bones answer to each other, where the skeletons
+    have other bones."""
     garment = Side(garment_workspace, part_id, "garment")
     body = Side(target_workspace, body_id, "reference body")
     target = cli.load_target_profile(cli.asset_folder(target_workspace))
-    said = refusals(garment, body, target)
+    bones, mapped = load_mapping(mapping, garment, target) if mapping else (None, {
+        # Equal structural fingerprints: every deform bone has one of its name.
+        "by": "equal_names", "file": None, "sha256": None})
+    pairs = {bone: said["target"] for bone, said in bones.items()} if bones else None
+    said = refusals(garment, body, target, pairs)
     if said:
         raise cli.UsageError("This garment is not converted. " + " ".join(said))
     settings = config.conversion.model_dump(mode="json")
@@ -366,7 +413,7 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
         raise cli.UsageError(f"This garment is not converted. {error}") from error
 
     identity = digest(garment.part["file"]["sha256"], body.part["file"]["sha256"],
-                      target["skeleton_profile_id"], settings, scale)
+                      target["skeleton_profile_id"], settings, scale, mapped["sha256"])
     asset_id = f"asset-{identity}"
     workspace = (config.output_root / asset_id).expanduser().resolve()
     extraction = garment.part.get("extraction") or {}
@@ -388,8 +435,7 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
         "method": settings["method"], "settings": settings,
         "scale": placed["scale"],
         "offset": placed["offset"],
-        # Equal structural fingerprints: every deform bone has one of its name.
-        "mapping": {"by": "equal_names", "file": None, "sha256": None},
+        "mapping": mapped,
         "limits": limits,
     }
     if not check and not again and (standing := stands(workspace, record)):
@@ -409,6 +455,7 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
         "cut_edges": garment.part["geometry"].get("cut_boundary_edge_count") or 0,
         "source_limbs": limbs_by_bone(garment.skeleton, garment.pose),
         "target_limbs": limbs_by_bone(target, body.pose),
+        "mapping": pairs,
         "part_id": new_id, "body_part_id": body_id,
         "extraction": {"method": "conversion", "object_name": extraction.get("object_name")
                        or part_id, "material_name": extraction.get("material_name")},
@@ -443,12 +490,12 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
                                weight_sum_tolerance=limits["weight_sum_tolerance"],
                                follow_tolerance=limits["follow_tolerance"])
             if result["trial"]:
-                record["comparison"] = against_author(result["trial"], new_id)
+                record["comparison"] = against_author(result["trial"], new_id, pairs)
                 found += comparison_findings(record["comparison"])
                 found += trial_findings(result["trial"], new_id)
             if not failed:
                 record["pictures"] = draw_pictures(staging, garment, body, result["trial"],
-                                                   new_id, limits, config)
+                                                   new_id, limits, config, pairs)
                 if not record["pictures"]:
                     found.append({"code": "no_pictures", "text": NO_PICTURES})
         record.update(findings=found, converted_at=cli.now(),
@@ -470,6 +517,28 @@ def convert(garment_workspace: Path, part_id: str, target_workspace: Path, body_
         shutil.rmtree(staging, ignore_errors=True)
 
 
+def draft_mapping(garment_workspace: Path, part_id: str, target_workspace: Path, body_id: str,
+                  path: Path, scale: float | None = None) -> dict[str, Any]:
+    """Write a mapping file with a guess for every bone, for a person to correct. No
+    Blender. A file that is there is never written over: somebody may have been through it."""
+    path = path.expanduser().resolve()
+    if path.exists():
+        raise cli.UsageError(f"{path} is there already and is not written over.")
+    garment = Side(garment_workspace, part_id, "garment")
+    body = Side(target_workspace, body_id, "reference body")
+    target = cli.load_target_profile(cli.asset_folder(target_workspace))
+    if said := refusals(garment, body, target, drafting=True):
+        raise cli.UsageError("No mapping is drafted. " + " ".join(said))
+    try:
+        placed = place(garment.skeleton, target, marks_of(garment.pose), marks_of(body.pose),
+                       scale)
+    except ConversionError as error:
+        raise cli.UsageError(f"No mapping is drafted. {error}") from error
+    document = propose(garment.skeleton, garment.pose, target, body.pose, placed)
+    write_json(path, document)
+    return document
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="modularcharacter convert",
@@ -484,6 +553,13 @@ def build_parser() -> argparse.ArgumentParser:
                         help="part ID of the target's body, whose weights are taken")
     parser.add_argument("--scale", type=float,
                         help="scale the garment by this factor, not by the skeletons' heights")
+    parser.add_argument("--mapping", type=Path, metavar="FILE",
+                        help="JSON file in which a person says which bone of the target "
+                             "answers to which of the garment's; needed where the skeletons "
+                             "have other bones")
+    parser.add_argument("--propose-mapping", type=Path, metavar="FILE",
+                        help="convert nothing and write a draft of such a file, to be "
+                             "corrected by a person")
     parser.add_argument("--check", action="store_true",
                         help="measure what a conversion would rest on and convert nothing")
     parser.add_argument("--output", type=Path,
@@ -504,13 +580,28 @@ def main(argv: Sequence[str]) -> int:
             raise cli.UsageError("--output goes with --check.")
         if args.check and args.again:
             raise cli.UsageError("--check converts nothing, so there is nothing to do again.")
+        if args.propose_mapping:
+            if args.mapping or args.check or args.again:
+                raise cli.UsageError("--propose-mapping only writes a draft; it does not go "
+                                     "with --mapping, --check or --again.")
+            bones = draft_mapping(args.workspace, args.part, args.target, args.body,
+                                  args.propose_mapping, args.scale)["bones"]
+            print(f"Draft of a mapping: {args.propose_mapping}")
+            print(f"  {sum(bone['target'] is not None for bone in bones)} of {len(bones)} bones "
+                  f"have a guess, {sum(bone['role'] is not None for bone in bones)} of them by "
+                  "where the arms and legs were found.")
+            print("  Every guess can be wrong; fingers often are. Go through all of them, give "
+                  "a bone without counterpart \"policy\": \"drop\", and put your name into "
+                  "reviewed_by. Until then `convert --mapping` refuses the file.")
+            return 0
         config = load_config(args.config)
         if args.output_root:
             config.output_root = args.output_root
         if args.blender:
             config.blender.executable = args.blender
         record, workspace = convert(args.workspace, args.part, args.target, args.body, config,
-                                    scale=args.scale, check=args.check, again=args.again)
+                                    scale=args.scale, check=args.check, again=args.again,
+                                    mapping=args.mapping)
         scale = record["scale"]
         print(f"Garment {args.part} on body {args.body}: scale {scale['factor']:.4g} "
               + ("(given)." if scale["from"] == "given" else

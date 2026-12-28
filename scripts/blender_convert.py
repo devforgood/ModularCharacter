@@ -76,12 +76,14 @@ from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
 # shares of the target's height, and how far the direction of a normal may be off.
 POSITION_SHARE = 1e-5
 NORMAL_TOLERANCE = 1e-3
-# In the review file, the vertices of a piece that bends now, and those whose limb changed.
+# In the review file, the vertices of a piece that bends now, those whose limb changed,
+# and those of bones the target does not have.
 CHANGE_ATTRIBUTE = "changes"
 CHANGE_COLOURS = {"rigid_pieces_bend": (0.0, 0.3, 1.0, 1.0),
                   "limb_against_trunk": (1.0, 0.8, 0.0, 1.0),
                   "arm_against_leg": (1.0, 0.0, 1.0, 1.0),
-                  "opposite_side": (1.0, 0.0, 0.0, 1.0)}
+                  "opposite_side": (1.0, 0.0, 0.0, 1.0),
+                  "dropped_bones": (0.0, 0.7, 0.2, 1.0)}
 
 
 class Refused(Exception):
@@ -257,6 +259,20 @@ def limb_agreement(before: numpy.ndarray, before_names: list[str], after: numpy.
             "moves": sorted(moved, key=lambda move: -move["vertices"])}, marked
 
 
+def corresponding(before: numpy.ndarray, before_names: list[str], after: numpy.ndarray,
+                  after_names: list[str], mapping: dict) -> dict:
+    """By vertex, how much of the weight now lies where the author's lies through the
+    mapping: 1 when every bone has what the bones that answer to it had, 0 when none has."""
+    moved = numpy.zeros_like(after)
+    column = {name: index for index, name in enumerate(after_names)}
+    for index, name in enumerate(before_names):
+        if (other := mapping[name]) in column:
+            moved[:, column[other]] += before[:, index]
+    same = numpy.minimum(moved, after).sum(axis=1)
+    return {"mean_share": round(float(same.mean()), 6),
+            "vertices_below_half": int((same < 0.5).sum())}
+
+
 def dense(weights, columns: int) -> numpy.ndarray:
     table = numpy.zeros((len(weights.values), columns))
     numpy.add.at(table, (numpy.arange(len(table))[:, None], weights.bones), weights.values)
@@ -286,6 +302,13 @@ def measure(garment, own, body, armature, job: dict, points: numpy.ndarray) -> t
                     settings["max_influences"], settings["min_weight"])
     author, author_names = weight_table(garment, own)
     after = dense(weights, len(names))
+    mapping = job["mapping"]
+    if mapping is not None and (unsaid := [name for name in author_names
+                                           if name not in mapping]):
+        raise Refused("The mapping file does not say what becomes of these bones, which carry "
+                      "weight in the garment: " + ", ".join(unsaid) + ".")
+    dropped = [index for index, name in enumerate(author_names)
+               if mapping is not None and mapping[name] is None]
     distances = match.distances / height
     distance = spread(distances, match.inside, settings["distance_marks"])
     far = distances > settings["distance_marks"][1]
@@ -305,6 +328,9 @@ def measure(garment, own, body, armature, job: dict, points: numpy.ndarray) -> t
                                    job["source_limbs"], job["target_limbs"])
     pieces, marked["rigid_pieces_bend"] = rigid_pieces(before, weights, edges_of(garment),
                                                        own_welded)
+    marked["dropped_bones"] = (author[:, dropped] > 0).any(axis=1)
+    if mapping is not None:
+        limbs["corresponding"] = corresponding(before, author_names, after, names, mapping)
     measured = {
         "transfer_distance": distance,
         "body_under_garment": {
@@ -324,8 +350,12 @@ def measure(garment, own, body, armature, job: dict, points: numpy.ndarray) -> t
         "unweighted_vertices": int((weights.values.sum(axis=1) <= 0).sum()),
         "author_bones": [
             {"bone": name, "vertices": int((author[:, index] > 0).sum()),
-             "weight": round(float(author[:, index].sum()), 6)}
+             "weight": round(float(author[:, index].sum()), 6),
+             "target": name if mapping is None else mapping[name]}
             for index, name in enumerate(author_names)],
+        "dropped_bones": [
+            {"bone": author_names[index], "vertices": int((author[:, index] > 0).sum()),
+             "weight": round(float(author[:, index].sum()), 6)} for index in dropped],
         "one_bone_share": round(float((before.max(axis=1) >= 0.999).mean()), 6),
         "limb_agreement": limbs,
         "rigid_pieces": pieces,

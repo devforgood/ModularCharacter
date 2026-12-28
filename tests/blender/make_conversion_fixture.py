@@ -64,7 +64,8 @@ def box(half: float, low: float, high: float) -> list:
             for a, b in ((0, -1), (1, 0), (0, 1), (-1, 0))]
 
 
-def build(out: Path) -> None:
+def shrink() -> object:
+    """`humanoid_a` with its bones in other places; its rig."""
     build_humanoid(left_arm=45.0)
     rig = next(obj for obj in bpy.data.objects if obj.type == "ARMATURE")
     body = next(obj for obj in bpy.data.objects if obj.type == "MESH")
@@ -77,7 +78,11 @@ def build(out: Path) -> None:
     bpy.ops.object.mode_set(mode="OBJECT")
     body.scale = (0.5, 0.5, 0.5)
     body.location = moved(*body.location)
+    return rig
 
+
+def build(out: Path) -> None:
+    rig = shrink()
     # The corners come to lie on the edges of the box around the target's spine bone, between its ends.
     # Its author gave it to the chest and the spine.
     shirt = dress(rig, "Shirt", box(0.03, 1.26, 1.34),
@@ -104,7 +109,42 @@ def build(out: Path) -> None:
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "smaller.blend"))
 
 
+def build_with_sleeve(out: Path) -> None:
+    """The same character under other bone names, with two more bones that hang from the
+    left forearm, and a sleeve whose lower end its author gave to them in part."""
+    rig = shrink()
+    forearm = next(bone.name for bone in rig.data.bones
+                   if bone.head_local.x > 0 and bone.parent and bone.parent.parent
+                   and bone.children and bone.children[0].head_local.x > bone.head_local.x
+                   and not bone.children[0].children)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    above = rig.data.edit_bones[forearm]
+    for name in ("Hang", "HangEnd"):
+        below = rig.data.edit_bones.new(name)
+        below.head = (above.head + above.tail) / 2 if name == "Hang" else above.tail
+        below.tail = below.head
+        below.tail.z -= 0.03
+        below.parent = above
+        above = below
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for bone in rig.data.bones:
+        if bone.name.startswith("Bone"):    # counted from the other end
+            bone.name = f"J{99 - int(bone.name[4:])}"
+    names = {"Bone": f"J{99 - int(forearm[4:])}"}
+    # Round the target's left forearm, 45 degrees down from (0.378, 0, 1.252).
+    root = 0.5 ** 0.5
+    corners = [back(0.378 + root * (along + across), depth, 1.252 - root * (along - across))
+               for along in (0.2, 0.06)
+               for across, depth in ((-0.04, -0.04), (0.04, -0.04), (0.04, 0.04), (-0.04, 0.04))]
+    dress(rig, "Shirt", corners,
+          [{names["Bone"]: 0.25, "Hang": 0.5, "HangEnd": 0.25}] * 4 + [{names["Bone"]: 1.0}] * 4,
+          "Cloth")
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / "sleeve.blend"))
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     build(folder)
+    build_with_sleeve(folder)

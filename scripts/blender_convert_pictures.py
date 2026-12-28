@@ -177,11 +177,14 @@ def bend_sheet(drawing: Drawing, author, own, garment, armature, job: dict):
     """The bend the converted garment tears most in: the author's and the converted one,
     whole and close to where edges changed too much, coloured by the change."""
     shown = []
-    for obj, rig in ((author, own), (garment, armature)):
+    theirs = [job["bend"]] if job["mapping"] is None else [
+        bone for bone, other in job["mapping"].items() if other == job["bend"]]
+    for obj, rig, labels in ((author, own, theirs), (garment, armature, [job["bend"]])):
         rest = world_positions(obj, evaluated=True)
         pairs = edges_of(obj)
-        turned = bends_of(rig, [obj]).get(job["bend"]) or (
-            [rig.pose.bones[job["bend"]]] if job["bend"] in rig.pose.bones else [])
+        turns = bends_of(rig, [obj])
+        turned = next((turns[label] for label in labels if label in turns), None) or [
+            rig.pose.bones[label] for label in labels[:1] if label in rig.pose.bones]
         bend(rig, turned, job["bend_degrees"])
         bent = world_positions(obj, evaluated=True)
         rest_again(rig)
@@ -237,9 +240,12 @@ def draw(job: dict) -> list[dict]:
         keep("conversion_changes", three_views(drawing, [marks], apart, True),
              "What follows something else than the author's: red, the opposite side; "
              "magenta, a leg instead of an arm or the other way; yellow, a limb instead of "
-             "the trunk or the other way; blue, a piece that followed one bone and bends now.")
+             "the trunk or the other way; blue, a piece that followed one bone and bends now; "
+             "green, a vertex of a bone the target does not have.")
 
     bones = [strongest_bones(author, own), strongest_bones(garment, armature)]
+    if job["mapping"] is not None:      # a bone and the one that answers to it in one colour
+        bones[0] = [job["mapping"].get(name) for name in bones[0]]
     palette = {None: (0.0, 0.0, 0.0, 1.0),
                **bone_colours(sorted({name for found in bones for name in found if name}))}
     cells = []
@@ -252,7 +258,9 @@ def draw(job: dict) -> list[dict]:
                   for direction in (FRONT, BACK)]
     keep("conversion_bones", rows([cells]),
          "Coloured by the bone each vertex follows most, a bone in one colour throughout: "
-         "with the author's weights, front and back, then with the transferred ones.")
+         "with the author's weights, front and back, then with the transferred ones."
+         + ("" if job["mapping"] is None else " A bone of the garment has the colour of the "
+            "target's that answers to it, and black where none does."))
 
     if (posed := pose_sheet(drawing, author, own, garment, body, armature)) is not None:
         keep("conversion_poses", posed[0],
@@ -262,7 +270,9 @@ def draw(job: dict) -> list[dict]:
         keep("conversion_bend", bend_sheet(drawing, author, own, garment, armature, job),
              f"{job['bend']} turned by {job['bend_degrees']:g} degrees, where the converted "
              "garment tears most. Left: with the author's weights; right: with the transferred "
-             "ones; below, close. White: edges as long as at rest; red: changed too much.")
+             "ones" + ("" if job["mapping"] is None or job["bend"] in job["mapping"].values()
+                       else " (no bone of the garment's skeleton answers to it, so nothing is "
+                            "turned there)") + "; below, close. White: edges as long as at rest; red: changed too much.")
     return sheets
 
 

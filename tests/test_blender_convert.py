@@ -475,12 +475,101 @@ def test_what_is_not_converted_is_refused_and_leaves_nothing(
     refused("other bones or another hierarchy",
             target=setup.extract(assets / "humanoid_a_plain.fbx"))
     refused("on the target skeleton already", target=setup.garment)
+    mapping = tmp_path / "bones.json"
+    capsys.readouterr()
+    assert setup.convert("--propose-mapping", str(mapping), out=tmp_path / "none") == 2
+    assert "no mapping file is taken" in capsys.readouterr().err and not mapping.exists()
     waiting = tmp_path / "waiting"
     shutil.copytree(setup.target, waiting)
     record = waiting / "parts" / f"{setup.part(waiting, 'Body')}.json"
     record.write_text(json.dumps({**read(record), "pose_status": "needs_review"}),
                       encoding="utf-8")
     refused("needs review", target=waiting)
+
+
+def test_other_bones_are_converted_through_a_reviewed_mapping(
+    setup: Setup, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    garment, out = setup.extract(setup.root / "made" / "sleeve.blend"), tmp_path / "mapped"
+    before = {path: sha256(path) for path in garment.rglob("*") if path.is_file()}
+    body = setup.part(setup.target, "Body")
+    file = tmp_path / "bones.json"
+
+    def convert(*extra: str) -> tuple[int, str]:
+        capsys.readouterr()
+        code = main(["convert", str(garment), "--part", setup.part(garment, "Shirt"),
+                     "--target", str(setup.target), "--body", body, "--output-root", str(out),
+                     "--blender", setup.blender, "--config", str(setup.config), *extra])
+        said = capsys.readouterr()
+        return code, said.out + said.err
+
+    code, said = convert()
+    assert code == 2 and "--propose-mapping" in said
+    code, said = convert("--propose-mapping", str(file))
+    assert code == 0 and "19 of 21 bones" in said, said
+    code, said = convert("--propose-mapping", str(file))
+    assert code == 2 and "not written over" in said
+    draft = read(file)
+    assert errors("bone-mapping.schema.json", draft) == []
+    code, said = convert("--mapping", str(file))
+    assert code == 2 and "reviewed_by is empty" in said
+
+    hanging = [bone for bone in draft["bones"] if bone["target"] is None]
+    assert sorted(bone["source"] for bone in hanging) == ["Hang", "HangEnd"]
+    for bone in hanging:
+        bone["policy"] = "drop"
+    forearm = next(bone for bone in draft["bones"] if bone["role"] == "left_forearm")
+
+    def write(bones: list[dict]) -> None:
+        file.write_text(json.dumps({**draft, "reviewed_by": "Tester", "bones": bones}),
+                        encoding="utf-8")
+
+    write([{**bone, "target": next(other["target"] for other in draft["bones"]
+                                   if other["role"] == "right_forearm")}
+           if bone is forearm else bone for bone in draft["bones"]])
+    code, said = convert("--mapping", str(file))
+    assert code == 2 and "is the left forearm of the garment's skeleton" in said
+    # A bone nobody speaks of is not dropped by leaving it out.
+    write([bone for bone in draft["bones"] if bone["source"] != "Hang"])
+    code, said = convert("--mapping", str(file))
+    assert code == 2 and "does not say what becomes of these bones" in said and "Hang" in said
+    assert not list(out.glob("**/*.json"))
+
+    write(draft["bones"])
+    code, said = convert("--mapping", str(file))
+    assert code == 0, said
+    assert {path: sha256(path) for path in garment.rglob("*") if path.is_file()} == before
+    [workspace] = conversions_in(out)
+    record = read(workspace / "conversion.json")
+    assert errors("conversion-record.schema.json", record) == []
+    assert record["mapping"] == {"by": "file", "file": "bones.json", "sha256": sha256(file),
+                                 "reviewed_by": "Tester"}
+    measured = record["measurements"]
+    count = measured["transfer_distance"]["vertex_count"]
+    assert {bone["bone"]: (bone["vertices"] / count, bone["weight"] / count)
+            for bone in measured["dropped_bones"]} == {
+        "Hang": pytest.approx((0.5, 0.25)), "HangEnd": pytest.approx((0.5, 0.125))}
+    assert {bone["bone"]: bone["target"] for bone in measured["author_bones"]} == {
+        "Hang": None, "HangEnd": None, forearm["source"]: forearm["target"]}
+    assert 0 < measured["limb_agreement"]["corresponding"]["mean_share"] < 1
+    assert [item["code"] for item in record["findings"]].count("bone_dropped") == 2
+    target = read(setup.target / read(setup.target / "character.json")[
+        "skeleton_profiles"][0]["record"])
+    [entry] = read(workspace / "character.json")["parts"]
+    part = read(workspace / entry["record"])
+    assert part["rig"]["skeleton_fingerprint"] == target["skeleton_fingerprint"]
+    assert not {"Hang", "HangEnd"} & set(part["attributes"]["vertex_groups"])
+
+    # The same file under another name is the same conversion.
+    kept = sha256(workspace / "conversion.json")
+    code, _ = convert("--mapping", str(file.rename(tmp_path / "renamed.json")))
+    assert code == 0 and sha256(workspace / "conversion.json") == kept
+    assert approve(workspace, "--reviewed", str(workspace / "review" / "conversion.blend")) == 0
+    code, plan, _ = setup.plan("mapped", workspace, setup.target)
+    entry = next(entry for entry in plan["parts"] if entry["conversion"])
+    assert errors("assembly-plan.schema.json", plan) == []
+    assert code == 0 and entry["compatibility_class"] == "converted"
+    assert entry["conversion"]["mapping_sha256"] == record["mapping"]["sha256"]
 
 
 def test_check_measures_and_converts_nothing(setup: Setup, tmp_path: Path) -> None:

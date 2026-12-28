@@ -435,6 +435,26 @@ Run on 2026-12-28 with Blender 5.3.0, for stage 1 of [Converting a Part to Anoth
 - g1 and g2 were refused, as they should be: they are on one rig already.
 - Not tried: a separate garment, a mesh of more than 2,410 vertices, Unreal Engine.
 
+## A garment on a skeleton with other bones
+
+Run on 2026-12-28 with Blender 5.3.0, for stage 2 of [Converting a Part to Another Skeleton](CONVERTIBLE.md#11-stages).
+
+**The draft of a mapping**, on 20 skeletons of 17 structures, from 19 to 487 bones. All eight limb bones were found on each. Bone names, which the draft does not use, served as the answer where two rigs share more than 30 of them:
+
+| | Right |
+|---|---|
+| 86 ordered pairs of ordinary humanoid rigs: trunk, arms and legs | 1,994 of 2,024 bones (98.5 %) |
+| The same pairs: fingers | 1,418 of 1,726 (82 %); wrong mostly where a hand has one finger beside the thumb |
+| 20 pairs of game rigs with 219 to 487 bones | between 6 of 41 and 61 of 63 |
+
+No draft of the 374 pairs contradicts the landmarks, and none of the 6 ordered pairs with equal bones is refused by them. **On one game rig the classifier took the bones of the skirt and the sleeves for legs and forearms.** A right mapping onto it is refused, and the message says why that can be.
+
+**One garment**: the stockings and shoes of Eleanor (5,412 vertices, 57 bones, names of one tool) on guard 2 (43 bones, names of another). The draft had a guess for 33 bones, all of them right but the head, which it gave to the neck. The rest, twist bones, fingers, neck and pelvis, was filled in by hand, as a development test and no review.
+
+- 8 seconds; scale 1.389; the median distance to the body is 0.017 of the height, the farthest 0.067; 63 % lie inside the body. No vertex changed sides or went between arm and leg.
+- **It cannot be worn like this.** The guard's legs are short for his height, so the garment's knees lie at his thighs: 1,473 vertices went from a leg to the hips, and in a crouch 55 edges change too much against 0 with the author's weights. The pictures show the knees crumple.
+- So the mapping does its work, and one scale for a whole garment does not bridge another build.
+
 ## A game rig with helper bones, and a character without a rig
 
 Run on 2026-12-27 with Blender 5.3.0 and Unreal Engine 5.9.0. Neither file can be redistributed.

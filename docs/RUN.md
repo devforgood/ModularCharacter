@@ -141,7 +141,7 @@ Without `--part` every part of every asset is planned, and one rejected part sto
 - **It always stops for a person.** The first run ends `needs_review` at `plan`, with the command to approve the conversion and the pictures on the review page. After the approval, `resume` keeps the conversion as it is and goes on.
 - Where the pose or the segmentation of the garment's asset or of the body still needs a review, nothing is converted yet and the run stops for that review first.
 - The garment's other parts stay in their asset and are on the other skeleton still: choose the parts with `--part`, or the gate rejects them.
-- `--scale` has no option here. A conversion with a given scale is made with `convert`, and its workspace planned with `plan`.
+- `--scale` has no option here. Neither has `--mapping`, so a garment whose skeleton has other bones is refused here. A conversion with either is made with `convert`, and its workspace planned with `plan`.
 - A run with a label file takes one asset, so it converts nothing.
 
 ## What it never does

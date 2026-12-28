@@ -33,7 +33,8 @@
     "schema_version": {
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ]
     },
     "conversion_id": {
@@ -303,7 +304,7 @@
     },
     "mapping": {
       "type": "object",
-      "description": "How the bones of the two skeletons were taken to correspond.",
+      "description": "How the bones of the two skeletons were taken to correspond: each with the one of its name, or since 1.2 by the file a person gave.",
       "required": [
         "by",
         "file",
@@ -312,13 +313,61 @@
       "additionalProperties": false,
       "properties": {
         "by": {
-          "const": "equal_names"
+          "enum": [
+            "equal_names",
+            "file"
+          ]
         },
         "file": {
-          "type": "null"
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The name of the mapping file; null without one."
         },
         "sha256": {
-          "type": "null"
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reviewed_by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Since 1.2, with a file: who it says went through the bones. Nobody verified it."
+        }
+      },
+      "if": {
+        "properties": {
+          "by": {
+            "const": "file"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reviewed_by"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "file": {
+            "type": "null"
+          },
+          "sha256": {
+            "type": "null"
+          },
+          "reviewed_by": false
         }
       }
     },
@@ -554,6 +603,40 @@
               },
               "weight": {
                 "type": "number"
+              },
+              "target": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "description": "Since 1.2. The target's bone that answers to it; null when none does."
+              }
+            }
+          }
+        },
+        "dropped_bones": {
+          "type": "array",
+          "description": "Since 1.2. The bones of `author_bones` the target has no counterpart for. Their vertices follow the body.",
+          "items": {
+            "type": "object",
+            "required": [
+              "bone",
+              "vertices",
+              "weight"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "bone": {
+                "type": "string",
+                "minLength": 1
+              },
+              "vertices": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "weight": {
+                "type": "number"
               }
             }
           }
@@ -576,6 +659,25 @@
             "vertex_count": {
               "type": "integer",
               "minimum": 0
+            },
+            "corresponding": {
+              "type": "object",
+              "description": "Since 1.2, with a mapping file. By vertex, the share of its weight that lies on the bones that answer to the author's, as much on each: the mean, and how many vertices have less than half.",
+              "required": [
+                "mean_share",
+                "vertices_below_half"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mean_share": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "vertices_below_half": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
             },
             "changed": {
               "type": "object",
