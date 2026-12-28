@@ -7,11 +7,11 @@ assembly, or a change after extraction, added. Nothing here judges a crossing.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 BASELINE_NAME = "intersection-baseline.json"
-BASELINE_SCHEMA_VERSION = "1.2"
+BASELINE_SCHEMA_VERSION = "1.3"   # 1.3: `carried_over`, for a converted garment
 # What the parts were cut from: the asset as it was given, or a copy of it that the
 # pipeline changed first (a converted pose, cloth cut free and given bones).
 MEASURED_ON = ("source", "derived_copy")
@@ -74,6 +74,40 @@ def seam_baseline(baseline: Mapping[str, Any] | None, part_id: str,
         return None
     return {"compared_with": recorded["compared_with"], "tolerance": recorded["tolerance"],
             "edges": part["edges"], "not_as_given": part["not_as_given"]}
+
+
+def carried_over(baseline: Mapping[str, Any] | None, source: Mapping[str, Any], *,
+                 asset_id: str, part_id: str, sha256: str, scale: float,
+                 offset: Sequence[float], conversion_id: str, tool_version: str
+                 ) -> dict[str, Any] | None:
+    """The baseline of a converted garment, from that of the part it was made of: its open
+    edges where the scale and the offset put them, and which of them the asset the garment
+    is from does not have. Nothing is measured again. None when `baseline` cannot speak for
+    the part (`source`: `asset_id`, `part_id`, `file_sha256`)."""
+    seams = seam_baseline(baseline, source["part_id"], source["file_sha256"])
+    if seams is None:
+        return None
+    edges = [[round(scale * value + offset[at % 3], 6) for at, value in enumerate(edge)]
+             for edge in seams["edges"]]
+    return {
+        "schema_version": BASELINE_SCHEMA_VERSION,
+        "asset_id": asset_id,
+        "measured_at": baseline["measured_at"],
+        "tool": {"name": "modularcharacter", "version": tool_version},
+        "blender_version": baseline["blender_version"],
+        "measured_on": "derived_copy",
+        "carried_over": {"conversion_id": conversion_id,
+                         **{key: source[key] for key in ("asset_id", "part_id", "file_sha256")}},
+        "parts": {part_id: sha256},
+        "pair_count": 0,
+        "pairs": [],
+        "open_edges": {
+            "compared_with": seams["compared_with"], "tolerance": scale * seams["tolerance"],
+            "weld_tolerance": baseline["open_edges"]["weld_tolerance"],
+            "parts": {part_id: {"count": len(edges),
+                                "as_given": len(edges) - len(seams["not_as_given"]),
+                                "not_as_given": seams["not_as_given"], "edges": edges}}},
+    }
 
 
 def baseline_pair(baseline: Mapping[str, Any] | None, first: str, second: str,

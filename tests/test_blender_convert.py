@@ -19,6 +19,7 @@ pytestmark = pytest.mark.blender
 RULES = ("extraction:\n  category_rules:\n"
          "    - {match: body, category: body, applies_to: object}\n"
          "    - {match: shirt, category: clothing, subcategory: top, applies_to: object}\n"
+         "    - {match: vest, category: clothing, subcategory: top, applies_to: object}\n"
          "    - {match: buckle, category: clothing, applies_to: object}\n")
 # Of make_conversion_fixture.py: the heights of the two skeletons, and where its lowest is.
 SCALE, LOW = 1.5 / 0.8175, 0.0575
@@ -363,6 +364,45 @@ def test_a_crossing_approved_with_the_conversion_is_not_asked_about_in_an_assemb
     assert plan["assembly"]["intersection_baselines"] == []
     assert plan["validation"]["intersections"] == "needs_review"
     assert plan["validation"]["intersection_origins"][0]["origin"] == "no_baseline"
+
+
+def test_the_openings_of_a_garment_are_its_own_after_the_conversion_too(
+    setup: Setup, tmp_path: Path
+) -> None:
+    out = tmp_path / "open"
+    assert setup.convert(garment="Vest", out=out) == 0
+    [garment] = conversions_in(out)
+    baseline = read(garment / "intersection-baseline.json")
+    assert errors("intersection-baseline.schema.json", baseline) == []
+    assert baseline["carried_over"]["part_id"] == setup.part(setup.garment, "Vest")
+    assert "intersection-baseline.json" in read(
+        garment / "manifest.json")["stages"]["conversion"]["files"]
+    review = str(garment / "review" / "conversion.blend")
+    assert approve(garment, "--reviewed", review) == 0
+    options = ["--output-root", str(setup.out), "--blender", setup.blender]
+
+    def seams(label: str) -> tuple[str, dict]:
+        code, plan, path = setup.plan(f"{label}-{tmp_path.name}", garment, setup.target)
+        assert code == 0, plan["parts"]
+        assert main(["assemble", str(path), "--workspace", str(garment), *options]) == 0
+        main(["validate", str(path), *options])
+        checked = read(path)["validation"]
+        [origin] = [entry for entry in checked["seam_origins"]
+                    if entry["mesh"] in baseline["parts"]]
+        return checked["seams"], origin
+
+    verdict, origin = seams("open")
+    assert origin["boundary_edge_count"] == 8 and origin["origin"] == "asset_as_given"
+    assert origin["open_edges"]["as_given"] == 8 and origin["open_edges"]["missing"] == 0
+    assert verdict == "passed"
+
+    # An edge that is not where the garment's own one was is for a person, as ever.
+    [part] = baseline["open_edges"]["parts"].values()
+    part["edges"][0][0] += 0.01
+    (garment / "intersection-baseline.json").write_text(json.dumps(baseline), encoding="utf-8")
+    verdict, origin = seams("elsewhere")
+    assert verdict == "needs_review" and origin["origin"] == "source_mesh"
+    assert origin["open_edges"]["not_in_part"] == 1 and origin["open_edges"]["missing"] == 1
 
 
 def test_what_is_not_converted_is_refused_and_leaves_nothing(

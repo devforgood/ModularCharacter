@@ -55,6 +55,7 @@ from modularcharacter.core.rigging.fingerprint import (
     SKELETON_PROFILE_SCHEMA_VERSION,
     profile_rest_matrices,
 )
+from modularcharacter.core.validation.baseline import BASELINE_NAME, carried_over
 
 REVIEW_FILE = f"{cli.REVIEW_DIR}/conversion.blend"
 NO_PICTURES = ("No pictures could be drawn here. Open review/conversion.blend in Blender, and "
@@ -78,10 +79,19 @@ class Side:
         self.skeleton = cli.part_skeletons(workspace, found).get(part_id)
         path = self.folder / cli.POSE_PROFILE_NAME
         pose = cli.read_json(path) if path.is_file() else {}
+        self.baseline = self.beside(BASELINE_NAME)
         # Landmarks and limbs count only when they are of the pose the part names.
         self.pose = (pose if pose.get("pose_profile_id") == self.part.get("pose_profile_id")
                      else {})
         self.used: list[Mapping[str, Any]] = []
+
+    def beside(self, name: str) -> dict[str, Any] | None:
+        """A record beside the folder of the part files: in the asset's workspace, or in its
+        segmentation. None when it is not there or cannot be read."""
+        try:
+            return cli.read_json(self.file.parent.parent / name)
+        except (OSError, json.JSONDecodeError):
+            return None
 
     def problems(self, target: Mapping[str, Any]) -> list[str]:
         """What the gate would ask of this part besides the skeleton, and does not get."""
@@ -283,6 +293,14 @@ def write_workspace(workspace: Path, staging: Path, record: dict[str, Any],
         skeleton = f"{cli.SKELETONS_DIR}/{target['skeleton_profile_id']}.json"
         write_json(workspace / skeleton, target)
         files += [pictures, f"{cli.PARTS_DIR}/{part['part_id']}.json", skeleton]
+        # Without it `validate` compares the open edges by count, and a person looks.
+        if edges := carried_over(garment.baseline, record["source"], asset_id=workspace.name,
+                                 part_id=part["part_id"], sha256=part["file"]["sha256"],
+                                 scale=record["scale"]["factor"], offset=record["offset"],
+                                 conversion_id=record["conversion_id"],
+                                 tool_version=__version__):
+            write_json(workspace / BASELINE_NAME, edges)
+            files.append(BASELINE_NAME)
     write_json(workspace / RECORD_NAME, record)
     source = {"file_name": Path(garment.part["file"]["path"]).name,
               "format": garment.part["file"]["format"],

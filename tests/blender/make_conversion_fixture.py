@@ -31,11 +31,13 @@ def back(x: float, y: float, z: float) -> tuple[float, float, float]:
     return x / SCALE, y / SCALE, (z - 0.1) / SCALE + LOW
 
 
-def dress(rig, name: str, corners: list, weights: list[dict[str, float]], material: str):
-    """A closed box with the eight given corners, below first, skinned to the rig."""
+def dress(rig, name: str, corners: list, weights: list[dict[str, float]], material: str,
+          sides_only: bool = False):
+    """A box with the eight given corners, below first, skinned to the rig; closed, or with
+    `sides_only` open below and above."""
     data = bpy.data.meshes.new(name)
-    data.from_pydata(corners, [], [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5),
-                                   (2, 3, 7, 6), (3, 0, 4, 7)])
+    data.from_pydata(corners, [], [*([] if sides_only else [(3, 2, 1, 0), (4, 5, 6, 7)]),
+                                   (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
     obj = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(obj)
     data.materials.append(bpy.data.materials.new(material))
@@ -94,6 +96,10 @@ def build(out: Path) -> None:
                              shirt.data.shape_keys.key_blocks[0].data, strict=True):
         vertex.co = point.co
 
+    # As the shirt, a little wider, and open where a garment is: eight open edges.
+    dress(rig, "Vest", box(0.04, 1.26, 1.34),
+          [{"Bone02": 1.0}] * 4 + [{"Bone03": 0.75, "Bone02": 0.25}] * 4, "Cloth",
+          sides_only=True)
     dress(rig, "Buckle", box(0.02, 1.1, 1.15), [{"Bone01": 1.0}] * 8, "Metal")
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "smaller.blend"))
 

@@ -110,7 +110,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve` |
 | `validation-approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve --subject validation` |
 | `review-decisions` | 1.1 (1.0 still accepted) | `modularcharacter decide` (rejections and requests for changes; never an approval; [ComfyUI Extension](COMFYUI_EXTENSION.md)) |
-| `intersection-baseline` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter extract` / `segment --separate` |
+| `intersection-baseline` | 1.3 (1.0 to 1.2 still accepted) | `modularcharacter extract` / `segment --separate` / `convert` |
 | `run-report` | 1.10 (1.0 to 1.9 still accepted) | `modularcharacter run` / `resume` |
 | `export-manifest` | 1.15 (1.0 to 1.14 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |

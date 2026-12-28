@@ -21,7 +21,8 @@
       "enum": [
         "1.0",
         "1.1",
-        "1.2"
+        "1.2",
+        "1.3"
       ]
     },
     "asset_id": {
@@ -57,6 +58,34 @@
         "source",
         "derived_copy"
       ]
+    },
+    "carried_over": {
+      "description": "Since 1.3. Present in the baseline of a garment that `convert` fitted to another skeleton: nothing was measured again. `open_edges` are those of the part it was made from (named here), moved by the scale and offset of the conversion; `compared_with`, `measured_at` and `blender_version` are that part's.",
+      "type": "object",
+      "required": [
+        "conversion_id",
+        "asset_id",
+        "part_id",
+        "file_sha256"
+      ],
+      "properties": {
+        "conversion_id": {
+          "type": "string",
+          "pattern": "^conversion-[0-9a-f]{16}$"
+        },
+        "asset_id": {
+          "type": "string",
+          "pattern": "^asset-[0-9a-f]{16}$"
+        },
+        "part_id": {
+          "type": "string"
+        },
+        "file_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
     },
     "before_conversion": {
       "description": "Present when the parts were cut from a copy in a converted pose and the measurement was asked to compare with the asset as it was given (`asset_id`, `sha256`). measured: every crossing pair also has `before_conversion` and `added_by_conversion`. not_measured: `reason` says why, and nothing is known of what the conversion added. Since 1.1.",

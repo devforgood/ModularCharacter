@@ -465,7 +465,7 @@ Each stage is testable on generated assets ([`tests/conftest.py`](../tests/conft
 - The approvals the garment rested on before are listed with the plan's.
 - The derived workspace also has a `character.json`, so that every command reads it as any other.
 - `size_ratio_band` is one number for both directions, as in stage 0.
-- The seam baseline of the garment is not carried over; that comes with the rest of stage 3.
+- The seam baseline of the garment was not carried over; it is since stage 3.
 - The real check below was not made on the pairs it names, whose workspaces are gone. It was made on [another pair with equal bones](REAL_CHARACTER_RESULTS.md#the-first-conversions), so the figures of section 2.1 were not made again.
 
 The plan was: `convert` and `convert --check` for a skinned `clothing` part whose skeleton has the **same structural fingerprint** as the target and another bind pose; uniform scale; method A; the conversion record; the derived workspace; `rig.conversion`; the gate's class `converted` with its reason codes; `approve --subject conversion`; the plan's and the export manifest's fields. No mapping file, no pair baseline, no pictures beyond the review `.blend`, not in `run`.
@@ -476,7 +476,7 @@ The plan was: `convert` and `convert --check` for a skinned `clothing` part whos
 
 **Stage 2: other structures.** The mapping file and its schema, `--propose-mapping`, the landmark check, `policy: drop`, `convertible` with `conversion_required` in the gate. *Fixtures:* `humanoid_a_plain` (no clavicles) exists; one with two extra bones on a sleeve is added. *Real check:* the proposal against section 2.2 (limbs 8 of 8 where it gets that far; fingers wrong; 3 derailed), the two extra bones of 3 and 4 reported with their vertices, and the remaining 26 pairs.
 
-**Stage 3: review that scales. Most of it was done on 2026-12-28, before stage 2:** the test of the author's skinning beside the transferred one, the pictures, and `reviews` and `decide` for the subject `conversion`. It came first because nobody could tell from the first conversions how much worse than the original they were. As built: the comparison is `comparison` in the conversion record (1.1); vertices of dropped bones are not in a picture, because nothing drops bones before stage 2; pictures are asked for, and where none could be drawn the review `.blend` can be named. `approved_pair` for a converted garment on its reference body needs no file of its own ([section 7.4](#74-a-baseline-of-a-pair-of-part-files)), and `measurements.fit` is [recorded](VALIDATION.md#fit). **Still open:** approved pairs of other parts, the seams of the source part, and `run`.
+**Stage 3: review that scales. Most of it was done on 2026-12-28, before stage 2:** the test of the author's skinning beside the transferred one, the pictures, and `reviews` and `decide` for the subject `conversion`. It came first because nobody could tell from the first conversions how much worse than the original they were. As built: the comparison is `comparison` in the conversion record (1.1); vertices of dropped bones are not in a picture, because nothing drops bones before stage 2; pictures are asked for, and where none could be drawn the review `.blend` can be named. `approved_pair` for a converted garment on its reference body needs no file of its own ([section 7.4](#74-a-baseline-of-a-pair-of-part-files)), and `measurements.fit` is [recorded](VALIDATION.md#fit). The open edges of the source part go with the garment (`carried_over` in the derived asset's `intersection-baseline.json`). **Still open:** approved pairs of other parts, and `run`.
 
 The plan was: the test of the author's skinning beside the transferred one, the pictures, `reviews` and `decide` for the subject `conversion`, the pair baseline and `approved_pair`, `measurements.fit` in `validate`, and `run` with a conversion named on its command line. *Real check:* the 587 face pairs of character 5 from two assets pass after one approval of the pair and are not asked about in a second assembly; the generated 1.3 times outfit shows in `fit`.
 
@@ -504,7 +504,7 @@ By the rule of [Architecture §7.2](ARCHITECTURE.md#72-schema-versions): an opti
 | what `reviews` prints | next version: the subject `conversion` | 3 |
 | `run-report` | next minor: a conversion stage | 3 |
 
-Unchanged: fingerprint algorithm v2 and the gate's policy version (plans without a converted part keep their IDs), the `intersection-baseline` of an asset, every limit of `validate`. `convert` gets its own algorithm version (`weight-transfer-v1`), part of every derived asset ID.
+Unchanged: fingerprint algorithm v2 and the gate's policy version (plans without a converted part keep their IDs), the `intersection-baseline` of an extracted asset (1.3 adds only `carried_over`), every limit of `validate`. `convert` gets its own algorithm version (`weight-transfer-v1`), part of every derived asset ID.
 
 ## 13. Questions for the owner
 

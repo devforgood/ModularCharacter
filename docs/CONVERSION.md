@@ -111,5 +111,5 @@ Section `conversion` of the configuration file; recorded in every conversion and
 
 - **It can look wrong where the author's garment did not.** On two real characters the converted mesh tore at 12 and 10 of the bones turned one by one, the original at none and 2 ([results](REAL_CHARACTER_RESULTS.md#the-first-conversions)).
 - Weights come from whatever is nearest. Skirts, capes, shoulder plates and anything far from the body follow the wrong thing or bend.
-- How the edges of a cut garment lay before it was converted is not carried over, so `seams` asks about them again.
+- Which open edges are the garment's own is carried over from the workspace it came from (`intersection-baseline.json`), so [`seams`](VALIDATION.md#seams) does not ask about its sleeves and hems. A conversion made before that has no such record, and neither has one whose source has none; `--again` writes it, and ends the approval.
 - **No converted part has been imported into Unreal Engine.** What it does with one is unverified.
