@@ -433,7 +433,7 @@ Run on 2026-12-28 with Blender 5.3.0, for stage 1 of [Converting a Part to Anoth
 - **The same in one run.** `run guard2 guard1 --part … --convert …` stopped for the pose of guard 1, then for the conversion, then at validation for `pose_deformation` and `seams`; each approval stood in the next `resume`. The first try lost the approval of the pose: the run had been given a relative output root, `resume` gives an absolute one, and the assets were extracted again. Fixed.
 - **Fit tells an oversized garment.** Guard 1 converted once more, 1.3 times larger: half of its vertices lie farther than 0.115 of the height from the body, against 0.007, and 65 % beyond 0.05, against 0.7 %. It crosses the body in fewer places than the right size does (1,355 face pairs), so the crossing says nothing about it.
 - g1 and g2 were refused, as they should be: they are on one rig already.
-- Not tried: a separate garment, a mesh of more than 2,410 vertices, Unreal Engine.
+- Not tried: a separate garment, a mesh of more than 2,410 vertices. Imported into [Unreal Engine](UNREAL_VERIFICATION.md#converted-garments) later the same day.
 
 ## A garment on a skeleton with other bones
 

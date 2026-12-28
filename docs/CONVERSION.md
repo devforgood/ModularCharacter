@@ -153,4 +153,4 @@ Section `conversion` of the configuration file; recorded in every conversion and
 - **A mapping does not make a garment fit another build.** Stockings from long legs on a stout character end up with their knees above the body's and crumple in a crouch.
 - Weights come from whatever is nearest. Skirts, capes, shoulder plates and anything far from the body follow the wrong thing or bend.
 - Which open edges are the garment's own is carried over from the workspace it came from (`intersection-baseline.json`), so [`seams`](VALIDATION.md#seams) does not ask about its sleeves and hems. A conversion made before that has no such record, and neither has one whose source has none; `--again` writes it, and ends the approval.
-- **No converted part has been imported into Unreal Engine.** What it does with one is unverified.
+- Two converted garments were imported into Unreal Engine 5.9, and their weights arrived whole ([results](UNREAL_VERIFICATION.md#converted-garments)). Not tried there: animation clips, and a garment with 8 bones on a vertex.

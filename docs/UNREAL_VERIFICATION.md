@@ -134,6 +134,22 @@ What `validate` then says of them, from its own poses:
 - Eleanor passes the check of the import in 8 bits, because that turns only the four most used bones, one at a time. Not imported in 16 bits this time; on 2026-12-21 that gave 0.0002 cm. Her motion was not tried: the thumb of her rig is held in place and the check refuses to pose it.
 - The vertices are skinned by the check's module. A picture drawn on the GPU of girl2's hair, carried 20 m from the origin, is the same in 8 and 16 bits, so nothing is pulled towards the origin there either.
 
+### Converted garments
+
+Run on 2026-12-28 (Unreal Engine 5.9.0, Blender 5.3.0) on two [converted garments](CONVERSION.md), each with the body it was converted for, and on one of them as its author made it. All three were exported on development approvals with `--allow-unvalidated`, for this check alone; `poses` turns the four most used bones by 30 degrees.
+
+| Export | Bones on a vertex, body and garment | 8 bits, largest distance | 16 bits, largest distance |
+|---|---|---|---|
+| Guard 1 on guard 2, same bones | 4 and 6 | 0.074 cm, on the body; 0.062 cm on the garment | 0.0005 cm |
+| Guard 1 with the author's weights | 4 | 0.066 cm | 0.0002 cm |
+| Eleanor's stockings on guard 2, through a mapping of bones | 4 and 4 | 0.044 cm | 0.0005 cm |
+
+- **Transferred weights arrive as any others do.** The parts share one skeleton, no influence is lost, and every vertex is where Blender has it. In 16 bits, as all three manifests ask, and with `--connect-materials` every check passes. In 8 bits the last one fails on its roughness texture, for the [reason known](#textures).
+- 8 bits cost a converted garment about what they cost its original. From the poses of `validate`, which go further, the manifest gives 0.159 cm for the converted guard and 0.130 cm for the original, both while crouching and both over the limit of 0.1 cm.
+- The transfer blends the weights of three corners and so gives a vertex more bones than either mesh had: 6 against 4. None here reached the 8 that `max_influences` allows, so the cut at 8 was not tried on a converted garment.
+- The pictures show both at rest as in Blender: the guard whole, and the stockings standing out behind the legs of a character they do not fit. Unreal neither repairs nor worsens a bad fit.
+- Not tried: animation clips on a converted garment.
+
 ### Several root bones and mirrored meshes
 
 Tried on 2026-12-27 for issue #32 (Unreal Engine 5.9.0, Blender 5.3.0). Every case is the generated humanoid with 19 bones under one root, exported by the pipeline from an FBX source; a prop is a box on two bones of its own.
