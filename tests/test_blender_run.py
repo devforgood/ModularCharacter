@@ -78,10 +78,11 @@ def test_a_sound_asset_goes_from_file_to_export(
         assert hashlib.sha256((tmp_path / log["path"]).read_bytes()).hexdigest() == log["sha256"]
     # How it was given, so that `resume` can give it again. Paths of this machine:
     # they are in the report and in nothing that is exported with the character.
-    assert report["schema_version"] == "1.11"
+    assert report["schema_version"] == "1.12"
     assert report["invocation"] == {
         "inputs": [str(source.resolve())], "name": "Hero", "mode": None,
         "segmentation": None, "refine_material": [], "anchors": None, "parts": [], "convert": [],
+        "mappings": [],
         "config": {"path": str((tmp_path / "pipeline.yaml").resolve()),
                    "sha256": hashlib.sha256(
                        (tmp_path / "pipeline.yaml").read_bytes()).hexdigest()},

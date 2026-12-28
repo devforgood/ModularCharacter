@@ -45,13 +45,14 @@ Decided from the part's `rig` section and the target profile.
 | `converted` | The same without a standing approval (rejected) | `conversion_needs_review` |
 | `unknown` | The part says it was converted, and its conversion record is gone, of an unknown kind, or of another file | `conversion_record_missing`, `conversion_record_unsupported`, `conversion_record_mismatch` |
 | `incompatible` | The conversion failed | `conversion_failed` |
+| `convertible` | A garment on a skeleton with other bones, for which a reviewed [mapping file](CONVERSION.md#skeletons-with-other-bones) was given with `--mapping` (rejected as before) | `conversion_required`, beside `skeleton_structure_mismatch` |
 | `unknown` | Rig status missing or unrecognized | `rig_status_unknown` |
 | `unknown` | Part has no fingerprints | `fingerprints_missing` |
 | `unknown` | Target has no fingerprints or no deform bones | `target_fingerprints_missing` |
 | `unknown` | Fingerprint algorithm versions differ | `fingerprint_version_mismatch` |
 | `unknown` | Part and target agree on a fingerprint version this tool no longer computes (a workspace written before the algorithm changed); extract the assets again | `fingerprint_version_unsupported` |
 
-`compatible` and `convertible` are never produced: the gate accepts no part because it could be converted. [`convert`](CONVERSION.md) is a command of its own. A skeleton that matches in structure but not in bind pose is reported as `incompatible`, not `convertible`.
+`compatible` is never produced, and `convertible` accepts nothing: it says that [`convert`](CONVERSION.md) can go on, which is a command of its own. The gate reads that the file is reviewed and speaks of these two skeletons; whether its pairs agree with the arms and legs that were found, and whether every bone with weight is in it, `convert` checks. A `--mapping` file for a skeleton no given part is on, or for another target, is refused. A skeleton that matches in structure but not in bind pose is reported as `incompatible`, not `convertible`.
 
 ### Requirements
 

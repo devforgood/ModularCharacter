@@ -68,6 +68,8 @@ python -m modularcharacter convert ... --mapping mapping.json
 - The file is for these two skeletons and no others. It is refused where both have the same bones: there each answers to the one of its name.
 - **What the pose profiles found of arms and legs has to agree**, for a file and for equal bones alike: the left upper arm to the left upper arm, and nothing of an arm to a leg or to the other side. Where the pairs are right and are refused all the same, the pose profile took other bones for limbs, such as those of a skirt. Nothing overrides that, because where the garment is placed is measured from the same bones.
 
+[`run --mapping`](RUN.md#converting-a-garment-in-a-run) takes the same file, and `plan --mapping` says which garments it makes [`convertible`](COMPATIBILITY.md#compatibility-class), without letting any pass.
+
 **The draft** pairs the upper arms, forearms, thighs and calves that were found on both, and goes on from there by the hierarchy and by how the bones lie to each other. `role`, `distance` (shares of the height) and `names_equal` say what a guess rests on; they are ignored when the file is read, and no pair is made because of a name. Go through all of it. On real characters with ordinary rigs it had 98 of 100 bones of the trunk and the limbs right and 82 of 100 of the fingers; on game rigs with hundreds of helper bones it was often wrong ([results](REAL_CHARACTER_RESULTS.md#a-garment-on-a-skeleton-with-other-bones)).
 
 ## What is done
@@ -149,7 +151,6 @@ Section `conversion` of the configuration file; recorded in every conversion and
 
 - **It can look wrong where the author's garment did not.** On two real characters the converted mesh tore at 12 and 10 of the bones turned one by one, the original at none and 2 ([results](REAL_CHARACTER_RESULTS.md#the-first-conversions)).
 - **A mapping does not make a garment fit another build.** Stockings from long legs on a stout character end up with their knees above the body's and crumple in a crouch.
-- `run --convert` takes no mapping file, and the gate does not say that a garment with other bones could be converted. Convert it with `convert` and plan the workspace it writes.
 - Weights come from whatever is nearest. Skirts, capes, shoulder plates and anything far from the body follow the wrong thing or bend.
 - Which open edges are the garment's own is carried over from the workspace it came from (`intersection-baseline.json`), so [`seams`](VALIDATION.md#seams) does not ask about its sleeves and hems. A conversion made before that has no such record, and neither has one whose source has none; `--again` writes it, and ends the approval.
 - **No converted part has been imported into Unreal Engine.** What it does with one is unverified.

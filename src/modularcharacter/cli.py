@@ -17,7 +17,7 @@ import contextlib
 import json
 import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,9 @@ from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
 )
+from modularcharacter.core.conversion.mapping import (
+    MappingError, mapped_skeletons, parse_mapping,
+)
 from modularcharacter.core.conversion.record import (
     RECORD_NAME as CONVERSION_NAME, ConversionError, check_conversion, crossing_at_rest,
     transferred_sentence,
@@ -54,7 +57,7 @@ from modularcharacter.core.approval.validation import (
     with_validation_approval, without_validation_approval,
 )
 from modularcharacter.core.compatibility.gate import (
-    approval_entry, approval_kind_warnings, build_plan, difference_text,
+    REASONS, approval_entry, approval_kind_warnings, build_plan, difference_text,
 )
 from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
@@ -1013,6 +1016,56 @@ def load_anchors(path: Path, profile: dict[str, Any]) -> tuple[dict[str, dict], 
     return anchors, {"file_name": path.name, "sha256": sha256_file(path)}
 
 
+def load_bone_mappings(paths: Sequence[Path]) -> list[dict[str, Any]]:
+    """The mapping files of bones (`convert --mapping`) that were given, each with its
+    absolute path, its hash and the skeletons it is for. Whether its bones are theirs shows
+    where the skeletons are at hand."""
+    found: list[dict[str, Any]] = []
+    for path in paths:
+        path = path.expanduser().resolve()
+        if not path.is_file():
+            raise UsageError(f"Mapping file not found: {path}")
+        try:
+            document = read_json(path)
+            source, target = mapped_skeletons(document)
+        except (MappingError, json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise UsageError(f"Mapping file {path.name} cannot be used: {error}.") from error
+        if other := next((entry["path"].name for entry in found
+                          if entry["source_skeleton_profile_id"] == source), None):
+            raise UsageError(f"Mapping files {other} and {path.name} are for one skeleton "
+                             f"({source}); only one of them can hold.")
+        found.append({"path": path, "document": document, "sha256": sha256_file(path),
+                      "source_skeleton_profile_id": source,
+                      "target_skeleton_profile_id": target})
+    return found
+
+
+def mapping_entry(mapping: Mapping[str, Any]) -> dict[str, str]:
+    """What a plan and a run report say of a mapping file."""
+    return {"file_name": mapping["path"].name, "sha256": mapping["sha256"],
+            "source_skeleton_profile_id": mapping["source_skeleton_profile_id"]}
+
+
+def mapped_parts(mappings: Sequence[Mapping[str, Any]], skeletons: Mapping[str, dict],
+                 target: dict[str, Any]) -> set[str]:
+    """The parts whose skeleton one of the mapping files leads to the target from. A file
+    that fits no part, or not these skeletons, is refused: it would say nothing."""
+    parts: set[str] = set()
+    for mapping in mappings:
+        those = {name for name, profile in skeletons.items()
+                 if profile["skeleton_profile_id"] == mapping["source_skeleton_profile_id"]}
+        try:
+            if not those:
+                raise MappingError(f"no part is on its skeleton "
+                                   f"{mapping['source_skeleton_profile_id']}")
+            parse_mapping(mapping["document"], skeletons[min(those)], target)
+        except MappingError as error:
+            raise UsageError(f"Mapping file {mapping['path'].name} cannot be used: "
+                             f"{error}.") from error
+        parts |= those
+    return parts
+
+
 def assembly_stands(path: Path, planned: dict[str, Any], config: PipelineConfig
                     ) -> dict[str, Any] | None:
     """The plan at `path` when it was assembled from exactly what `planned` plans and
@@ -1048,6 +1101,7 @@ def plan(
     workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
     only: list[str] | None = None, anchor_file: Path | None = None,
     keep_assembled: bool = False, variant: str | None = None,
+    mapping_files: Sequence[Path] = (),
 ) -> tuple[dict[str, Any], Path]:
     """Run the compatibility gate over the parts of some workspaces; write the plan.
 
@@ -1056,8 +1110,12 @@ def plan(
     returned: what was decided about that assembly then still holds.
 
     `variant` keeps a plan that carries more than its parts (a body reconstruction
-    binding) in a folder of its own, away from the plan of the same parts without it."""
+    binding) in a folder of its own, away from the plan of the same parts without it.
+
+    `mapping_files` say which bones of a garment's skeleton answer to the target's. They
+    let no part pass; such a garment is `convertible`."""
     profile = load_target_profile(target)
+    mappings = load_bone_mappings(mapping_files)
     anchors, anchor_source = (load_anchors(anchor_file, profile) if anchor_file is not None
                               else ({}, None))
     parts: list[dict[str, Any]] = []
@@ -1086,18 +1144,21 @@ def plan(
                 f"No such part in the given workspaces: {', '.join(unknown)}. They have "
                 + ", ".join(map(part_name, parts)) + ".")
         parts = [part for part in parts if part["part_id"] in only]
+    mapped = mapped_parts(mappings, skeletons, profile)
     try:
         result = build_plan(
             parts, profile,
             require_pose_profile=config.compatibility.require_pose_profile,
             file_states=states, approvals=approvals, anchors=anchors,
             rests={name: profile_rest_matrices(found) for name, found in skeletons.items()},
-            skeletons=skeletons, conversions=conversions,
+            skeletons=skeletons, conversions=conversions, mapped=mapped,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
     if anchor_source is not None:
         result["anchor_source"] = anchor_source
+    if mappings:
+        result["bone_mappings"] = [mapping_entry(mapping) for mapping in mappings]
     result["tool"] = {"name": "modularcharacter", "version": __version__}
     if output is None:
         folder = result["assembly_id"] + (f"-{variant}" if variant else "")
@@ -2188,6 +2249,10 @@ def build_parser() -> argparse.ArgumentParser:
     planner.add_argument("--anchors", type=Path, metavar="FILE",
                          help="JSON file that says which bone each part without skin weights is "
                               "attached to, and where (docs/ASSEMBLY.md)")
+    planner.add_argument("--mapping", type=Path, action="append", default=[], metavar="FILE",
+                         help="mapping file of a garment's bones (`convert --mapping`), to be "
+                              "told which garments can be converted; it lets nothing pass and "
+                              "may be given several times")
     planner.add_argument("--allow-unknown-pose", action="store_true",
                          help="do not reject parts for lacking a pose profile")
     planner.add_argument("--require-pose-profile", action="store_true",
@@ -2417,7 +2482,8 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
             if args.require_pose_profile:
                 config.compatibility.require_pose_profile = True
             result, path = plan(args.workspaces, args.target, config, args.output, args.part,
-                                args.anchors, keep_assembled=args.keep_assembled)
+                                args.anchors, keep_assembled=args.keep_assembled,
+                                mapping_files=args.mapping)
             kept = result["status"] in ("assembled", "validated")
             facts.update(plan=str(path), assembly_id=result["assembly_id"],
                          result=result["status"], kept=kept)
@@ -2433,6 +2499,8 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
                           + ", ".join(entry["reason_codes"]))
                     if told := difference_text(entry):
                         print(f"    {told}")
+                    if "conversion_required" in entry["reason_codes"]:
+                        print(f"    {REASONS['conversion_required']}")
                 if entry["attachment_anchor"] == BONE_ANCHOR:
                     print(f"  {entry['part_id']}: attached to {entry['anchor']['bone']} by the "
                           "anchor file")

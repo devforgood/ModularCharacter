@@ -58,7 +58,7 @@ Canonicalize serialization order and quantize floating-point values with a docum
 ### 5.3 Compatibility classes
 - `exact`: structural and bind-pose fingerprints match.
 - `compatible`: approved profile equivalence with validated mapping/deformation tests.
-- `convertible`: a mapping exists but retargeting or weight transfer is required. Not produced yet; planned in [Converting a Part to Another Skeleton](CONVERTIBLE.md).
+- `convertible`: a mapping exists but retargeting or weight transfer is required. Given to a garment when `plan` gets a mapping file for its skeleton, and always rejected.
 - `converted`: the skin weights were taken from a body on the target skeleton ([Converting a Garment](CONVERSION.md)). Accepted only with a person's approval, and never called `exact`.
 - `incompatible`: hierarchy, pose, or required weights contradict the target.
 - `unknown`: insufficient evidence.
@@ -107,12 +107,12 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `bone-mapping` | 1.0 | a person, from a draft of `modularcharacter convert --propose-mapping`; read by `convert --mapping` |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
 | `attachment-anchors` | 1.0 | a person; read by `modularcharacter plan --anchors` and `run --anchors` |
-| `assembly-plan` | 1.14 (1.0 to 1.13 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
+| `assembly-plan` | 1.15 (1.0 to 1.14 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
 | `approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve` |
 | `validation-approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve --subject validation` |
 | `review-decisions` | 1.1 (1.0 still accepted) | `modularcharacter decide` (rejections and requests for changes; never an approval; [ComfyUI Extension](COMFYUI_EXTENSION.md)) |
 | `intersection-baseline` | 1.3 (1.0 to 1.2 still accepted) | `modularcharacter extract` / `segment --separate` / `convert` |
-| `run-report` | 1.11 (1.0 to 1.10 still accepted) | `modularcharacter run` / `resume` |
+| `run-report` | 1.12 (1.0 to 1.11 still accepted) | `modularcharacter run` / `resume` |
 | `export-manifest` | 1.15 (1.0 to 1.14 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |
 | `deformation-profile` | 1.1 (1.0 still accepted) | `modularcharacter parameters` |

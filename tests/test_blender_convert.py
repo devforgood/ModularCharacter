@@ -461,6 +461,65 @@ def test_a_run_converts_the_garment_it_was_told_to_and_waits_for_the_approval(
     assert plan["validation"]["seams"] == plan["validation"]["intersections"] == "passed"
 
 
+def test_a_run_takes_the_mapping_of_a_garment_with_other_bones(
+    setup: Setup, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    source, target = setup.root / "made" / "sleeve.blend", assets / "humanoid_a_every_bone.fbx"
+    clothes, out = setup.extract(source), tmp_path / "run"
+    garment, body = setup.part(clothes, "Shirt"), setup.part(setup.target, "Body")
+    file = tmp_path / "bones.json"
+    assert main(["convert", str(clothes), "--part", garment, "--target", str(setup.target),
+                 "--body", body, "--propose-mapping", str(file)]) == 0
+    draft = read(file)
+    file.write_text(json.dumps({**draft, "reviewed_by": "Tester", "bones": [
+        bone if bone["target"] else {**bone, "policy": "drop"} for bone in draft["bones"]]}),
+        encoding="utf-8")
+
+    # The gate says that it can be converted, and lets it pass no more than before.
+    planned = tmp_path / "plan.json"
+    plan = ["plan", str(clothes), "--part", garment, "--output", str(planned),
+            "--output-root", str(out)]
+    capsys.readouterr()
+    assert main([*plan, "--target", str(setup.target), "--mapping", str(file)]) == 1
+    assert "`convert --mapping`" in capsys.readouterr().out
+    found = read(planned)
+    assert errors("assembly-plan.schema.json", found) == []
+    [entry] = found["parts"]
+    assert (entry["accepted"], entry["compatibility_class"]) == (False, "convertible")
+    assert {"skeleton_structure_mismatch", "conversion_required"} <= set(entry["reason_codes"])
+    assert found["bone_mappings"] == [{
+        "file_name": "bones.json", "sha256": sha256(file),
+        "source_skeleton_profile_id": draft["source_skeleton_profile_id"]}]
+    # A file for other skeletons says nothing about this plan.
+    assert main([*plan, "--target", str(clothes), "--mapping", str(file)]) == 2
+    assert "target skeleton is" in capsys.readouterr().err
+
+    def run(*more: str) -> tuple[dict, Path]:
+        assert main(["run", str(target), str(source), "--output-root", str(out), "--blender",
+                     setup.blender, "--config", str(setup.config), "--part", body,
+                     "--part", garment, "--convert", f"{garment}={body}", *more]) == 1
+        path = max(out.glob("runs/*/run-report.json"), key=lambda place: place.stat().st_mtime)
+        report = read(path)
+        assert errors("run-report.schema.json", report) == []
+        return report, path
+
+    without, _ = run()
+    assert (without["status"], without["stopped_at"]) == ("failed", "convert")
+    assert any("--propose-mapping" in step and garment in step for step in without["next_steps"])
+    assert conversions_in(out) == []
+
+    waiting, path = run("--mapping", str(file))
+    assert (waiting["status"], waiting["stopped_at"]) == ("needs_review", "plan")
+    [workspace] = conversions_in(out)
+    record = read(workspace / "conversion.json")
+    assert record["mapping"]["sha256"] == waiting["bone_mappings"][0]["sha256"] == sha256(file)
+    assert approve(workspace, "--reviewed", str(workspace / "review" / "conversion.blend")) == 0
+    main(["resume", str(path.parent)])
+    done = read(path)
+    assert done["stopped_at"] in (None, "validate") and done["policy"]["approvals_used"]
+    assert read(workspace / "conversion.json") == record
+
+
 def test_what_is_not_converted_is_refused_and_leaves_nothing(
     setup: Setup, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:

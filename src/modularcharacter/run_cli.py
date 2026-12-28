@@ -32,7 +32,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +56,7 @@ from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.11"
+SCHEMA_VERSION = "1.12"
 STAGES = ("materials", "extract", "segment", "convert", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -77,7 +77,8 @@ def run_id(hashes: list[str], name: str | None, mode: str | None,
            materials: dict[str, str] | None = None, anchors: str | None = None,
            parts: list[str] | None = None,
            body_binding_fingerprint: str | None = None,
-           conversions: dict[str, str] | None = None) -> str:
+           conversions: dict[str, str] | None = None,
+           mappings: Sequence[str] = ()) -> str:
     key = "|".join(["run-v1", *hashes, name or "", mode or "", *(labels or ()),
                     *(f"material:{material}={profile}"
                       for material, profile in sorted((materials or {}).items())),
@@ -86,7 +87,8 @@ def run_id(hashes: list[str], name: str | None, mode: str | None,
                       if body_binding_fingerprint else ()),
                     *(f"part:{part}" for part in sorted(set(parts or ()))),
                     *(f"convert:{garment}={body}"
-                      for garment, body in sorted((conversions or {}).items()))])
+                      for garment, body in sorted((conversions or {}).items())),
+                    *(f"mapping:{mapping}" for mapping in sorted(mappings))])
     return "run-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
@@ -403,12 +405,24 @@ def convert_stage(config: PipelineConfig, state: dict) -> dict:
     """Fit the garments named with `--convert` to the skeleton of the first input, as
     `convert` does, each with the weights of the body named for it. A garment whose own
     review, or the body's, is still open is not converted: the gate stops the run for that
-    review at `plan`. The same conversion as before is kept, and its approval with it."""
+    review at `plan`. The same conversion as before is kept, and its approval with it.
+    A garment on a skeleton with other bones is converted with the mapping file given for
+    that skeleton (`--mapping`); without one the run stops and says how to draft it."""
     target = state["workspaces"][0]
     where = {part["part_id"]: workspace for workspace in state["workspaces"]
              for part in cli.load_workspace_parts(workspace)[0]}
     findings, outputs = [], []
     state["converted"], state["conversions"], state["waiting"] = {}, {}, set()
+    mappings = {mapping["source_skeleton_profile_id"]: mapping
+                for mapping in state.get("mappings") or []}
+    sources = {part["part_id"]: (part.get("rig") or {}).get("skeleton_profile_id")
+               for workspace in state["workspaces"]
+               for part in cli.load_workspace_parts(workspace)[0]}
+    if idle := sorted(mapping["path"].name for skeleton, mapping in mappings.items()
+                      if skeleton not in {sources.get(name) for name in state["convert"]}):
+        raise Stopped("failed", [f"No garment named with --convert is on the skeleton of "
+                                 f"{', '.join(idle)}."],
+                      ["Leave the file out, or name the garment it is for with --convert."])
     for garment_id, body_id in sorted(state["convert"].items()):
         if garment_id not in where or where.get(body_id) != target:
             raise Stopped("failed", [
@@ -428,8 +442,22 @@ def convert_stage(config: PipelineConfig, state: dict) -> dict:
                 + " and ".join(f"the {REVIEWABLE[code]} of {part_id}"
                                for part_id, found in codes.items() for code in found) + ".")
             continue
+        mapping = mappings.get(sources[garment_id])
+        rig = sides[0][0].part.get("rig") or {}
+        if (mapping is None and rig.get("status") == "skinned"
+                and rig.get("skeleton_fingerprint") != profile.get("skeleton_fingerprint")):
+            raise Stopped("failed", [
+                f"{garment_id} is on a skeleton with other bones than the target's, and no "
+                "mapping file says which answers to which."], [
+                "Draft one with `convert "
+                f'"{where[garment_id]}" --part {garment_id} --target "{target}" '
+                f"--body {body_id} --propose-mapping <file>`, go through it (docs/CONVERSION.md) "
+                "and run again with the same inputs and options and `--mapping <file>`."], outputs)
+        if mapping and sha256_file(mapping["path"]) != mapping["sha256"]:
+            raise Stopped("failed", [f"{mapping['path'].name} changed while the run was going."],
+                          ["Run again."], outputs)
         record, workspace = convert_cli.convert(where[garment_id], garment_id, target, body_id,
-                                                config)
+                                                config, mapping=mapping and mapping["path"])
         outputs += [workspace / convert_cli.RECORD_NAME,
                     *(workspace / picture["file"] for picture in record.get("pictures") or [])]
         if record["status"] != "needs_review":
@@ -674,7 +702,8 @@ def plan_stage(config: PipelineConfig, state: dict) -> dict:
             f"Not on the skeleton of the first input: {', '.join(others)}. Parts of different "
             "skeletons cannot be combined (docs/COMPATIBILITY.md): no approval changes that. "
             "A garment whose skeleton has the same bones in other places can be fitted with "
-            "`--convert GARMENT=BODY` (docs/CONVERSION.md). Use parts that share one skeleton"
+            "`--convert GARMENT=BODY`, and one with other bones with a mapping file besides "
+            "(`--mapping`, docs/CONVERSION.md). Use parts that share one skeleton"
             + (f"; to go on without these, run again with the same inputs and "
                f"{' '.join(f'--part {part}' for part in left)}." if left else
                ", or give the asset whose skeleton they are on first."))
@@ -815,7 +844,8 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
         must_be: str | None = None, command: str = "run",
         body_reconstruction: dict[str, Any] | None = None,
         body_binding_fingerprint: str | None = None,
-        conversions: dict[str, str] | None = None) -> tuple[dict, Path]:
+        conversions: dict[str, str] | None = None,
+        mapping_files: Sequence[Path] = ()) -> tuple[dict, Path]:
     """Run the stages over `sources`; write and return the report and its path.
 
     `labels` asks for segmentation: ("labels", "shell-labels" or "words", the file).
@@ -823,7 +853,8 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     `anchors` is an anchor file for the parts without skin weights (`plan --anchors`).
     `parts` are the IDs of the parts to plan (`plan --part`); all of them when not given.
     `conversions` names the garments to fit to the first input's skeleton (`convert`) and
-    for each the body whose weights it gets, both by part ID.
+    for each the body whose weights it gets, both by part ID. `mapping_files` say, for
+    garments whose skeleton has other bones, which of them answer to the target's.
     `invocation` is what the command line gave, for the report (`invocation_of`).
     `must_be` is the ID this run has to have (`resume`); with another, nothing is run.
 
@@ -864,6 +895,11 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
             raise cli.UsageError(f"--convert names {', '.join(left_out)}, and --part leaves it "
                                  "out. Name it with --part too: its converted copy takes its "
                                  "place.")
+    if mapping_files and not conversions:
+        raise cli.UsageError("--mapping is for garments that are converted: name them with "
+                             "--convert.")
+    mappings = cli.load_bone_mappings(mapping_files)
+    mapped = [cli.mapping_entry(mapping) for mapping in mappings] or None
     # Never relaxed here, whatever the configuration says.
     config.compatibility.require_pose_profile = True
     config.export.require_validated = True
@@ -876,13 +912,14 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
     identity = run_id([entry["sha256"] for entry in inputs], name, config.extraction.mode,
                       (given["kind"], given["sha256"]) if given else None, materials,
                       placed["sha256"] if placed else None, parts, body_binding_fingerprint,
-                      conversions)
+                      conversions, [mapping["sha256"] for mapping in mappings])
     if must_be is not None and identity != must_be:
         raise cli.UsageError(f"These inputs and options are run {identity}, not {must_be}.")
     path = root / "runs" / identity / REPORT_NAME
     marker = running.take(path.parent, identity, cli.now(), __version__, command, {
         "inputs": inputs, "segmentation_labels": given, "attachment_anchors": placed,
         "chosen_parts": parts, "conversions": conversions_asked(conversions),
+        "bone_mappings": mapped,
         "invocation": invocation} if invocation else None)
     try:
         if marker.clear_stale_stop_request():
@@ -896,7 +933,7 @@ def run(sources: list[Path], config: PipelineConfig, name: str | None,
                   "without finishing; its marker was replaced.", file=sys.stderr)
         return carry_out(sources, config, name, labels, materials, inputs, given, identity,
                          path, invocation, marker, anchors, placed, parts, body_reconstruction,
-                         conversions)
+                         conversions, mappings)
     finally:
         marker.release()       # however the run ends: a stop, an error, Ctrl-C
 
@@ -924,14 +961,15 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
               anchors: Path | None = None, placed: dict | None = None,
               parts: list[str] | None = None,
               body_reconstruction: dict[str, Any] | None = None,
-              conversions: dict[str, str] | None = None) -> tuple[dict, Path]:
+              conversions: dict[str, str] | None = None,
+              mappings: Sequence[dict[str, Any]] = ()) -> tuple[dict, Path]:
     """The stages of a run whose marker is held, and its report."""
     root = Path(config.output_root).resolve()
     state: dict[str, Any] = {"name": name, "labels": labels, "run_dir": path.parent,
                              "materials": materials, "parts": parts,
                              "anchors": (anchors, placed["sha256"]) if placed else None,
                              "body_reconstruction": body_reconstruction,
-                             "convert": conversions}
+                             "convert": conversions, "mappings": mappings}
     todo: list[tuple[str, Callable[[], dict] | None]] = [
         ("materials", (lambda: materials_stage(sources, config, state)) if materials else None),
         ("extract", lambda: extract_stage(sources, config, state)),
@@ -1008,6 +1046,7 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
         "attachment_anchors": placed,
         "chosen_parts": parts,
         "conversions": conversions_asked(conversions),
+        "bone_mappings": [cli.mapping_entry(mapping) for mapping in mappings] or None,
         "policy": {"require_pose_profile": True, "require_validated": True,
                    "approvals_used": state.get("approvals_used", []),
                    "validation_approvals": state.get("validation_approvals", [])},
@@ -1144,6 +1183,11 @@ def build_parser() -> argparse.ArgumentParser:
                              "one, with skin weights taken from that body of the first input "
                              "(`convert --part GARMENT --body BODY`), both by part ID. The "
                              "result always needs a person's review; may be given several times")
+    parser.add_argument("--mapping", type=Path, action="append", default=[], metavar="FILE",
+                        help="for a garment of --convert whose skeleton has other bones: the "
+                             "file that says which answers to which (`convert --mapping`). It "
+                             "names its skeleton, so it finds its garments itself; may be given "
+                             "several times")
     parser.add_argument("--config", type=Path, help="YAML configuration file")
     parser.add_argument("--output-root", type=Path, help="override output_root")
     parser.add_argument("--blender", type=Path, help="override blender.executable")
@@ -1156,7 +1200,8 @@ def build_parser() -> argparse.ArgumentParser:
 def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str, Any]:
     """What the command line gave, so that the same run can be given again from its
     report (`resume`): where the files are and which options were set. The hashes
-    of the inputs, the label file and the anchor file are in the report already.
+    of the inputs, the label file, the anchor file and the mapping files are in the
+    report already.
 
     These are paths on this machine, in a report that stays on this machine.
     Nothing that is exported with the character reads them."""
@@ -1177,6 +1222,7 @@ def invocation_of(args: argparse.Namespace, config: PipelineConfig) -> dict[str,
            if getattr(args, "body_reconstruction", None) else {}),
         "parts": list(args.part),
         "convert": list(args.convert),
+        "mappings": [absolute(path) for path in args.mapping],
         "config": {"path": absolute(args.config), "sha256": sha256_file(args.config)}
         if args.config else None,
         "output_root": str(Path(config.output_root).resolve()),
@@ -1284,7 +1330,7 @@ def issue(argv: list[str] | None = None, *, must_be: str | None = None,
     return run(args.inputs, config, args.name, labels, materials or None, anchors=args.anchors,
                parts=args.part, invocation=invocation_of(args, config), must_be=must_be, command=command,
                body_reconstruction=body_binding, body_binding_fingerprint=body_fingerprint,
-               conversions=conversions or None)
+               conversions=conversions or None, mapping_files=args.mapping)
 
 
 # 1.1: the status `cancelled`.
@@ -1455,6 +1501,10 @@ def resume_arguments(report: dict[str, Any], run_dir: Path) -> list[str]:
                                         for entry in report.get("conversions") or []]:
             raise ValueError("the conversions do not match")
         arguments += [f"--convert={item}" for item in conversions]
+        mappings = given.get("mappings") or []
+        for path, entry in zip(mappings, report.get("bone_mappings") or [], strict=True):
+            _same_file(path, entry["sha256"], "Mapping file")
+        arguments += [f"--mapping={path}" for path in mappings]
         if given.get("config") is not None:
             _same_file(given["config"]["path"], given["config"]["sha256"], "Configuration file")
             arguments.append(f"--config={given['config']['path']}")

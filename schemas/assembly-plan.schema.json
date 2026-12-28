@@ -30,7 +30,8 @@
         "1.11",
         "1.12",
         "1.13",
-        "1.14"
+        "1.14",
+        "1.15"
       ]
     },
     "assembly_id": {
@@ -98,7 +99,7 @@
               "anchored",
               "converted"
             ],
-            "description": "How the part's skeleton compares with the target. anchored, since 1.5: a rigid part, which has none, that a person gave an anchor for. converted, since 1.13: a garment whose skin weights were taken from a body on the target skeleton; never exact, although its fingerprints are the target's."
+            "description": "How the part's skeleton compares with the target. anchored, since 1.5: a rigid part, which has none, that a person gave an anchor for. converted, since 1.13: a garment whose skin weights were taken from a body on the target skeleton; never exact, although its fingerprints are the target's. convertible, written since 1.15 and always rejected: a garment on a skeleton with other bones, for which a mapping file was given (`plan --mapping`)."
           },
           "attachment_anchor": {
             "type": [
@@ -529,6 +530,34 @@
         "sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "bone_mappings": {
+      "description": "Since 1.15. The mapping files of bones the plan was made with (`plan --mapping`, bone-mapping.schema.json), each for the garments on one skeleton. They let no part pass. Absent without one.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "file_name",
+          "sha256",
+          "source_skeleton_profile_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "source_skeleton_profile_id": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },

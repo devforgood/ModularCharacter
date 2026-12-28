@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from modularcharacter.core.approval.records import kind_of
@@ -30,7 +30,7 @@ from modularcharacter.core.rigging.fingerprint import (
 )
 from modularcharacter.core.validation.deformation import body_bones, skeleton_size
 
-PLAN_SCHEMA_VERSION = "1.14"
+PLAN_SCHEMA_VERSION = "1.15"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
@@ -39,6 +39,9 @@ ANCHORED = "anchored"
 # The class of a garment whose skin weights were taken from a body on the target skeleton
 # (core.conversion). Its fingerprints are the target's, and it is still never `exact`.
 CONVERTED = "converted"
+# The class of a garment on a skeleton with other bones for which a person's mapping file was
+# given. It is rejected as before; only the next step is known.
+CONVERTIBLE = "convertible"
 RIGID_STATUSES = ("unrigged", "rigid_attached")
 TARGET_POSE = "a_pose"
 UNIT_SCALE_TOLERANCE = 1e-9
@@ -92,6 +95,11 @@ REASONS = {
     "segmentation_needs_review": (
         "Part was cut out of a mesh by face labels, and that segmentation needs review "
         "or did not keep what the source had."
+    ),
+    # a person's mapping file was given for the part's skeleton (docs/CONVERSION.md)
+    "conversion_required": (
+        "A mapping file says which of its bones answer to the target's: `convert --mapping` "
+        "can fit this garment, for a person to review."
     ),
     # the part's skin weights were converted (docs/CONVERSION.md)
     "conversion_needs_review": (
@@ -358,6 +366,7 @@ def evaluate_part(
     skeleton_planned: bool = True,
     skeleton: Mapping[str, Any] | None = None,
     conversion: Mapping[str, Any] | None = None,
+    mapped: bool = False,
 ) -> dict[str, Any]:
     """Build one entry of an assembly plan's `parts` list.
 
@@ -370,6 +379,7 @@ def evaluate_part(
     differs, in its bones and in its size. `conversion` is the conversion record in the
     workspace of a part that says its skin weights were converted; the standing `approvals`
     of such a part are of its conversion and of the pose of the target it now rests in.
+    `mapped` says that a person's mapping file leads from the part's skeleton to the target.
     """
     match: dict[str, Any] = {}
     approvals = approvals or {}
@@ -399,6 +409,9 @@ def evaluate_part(
     if (size and {"skeleton_structure_mismatch", "bind_pose_mismatch"} & set(codes)
             and not 1 / SIZE_BAND < size["ratio"] < SIZE_BAND):
         codes = codes + ["skeleton_size_mismatch"]
+    if (mapped and not converted and compatibility_class == "incompatible"
+            and "skeleton_structure_mismatch" in codes and part.get("category") == "clothing"):
+        compatibility_class, codes = CONVERTIBLE, codes + ["conversion_required"]
     codes = codes + missing_requirements(
         part, target, require_pose_profile=require_pose_profile, file_state=file_state,
         approvals=approvals, used=used,
@@ -481,13 +494,15 @@ def build_plan(
     anchors: Mapping[str, Mapping[str, Any]] | None = None,
     skeletons: Mapping[str, Mapping[str, Any]] | None = None,
     conversions: Mapping[str, Mapping[str, Any]] | None = None,
+    mapped: Collection[str] = (),
 ) -> dict[str, Any]:
     """Evaluate every part against the target and return an assembly plan.
 
     `rests` has, by part ID, the rest transforms of the part's skeleton profile,
     `anchors` the anchors a person gave for rigid parts, and `skeletons` the profiles
     themselves, which only tell a rejected part's bones from the target's. `conversions`
-    has the conversion records of the parts whose skin weights were converted.
+    has the conversion records of the parts whose skin weights were converted, and `mapped`
+    the IDs of the parts for whose skeleton a person's mapping file was given.
 
     The plan is "planned" only when there is at least one part and every part
     was accepted. One rejected part rejects the plan: the caller asked for that
@@ -508,7 +523,8 @@ def build_plan(
                       rest=(rests or {}).get(part["part_id"]),
                       anchor=anchors.get(part["part_id"]), skeleton_planned=skeleton_planned,
                       skeleton=(skeletons or {}).get(part["part_id"]),
-                      conversion=(conversions or {}).get(part["part_id"]))
+                      conversion=(conversions or {}).get(part["part_id"]),
+                      mapped=part["part_id"] in mapped)
         for part in sorted(parts, key=lambda part: part["part_id"])
     ]
     accepted = sum(1 for entry in entries if entry["accepted"])

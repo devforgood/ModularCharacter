@@ -124,12 +124,13 @@ def report_of(root: Path) -> tuple[dict, Path]:
 def test_the_report_says_how_the_run_was_given(given: dict, capsys) -> None:
     assert main(given["command"]) == 1
     report, path = report_of(given["root"])
-    assert report["schema_version"] == "1.11" and report["stopped_at"] == "extract"
+    assert report["schema_version"] == "1.12" and report["stopped_at"] == "extract"
     assert report["stop_request"] is None
     assert report["invocation"] == {
         "inputs": [str(given["source"].resolve())], "name": "Hero", "mode": "objects",
         "segmentation": {"kind": "shell-labels", "path": str(given["labels"].resolve())},
         "refine_material": [], "anchors": None, "parts": [], "convert": [],
+        "mappings": [],
         "config": {"path": str(given["config"].resolve()), "sha256": sha(given["config"])},
         "output_root": str(given["root"].resolve()), "blender": None}
     # The names and hashes are where they were.
@@ -412,6 +413,64 @@ def test_conversions_belong_to_the_run_and_resume_gives_them_again(
     assert main(["run", str(given["source"]), "--output-root", str(given["root"]),
                  "--convert", "part-g=part-b"]) == 2
     assert "at least two inputs" in capsys.readouterr().err and len(given["calls"]) == calls
+
+
+def test_mapping_files_belong_to_the_run_and_resume_gives_them_again(
+    given: dict, tmp_path: Path, capsys
+) -> None:
+    other = tmp_path / "clothes.fbx"
+    other.write_bytes(b"clothes")
+
+    def mapping(name: str, skeleton: str = "skeleton-g", reviewer: str = "Tester") -> Path:
+        file = tmp_path / name
+        file.write_text(json.dumps({
+            "schema_version": "1.0", "source_skeleton_profile_id": skeleton,
+            "target_skeleton_profile_id": "skeleton-t", "reviewed_by": reviewer,
+            "bones": [{"source": "A", "target": "B"}]}), encoding="utf-8")
+        return file
+
+    command = ["run", str(given["source"]), str(other), "--output-root", str(given["root"]),
+               "--convert", "part-g=part-b"]
+    assert main(command) == 1
+    without, first = report_of(given["root"])
+    assert without["bone_mappings"] is None
+    first.unlink()
+    files = [mapping("one.json"), mapping("another.json", "skeleton-f")]
+    ask = [f"--mapping={file}" for file in files]
+    assert main([*command, *ask]) == 1
+    report, path = report_of(given["root"])
+    assert report["run_id"] != without["run_id"]
+    assert [(entry["file_name"], entry["source_skeleton_profile_id"])
+            for entry in report["bone_mappings"]] == [
+        ("one.json", "skeleton-g"), ("another.json", "skeleton-f")]
+    assert list(Draft202012Validator(read(SCHEMAS / "run-report.schema.json"))
+                .iter_errors(report)) == []
+    # In which order they are given makes no other run.
+    assert main([*command, *reversed(ask)]) == 1
+    assert report_of(given["root"])[0]["run_id"] == report["run_id"]
+    assert main(["resume", str(path.parent)]) == 1
+    calls = len(given["calls"])
+
+    again = report_of(given["root"])[0]
+    path.write_text(json.dumps({**again, "bone_mappings": None}), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["resume", str(path.parent)]) == 2
+    assert "cannot be used" in capsys.readouterr().err
+    path.write_text(json.dumps(again), encoding="utf-8")
+    mapping("one.json", reviewer="Somebody else")
+    assert main(["resume", str(path.parent)]) == 2
+    assert "is not the file this run was given" in capsys.readouterr().err
+
+    for more, said in (
+            ([f"--mapping={tmp_path / 'none.json'}"], "Mapping file not found"),
+            ([f"--mapping={mapping('draft.json', reviewer='')}"], "reviewed_by is empty"),
+            ([f"--mapping={mapping('x.json')}", f"--mapping={mapping('y.json')}"],
+             "are for one skeleton")):
+        assert main([*command, *more]) == 2
+        assert said in capsys.readouterr().err
+    assert main([*command[:-2], *ask]) == 2
+    assert "name them with --convert" in capsys.readouterr().err
+    assert len(given["calls"]) == calls
 
 
 def test_a_garment_that_waits_for_a_review_does_not_fail_the_run_for_its_skeleton(

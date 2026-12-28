@@ -33,11 +33,12 @@
         "1.8",
         "1.9",
         "1.10",
-        "1.11"
+        "1.11",
+        "1.12"
       ]
     },
     "run_id": {
-      "description": "Derived from the hashes of the inputs, the name, the extraction mode and, when given, the label file, the material profiles, the anchor file, the chosen parts, the conversions and the files of the body reconstruction: the same run again has the same ID and replaces the report.",
+      "description": "Derived from the hashes of the inputs, the name, the extraction mode and, when given, the label file, the material profiles, the anchor file, the chosen parts, the conversions, their mapping files and the files of the body reconstruction: the same run again has the same ID and replaces the report.",
       "type": "string",
       "pattern": "^run-[0-9a-f]{16}$"
     },
@@ -191,6 +192,37 @@
             "minLength": 1
           },
           "body": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "bone_mappings": {
+      "description": "Since 1.12. The mapping files (`--mapping`, bone-mapping.schema.json) that say, for the garments of `conversions` on a skeleton with other bones, which of them answer to the target's; null when none was given.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "file_name",
+          "sha256",
+          "source_skeleton_profile_id"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "source_skeleton_profile_id": {
             "type": "string",
             "minLength": 1
           }
@@ -478,6 +510,13 @@
         },
         "convert": {
           "description": "Since 1.11. Every `--convert GARMENT=BODY` as given.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mappings": {
+          "description": "Since 1.12. Absolute path of every `--mapping FILE`, in the order of `bone_mappings`.",
           "type": "array",
           "items": {
             "type": "string"

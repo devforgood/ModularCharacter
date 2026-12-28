@@ -11,6 +11,7 @@ python -m modularcharacter run <asset> <helmet> --anchors anchors.json
 python -m modularcharacter run <asset> --body-reconstruction body-binding.json
 python -m modularcharacter run <asset> <asset> --part PART_ID --part PART_ID
 python -m modularcharacter run <character> <asset> --part BODY --part GARMENT --convert GARMENT=BODY
+python -m modularcharacter run <character> <asset> --part BODY --part GARMENT --convert GARMENT=BODY --mapping bones.json
 python -m modularcharacter resume <output_root>/runs/<run_id>
 python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 ```
@@ -22,6 +23,7 @@ python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 - `--body-reconstruction FILE` binds an already-generated schema 1.1 body report and its four exact artifacts into the plan. The report and artifacts must exist before the run; the binding file is validated and included in the run identity and resume record.
 - `--part PART_ID` (may be given several times) uses only these parts of the assets ([below](#choosing-parts)).
 - `--convert GARMENT=BODY` (may be given several times) fits a garment of a later asset to the skeleton of the first ([below](#converting-a-garment-in-a-run)).
+- `--mapping FILE` (may be given several times) says which bones answer to which, for a garment of `--convert` whose skeleton has other bones.
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
 - `resume` gives a run again from its report, with the inputs and options the report recorded ([below](#resume-the-same-run-from-its-report)).
@@ -131,7 +133,7 @@ Without `--part` every part of every asset is planned, and one rejected part sto
 - Part IDs are known once the assets are extracted. A run with several assets lists the parts of each, with category and source object, among the findings of `plan`; run again with `--part`, and nothing is extracted a second time.
 - An ID the assets do not have fails the run at `plan`, and the finding lists the parts there are.
 - The chosen parts belong to the run ID; the order they are given in does not. `resume` chooses the same ones.
-- Choosing does not make a part fit. When a part is rejected for its skeleton, the finding names the bones that differ or how far apart they rest, and the next step gives the `--part` options of the parts that are left ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). A garment whose skeleton has the same bones in other places can be fitted with `--convert`; other parts of different skeletons cannot be combined.
+- Choosing does not make a part fit. When a part is rejected for its skeleton, the finding names the bones that differ or how far apart they rest, and the next step gives the `--part` options of the parts that are left ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). A garment whose skeleton has the same bones in other places can be fitted with `--convert`, and one whose skeleton has other bones with `--mapping` besides; other parts of different skeletons cannot be combined.
 
 ## Converting a garment in a run
 
@@ -141,7 +143,8 @@ Without `--part` every part of every asset is planned, and one rejected part sto
 - **It always stops for a person.** The first run ends `needs_review` at `plan`, with the command to approve the conversion and the pictures on the review page. After the approval, `resume` keeps the conversion as it is and goes on.
 - Where the pose or the segmentation of the garment's asset or of the body still needs a review, nothing is converted yet and the run stops for that review first.
 - The garment's other parts stay in their asset and are on the other skeleton still: choose the parts with `--part`, or the gate rejects them.
-- `--scale` has no option here. Neither has `--mapping`, so a garment whose skeleton has other bones is refused here. A conversion with either is made with `convert`, and its workspace planned with `plan`.
+- **A garment whose skeleton has other bones needs a [mapping file](CONVERSION.md#skeletons-with-other-bones)**, given with `--mapping`. Without one the run stops at this stage and gives the command that drafts it. The file names its skeleton, so it is used for every garment of `--convert` on that skeleton; one that fits none, a second one for the same skeleton, and a draft nobody reviewed are refused. It belongs to the run ID by its content, and `resume` refuses one that changed.
+- `--scale` has no option here. A conversion with a given scale is made with `convert`, and its workspace planned with `plan`.
 - A run with a label file takes one asset, so it converts nothing.
 
 ## What it never does
@@ -163,7 +166,7 @@ On the one real character at hand (2026-12-23, SAM 2.1 small and Grounding DINO 
 
 ## Running again
 
-The run ID is derived from the hashes of the inputs, the name, the extraction mode, the label file, the profiles given for materials, the anchor file and the chosen parts, so the same run again has the same ID and replaces its report.
+The run ID is derived from the hashes of the inputs, the name, the extraction mode, the label file, the profiles given for materials, the anchor file, the chosen parts, the conversions and their mapping files, so the same run again has the same ID and replaces its report.
 
 A material refinement is kept the same way ([above](#material-refinement-in-a-run)). An asset is not extracted again when its workspace is still what the earlier extraction left: the same source hash, the same recorded settings (where the output lies is none of them), the same tool version, and every recorded file present with its recorded hash. The stage then says so. This matters for approvals: extracting again writes the same results under new dates, and an approval holds only for the files it was given for. Files that a person or a later command adds to the workspace (`approvals.json`, `segmentation/`, `review/`, the deformation profile) do not count as a change. Anything else that differs, a part edited by hand for one, causes a new extraction, and approvals of the old files then no longer apply.
 
@@ -247,7 +250,7 @@ Not guaranteed:
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.11; 1.10 had no `convert` stage and no `conversions`, 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`, 1.9 no `body_reconstruction` in `invocation`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.12; 1.11 had no `bone_mappings`, 1.10 had no `convert` stage and no `conversions`, 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`, 1.9 no `body_reconstruction` in `invocation`):
 
 | Field | Meaning |
 |---|---|
@@ -259,12 +262,13 @@ Not guaranteed:
 | `attachment_anchors` | File name and SHA-256 of the anchor file, or null. The anchors are in the plan |
 | `chosen_parts` | The IDs given with `--part`, sorted, or null when every part was planned |
 | `conversions` | The `garment` and `body` of every `--convert`, sorted, or null (since 1.11) |
+| `bone_mappings` | File name and SHA-256 of every `--mapping` file and the garment's skeleton it is for, or null (since 1.12) |
 | `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on |
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, the logs of the programs it started (`logs`: path and hash; [Development](DEVELOPMENT.md)), start time and seconds |
 | `next_steps` | What a person can do when the run stopped. For a cancelled run: who asked, and the command that gives it again |
 | `stop_request` | Null, or the request to stop this run found in its folder: `requested_by`, `requested_at`, `note`, and `honoured` (true: the run ended because of it; false: it came while the last stage worked and stopped nothing) |
-| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `parts` (each `--part`, as given; since 1.9), `convert` (each `--convert`, as given; since 1.11), `body_reconstruction` (absolute path and SHA-256 of the binding file, or null; since 1.10), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
+| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `parts` (each `--part`, as given; since 1.9), `convert` (each `--convert`, as given; since 1.11), `mappings` (absolute path of each mapping file; since 1.12), `body_reconstruction` (absolute path and SHA-256 of the binding file, or null; since 1.10), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
 
 **`invocation` holds paths of the machine the run was made on**, which can contain a user name or a project name. The report is a local file under the output root, like the workspaces; nothing that is exported with the character reads it, and the export manifest (`export.json`) has no such field. Look at it before sending a run folder to somebody else. Before 1.5 the report named the inputs by file name and hash only; absolute paths were, and are, also in the sentences of `next_steps` and in the path of an output a stage wrote outside the output root. The review page shows none of `invocation`.
 

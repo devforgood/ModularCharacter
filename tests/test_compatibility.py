@@ -366,6 +366,25 @@ def test_plan_matches_the_schema(parts: list[dict]) -> None:
         assert set(entry["reason_codes"]) <= set(REASONS)
 
 
+def test_a_garment_somebody_mapped_is_convertible_and_no_more_accepted() -> None:
+    other = skeleton(tip="Head")
+
+    def judged(category: str, on: dict, mapped: tuple = ("part-a",)) -> tuple[str, list[str]]:
+        plan = build_plan([part("part-a", on=on, category=category)], skeleton(), mapped=mapped)
+        [entry] = plan["parts"]
+        assert entry["accepted"] == (not entry["reason_codes"])
+        return entry["compatibility_class"], entry["reason_codes"]
+
+    assert judged("clothing", other, ()) == (
+        "incompatible", ["skeleton_structure_mismatch", "bind_pose_mismatch"])
+    assert judged("clothing", other) == ("convertible", [
+        "skeleton_structure_mismatch", "bind_pose_mismatch", "conversion_required"])
+    # Only a garment is converted, and one with the target's bones takes no mapping.
+    assert judged("body", other)[0] == "incompatible"
+    assert judged("clothing", skeleton(tip_x=0.3)) == ("incompatible", ["bind_pose_mismatch"])
+    assert judged("clothing", skeleton()) == ("exact", [])
+
+
 def segmented(**changes) -> dict:
     """A part cut out of a mesh by face labels, as `segment --separate` records it."""
     record = part(category="clothing")

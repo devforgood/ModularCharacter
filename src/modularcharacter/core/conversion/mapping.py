@@ -36,6 +36,8 @@ _BONE_KEYS = {"source", "target", "policy", "note"} | _EVIDENCE_KEYS
 # How near a landmark a bone has to rest to be the bone of that joint, in shares of the
 # skeleton's height. Landmarks are the places of bones, rounded to six decimals.
 _AT_JOINT = 1e-5
+_NOT_REVIEWED = ("reviewed_by is empty; a person has to go through the bones and put their "
+                 "name there")
 
 
 class MappingError(ConversionError):
@@ -60,8 +62,7 @@ def parse_mapping(document: Any, source: Mapping[str, Any], target: Mapping[str,
             raise MappingError(f"its {whose} skeleton is {given}, and here it is {wanted}")
     reviewer = document.get("reviewed_by")
     if not isinstance(reviewer, str) or not reviewer.strip():
-        raise MappingError("reviewed_by is empty; a person has to go through the bones and "
-                           "put their name there")
+        raise MappingError(_NOT_REVIEWED)
     listed = document.get("bones")
     if not isinstance(listed, list) or not listed:
         raise MappingError("it lists no bones")
@@ -91,6 +92,23 @@ def parse_mapping(document: Any, source: Mapping[str, Any], target: Mapping[str,
             raise MappingError(f"{name}: note is not a text")
         found[name] = {"target": other, "policy": policy, "note": note}
     return found
+
+
+def mapped_skeletons(document: Any) -> tuple[str, str]:
+    """The profile IDs of the garment's skeleton and the target's that a mapping file a
+    person went through is for. Its bones are read by `parse_mapping`, with the skeletons."""
+    if not isinstance(document, Mapping):
+        raise MappingError("it is not a JSON object")
+    if document.get("schema_version") != MAPPING_SCHEMA_VERSION:
+        raise MappingError(f"schema_version is {document.get('schema_version')!r}, "
+                           f"expected {MAPPING_SCHEMA_VERSION!r}")
+    if not str(document.get("reviewed_by") or "").strip():
+        raise MappingError(_NOT_REVIEWED)
+    source, target = (document.get(f"{whose}_skeleton_profile_id")
+                      for whose in ("source", "target"))
+    if not (isinstance(source, str) and source and isinstance(target, str) and target):
+        raise MappingError("it does not say which two skeletons it is for")
+    return source, target
 
 
 def limb_roles(profile: Mapping[str, Any], pose_profile: Mapping[str, Any]) -> dict[str, str]:

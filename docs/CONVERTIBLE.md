@@ -1,6 +1,6 @@
 # Converting a Part to Another Skeleton (design)
 
-**Status: stages 0 and 1 and most of stages 2 and 3 are implemented; what exists is described in [Converting a Garment](CONVERSION.md).** The project owner settled questions Q1, Q2 and Q3 as recommended on 2026-12-28 ([section 13](#13-questions-for-the-owner)), and the gate says since then how large both skeletons are ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). What else belongs to stages 2 to 5 does not exist yet ([section 11](#11-stages)). It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
+**Status: stages 0 to 2 and most of stage 3 are implemented; what exists is described in [Converting a Garment](CONVERSION.md).** The project owner settled questions Q1, Q2 and Q3 as recommended on 2026-12-28 ([section 13](#13-questions-for-the-owner)), and the gate says since then how large both skeletons are ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). What else belongs to stages 3 to 5 does not exist yet ([section 11](#11-stages)). It is the design asked for by [issue #34](https://github.com/devforgood/ModularCharacter/issues/34): a way for a garment that was skinned to one skeleton to be worn on another, by giving it the skin weights of the body it is to be worn on. It answers the questions the [measurement of 2026-12-24](REAL_CHARACTER_RESULTS.md#parts-of-different-characters-on-one-skeleton) left open, and lists what the project owner has to decide before code starts ([section 13](#13-questions-for-the-owner)).
 
 **Written on 2026-12-24 against the pipeline of that day, and checked against main on 2026-12-28.** The measurements of [section 2](#2-what-was-measured-for-this-design) were not made again. What changed in between and bears on this page:
 
@@ -141,7 +141,7 @@ The converted garment is bound to a copy of the target's armature, so the skelet
 
 ### 3.4 What the gate does with it
 
-For a part that was **not** converted nothing is loosened: another skeleton is `incompatible` with `skeleton_structure_mismatch` or `bind_pose_mismatch` as today. `convertible` is still not produced in the first stage. A class in a plan has to rest on what the gate can check from records, and whether a part can be converted depends on measurements that need Blender. From the stage that brings mapping files ([section 11](#11-stages)) the gate may give `convertible`, still rejected, with a new reason code `conversion_required`, when a reviewed mapping from the part's skeleton to the target exists; that tells a person the next step and accepts nothing.
+For a part that was **not** converted nothing is loosened: another skeleton is `incompatible` with `skeleton_structure_mismatch` or `bind_pose_mismatch` as today. `convertible` was not produced in the first stage. A class in a plan has to rest on what the gate can check from records, and whether a part can be converted depends on measurements that need Blender. From the stage that brings mapping files ([section 11](#11-stages)) the gate may give `convertible`, still rejected, with a new reason code `conversion_required`, when a reviewed mapping from the part's skeleton to the target exists; that tells a person the next step and accepts nothing.
 
 For a part whose record has `rig.conversion`:
 
@@ -474,14 +474,15 @@ The plan was: `convert` and `convert --check` for a skinned `clothing` part whos
 - *Tests:* the source part file has the same hash afterwards; the converted part's fingerprints are the target's; every weight is on a target deform bone and sums to 1; a garment vertex placed exactly on a body face has that face's blended weights (the boxes make this exact); positions equal the source's through the recorded scale; `plan` rejects with `conversion_needs_review`, accepts after an approval with class `converted` and a warning, and never says `exact`; an edited conversion record ends the approval; `export` writes `skinning: transferred`; a part on one bone is refused; a failed conversion cannot be approved.
 - *Real check:* the four ordered pairs that share bones (1 with 2, 5 with 6). The distances should reproduce section 2.1 where the same garment and body were measured (outfit of 2 on body of 1: median 0.021, 28 % beyond 0.05; clothing of 5 on body of 6 is not a same-structure pair with 6's bones of another count — it is: 65 and 65 — median 0.013, 1.1 % beyond 0.05). The garments of 1 on the body of 2 should report that the body ends under them. Then the first thing nobody has yet: what such a garment looks like in the four poses.
 
-**Stage 2: other structures. Most of it was done on 2026-12-28.** The mapping file, its schema, `--propose-mapping`, the check against the landmarks and `drop` are as in [section 5](#5-bone-correspondence). What the plan left open, or where it differs:
+**Stage 2: other structures. Done on 2026-12-28.** The mapping file, its schema, `--propose-mapping`, the check against the landmarks and `drop` are as in [section 5](#5-bone-correspondence). What the plan left open, or where it differs:
 
 - Several source bones may go to one target bone, for twist bones and for hands with fewer fingers.
 - For equal structures a mapping file is refused, not only unnecessary.
 - The draft starts at the limbs the landmarks give and goes on by the hierarchy, comparing the bones below a pair as they lie to that pair, with the limbs turned and sized alike; bones of a spine can be skipped on both sides. Pairing by place alone was right for 62 of 100 bones that share a name on ordinary rigs, this for 91.
 - The generated garment with two extra bones on a sleeve also has every bone renamed. The check on real characters was made on [other ones](REAL_CHARACTER_RESULTS.md#a-garment-on-a-skeleton-with-other-bones); the workspaces of section 2 are gone.
 
-**Still open:** `convertible` with `conversion_required` in the gate, for which `plan` would have to know a person's mapping, and a mapping file for `run --convert`.
+- `convertible` with `conversion_required` is given only where `plan --mapping` names the file: the gate does not look for one. It stands beside the reasons that were there, and a garment with equal bones, which needs no file, stays `incompatible`.
+- `run --mapping` was not in the plan. A file finds its garments by the skeleton it names.
 
 The plan was: the mapping file and its schema, `--propose-mapping`, the landmark check, `policy: drop`, `convertible` with `conversion_required` in the gate. *Fixtures:* `humanoid_a_plain` (no clavicles) exists; one with two extra bones on a sleeve is added. *Real check:* the proposal against section 2.2 (limbs 8 of 8 where it gets that far; fingers wrong; 3 derailed), the two extra bones of 3 and 4 reported with their vertices, and the remaining 26 pairs.
 
@@ -499,7 +500,7 @@ By the rule of [Architecture §7.2](ARCHITECTURE.md#72-schema-versions): an opti
 
 | Schema | Change | Stage |
 |---|---|---|
-| `assembly-plan` | 1.8: bones that differ; 1.12: sizes and ratio per part. Later minor: `parts[].conversion`, `policy.conversions_used`, the class `converted`; 1.14: the origin `approved_pair`, `measurements.fit` | 0, 1, 3 |
+| `assembly-plan` | 1.8: bones that differ; 1.12: sizes and ratio per part. Later minor: `parts[].conversion`, `policy.conversions_used`, the class `converted`; 1.14: the origin `approved_pair`, `measurements.fit`; 1.15: `convertible`, `bone_mappings` | 0, 1, 2, 3 |
 | `conversion-record` | new, 1.0; 1.1: `comparison`, `pictures`, `trial.author`; 1.2: `mapping`, `measurements.dropped_bones`, the finding `bone_dropped` | 1, 2, 3 |
 | `review-decisions` | 1.1: the subject `conversion` | 3 |
 | `part` | next minor: the fields of `rig.conversion` spelled out (the object exists and is empty today) | 1 |
@@ -511,7 +512,7 @@ By the rule of [Architecture §7.2](ARCHITECTURE.md#72-schema-versions): an opti
 | `pair-baseline` | new, 1.0; only for pairs without a conversion ([section 7.4](#74-a-baseline-of-a-pair-of-part-files)), not built | 3 |
 | `validation-approvals` | next minor: the pairs an approval of `intersections` kept | 3 |
 | what `reviews` prints | next version: the subject `conversion` | 3 |
-| `run-report` | next minor: a conversion stage | 3 |
+| `run-report` | 1.11: a conversion stage; 1.12: `bone_mappings` | 2, 3 |
 
 Unchanged: fingerprint algorithm v2 and the gate's policy version (plans without a converted part keep their IDs), the `intersection-baseline` of an extracted asset (1.3 adds only `carried_over`), every limit of `validate`. `convert` gets its own algorithm version (`weight-transfer-v1`), part of every derived asset ID.
 
