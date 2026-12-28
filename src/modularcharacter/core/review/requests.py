@@ -37,7 +37,10 @@ REVIEW_DECISIONS_NAME = "review-decisions.json"
 # 1.1: `running` and `resume_command`; the states `running` and `interrupted`.
 # 1.2: the state `cancelled`; `stages`, `finished_at`, `stop_request` and `validation`
 #      of the listing; `held_back` and `next_steps` of a request.
-REVIEWS_VERSION = "1.2"
+# 1.3: `scope` and `scope_id` of the listing; a plan or an asset workspace that no run
+#      made, listed by itself (`reviews --plan`, `reviews --workspace`) with `plan` or
+#      `workspace` and the state `clear`; `reviews --steps`.
+REVIEWS_VERSION = "1.3"
 # The answers that are not an approval.
 DECISIONS = ("rejected", "changes_requested")
 # What a decision is asked as, and the state it leaves the request in.
@@ -282,6 +285,19 @@ def with_decision(document: Mapping[str, Any] | None, scope: str, scope_id: str,
     return {"schema_version": REVIEW_DECISIONS_SCHEMA_VERSION, "scope": scope,
             "scope_id": scope_id,
             "decisions": [*document.get("decisions", []), dict(decision)]}
+
+
+def step_state(hard: bool, requests: Sequence[Mapping[str, Any]]) -> str:
+    """One word for where a plan or an asset workspace stands that is looked at by
+    itself, without a run: `failed` when something in it did not pass and nobody
+    can approve it (`hard`, or a request that is not approvable), `rejected`,
+    `changes_requested` or `review_required` when a request is in that state,
+    `approved` when there are requests and every one is approved, and `clear`
+    when it asks nothing of a person. `clear` and `approved` say nothing of how
+    far the work is: the plan's own status does."""
+    if hard:
+        return "failed"
+    return run_state("needs_review", requests) if requests else "clear"
 
 
 def run_state(status: str, requests: Sequence[Mapping[str, Any]]) -> str:

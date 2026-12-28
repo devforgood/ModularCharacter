@@ -295,13 +295,63 @@ python -m modularcharacter reviews <output_root>/runs/<run_id>
 python -m modularcharacter decide <output_root>/runs/<run_id> <request ID> --decision approve|reject|request-changes --reviewer "<name>" --comment "<text>"
 ```
 
-- `reviews` prints as JSON every review request of the run: the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. Since `reviews_version` 1.2 it also gives the report's stages (status, seconds, findings), the result of every validation check, and the report's `stop_request`. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise (a cancelled run included), `2` without a report.
+- `reviews` prints as JSON every review request of the run (`scope` `run`, with the run's ID as `scope_id`): the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. Since `reviews_version` 1.2 it also gives the report's stages (status, seconds, findings), the result of every validation check, and the report's `stop_request`. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise (a cancelled run included), `2` without a report.
 - `decide` answers one request by its ID. `approve` records the same approval as the `approve` command, through the same code. `reject` and `request-changes` need a comment and are written to `review-decisions.json` beside the approvals; they let nothing pass, and they withdraw an approval of the same request that stood.
 - **A "no" starts nothing.** `reject` and `request-changes` run no stage again, repair nothing and delete nothing. `reviews` then shows, for that request, who said no with their comment (`held_back`) and what a person can do (`next_steps`): change the input, the labels or the configuration and give `run` with them, which with changed inputs or labels is another run with its own ID and reviews; or approve the request after all, which is possible while its files are unchanged.
 - The ID of a request is derived from its files and findings. When they change, a decision for the old ID is refused (exit code `1`, `stale_request`).
 - Neither command runs a stage. After an approval the run is given again, as above. A run does not go on by itself. When the report says how the run was given, `reviews` names the command for that (`resume_command`), and `decide` repeats it in `next` once everything asked is approved.
 - While the run is going, `reviews` reports the state `running` with what the marker says (`running`: process, host, stage) and lists no request, and `decide` is refused (exit code `1`, `running`): the files a decision would be about may be about to change. A marker whose process is gone gives the state `interrupted`; the requests are then listed from the files as they are and can be answered, and an approval holds for those files only, as always. While the run is going, `running.stop_request` says whether somebody asked it to stop.
 - A run that was asked to stop and did has the state `cancelled`. Its requests, if its plan has any, are listed and can be answered as always: a decision is about files and bound to their hashes, not to how the run ended. `resume_command` names the command that gives it again.
+
+### A plan or a workspace without a run
+
+A plan or an asset workspace that the single commands made (`extract`, `segment`, `plan`, `assemble`, `validate`) has no run report. Since `reviews_version` 1.3 both commands take one in place of a run:
+
+```powershell
+python -m modularcharacter reviews --workspace <output_root>/<asset_id>
+python -m modularcharacter reviews --plan <output_root>/assemblies/<assembly_id>
+python -m modularcharacter reviews --steps <output_root>
+python -m modularcharacter decide --plan <output_root>/assemblies/<assembly_id> <request ID> --decision approve --reviewer "<name>"
+```
+
+- The listing has the fields of a run's, those of a run null, and says what it is of: `scope` is `workspace` or `plan`, `scope_id` the asset or assembly ID. The requests are built by the same code as a run's: the same IDs for the same files and findings, the same rules, the same records in the same places. A request approved through a run is approved here, and the other way round.
+- `--workspace` asks for the pose of an asset whose parts were extracted or segmented there and whose pose profile did not pass, and for a segmentation that did not simply complete: the reviews a plan's gate would turn on for its parts, before there is a plan. `workspace` says what is there (`manifest_sha256`, `source`, `derived_from`, `extraction`, `pose`, `segmentation` with its parts, whether `run` would keep it (`stands`) and how many shells a vote left open).
+- `--plan` asks for what the plan's gate turns on, for the checks its validation sent to review (each of `seams`, `intersections`, `pose_deformation`, `bone_influences`, `engine_import`), and for the body regions of a plan that binds a body reconstruction ([Body-region review requests](BODY_REGION_REVIEW_RUN_INTEGRATION.md)); when the files of that binding changed, the listing is `stale` and has no requests. `--workspace` does not ask for body regions: only a plan's binding names the report and its artifacts. `plan` says how far it is (`sha256`, `status`, `policy`, `part_count`, `accepted`, `rejected` with the reason codes, `assets`, `output`, `export`). The pictures are those in `review/validation/` beside the plan, which `validate --review-pictures` draws; a run's pictures are with the run.
+- `state` says only what is asked of a person: `clear` when nothing is (no request, and nothing failed), `review_required`, `approved`, `rejected`, `changes_requested`, `failed` for what no approval answers (a part rejected for another reason than a review, an extraction, assembly or validation that failed), or `stale` for a plan whose body reconstruction evidence changed. How far the work is stands in `plan.status` or `workspace`. Exit code `0` for `clear` and `approved`, `1` otherwise.
+- A plan that is `rejected` and whose reviews are all approved has the state `approved` and says in `next_steps` that `plan` is to be given again: the approvals are there, the plan was written before them.
+- `--steps` lists every asset workspace and every plan under an output root in one call, the one changed last first: `{"scope": "steps", "root", "items": [{"kind", "id", "state", "status", "requests", "waiting", "problem", "modified"}]}`. One that cannot be read is listed with why. Exit code `0`.
+- `decide --plan` and `decide --workspace` record as for a run. There is no run to give again; `next` says so.
+
+## For a program: the single steps
+
+`inspect`, `pose`, `extract`, `plan`, `assemble`, `validate` and `export` take `--json`: one JSON object on standard output and the sentences on standard error, with the exit codes as they are. Exit code `1` alone does not tell a plan the gate rejected from a Blender that failed; the object does.
+
+| Field | Meaning |
+|---|---|
+| `step_version` | `1.0` |
+| `command` | The command |
+| `status` | `completed` (exit `0`); `stopped` (exit `1`): the command did its work and the result is not one that passes (a rejected plan, a validation that needs review or failed); `failed` (exit `1`): the work could not be done; `error` (exit `2`): it could not be carried out as given |
+| `reason` | Null with `completed` and `stopped`. With `failed`: `blender_failed`, or `conflict` when a record changed meanwhile. With `error`: `bad_input` or `blender_not_found` |
+| `message` | With `failed` and `error`, the sentence printed as `error: ...` |
+| `result` | The word of the record the step wrote: the pose profile's status (`extract`, `pose`), the plan's status (`plan`, `assemble`), the validation's result (`validate`), `exported` (`export`) |
+| `kept` | True when nothing was done again because what was there still stands |
+| `workspace`, `asset_id`, `source_file`, `converted_from`, `part_count` | Of `inspect`, `pose`, `extract`: the workspace the result is in (the converted copy's when the pose was converted) |
+| `plan`, `assembly_id`, `output`, `export`, `validated`, `validation_approvals`, `pictures` | Of `plan`, `assemble`, `validate`, `export`: the plan file, the assembled file, the export folder, whether the export is of a plan the checks alone validated, the checks whose approval by a person it rests on instead (what the sentence "Validated with approvals" says; empty otherwise), the pictures `validate --review-pictures` drew |
+
+Nothing in it is a decision: the fields are what the command prints as sentences. `segment`, `material`, `face` and `texture-contamination` have no `--json`.
+
+Options that make a step safe to give again, which `run` always applied inside and the plain commands did not have:
+
+- `extract --keep-unchanged`: parts extracted before from the same file with the same settings and unchanged since are not extracted again. Extracting again writes the same files anew and ends an approval of them.
+- `plan --keep-assembled`: a plan that was assembled from the same parts with the same decisions, whose assembled file is unchanged, is left as it is. `assemble --keep-assembled`: a plan that is assembled, in the format asked for, with its file unchanged, is not assembled again; approvals of its validation are of that file.
+- `validate --review-pictures`: when the result needs review and a check waits for a person or cannot be approved, draw the assembled character and what each check marks into `review/validation/` beside the plan, with the `pictures.json` an approval's `--reviewed` is checked against. Once every check that needs review has an approval that stands, nothing is drawn again, as in `run`: the pictures a person named stay. What Blender prints is kept in `logs/validation_pictures.log` beside the plan. Without the option `validate` draws nothing, as before.
+
+Options that hold a rule against a configuration file:
+
+- `plan --require-pose-profile`: a Pose Profile is required of every part whatever `compatibility.require_pose_profile` says. Together with `--allow-unknown-pose` it is a usage error.
+- `export --require-validated`: a plan that is not validated is exported only on approvals of every check its validation sent to review, whatever `export.require_validated` says. Together with `--allow-unvalidated` it is a usage error.
+
+`run` sets both by itself. A program that gives the single steps passes them, so that no configuration file it is handed can relax a gate; the ComfyUI extension's step nodes do ([ComfyUI Extension](COMFYUI_EXTENSION.md#9-the-single-steps-as-nodes-not-yet-run-in-comfyui)).
 
 ## For a program: `versions`
 
@@ -317,8 +367,8 @@ python -m modularcharacter --version
 | `versions_version` | The version of this object, `1.0` |
 | `tool` | `name` (`modularcharacter`) and `version`, the package's version: what `--version` prints as plain text |
 | `python` | The version of the Python that ran the command |
-| `interfaces` | The version of what each thing for a program says of itself: `reviews_version` (`reviews`), `result_version` (`run --json`, `resume --json`), `run_report_version` (`schema_version` of `run-report.json`), `marker_version` (`running.json`), `stop_version` (`stop-request.json`) |
-| `commands` | The commands a program can give and read the answer of: `decide`, `inspect`, `resume`, `reviews`, `run`, `stop`, `versions` |
+| `interfaces` | The version of what each thing for a program says of itself: `reviews_version` (`reviews`), `result_version` (`run --json`, `resume --json`), `step_version` (`--json` of the single steps), `run_report_version` (`schema_version` of `run-report.json`), `marker_version` (`running.json`), `stop_version` (`stop-request.json`) |
+| `commands` | The commands a program can give and read the answer of: `assemble`, `body-review`, `decide`, `export`, `extract`, `inspect`, `plan`, `pose`, `resume`, `reviews`, `run`, `stop`, `validate`, `versions` |
 
 A pipeline from before this command answers `versions` with exit code `2` and the usage on standard error; `--version` works there too.
 

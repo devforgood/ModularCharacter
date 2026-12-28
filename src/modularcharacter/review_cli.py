@@ -2,9 +2,20 @@
 run, as JSON, and the recording of what they decided.
 
     modularcharacter reviews <run folder or run-report.json>
+    modularcharacter reviews --plan <assembly-plan.json or its folder>
+    modularcharacter reviews --workspace <asset workspace>
+    modularcharacter reviews --steps <output root>
     modularcharacter decide <run> <request ID> --decision approve|reject|request-changes
                             --reviewer <name> [--comment <text>] [--kind ...]
                             [--reviewed <picture> ...]
+    modularcharacter decide --plan <plan> <request ID> ...
+    modularcharacter decide --workspace <workspace> <request ID> ...
+
+`--plan` and `--workspace` are for work that was done a step at a time
+(`extract`, `segment`, `plan`, `assemble`, `validate`) and that no run made:
+the same requests, built from the same files by the same code, with no run
+report between. `--steps` lists every asset workspace and plan under an output
+root with where each stands.
 
 Both are for a program to call: a screen with buttons, or an agent. `reviews`
 lists the review requests of a run (docs/COMFYUI_EXTENSION.md). `decide` answers
@@ -30,6 +41,7 @@ import argparse
 import json
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +61,8 @@ from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.jsonfile import ChangedSinceRead, read_json_guarded, replace_json
 from modularcharacter.core.review.requests import (
     ANSWERS, REVIEW_DECISIONS_NAME, REVIEWS_VERSION, DecisionError, gate_reviews,
-    make_decision, make_request, request_id_of, run_state, validation_reviews, with_decision,
+    make_decision, make_request, request_id_of, run_state, step_state, validation_reviews,
+    with_decision,
 )
 
 REPORT_NAME = "run-report.json"
@@ -273,7 +286,8 @@ def list_reviews(run: Path) -> dict[str, Any]:
         folder = Path(seen["marker"]).parent
         again = run_cli.resume_command(folder) if running.given_to(folder) else None
         return {
-            "reviews_version": REVIEWS_VERSION, "run_id": seen["run_id"], "report": None,
+            "reviews_version": REVIEWS_VERSION, "scope": "run", "scope_id": seen["run_id"],
+            "run_id": seen["run_id"], "report": None,
             "run_status": None, "stopped_at": None,
             "state": "running" if going else "interrupted", "stale": None, "running": seen,
             "resume_command": again, "finished_at": None, "stages": None,
@@ -286,7 +300,8 @@ def list_reviews(run: Path) -> dict[str, Any]:
     root = run_dir.parent.parent
     plan_path, recorded = plan_as_reported(report, root)
     listing: dict[str, Any] = {
-        "reviews_version": REVIEWS_VERSION, "run_id": report["run_id"],
+        "reviews_version": REVIEWS_VERSION, "scope": "run", "scope_id": report["run_id"],
+        "run_id": report["run_id"],
         "report": str(run_dir / REPORT_NAME), "run_status": report.get("status"),
         "stopped_at": report.get("stopped_at"), "state": None, "stale": None,
         "running": seen,
@@ -334,6 +349,218 @@ def list_reviews(run: Path) -> dict[str, Any]:
     return listing
 
 
+# --- a plan or an asset workspace by itself, without a run -----------------------------------
+
+def _by_itself(scope: str, scope_id: str) -> dict[str, Any]:
+    """The listing of something that is not a run, with the fields a run's has."""
+    return {"reviews_version": REVIEWS_VERSION, "scope": scope, "scope_id": scope_id,
+            "run_id": None, "report": None, "run_status": None, "stopped_at": None,
+            "state": None, "stale": None, "running": None, "resume_command": None,
+            "next_steps": [], "requests": [], "finished_at": None, "stages": None,
+            "stop_request": None, "validation": None}
+
+
+def plan_file(plan: Path) -> Path:
+    plan = plan.expanduser().resolve()
+    return plan / cli.PLAN_NAME if plan.is_dir() else plan
+
+
+def list_plan_reviews(plan: Path) -> dict[str, Any]:
+    """What waits for a person in an assembly plan as it is now, when no run
+    report stands between: the reviews its gate turns on and the checks its
+    validation sent to review, as `list_reviews` builds them for a run's plan.
+
+    The pictures are those in `review/` beside the plan (`validate
+    --review-pictures` draws them there); a run's pictures are with the run.
+    `plan` says how far the work is; `state` only what it asks of a person."""
+    plan_path = plan_file(plan)
+    if not plan_path.is_file():
+        raise cli.UsageError(f"No assembly plan at {plan_path}.")
+    plan_data = read_document(plan_path)
+    if not isinstance(plan_data, dict) or "assembly_id" not in plan_data \
+            or not isinstance(plan_data.get("parts"), list):
+        raise cli.UsageError(f"Not an assembly plan: {plan_path}")
+    folder, root = plan_path.parent, plan_path.parent.parent.parent
+    listing = _by_itself("plan", plan_data["assembly_id"])
+    checks = plan_data.get("validation") or {}
+    if "result" in checks:
+        listing["validation"] = {"result": checks["result"],
+                                 "checks": dict(sorted(results_of(checks).items()))}
+    try:
+        # A plan a run bound a body reconstruction to carries it wherever it is read.
+        bodies = body_region_requests(plan_path, plan_data)
+    except BodyEvidenceChanged as changed:
+        bodies = None
+        listing["stale"] = (f"{changed} The plan is bound to evidence that is gone; give "
+                            "`run` again with the body reconstruction as it is now.")
+        listing["validation"] = None
+    else:
+        listing["requests"] = [
+            *(gate_request(root, folder, {}, subject, asset)
+              for subject, asset in gate_reviews(plan_data)),
+            *validation_requests(plan_path, plan_data, folder), *bodies]
+    rejected = [{"part_id": entry.get("part_id"),
+                 "reason_codes": list(entry.get("reason_codes") or [])}
+                for entry in plan_data["parts"] if not entry.get("accepted")]
+    codes = {code for entry in rejected for code in entry["reason_codes"]}
+    status = plan_data.get("status")
+    # What no approval can answer: a part rejected for another reason than a
+    # review, an assembly that failed, a validation that failed.
+    hard = (status not in ("planned", "rejected", "assembled", "validated")
+            or bool(rejected and not codes <= set(run_cli.REVIEWABLE))
+            or (status == "rejected" and not rejected)
+            or checks.get("result") == "failed")
+    listing["state"] = "stale" if bodies is None else step_state(hard, listing["requests"])
+    exported = plan_data.get("export") if isinstance(plan_data.get("export"), dict) else None
+    listing["plan"] = {
+        "path": str(plan_path), "sha256": sha256_file(plan_path),
+        "assembly_id": plan_data["assembly_id"], "status": status,
+        "policy": plan_data.get("policy"),
+        "part_count": len(plan_data["parts"]), "accepted": len(plan_data["parts"]) - len(rejected),
+        "rejected": rejected,
+        "assets": sorted({str(entry["source_asset_id"]) for entry in plan_data["parts"]
+                          if entry.get("source_asset_id")}),
+        "output": plan_data.get("output"), "error": plan_data.get("error"),
+        "export": {"manifest": str(folder / str(exported.get("manifest"))),
+                   "sha256": exported.get("sha256"),
+                   "validated": exported.get("validated") is True} if exported else None}
+    if status == "rejected" and listing["state"] == "approved":
+        listing["next_steps"] = ["Every review the gate asked for is approved; give `plan` "
+                                 "again and the parts are accepted on those approvals."]
+    return listing
+
+
+def workspace_folder(workspace: Path) -> Path:
+    folder = cli.asset_folder(workspace)
+    if not (folder / cli.MANIFEST_NAME).is_file():
+        raise cli.UsageError(f"Not a job workspace (no {cli.MANIFEST_NAME}): {folder}")
+    return folder
+
+
+def list_workspace_reviews(workspace: Path) -> dict[str, Any]:
+    """What waits for a person in an asset workspace as it is now: the pose of an
+    asset whose parts were extracted there, and its segmentation, each when it
+    did not simply pass. These are the reviews the gate of a plan would turn on
+    for its parts, asked before there is a plan. `workspace` says what is there."""
+    folder = workspace_folder(workspace)
+    manifest = read_document(folder / cli.MANIFEST_NAME)
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("asset_id"), str):
+        raise cli.UsageError(f"Not a job workspace: {folder}")
+    stages = manifest.get("stages") if isinstance(manifest.get("stages"), dict) else {}
+    extraction = stages.get("extraction") if isinstance(stages.get("extraction"), dict) else None
+    pose = read_document(folder / cli.POSE_PROFILE_NAME)
+    pose = pose if isinstance(pose, dict) else None
+    report_path = folder / "segmentation" / cli.SEGMENTATION_REPORT_NAME
+    report = read_document(report_path)
+    report = report if isinstance(report, dict) else None
+    extracted = (extraction or {}).get("status") == "completed"
+    listing = _by_itself("workspace", manifest["asset_id"])
+    asked = []
+    if pose is not None and pose.get("status") != "passed" and (extracted or report):
+        asked.append("pose")
+    if report is not None and report.get("status") != "completed":
+        asked.append("segmentation")
+    listing["requests"] = [gate_request(folder.parent, folder, {}, subject, folder.name)
+                           for subject in asked]
+    listing["state"] = step_state((extraction or {}).get("status") == "failed",
+                                  listing["requests"])
+    derived = manifest.get("derived_from") if isinstance(manifest.get("derived_from"), dict) \
+        else None
+    derived_file = (folder.parent / str(derived.get("asset_id")) / cli.DERIVED_DIR
+                    / f"{manifest['asset_id']}.blend") if derived else None
+    separation = (report or {}).get("separation") or {}
+    vote = ((report or {}).get("evidence") or {}).get("shell_vote") or None
+    listing["workspace"] = {
+        "path": str(folder), "asset_id": manifest["asset_id"],
+        "manifest_sha256": sha256_file(folder / cli.MANIFEST_NAME),
+        "source": manifest.get("source"), "derived_from": derived,
+        "derived_file": str(derived_file) if derived_file and derived_file.is_file() else None,
+        "extraction": {key: extraction.get(key) for key in (
+            "status", "mode", "part_count", "rig_status", "error")} if extraction else None,
+        "pose": {key: pose.get(key) for key in (
+            "status", "source_pose", "result_pose", "target_pose", "rig_status",
+            "normalization_method", "warnings")} if pose else None,
+        "segmentation": {
+            "status": report.get("status"), "report": str(report_path),
+            "report_sha256": sha256_file(report_path),
+            "separation": separation.get("status"),
+            "parts": [{"label": part.get("label"), "polygon_count": part.get("polygon_count")}
+                      for part in separation.get("parts") or []],
+            "review_reasons": [str(reason) for reason in report.get("review_reasons") or []],
+            "source_sha256": (report.get("source") or {}).get("sha256"),
+            "label_kind": run_cli.labels_of(report)[0],
+            "labels_sha256": run_cli.labels_of(report)[1],
+            # Whether `run` would keep it: made by this version of the same file and
+            # labels, and its parts still the files it wrote.
+            "stands": _segmentation_stands(report_path.parent, report),
+            "shells": {"count": vote.get("shell_count"),
+                       "decided": (vote.get("shells_by_outcome") or {}).get("decided", 0),
+                       "voted_labels": str(report_path.parent / run_cli.VOTED_LABELS)}
+            if isinstance(vote, dict) else None} if report else None}
+    return listing
+
+
+def _segmentation_stands(folder: Path, report: dict[str, Any]) -> bool:
+    kind, labels = run_cli.labels_of(report)
+    try:
+        return bool(kind and labels) and run_cli.segmented_before(
+            folder, str((report.get("source") or {}).get("sha256")), kind, labels) is not None
+    except (OSError, KeyError, TypeError, AttributeError, json.JSONDecodeError):
+        return False
+
+
+def list_steps(root: Path) -> dict[str, Any]:
+    """Every asset workspace and every assembly plan under an output root, the
+    one changed last first, each with where it stands: what `reviews
+    --workspace` and `reviews --plan` say of it, in one line. One that cannot
+    be read is listed with why."""
+    root = root.expanduser().resolve()
+    if not root.is_dir():
+        raise cli.UsageError(f"Not a folder: {root}")
+    found: list[tuple[str, Path, Path]] = [
+        ("workspace", folder, folder / cli.MANIFEST_NAME) for folder in sorted(root.iterdir())
+        if (folder / cli.MANIFEST_NAME).is_file()]
+    assemblies = root / cli.ASSEMBLIES_DIR
+    found += [("plan", folder, folder / cli.PLAN_NAME)
+              for folder in (sorted(assemblies.iterdir()) if assemblies.is_dir() else [])
+              if (folder / cli.PLAN_NAME).is_file()]
+    items = []
+    for kind, folder, file in found:
+        item: dict[str, Any] = {
+            "kind": kind, "id": folder.name, "state": "unreadable", "status": None,
+            "requests": 0, "waiting": 0, "problem": None,
+            "modified": datetime.fromtimestamp(
+                file.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")}
+        try:
+            listing = (list_plan_reviews(file) if kind == "plan"
+                       else list_workspace_reviews(folder))
+            item.update(
+                state=listing["state"], requests=len(listing["requests"]),
+                waiting=sum(1 for request in listing["requests"]
+                            if request["state"] == "review_required"),
+                status=listing["plan"]["status"] if kind == "plan"
+                else (listing["workspace"]["extraction"] or {}).get("status"))
+        except (cli.UsageError, OSError, KeyError, TypeError, AttributeError,
+                json.JSONDecodeError) as error:
+            item["problem"] = f"{type(error).__name__}: {error}"
+        items.append(item)
+    items.sort(key=lambda item: item["modified"], reverse=True)
+    return {"reviews_version": REVIEWS_VERSION, "scope": "steps", "root": str(root),
+            "items": items}
+
+
+def listing_of(run: Path | None, plan: Path | None = None, workspace: Path | None = None
+               ) -> dict[str, Any]:
+    """The listing of what was named: a run, a plan, or an asset workspace."""
+    if sum(given is not None for given in (run, plan, workspace)) != 1:
+        raise cli.UsageError("Name one thing: a run, or --plan, or --workspace.")
+    if plan is not None:
+        return list_plan_reviews(plan)
+    if workspace is not None:
+        return list_workspace_reviews(workspace)
+    return list_reviews(run)
+
+
 def stages_of(report: dict[str, Any]) -> list[dict[str, Any]]:
     """The stages of a report as a screen shows them: status, time and findings,
     without the files each wrote."""
@@ -366,10 +593,12 @@ def withdraw_standing(request: dict[str, Any]) -> str | None:
     return mine[0]["approval_id"]
 
 
-def decide(run: Path, identity: str, answer: str, reviewer: str | None,
+def decide(run: Path | None, identity: str, answer: str, reviewer: str | None,
            comment: str | None = None, kind: str = "human",
-           reviewed: Sequence[Path] = ()) -> dict[str, Any]:
-    """Record what a person decided about one review request of a run.
+           reviewed: Sequence[Path] = (), *, plan: Path | None = None,
+           workspace: Path | None = None) -> dict[str, Any]:
+    """Record what a person decided about one review request of a run, or of a
+    plan or an asset workspace that is looked at by itself (`plan`, `workspace`).
 
     `answer` is `approve`, `reject` or `request-changes`. Raises `Refused` when
     the request is not (or no longer) there, cannot be approved by anybody, or
@@ -379,7 +608,7 @@ def decide(run: Path, identity: str, answer: str, reviewer: str | None,
         raise cli.UsageError(f"Unknown decision {answer!r}; one of {', '.join(ANSWERS)}.")
     if not (reviewer or "").strip():
         raise cli.UsageError("Say who reviewed it with --reviewer.")
-    listing = list_reviews(run)
+    listing = listing_of(run, plan, workspace)
     if listing["state"] == "running":
         raise Refused("running", "Nothing is decided while the run is going: the files a "
                                  "decision would be about may be about to change. "
@@ -441,12 +670,17 @@ def decide(run: Path, identity: str, answer: str, reviewer: str | None,
         if request["subject"] == "body_reconstruction" and "stale" in str(error).lower():
             raise Refused("stale_request", str(error)) from error
         raise cli.UsageError(str(error)) from error
-    after = list_reviews(run)
+    after = listing_of(run, plan, workspace)
+    if run is None:
+        following = ("Give the step again: nothing here starts it."
+                     if after["state"] == "approved" else None)
+    else:
+        following = None if after["state"] != "approved" else (
+            "Run again with the same inputs" + (f": {after['resume_command']}"
+                                                if after["resume_command"] else "."))
     return {"status": "recorded", "request_id": identity, "decision": ANSWERS[answer],
             "record": record, "written_to": str(path), "run_state": after["state"],
-            "next": None if after["state"] != "approved" else
-            "Run again with the same inputs" + (f": {after['resume_command']}"
-                                                if after["resume_command"] else ".")}
+            "next": following}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -455,11 +689,23 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     lister = commands.add_parser(
         "reviews", help="print what waits for a person in a run, as JSON")
-    lister.add_argument("run", type=Path, help="the run's folder, or its run-report.json")
+    lister.add_argument("run", type=Path, nargs="?",
+                        help="the run's folder, or its run-report.json")
+    lister.add_argument("--steps", type=Path, metavar="OUTPUT_ROOT",
+                        help="list every asset workspace and plan under this output root "
+                             "with where each stands, in place of one run")
     decider = commands.add_parser(
         "decide", help="record a decision about one review request of a run")
-    decider.add_argument("run", type=Path, help="the run's folder, or its run-report.json")
+    decider.add_argument("run", type=Path, nargs="?",
+                         help="the run's folder, or its run-report.json")
     decider.add_argument("request", help="the request's ID, as `reviews` printed it")
+    for command in (lister, decider):
+        command.add_argument("--plan", type=Path, metavar="PLAN",
+                             help="in place of a run: an assembly plan (or its folder) that "
+                                  "is looked at by itself")
+        command.add_argument("--workspace", type=Path, metavar="WORKSPACE",
+                             help="in place of a run: an asset workspace that is looked at "
+                                  "by itself")
     decider.add_argument("--decision", required=True, choices=tuple(ANSWERS))
     decider.add_argument("--reviewer", help="who reviewed it")
     decider.add_argument(
@@ -477,11 +723,17 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.command == "reviews":
-            listing = list_reviews(args.run)
+            if args.steps is not None:
+                if args.run is not None or args.plan is not None or args.workspace is not None:
+                    raise cli.UsageError("--steps lists an output root and takes nothing else.")
+                print(json.dumps(list_steps(args.steps), indent=2, ensure_ascii=False))
+                return 0
+            listing = listing_of(args.run, args.plan, args.workspace)
             print(json.dumps(listing, indent=2, ensure_ascii=False))
-            return 0 if listing["state"] in ("completed", "approved") else 1
+            return 0 if listing["state"] in ("completed", "approved", "clear") else 1
         print(json.dumps(decide(args.run, args.request, args.decision, args.reviewer,
-                                args.comment, args.kind, args.reviewed),
+                                args.comment, args.kind, args.reviewed, plan=args.plan,
+                                workspace=args.workspace),
                          indent=2, ensure_ascii=False))
         return 0
     except Refused as error:
@@ -498,7 +750,8 @@ def main(argv: list[str] | None = None) -> int:
 
 VERSIONS_VERSION = "1.0"
 # The commands a program can give and read the answer of, which `versions` names.
-PROGRAM_COMMANDS = ("body-review", "decide", "inspect", "resume", "reviews", "run", "stop", "versions")
+PROGRAM_COMMANDS = ("assemble", "body-review", "decide", "export", "extract", "inspect", "plan",
+                    "pose", "resume", "reviews", "run", "stop", "validate", "versions")
 
 
 def versions() -> dict[str, Any]:
@@ -515,6 +768,7 @@ def versions() -> dict[str, Any]:
             "run_report_version": run_cli.SCHEMA_VERSION,
             "marker_version": running.MARKER_VERSION,
             "stop_version": running.STOP_VERSION,
+            "step_version": cli.STEP_VERSION,
         },
         "commands": list(PROGRAM_COMMANDS),
     }

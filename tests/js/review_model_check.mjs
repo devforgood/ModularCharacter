@@ -340,4 +340,59 @@ const inComfy = Object.fromEntries(model.versionRows(texts, { ...checked,
 assert.equal(inComfy[texts.settings_view.v_comfyui], "0.3.75");
 assert.equal(inComfy[texts.settings_view.listen], "0.0.0.0,::, 8188");
 
+// A plan or an asset workspace by itself: named by root, ID and scope.
+assert.deepEqual(model.chosenQuery({ root: 1, run: "run-1", kind: "run" }),
+  { root: 1, run: "run-1" });
+assert.deepEqual(model.chosenQuery({ root: 1, run: "run-1" }), { root: 1, run: "run-1" });
+assert.deepEqual(model.chosenQuery({ root: 0, run: "assembly-1", kind: "plan" }),
+  { root: 0, run: "assembly-1", scope: "plan" });
+assert.equal(model.pictureRoute(0, "asset-1", "review-0123456789abcdef", "a.png", "workspace"),
+  "/modularcharacter/review/picture?root=0&run=asset-1&scope=workspace"
+  + "&request=review-0123456789abcdef&name=a.png");
+const stepBody = model.decisionBody(0, "assembly-1", open, "approve",
+  { reviewer: " Kim ", comment: "", reviewed: [] }, "plan");
+assert.deepEqual(stepBody, { root: 0, run: "assembly-1", scope: "plan",
+  request_id: open.request_id, decision: "approve", reviewer: "Kim", comment: null,
+  reviewed: [] });
+assert.equal("scope" in model.decisionBody(0, "run-1", open, "approve", { reviewer: "Kim" }),
+  false);
+assert.equal(model.isStep({ scope: "plan" }), true);
+assert.equal(model.isStep({ scope: "workspace" }), true);
+assert.equal(model.isStep({ scope: "run" }), false);
+assert.equal(model.isStep({}), false);
+assert.equal(model.isStep(null), false);
+const stepRoot = { steps: { items: [
+  { kind: "plan", id: "assembly-1", state: "review_required", status: "rejected", waiting: 2 },
+  { kind: "workspace", id: "asset-1", state: "clear", status: "completed" },
+  { kind: "plan", id: "assembly-2", state: "unreadable", status: null, problem: "not JSON" },
+  { kind: "run", id: "run-1", state: "clear" }, { kind: "other", id: "x" }] } };
+assert.deepEqual(model.stepRows(texts, stepRoot).map((row) =>
+  [row.kind, row.id, row.label, row.status, row.waiting, row.problem]), [
+  ["plan", "assembly-1", texts.panel.kind_plan, texts.plan_status.rejected, 2, null],
+  ["workspace", "asset-1", texts.panel.kind_workspace, null, 0, null],
+  ["plan", "assembly-2", texts.panel.kind_plan, null, 0, "not JSON"]]);
+assert.deepEqual(model.stepRows(texts, {}), []);
+assert.deepEqual(model.stepRows(texts, { steps: { items: [], problem: "old" } }), []);
+assert.equal(model.planStatusLabel(texts, "validated"), texts.plan_status.validated);
+assert.equal(model.planStatusLabel(texts, "odd"), "odd");
+assert.deepEqual(model.stepSummary(texts, { scope: "run" }), []);
+assert.deepEqual(model.stepSummary(texts, { scope: "plan", plan: {
+  status: "rejected", part_count: 2, accepted: 1,
+  rejected: [{ part_id: "part-1", reason_codes: ["pose_not_validated", "x"] }] } }), [
+  `${texts.plan_status.rejected} · ${model.text(texts, "panel.plan_parts",
+    { count: 2, accepted: 1 })}`,
+  `${texts.panel.plan_rejected}: part-1 (pose_not_validated, x)`]);
+assert.deepEqual(model.stepSummary(texts, { scope: "workspace", workspace: {
+  extraction: { part_count: 4 }, pose: { status: "needs_review" }, segmentation: null } }),
+  [model.text(texts, "panel.workspace_parts",
+    { count: 4, pose: "needs_review", segmentation: undefined })]);
+// The words for a state: a step that is approved is not continued from the panel.
+assert.equal(model.stateLabel(texts, "clear"), texts.state.clear);
+assert.equal(model.stateHelp(texts, "approved", { scope: "plan" }),
+  texts.state_help.approved_step);
+assert.equal(model.stateHelp(texts, "approved", { scope: "run" }), texts.state_help.approved);
+assert.equal(model.stateHelp(texts, "approved"), texts.state_help.approved);
+assert.equal(model.stateHelp(texts, "clear", { scope: "workspace" }), texts.state_help.clear);
+assert.equal(model.stateHelp(texts, "odd"), null);
+
 console.log("review_model: ok");

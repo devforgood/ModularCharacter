@@ -33,7 +33,11 @@ For every gate, record `pass`, `fail` or `not_run`, the exact ComfyUI and extens
 
 ## Scope boundary
 
-A successful review-extension runtime test does not mean the complete product scope in issue [#37](https://github.com/devforgood/ModularCharacter/issues/37) is complete. Dedicated analysis, segmentation, texture and rigging nodes, distribution/registry packaging and Windows end-to-end verification remain separate deliverables.
+A successful review-extension runtime test does not mean the complete product scope in issue [#37](https://github.com/devforgood/ModularCharacter/issues/37) is complete. Texture and rigging nodes, distribution/registry packaging and Windows end-to-end verification remain separate deliverables.
+
+## Not in any record: the step nodes
+
+The nine nodes for the pipeline's single steps (Step Review Gate, Extract Parts, Segment, Plan, Assemble, Validate, Export, Detect Contamination, Face Diagnosis; [section 9](COMFYUI_EXTENSION.md#9-the-single-steps-as-nodes-not-yet-run-in-comfyui)) and the panel's list of workspaces and plans ("단계별 작업") were written after the record below. **Every gate above is `not_run` for them.** They have automated tests without ComfyUI, and two with Blender; none of that is a real-runtime pass. Checklist items 30 to 42 are what to go through, and discovery (1) and the templates (20, 41) again, since the package now registers seventeen nodes. The record of 2026-12-27 is of the eight nodes there were then.
 
 ## Record 2026-12-27
 
