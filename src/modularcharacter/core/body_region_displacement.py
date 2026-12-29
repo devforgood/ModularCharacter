@@ -36,7 +36,9 @@ def apply_bounded_region_displacements(
 ) -> dict:
     """Create derived vertex coordinates from normalized region influences.
 
-    normalized_influences is the result of bind_mesh_region_weights.
+    normalized_influences is the result of bind_mesh_region_weights or bind_region_falloff.
+    A sample's influence_strength, from 0 to 1, scales its displacement; a sample without
+    one moves in full.
     region_displacements maps anatomical region IDs to source-space delta vectors.
     Protected/unassigned samples already marked needs_review remain unchanged.
     Any malformed identity, weight or over-limit displacement fails closed.
@@ -118,8 +120,12 @@ def apply_bounded_region_displacements(
         total = sum(parsed.values())
         if not math.isclose(total, 1.0, rel_tol=1e-7, abs_tol=1e-7):
             raise ValueError(f"normalized weights must sum to one at vertex {index}")
+        raw_strength = sample.get("influence_strength", 1.0)
+        if (isinstance(raw_strength, bool) or not isinstance(raw_strength, (int, float))
+                or not 0.0 <= raw_strength <= 1.0):
+            raise ValueError(f"influence strength must be between 0 and 1 at vertex {index}")
         displacement = tuple(
-            sum(weight * deltas[region_id][axis] for region_id, weight in parsed.items())
+            raw_strength * sum(weight * deltas[region_id][axis] for region_id, weight in parsed.items())
             for axis in range(3)
         )
         magnitude = math.sqrt(sum(component * component for component in displacement))
