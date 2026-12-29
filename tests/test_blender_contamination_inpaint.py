@@ -16,7 +16,7 @@ from test_blender_texture_contamination import figure, inspect
 from modularcharacter.cli import main
 from modularcharacter.core.inspection.files import sha256_file
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 SIZE = (768, 768)
 CLOTH, SKIN = (31, 51, 115), (204, 148, 120)
 

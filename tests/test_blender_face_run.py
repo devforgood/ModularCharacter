@@ -14,7 +14,7 @@ from test_blender_face_regions import ROOT, model_files, painter
 from modularcharacter.cli import main
 from modularcharacter.core.inspection.files import sha256_file
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 
 
 def run_all(source: Path, tmp_path: Path, blender: str, *extra: str) -> tuple[int, dict, Path]:

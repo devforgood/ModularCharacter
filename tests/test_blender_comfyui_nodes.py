@@ -67,10 +67,15 @@ def test_load_info_run_and_export_info_on_a_sound_asset(
     assert (settings.input_roots[0] / "humanoid_a.fbx").read_bytes() == before
 
 
-def test_a_run_stops_for_review_and_goes_on_only_after_a_person_approved(
-    blender: str, assets: Path, tmp_path: Path
-) -> None:
-    settings, out = prepared(tmp_path, blender, assets / "humanoid_t_band.fbx", BAND)
+@pytest.fixture(scope="module")
+def stopped_at_validation(
+    blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[Settings, Path, dict]:
+    """A run through the nodes that stopped for its pose, was approved by a person and went on
+    to stop at validation. What has to hold on the way is asserted here, where the run is in
+    that state; the tests that use it only read."""
+    settings, out = prepared(tmp_path_factory.mktemp("stopped"), blender,
+                             assets / "humanoid_t_band.fbx", BAND)
     source = nodes.load_character("humanoid_t_band.fbx", settings)
     run = nodes.prepare(source, 0, config_file="pipeline.yaml", settings=settings)
     # Not an error: a reference that says where the run stands.
@@ -97,27 +102,26 @@ def test_a_run_stops_for_review_and_goes_on_only_after_a_person_approved(
     assert started is True and after["run_id"] == run["run_id"]
     assert (after["state"], after["stopped_at"]) == ("review_required", "validate")
     assert pipeline.changed_since(run, after)
+    return settings, out, after
+
+
+def test_a_run_stops_for_review_and_goes_on_only_after_a_person_approved(
+    stopped_at_validation: tuple[Settings, Path, dict]
+) -> None:
+    settings, out, after = stopped_at_validation
     with pytest.raises(nodes.NodeError):
         nodes.export_info(after, settings)                 # nothing was exported
     assert not list(out.rglob("export.json"))
 
 
 def test_the_nodes_that_only_show_read_a_real_run_and_change_nothing(
-    blender: str, assets: Path, tmp_path: Path
+    stopped_at_validation: tuple[Settings, Path, dict]
 ) -> None:
     """View Report and Validation Result on what a real run leaves when it stops
     at validation, through real processes of `reviews`."""
     import hashlib
 
-    settings, out = prepared(tmp_path, blender, assets / "humanoid_t_band.fbx", BAND)
-    source = nodes.load_character("humanoid_t_band.fbx", settings)
-    run = nodes.prepare(source, 0, config_file="pipeline.yaml", settings=settings)
-    run_dir = service.locate(settings, 0, run["run_id"])
-    [pose] = service.reviews(settings, run_dir)["requests"]
-    assert service.decide(settings, run_dir, pose["request_id"], "approve", "Kim",
-                          "Looked at the converted pose in a test.")[0] == 200
-    after, _ = nodes.go_on(nodes.check_reference(run=run, settings=settings)[1], settings)
-    assert (after["state"], after["stopped_at"]) == ("review_required", "validate")
+    settings, out, after = stopped_at_validation
 
     def tree() -> dict[str, str]:
         return {str(path): hashlib.sha256(path.read_bytes()).hexdigest()

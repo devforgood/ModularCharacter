@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator
 from modularcharacter.cli import main
 from modularcharacter.core.inspection.files import sha256_file
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 
 
 def figure(blender: str, folder: Path, *kinds: str) -> Path:
@@ -38,7 +38,8 @@ def inspect(source: Path, blender: str, labels: Path | None = None) -> tuple[int
     return code, report, folder
 
 
-def test_a_clean_figure_passes(blender: str, tmp_path: Path) -> None:
+def test_a_clean_figure_passes(
+        shipped_pictures: None, blender: str, tmp_path: Path) -> None:
     code, report, folder = inspect(figure(blender, tmp_path), blender)
     assert code == 0 and report["status"] == "completed" and report["regions"] == []
     assert report["surface"]["measured"] == 1.0

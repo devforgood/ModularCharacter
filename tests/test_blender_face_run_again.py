@@ -13,7 +13,7 @@ import test_blender_face_run as face_run
 
 from modularcharacter.cli import main
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 run_all, run_report = face_run.run_all, face_run.run_report
 smooth = face_run.smooth      # the fixture of that file, made once here too
 
@@ -38,7 +38,7 @@ def test_irises_of_another_colour_are_painted_again_less_freely_and_not_forever(
 
 
 def test_a_run_without_comfyui_never_succeeds(
-        smooth: Path, blender: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        shipped_pictures: None, smooth: Path, blender: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from modularcharacter.adapters.vision import face_landmarks
     monkeypatch.setattr(face_landmarks, "run_landmarker", painter(blender, tmp_path))
     code, report, folder = run_all(smooth, tmp_path, blender, "--ai-mode", "optional",
