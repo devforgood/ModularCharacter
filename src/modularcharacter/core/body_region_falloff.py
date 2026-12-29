@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 
 from modularcharacter.core.body_region_blending import normalize_region_blend_weights
 
+FALLOFF_METHOD = "weighted_mesh_geodesic_smoothstep_region_falloff_v1"
+
 
 def _positive_finite(label: str, value: object) -> float:
     if isinstance(value, bool):
@@ -23,6 +25,36 @@ def _positive_finite(label: str, value: object) -> float:
     if not math.isfinite(result) or result <= 0.0:
         raise ValueError(f"{label} must be finite and positive")
     return result
+
+
+def _distances_within(
+    graph: Sequence[Sequence[tuple[int, float]]],
+    sources: Sequence[int],
+    radius: float,
+    barriers: set[int],
+) -> dict[int, float]:
+    """Distance along the edges to the nearest source, for every vertex inside the radius."""
+    distances = {index: 0.0 for index in sources}
+    queue = [(0.0, index) for index in sources]
+    heapq.heapify(queue)
+    while queue:
+        distance, current = heapq.heappop(queue)
+        if distance > distances[current]:
+            continue
+        for neighbor, edge_length in graph[current]:
+            candidate = distance + edge_length
+            if (neighbor in barriers or candidate > radius
+                    or candidate >= distances.get(neighbor, math.inf)):
+                continue
+            distances[neighbor] = candidate
+            heapq.heappush(queue, (candidate, neighbor))
+    return distances
+
+
+def _smooth_falloff(distance: float, radius: float) -> float:
+    """1 at the seed, 0 at the radius, level at both ends."""
+    t = min(1.0, distance / radius)
+    return 1.0 - t * t * (3.0 - 2.0 * t)
 
 
 def generate_geodesic_region_falloff(
@@ -38,10 +70,15 @@ def generate_geodesic_region_falloff(
     """Create normalized per-vertex region weights using smooth geodesic falloff.
 
     Each mesh edge is a triple of vertex_a, vertex_b and length. Each seed
-    vertex maps region IDs to strengths in [0, 1]. For each region, a multi-source
-    Dijkstra pass finds the nearest seed; cubic smoothstep falloff reaches zero at
-    the requested geodesic radius. Protected vertices are not traversed and remain
-    needs_review. The result is metadata only and never edits a mesh.
+    vertex maps region IDs to strengths in (0, 1]. A region's influence on a vertex is
+    the largest seed strength times falloff any of its seeds gives there; cubic
+    smoothstep falloff reaches zero at the requested geodesic radius. Protected
+    vertices are not traversed and remain needs_review.
+
+    The weights of a vertex sum to one, so they say which regions share it and no longer
+    how far it is from a seed. influence_strength keeps that: the sum of the influences,
+    at most 1. Moving a vertex by its weights alone would end in a step at the radius.
+    The result is metadata only and never edits a mesh.
     """
     if isinstance(vertex_count, bool) or not isinstance(vertex_count, int) or vertex_count <= 0:
         raise ValueError("vertex_count must be a positive integer")
@@ -114,40 +151,16 @@ def generate_geodesic_region_falloff(
         sources = [(index, values[region_id]) for index, values in seeds.items() if region_id in values]
         if not sources:
             continue
-        distances = [math.inf] * vertex_count
-        strengths = [0.0] * vertex_count
-        queue = []
-        for index, strength in sources:
-            if strength > strengths[index]:
-                distances[index] = 0.0
-                strengths[index] = strength
-                heapq.heappush(queue, (0.0, index, strength))
-        while queue:
-            distance, current, source_strength = heapq.heappop(queue)
-            if distance > distances[current] + 1e-12 or source_strength < strengths[current] - 1e-12:
-                continue
-            for neighbor, edge_length in graph[current]:
-                if neighbor in protected:
-                    continue
-                candidate_distance = distance + edge_length
-                if candidate_distance > radius:
-                    continue
-                if candidate_distance < distances[neighbor] - 1e-12:
-                    distances[neighbor] = candidate_distance
-                    strengths[neighbor] = source_strength
-                    heapq.heappush(queue, (candidate_distance, neighbor, source_strength))
-                elif math.isclose(candidate_distance, distances[neighbor], rel_tol=1e-12, abs_tol=1e-12):
-                    if source_strength > strengths[neighbor]:
-                        strengths[neighbor] = source_strength
-                        heapq.heappush(queue, (candidate_distance, neighbor, source_strength))
-        for index, distance in enumerate(distances):
-            if index in protected or not math.isfinite(distance) or distance > radius:
-                continue
-            t = min(1.0, max(0.0, distance / radius))
-            smooth = 1.0 - (3.0 * t * t - 2.0 * t * t * t)
-            value = strengths[index] * smooth
-            if value > 1e-12:
-                raw_by_vertex[index][region_id] = value
+        # Of seeds with one strength the nearest gives the most, so one pass for each
+        # strength is enough. Taking the strength of the nearest seed alone would jump where
+        # the nearest seed changes.
+        for strength in sorted({strength for _, strength in sources}):
+            nearest = _distances_within(
+                graph, [index for index, value in sources if value == strength], radius, protected)
+            for index, distance in nearest.items():
+                value = strength * _smooth_falloff(distance, radius)
+                if value > max(1e-12, raw_by_vertex[index].get(region_id, 0.0)):
+                    raw_by_vertex[index][region_id] = value
 
     samples = {str(index): raw_by_vertex[index] for index in range(vertex_count)}
     normalized = normalize_region_blend_weights(
@@ -156,14 +169,21 @@ def generate_geodesic_region_falloff(
         samples,
         protected_sample_ids=[str(index) for index in sorted(protected)],
     )
-    review_count = sum(sample["status"] == "needs_review" for sample in normalized["samples"])
+    # Normalization sorts by sample ID as text ("10" before "2"); vertex order is wanted here.
+    ordered = [
+        {**sample, "influence_strength": (
+            min(1.0, sum(raw_by_vertex[int(sample["sample_id"])].values()))
+            if sample["status"] == "normalized" else 0.0)}
+        for sample in sorted(normalized["samples"], key=lambda sample: int(sample["sample_id"]))
+    ]
+    review_count = sum(sample["status"] == "needs_review" for sample in ordered)
     return {
         "schema_version": "1.0",
-        "method": "weighted_mesh_geodesic_smoothstep_region_falloff_v1",
+        "method": FALLOFF_METHOD,
         "status": "needs_review" if review_count else "candidate",
         "vertex_count": vertex_count,
         "falloff_radius": radius,
-        "normalized_influences": normalized["samples"],
+        "normalized_influences": ordered,
         "summary": {
             "vertex_count": vertex_count,
             "normalized_vertex_count": vertex_count - review_count,
@@ -174,7 +194,7 @@ def generate_geodesic_region_falloff(
         "limitations": [
             "seed_regions_and_strengths_are_caller_supplied",
             "edge_lengths_and_topology_are_caller_supplied",
-            "nearest_seed_geodesic_falloff_not_anatomical_inference",
+            "geodesic_falloff_not_anatomical_inference",
             "protected_vertices_block_propagation_and_require_review",
             "outside_radius_vertices_require_review",
             "no_mesh_or_attribute_edits",

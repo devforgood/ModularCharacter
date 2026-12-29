@@ -133,6 +133,37 @@ Automated regression coverage is in
 `tests/test_blender_body_region_displacement.py`; passing headless CI does not
 replace visual review on real licensed characters.
 
+## Phase 4f — mesh-geodesic region falloff
+
+`src/modularcharacter/core/body_region_falloff.py` derives smooth per-vertex region
+influences from caller-supplied seed labels and weighted mesh edges. A region's influence
+on a vertex is the largest *seed strength × falloff* that any of its seeds gives there;
+the falloff is a cubic smoothstep of the distance along the edges and reaches zero at the
+configured radius. Influences that overlap are normalized through the Phase 4b adjacency
+contract. Protected vertices are barriers and remain unresolved; vertices outside all
+radii also require review.
+
+Each vertex carries two things:
+
+- `weights` add up to one and say which regions share the vertex.
+- `influence_strength`, from 0 to 1, says how much of the displacement the vertex takes:
+  the sum of its influences, at most 1. Weights alone would move a vertex just inside the
+  radius in full and its neighbour outside not at all.
+
+`bind_region_falloff` in `body_mesh_adapter.py` binds the result to a mesh by its hashes, and
+Phase 4d multiplies each displacement by `influence_strength`. Influences bound with
+`bind_mesh_region_weights` have none and move in full, as before. The hashes do not prove
+that the edges given to the falloff are those of the mesh; only the vertex count is compared.
+
+A held vertex does not move, so the surface can still step beside a protected vertex or one
+whose regions are not connected. Phase 4e measures such steps on edges it is given.
+
+This is not anatomical inference. Seed regions, seed strengths, edge lengths, topology,
+region adjacency and protected boundaries must be supplied by a trusted adapter.
+It does not edit meshes or attributes, infer body landmarks, calibrate radii, or
+approve deformation. Production integration still requires Blender validation
+and visual review on representative licensed characters.
+
 ## Evidence and safety rules
 
 - A template/profile is the source of expected anatomy; a segmentation label alone is not.
@@ -165,21 +196,3 @@ before fitting. Coordinate containers must be three-component sequences; boolean
 malformed and non-finite coordinates are rejected with ValueError. Confidence
 and RMS thresholds reject booleans, malformed values and non-finite numbers.
 These checks preserve the rigid fitting algorithm and its no-scale policy.
-
-
-## Phase 4f — mesh-geodesic region falloff
-
-`src/modularcharacter/core/body_region_falloff.py` derives smooth per-vertex
-region influence weights from caller-supplied seed labels and weighted mesh-edge
-adjacency. A multi-source Dijkstra pass computes nearest-seed geodesic distance
-per region, then cubic smoothstep falloff reaches zero at the configured radius.
-Overlapping influences are normalized through the Phase 4b adjacency contract.
-Protected vertices act as propagation barriers and remain unresolved; vertices
-outside all falloff radii also require review.
-
-This is the first spatially continuous influence-generation primitive, but it is
-not anatomical inference. Seed regions, seed strengths, edge lengths, topology,
-region adjacency and protected boundaries must be supplied by a trusted adapter.
-It does not edit meshes or attributes, infer body landmarks, calibrate radii, or
-approve deformation. Production integration still requires Blender validation
-and visual review on representative licensed characters.
