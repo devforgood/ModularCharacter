@@ -31,7 +31,8 @@
         "1.12",
         "1.13",
         "1.14",
-        "1.15"
+        "1.15",
+        "1.16"
       ]
     },
     "assembly_id": {
@@ -701,6 +702,50 @@
             "failed",
             "not_applicable"
           ]
+        },
+        "garment_slots": {
+          "description": "Since 1.16. Whether garments of different assets take the same place on the body, by their subcategory and the slots of the configuration. needs_review can be approved by a person: a jacket over a shirt is right.",
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "garment_slot_parts": {
+          "description": "Since 1.16. The part IDs in each slot, the clothing whose subcategory is in no slot (not judged), and the sentence that says so where it matters.",
+          "type": "object",
+          "required": [
+            "slots",
+            "unplaced",
+            "note"
+          ],
+          "properties": {
+            "slots": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "unplaced": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
         },
         "categories": {
           "type": "string",

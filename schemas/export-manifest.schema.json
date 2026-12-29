@@ -38,7 +38,8 @@
         "1.12",
         "1.13",
         "1.14",
-        "1.15"
+        "1.15",
+        "1.16"
       ]
     },
     "assembly_id": {
@@ -820,7 +821,8 @@
               "intersections",
               "pose_deformation",
               "bone_influences",
-              "engine_import"
+              "engine_import",
+              "garment_slots"
             ]
           },
           "reviewer": {
@@ -981,7 +983,8 @@
               "1.12",
               "1.13",
               "1.14",
-              "1.15"
+              "1.15",
+              "1.16"
             ]
           }
         },

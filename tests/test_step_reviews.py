@@ -227,11 +227,12 @@ def test_the_checks_of_a_plan_s_validation_are_decided_with_the_pictures_beside_
 
 def test_every_check_a_person_can_approve_is_asked_of_a_plan_by_itself(
         tmp_path: Path, capsys) -> None:
-    """The checks validation gained since (`bone_influences`, `engine_import`) are
-    listed and decided for a plan by itself as for a run: the same requests."""
+    """The checks validation gained since (`bone_influences`, `engine_import`,
+    `garment_slots`) are listed and decided for a plan by itself as for a run: the same requests."""
     run = validation_run(tmp_path, bone_influences="needs_review", engine_import="needs_review",
-                         intersections="needs_review",
+                         intersections="needs_review", garment_slots="needs_review",
                          findings={"seams": SEAMS, "pose_deformation": ["A thigh tears part-a."],
+                                   "garment_slots": ["2 garments are in the slot top."],
                                    "bone_influences": ["part-a has 9 influences on a vertex."],
                                    "engine_import": ["part-a is mirrored in the scene."],
                                    "intersections": ["part-a cuts into part-b."]})
@@ -239,7 +240,7 @@ def test_every_check_a_person_can_approve_is_asked_of_a_plan_by_itself(
     assert main(["reviews", "--plan", str(folder)]) == 1
     alone = said(capsys)
     assert sorted(request["check"] for request in alone["requests"]) == sorted(APPROVABLE_CHECKS)
-    assert len(APPROVABLE_CHECKS) == 5 and all(request["approvable"]
+    assert len(APPROVABLE_CHECKS) == 6 and all(request["approvable"]
                                                for request in alone["requests"])
     assert alone["validation"]["checks"]["engine_import"] == "needs_review"
     # The same requests, by the same IDs, as the run that stopped there lists.

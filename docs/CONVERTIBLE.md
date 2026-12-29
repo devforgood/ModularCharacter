@@ -526,7 +526,7 @@ Unchanged: fingerprint algorithm v2 and the gate's policy version (plans without
 
 ## 13. Questions for the owner
 
-Each with a recommendation. Q1 to Q5 are the questions the measurement of 2026-12-24 left; the design above assumes the recommended answers, and the first three had to be settled before stage 1 starts. **Q1, Q2 and Q3 were decided by the project owner on 2026-12-28, each as recommended.** Q4 to Q11 are open.
+Each with a recommendation. Q1 to Q5 are the questions the measurement of 2026-12-24 left; the design above assumes the recommended answers, and the first three had to be settled before stage 1 starts. **Q1, Q2 and Q3 were decided by the project owner on 2026-12-28, each as recommended.** Q5 was built on 2026-12-29. Q4 and Q6 to Q11 are open.
 
 **Q1 (decided as recommended). Retarget to the target character's skeleton, or to a canonical one?**
 *Recommendation: the target character's.* A canonical skeleton does not exist ([KI-17](KNOWN_ISSUES.md)); there is no canonical body to take weights from; and it would mean converting every body as well, which replaces the skinning of the parts that least need it. With the target's skeleton the garment is the only thing changed, the gate's existing comparison does the rest, and no bone table is needed for the weights. The cost is one conversion per garment and body. A canonical skeleton, if the project gets one with a body of its own, is then one more target for the same command, so this choice does not rule it out.
@@ -541,6 +541,7 @@ Each with a recommendation. Q1 to Q5 are the questions the measurement of 2026-1
 *Recommendation: the pair baseline with a person's approval, now; thresholds later, from those records.* There is no data to set a threshold from: nobody has yet judged a crossing between two real assets. The pair baseline needs none and stops the same question from being asked per assembly. Every approved and rejected pair is then a data point.
 
 **Q5. A slot check on `subcategory`?**
+*Built on 2026-12-29 at the owner's word ([Assembly](ASSEMBLY.md#garment-slots)), as recommended but for two things. It is a check of its own, `garment_slots`, and not a `categories` finding: nobody can approve `categories`, so a shirt under a jacket could never have been exported. And garments of one asset are not asked about.*
 *Recommendation: yes, small, and apart from this design.* `subcategory` is free text set by name rules today. Give it a fixed list of slots in the configuration (top, bottom, footwear, gloves, headwear, …); two planned parts with the same slot are a `categories` finding that **needs review**, not a failure, since a shirt under a jacket is two tops. Separately, the same part file twice in one plan (equal SHA-256) is certain and should fail. Both belong to assembly and are worth an issue of their own; a converted part keeps the subcategory of its source.
 
 **Q6. A garment bone the target does not have: refuse, or drop with a review?**

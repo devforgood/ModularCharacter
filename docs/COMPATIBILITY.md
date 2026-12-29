@@ -147,7 +147,7 @@ The same parts, target, policy and approvals give the same plan, byte for byte a
 
 - The gate trusts the part records and the target profile. It checks that part files match their recorded hash, not that a file's content matches its record; the assembler fingerprints each part file's armature again.
 - Part records keep `compatibility.class: unknown`. Compatibility is relative to a target, so the verdict lives in the plan.
-- Missing or duplicate categories (two bodies, no head) are not checked. That belongs to assembly.
+- Missing or duplicate categories (two bodies, no head) and two garments for one place are not checked. That belongs to [assembly](ASSEMBLY.md#garment-slots). One part file under two part IDs is refused (exit code `2`, no plan), unless anchors place the copies.
 - Unrigged and rigidly attached parts are rejected unless an anchor was given. Whether an anchor names the right place is not judged.
 - The gate assembles nothing; [`assemble`](ASSEMBLY.md) builds a planned plan. Seams and intersections are checked by [`validate`](VALIDATION.md).
 - Three real rigs saved again as `.blend`, GLB and FBX, and with their armature's scale applied, were the same skeleton; six other characters, two of them on the same bones, were not ([results](REAL_CHARACTER_RESULTS.md#skeleton-identity-with-fingerprint-v2)). Rigs exported by other tools than Blender were not tried (KI-20).

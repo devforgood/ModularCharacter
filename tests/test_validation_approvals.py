@@ -130,7 +130,10 @@ def test_what_stands_between_a_plan_and_its_export() -> None:
     assert open_reviews(checks, {"seams": {}, "intersections": {}}) == (["pose_deformation"], [])
     assert open_reviews(checks, {"seams": {}, "intersections": {}, "pose_deformation": {}}) == (
         [], [])
-    # No approval reaches a check that failed, was not run, or is not one of the three.
+    # Garments in one slot can be let pass; two bodies cannot.
+    assert open_reviews(validation(seams="passed", garment_slots="needs_review"), {}) == (
+        ["garment_slots"], [])
+    # No approval reaches a check that failed, was not run, or is not one of these.
     everything = {"seams": {}, "structure": {}, "categories": {}, "pose_profiles": {}}
     assert open_reviews(validation(structure="failed"), everything) == ([], ["structure"])
     assert open_reviews(validation(categories="needs_review", pose_profiles="not_run"),

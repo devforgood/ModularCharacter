@@ -37,6 +37,7 @@ from modularcharacter.core.assembly.anchors import (
     BONE_ANCHOR, AnchorError, parse_anchors, scene_transform,
 )
 from modularcharacter.core.assembly.order import assembly_order, category_findings
+from modularcharacter.core.assembly.slots import GARMENT_SLOTS, judge_slots
 from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
@@ -1531,6 +1532,7 @@ def assemble(
         result_path.unlink(missing_ok=True)
 
     findings = category_findings(entries)
+    garments = judge_slots(entries, config.assembly.garment_slots)
     experimental = bool(result.get("policy", {}).get("experimental_override"))
     result.pop("error", None)
     result.update(
@@ -1552,6 +1554,9 @@ def assemble(
             "engine_import": "not_run",
             "categories": "needs_review" if findings else "passed",
             "category_findings": findings,
+            GARMENT_SLOTS: garments["result"],
+            "garment_slot_parts": garments["parts"],
+            "findings": {GARMENT_SLOTS: garments["findings"]} if garments["findings"] else {},
             "seams": "not_run",
             "intersections": "not_run",
             "pose_deformation": "not_run",
@@ -1561,6 +1566,12 @@ def assemble(
     result["tool"] = {"name": "modularcharacter", "version": __version__}
     write_json(plan_path, result)
     return result, output
+
+
+def slot_sentences(validation: dict[str, Any]) -> list[str]:
+    """What there is to say of the garments' places: the findings, and what was not judged."""
+    note = (validation.get("garment_slot_parts") or {}).get("note")
+    return [*(validation.get("findings") or {}).get(GARMENT_SLOTS, []), *([note] if note else [])]
 
 
 def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
@@ -1655,10 +1666,18 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     # Checks made at assembly time count too: a plan is validated only if all passed.
     earlier = [kept.get(key, "not_run") for key in ("shared_skeleton", "categories",
                                                     "pose_profiles")]
-    all_passed = verdict["overall"] == "passed" and all(value == "passed" for value in earlier)
+    # Judged again from the plan: an assembly from before the check has no result, and the
+    # slots are those of the configuration in use now.
+    garments = judge_slots(result["parts"], config.assembly.garment_slots)
+    if garments["findings"]:
+        verdict["findings"][GARMENT_SLOTS] = garments["findings"]
+    all_passed = (verdict["overall"] == garments["result"] == "passed"
+                  and all(value == "passed" for value in earlier))
     result["validation"] = {
         **kept,
         **verdict["results"],
+        GARMENT_SLOTS: garments["result"],
+        "garment_slot_parts": garments["parts"],
         "findings": verdict["findings"],
         "engine_notes": engine_notes(
             measured["meshes"], measured.get("skeleton"),
@@ -2578,6 +2597,8 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
                   f"skeleton, categories {result['validation']['categories']}.")
             for finding in result["validation"]["category_findings"]:
                 print(f"  review: {finding}")
+            for sentence in slot_sentences(result["validation"]):
+                print(f"  garments: {sentence}")
             print(f"Output: {path}")
             return 0
         if args.command == "export":
@@ -2642,6 +2663,8 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
             for check, found in checks["findings"].items():
                 for finding in found:
                     print(f"  {checks[check]} {check}: {finding}")
+            if note := (checks.get("garment_slot_parts") or {}).get("note"):
+                print(f"  garments: {note}")
             for check in ("categories", "pose_profiles"):
                 if checks.get(check) != "passed":
                     print(f"  {checks.get(check, 'not_run')} {check}")

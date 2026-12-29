@@ -765,6 +765,7 @@ def assemble_stage(config: PipelineConfig, state: dict) -> dict:
         f"{part['body_candidate']['max_displacement']:g} units."
         for part in result["assembly"]["parts"] if part.get("body_candidate")]
     findings += result["validation"]["category_findings"]
+    findings += cli.slot_sentences(result["validation"])
     return {"findings": findings, "outputs": [state["plan"], output]}
 
 
