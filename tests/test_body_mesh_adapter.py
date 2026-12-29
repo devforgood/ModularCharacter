@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from modularcharacter.core.body_mesh_adapter import bind_mesh_region_weights
+from modularcharacter.core.body_region_displacement import apply_bounded_region_displacements
 
 
 ASSET_HASH = "a" * 64
@@ -61,6 +62,23 @@ def test_unassigned_vertices_are_reported_for_review() -> None:
     result = _bind({0: {"torso": 1.0}, 1: {}, 2: {"foot": 1.0}})
     assert result["normalized_influences"][1]["status"] == "needs_review"
     assert result["summary"]["needs_review_vertex_count"] == 1
+
+
+def test_more_than_ten_vertices_stay_in_order_and_can_be_displaced() -> None:
+    hashes = {"expected_asset_sha256": ASSET_HASH, "expected_topology_sha256": TOPOLOGY_HASH}
+    bound = bind_mesh_region_weights(
+        {**MANIFEST, "vertex_count": 12}, **hashes, region_ids=REGIONS, adjacency=ADJACENCY,
+        vertex_region_influences={
+            index: {"torso" if index < 6 else "foot": 1.0} for index in range(12)},
+        protected_vertex_indices=[10],
+    )
+    assert [sample["sample_id"] for sample in bound["normalized_influences"]] == [
+        str(index) for index in range(12)]
+    moved = apply_bounded_region_displacements(
+        [(float(index), 0.0, 0.0) for index in range(12)], bound["mesh_binding"], bound,
+        {"torso": (0.0, 0.0, 1.0), "foot": (0.0, 0.0, -1.0)}, **hashes, max_displacement=1.0)
+    assert [vertex[2] for vertex in moved["derived_vertices"]] == [
+        *[1.0] * 6, *[-1.0] * 4, 0.0, -1.0]
 
 
 def test_hash_mismatch_fails_before_weight_processing() -> None:
