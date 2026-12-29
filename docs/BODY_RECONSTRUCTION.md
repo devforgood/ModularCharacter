@@ -26,12 +26,48 @@ Each region records expected, observed, clothing-occluded and intentionally inte
 surface areas, a conservative status, confidence and traceable evidence. Missing
 confidence or evidence yields `insufficient_evidence`; uncertain regions require review.
 
+### Region statuses
+
+`assess_region` in `src/modularcharacter/core/body_reconstruction.py` gives each region
+one status. The four areas are supplied by the caller, do not overlap and add up to the
+expected area; what is left over is `unexplained_missing_area`. `coverage_ratio` is
+observed / expected area, at most 1. It is given also when confidence or evidence is too
+weak to classify the region.
+
+| Status | Meaning | Given when |
+| --- | --- | --- |
+| `complete` | The source body has the surface the region should have | Coverage is at least `min_coverage`, and nothing of the region is occluded or internal |
+| `partial` | Some of the surface is there | Any surface was observed and the region is not `complete`, also when the rest is explained by clothing |
+| `clothing_occluded` | Clothing hides the region in the source. It is not internal: a reusable body still needs it, so it stays a candidate for completion | Nothing was observed, and occlusion explains the whole region |
+| `intentionally_internal` | Overlapping or inner construction surface that was never meant to be seen. It does not count as missing | Nothing was observed, and internal surface explains the whole region |
+| `missing_geometry` | The surface is absent, and neither clothing nor internal geometry explains it | Nothing was observed, and at least `min_coverage` of the region is unexplained |
+| `insufficient_evidence` | The cases cannot be told apart safely | No confidence, confidence below `min_confidence`, no evidence, or a mixture none of the others covers |
+
+Every status but `complete` and `intentionally_internal` asks for review. Confidence is
+that of the classification, not a statement about mesh quality. The defaults (0.95
+coverage, 0.75 confidence) are initial policy, not calibrated on production characters.
+
 ## Phase 2 — immutable template profile contract
 
 `schemas/body-template-profile.schema.json` binds anatomical region membership and
 confidence-bearing landmarks to an immutable template asset SHA-256. Face and vertex
 indices are valid only for that exact asset hash. At least three landmarks are required
 by the schema, but this alone does not prove a stable spatial fit.
+
+- **Identity.** A changed template mesh has another hash and should become a new
+  `template_version`, so that a report says exactly which reference it was made with.
+- **Coordinates.** Landmark positions are in the template's own coordinates, right-handed
+  with Z up and the front toward -Y (`blender_z_up_neg_y_forward`), with a positive
+  `unit_scale`. Face and vertex indices count from zero.
+- **Regions.** A `region_id` is stable and has the face and vertex indices that belong to
+  it and their surface area. A landmark names the regions it belongs to.
+- **Landmark confidence** says how reliable the authored or detected position is. It is
+  not a score of the mesh.
+- **What the schema cannot tell.** Three landmarks may lie on a line. Phase 3 checks that
+  and refuses landmarks that are collinear or below its confidence limit.
+
+A profile is metadata: it aligns nothing, changes no source geometry, and infers no
+hidden anatomy from symmetry.
 
 ## Phase 3 — rigid landmark registration initialization
 
