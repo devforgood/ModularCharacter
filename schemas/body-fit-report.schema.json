@@ -1,0 +1,901 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/body-fit-report.schema.json",
+  "title": "Body fit report",
+  "description": "What `modularcharacter body-fit` did to a copy of a body mesh. A candidate is not approved and has no new surface. The measures are null when the run failed before them.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "created_at",
+    "tool",
+    "source",
+    "template",
+    "assessment",
+    "request",
+    "topology_sha256",
+    "candidate",
+    "status",
+    "review_reasons",
+    "messages",
+    "mesh",
+    "vertices",
+    "registration",
+    "regions",
+    "geometry_validation",
+    "blender_geometry",
+    "preservation",
+    "written_position_error",
+    "unused_template_landmarks",
+    "limitations",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "asset_id",
+        "file_name",
+        "sha256",
+        "unchanged"
+      ],
+      "properties": {
+        "asset_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unchanged": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "template": {
+      "type": "object",
+      "required": [
+        "template_id",
+        "template_version",
+        "asset_sha256",
+        "profile_sha256"
+      ],
+      "properties": {
+        "template_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "profile_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "assessment": {
+      "type": "object",
+      "required": [
+        "sha256"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "sha256",
+        "limits",
+        "landmark_vertex_indices"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "falloff_radius",
+            "max_displacement",
+            "max_residual_spread",
+            "max_rms_error"
+          ],
+          "properties": {
+            "falloff_radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_displacement": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_residual_spread": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_rms_error": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_edge_displacement_delta": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "landmark_vertex_indices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "topology_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "candidate": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "file",
+            "sha256"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "enum": [
+        "candidate",
+        "needs_review",
+        "no_change",
+        "failed"
+      ]
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "mesh": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "vertex_count",
+            "place_count",
+            "triangle_count",
+            "closed",
+            "volume_before",
+            "volume_after",
+            "surface_area_undecided"
+          ],
+          "properties": {
+            "vertex_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "place_count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Vertices in one place counted once."
+            },
+            "triangle_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "closed": {
+              "type": "boolean"
+            },
+            "volume_before": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "volume_after": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "surface_area_undecided": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Area of the source that no region has an influence on."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "vertices": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "moved",
+            "undecided",
+            "protected",
+            "max_displacement"
+          ],
+          "properties": {
+            "moved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "undecided": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "protected": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_displacement": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "registration": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "status",
+            "method",
+            "landmark_count",
+            "fit_landmark_count",
+            "rms_error",
+            "transform_source_to_template",
+            "residuals"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "registered",
+                "needs_review"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "minLength": 1
+            },
+            "landmark_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fit_landmark_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rms_error": {
+              "type": "number",
+              "minimum": 0
+            },
+            "transform_source_to_template": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "residuals": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "landmark_id",
+                  "error",
+                  "weight",
+                  "residual_vector"
+                ],
+                "properties": {
+                  "landmark_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "error": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "weight": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "residual_vector": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "regions": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "region_id",
+              "assessment_status",
+              "status",
+              "held_reasons",
+              "review_reasons",
+              "landmark_count",
+              "source_space_displacement",
+              "landmark_rms_before",
+              "landmark_rms_after",
+              "vertex_count",
+              "moved_vertex_count",
+              "displacement",
+              "surface_area_before",
+              "surface_area_after"
+            ],
+            "properties": {
+              "region_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "assessment_status": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "missing_geometry",
+                  "clothing_occluded",
+                  "intentionally_internal",
+                  "insufficient_evidence"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "fitted",
+                  "held"
+                ]
+              },
+              "held_reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "review_reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "landmark_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "source_space_displacement": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "landmark_rms_before": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "landmark_rms_after": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "vertex_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "moved_vertex_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "displacement": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "max",
+                      "mean",
+                      "p50",
+                      "p95"
+                    ],
+                    "properties": {
+                      "max": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "mean": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "p50": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "p95": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "surface_area_before": {
+                "type": "number",
+                "minimum": 0
+              },
+              "surface_area_after": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "geometry_validation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "status",
+            "checks",
+            "review_reasons"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "candidate",
+                "needs_review",
+                "failed"
+              ]
+            },
+            "checks": {
+              "type": "object",
+              "required": [
+                "geometry",
+                "topology",
+                "vertex_links"
+              ],
+              "properties": {
+                "geometry": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "review_reasons"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "candidate",
+                        "needs_review",
+                        "failed"
+                      ]
+                    },
+                    "review_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "topology": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "review_reasons"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "candidate",
+                        "needs_review",
+                        "failed"
+                      ]
+                    },
+                    "review_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "vertex_links": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "review_reasons"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "candidate",
+                        "needs_review",
+                        "failed"
+                      ]
+                    },
+                    "review_reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "review_reasons": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "blender_geometry": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "vertex_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edge_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "boundary_edge_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minimum_face_area_ratio": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maximum_edge_displacement_delta": {
+              "type": "number",
+              "minimum": 0
+            },
+            "edge_displacement_limit": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "coordinate_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "protected_boundary_drift_indices": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "flipped_face_indices": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "flipped_face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "degenerate_face_indices": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "degenerate_face_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "self_intersection_pairs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "triangle_indices",
+                  "polygon_indices"
+                ],
+                "properties": {
+                  "triangle_indices": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "polygon_indices": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "self_intersection_pair_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "source_self_intersection_pair_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kept_self_intersection_pair_count": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "preservation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "uvs",
+            "materials",
+            "vertex_weights",
+            "colour_attributes"
+          ],
+          "properties": {
+            "uvs": {
+              "type": "boolean"
+            },
+            "materials": {
+              "type": "boolean"
+            },
+            "vertex_weights": {
+              "type": "boolean"
+            },
+            "colour_attributes": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "written_position_error": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "unused_template_landmarks": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "additionalProperties": false
+}
