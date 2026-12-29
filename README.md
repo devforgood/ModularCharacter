@@ -187,39 +187,32 @@ The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The p
 
 ## Roadmap and next milestones
 
-In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
+A summary as of 2026-12-29, in the order planned. The checklist, with what is done, partly done and open, is the [Roadmap](docs/ROADMAP.md).
 
-### 1. Finish single-mesh segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13))
+### 1. Make what exists hold on real characters
 
-- Use the mesh's own structure. The real character tried is made of 63 separate shells; labelling them one by one from pictures (`--list-shells`, `--shell-labels`) gave the first complete labelling of a real character. Measured against it, masks from the models are right on 98 % of the area they label but cover under a third of it, and filling the rest in from neighbouring faces ends 11 to 30 % wrong. Letting the masks decide whole shells instead (`--shell-vote`) labelled 35 of the 63 shells with none wrong and left 28 for a person. Next: masks that reach more shells, and a second real character.
-- Reference labels confirmed by a person who knows the asset. The ones above were set by eye during development.
-- Past validation. `approve` now records a person's approval of a reviewed pose conversion or segmentation, tied to the hashes of the files reviewed. With test approvals entered during development (not a real sign-off), the one real character taken furthest was assembled from its body part and clothing part for the first time; validation first sent it to review for 587 intersecting face pairs between body and clothing and for edges already open in the source. Both are now told by measurement from what the pipeline did: the crossings are those the asset had before its pose was converted, and every open edge lies where the asset has one. Eight of those edges end where more than two faces meet, in the clothing, and such edges stay in review, so the character still stops at validation (2026-12-24). The limits involved are still to be calibrated (issue #8).
-- Phase 5: validation on real characters and calibration of the parameters and of the confidence bands. Started on 2026-12-22: four real characters whose authors modelled the pieces apart give reference labels, and `segment-score` measures a run against them. With its thresholds now set from them, voting per raw shell gets at most 2.2 % of what it labels wrong and labels 29–57 % of the surface, leaving the rest for a person; filling from neighbours gets 17–33 % wrong. Bare skin is the main gap; an optional skin colour step brings the 13–33 % that filling gets wrong down to 6–23 % on six characters but does next to nothing for generated ones; what those lacked was mostly hair, which an optional CLIPSeg step (`--hair`) finds on the two generated pirates tried. Nothing a run knows of itself predicts its error, so every real run still goes to review.
+- **Validation limits** ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8)). Two prepared characters have gone from file to export on the project owner's approvals ([results](docs/REAL_CHARACTER_RESULTS.md#a-game-rig-with-helper-bones-and-a-character-without-a-rig)). Next: a person's judgement of what validation holds for review, and limits for customization. Limits are not loosened to make a test pass.
+- **Single-mesh segmentation** ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13), [Segmentation](docs/SEGMENTATION.md)). All steps exist and were measured on real characters against their authors' own objects. Every real run still goes to a person, because nothing a run knows of itself predicts its error. Next: reference labels for a mesh with clothes and body in one surface, a try of mask propagation ([issue #33](https://github.com/devforgood/ModularCharacter/issues/33)), and measuring the rule file and the extra views ([#29](https://github.com/devforgood/ModularCharacter/issues/29), [#31](https://github.com/devforgood/ModularCharacter/issues/31)).
+- **Texture contamination** ([issue #35](https://github.com/devforgood/ModularCharacter/issues/35), [Texture Contamination](docs/TEXTURE_CONTAMINATION.md)). Suspects are found and small ones repaired in a copy. Next: fewer false suspicions, and a person's judgement on real cases.
 
-### 2. Calibrate on real data ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8), [issue #6](https://github.com/devforgood/ModularCharacter/issues/6))
+### 2. The pipeline as a whole
 
-- Take real characters through plan, assemble, validate and export, and set the validation limits from what is measured. Limits are not loosened to make a test pass.
+- **Review in ComfyUI** ([issue #37](https://github.com/devforgood/ModularCharacter/issues/37), [ComfyUI Extension](docs/COMFYUI_EXTENSION.md)). The review panel, the gate and the pipeline nodes ran in a real ComfyUI. Next: the nodes for single steps, which have automated tests only, and a person using the panel.
+- **Unreal Engine 5.9** ([Unreal Verification](docs/UNREAL_VERIFICATION.md)). Exports import and skin as in Blender. Next: which bones a real AnimSequence drives ([issue #36](https://github.com/devforgood/ModularCharacter/issues/36)).
+- **Incomplete bodies** ([issue #38](https://github.com/devforgood/ModularCharacter/issues/38), [Body Reconstruction](docs/BODY_RECONSTRUCTION.md)). Contracts, checks and approvals exist. Next: completing the missing surface, which nothing does yet.
 
-### 3. Skeleton fingerprint v2 ([issue #7](https://github.com/devforgood/ModularCharacter/issues/7))
+### 3. Parts of different characters
 
-- Done for rigs Blender wrote: the gate recognises the same rig across `.blend`, GLB, FBX and armature scales by comparing rest transforms within tolerance ([Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md)). Left: rigs exported by other tools, other Blender versions.
+- **Garments on another skeleton** ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34), [Converting a Garment](docs/CONVERSION.md)). `convert` scales a garment, takes its weights from the other character's body, and fits the length and direction of the limbs on request (`--fit-limbs`). A person has to approve each result. On the real characters tried, the converted mesh tears in more bends than the original. Next: approved crossings between other parts, and better weights for what lies far from the body.
+- **Fitting to other body shapes.** Nothing fits a garment's width yet.
+- **Unrigged characters**: landmark estimation, posing and rigging. Not started.
+- **Unreal at runtime**: part swapping with Leader Pose, and an evaluation of Mutable as an optional backend ([proposal](docs/UNREAL_MUTABLE.md)). Not started.
 
-### 4. Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)) and material refinement ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11))
+### On hold until the above calls for it
 
-- Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Started: `face regions` finds brows, eyes, irises, lips and skin on the mesh with a local MediaPipe model, and `face diagnose` names missing detail, see-through or metal skin, broken normal maps and UVs that stand in the way of a repair ([Face Repair](docs/FACE_REPAIR.md)). `face repair` paints parts without detail anew with a local ComfyUI, as a picture a person has to look at, and `face apply` puts it into the textures of a copy of the asset; `face run` does all of it and `face validate` takes a person's word for the result. Next: a measure that tells a good painting from a bad one.
-- Done once (2026-12-22, [Material Refinement](docs/MATERIAL_REFINEMENT.md#a-run-against-a-real-comfyui)); next: keeping details out of the mask or below the model's reach, and a measure that can judge a repaint.
-
-### 5. Customization ([issue #5](https://github.com/devforgood/ModularCharacter/issues/5))
-
-- Bone-driven height and build, generated and transferred morph targets, baking a customized character. Clothing is not assumed to follow body changes.
-
-### 6. Unreal Engine 5.9
-
-- Leader Pose part swapping at runtime, animation checks, and an evaluation of Mutable as an optional backend ([proposal](docs/UNREAL_MUTABLE.md)).
-
-### Later
-
-- Unrigged characters (landmark estimation, auto-rigging), poses other than T and A, a canonical skeleton with explicit conversion, combining parts across skeletons, and fitting garments to other body shapes.
+- **Face texture repair** ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14), [Face Repair](docs/FACE_REPAIR.md)). It runs from diagnosis to a person's acceptance; a measure that tells a good painting from a bad one is missing.
+- **Material refinement** ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11), [Material Refinement](docs/MATERIAL_REFINEMENT.md)). Details have to be kept out of the mask, and no limit judges a repaint.
+- **Numeric customization** ([Numeric Customization](docs/CUSTOMIZATION.md)). Height and build, new morph targets, and baking a customized character are missing.
 
 ## Product decisions and supported scope
 
