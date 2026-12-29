@@ -161,11 +161,11 @@ The project follows a **hybrid, preserve-first skeleton policy**:
 ## What works today
 
 
-Measured by about 800 automated tests, most of them running real Blender on generated assets, plus the runs on real characters recorded in [Results on Real Characters](docs/REAL_CHARACTER_RESULTS.md).
+Measured by more than 1,600 automated tests, several hundred of them running real Blender on generated assets, plus the runs on real characters recorded in [Results on Real Characters](docs/REAL_CHARACTER_RESULTS.md).
 
 - **Inspection** of FBX (also the old 6.1 format), OBJ, GLB/glTF and BLEND, with raw and welded topology diagnostics.
 - **Extraction** by object or by material, with UVs, weights, shape keys, custom normals and materials compared against the source after writing.
-- **Skeleton profiles** with versioned structural and bind-pose fingerprints, and a **compatibility gate** that accepts exact matches only and names the reason for every rejection.
+- **Skeleton profiles** with versioned structural and bind-pose fingerprints, and a **compatibility gate** that accepts exact matches, and garments whose conversion a person approved, and names the reason for every rejection.
 - **Pose**: classification of a humanoid's rest pose and conversion from T-pose (or between T and A) to A-pose in a derived copy, with deformation limits calibrated on five real characters.
 - **Assembly** of skinned parts from several assets on one skeleton, with rigid props attached to the bone an anchor file names, **validation** of the result, and **export** to FBX that Unreal Engine 5.9 imports with skinning that matches Blender for posed bones.
 - **Segmentation of a single mesh**: multi-view renders with a pixel-to-face map, fusion of masks from several views, graph-cut refinement of the labels, cutting faces along the boundary, separation into parts with every attribute checked, a confidence score, and the hand-over of those parts to `plan` and `assemble`. Masks can come from files, from SAM 2, or from Grounding DINO plus SAM 2.
@@ -176,11 +176,11 @@ Measured by about 800 automated tests, most of them running real Blender on gene
 
 The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The project deliberately distinguishes implemented code from a verified production workflow. In particular:
 
-- **Nothing is approved on a real character.** Eight third-party samples run through inspection, pose and extraction; none ends as an accepted automatic assembly. Sample files are not in the repository.
+- **No real character passes without a person.** Two have gone from file to export, both prepared by hand first and on the project owner's approvals ([results](docs/REAL_CHARACTER_RESULTS.md#a-game-rig-with-helper-bones-and-a-character-without-a-rig)). No converted garment has been approved for use. Sample files are not in the repository.
 - **Limits are uncalibrated.** Validation limits, segmentation parameters and the segmentation confidence score were set on generated meshes. Only the pose deformation limits were calibrated on real data.
 - **Segmentation always needs review on a real character.** On the one tried, labels given per shell cover everything, but the source's non-manifold edges alone send it to review; masks from models reach a clothing IoU of 0.78 at best against those labels. A person can record an approval of it (`approve`); nothing approves it automatically.
-- **The gate is strict on purpose.** Parts on different skeletons are never combined. The same rig saved again by Blender as FBX, GLB or `.blend`, or with its armature scale applied, is recognised (fingerprint v2); rigs written by other tools are unchecked.
-- **Assembly does no fitting.** Parts are placed where they were authored. A garment made for another body shape will cut into the body, and validation will say so.
+- **The gate is strict on purpose.** Parts on different skeletons are not combined, except a garment that was [converted](docs/CONVERSION.md) to the target skeleton and approved by a person. The same rig saved again by Blender as FBX, GLB or `.blend`, or with its armature scale applied, is recognised (fingerprint v2); rigs written by other tools are unchecked.
+- **Assembly does no fitting.** Parts are placed where they were authored. `convert` scales a garment beforehand and, on request, fits the length and direction of the limbs, but not its width. A garment made for another body shape can still cut into the body, and validation will say so.
 - **Only rigged humanoids in T-pose or A-pose.** Other poses and unrigged meshes are rejected.
 - **Unreal** imports and skins the export; runtime part swapping, animation set-up and Mutable are not built.
 - **ComfyUI repainting** has run once against a real local ComfyUI with SDXL base on a real character: it ran end to end and kept everything outside the mask, and it damaged small details (an emblem, a coin). A repaint therefore always needs review.
