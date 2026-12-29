@@ -17,9 +17,9 @@ python -m modularcharacter body-fit body.obj `
 | Input | What it is |
 |---|---|
 | `body.obj` | OBJ, FBX, GLB or `.blend` with exactly one mesh, without shape keys |
-| `--template` | A [template profile](../schemas/body-template-profile.schema.json): landmarks with positions, and the regions they belong to. Positions times `unit_scale` are in Blender units |
+| `--template` | A [template profile](../schemas/body-template-profile.schema.json), such as [`body-template`](BODY_TEMPLATE.md) writes: landmarks with positions, and the regions they belong to. Positions times `unit_scale` are in Blender units |
 | `--assessment` | The [assessment report](../schemas/body-reconstruction-report.schema.json) of this very mesh file against this template; the hashes are compared |
-| `--request` | The [request](../schemas/body-fit-request.schema.json), written by a person |
+| `--request` | The [request](../schemas/body-fit-request.schema.json), written by a person; `body-template` writes a draft |
 
 ```json
 {
@@ -78,6 +78,7 @@ Inputs that cannot be used end with exit code 2, before Blender starts and witho
 - It was tried on generated meshes only, on no real character.
 - One displacement for a region: an arm at another angle or of another length is not fitted.
 - Between landmarks the displacement is a little short ([method](BODY_RECONSTRUCTION.md#phase-4g--displacements-from-landmarks)).
-- Nothing finds landmarks or regions, and nothing writes a template profile.
+- Nothing finds landmarks or regions on the character. Those of the template come from [`body-template`](BODY_TEMPLATE.md).
+- A landmark shared by two regions counts in both, also when only one of them is off ([why to leave it out](BODY_TEMPLATE.md#regions-and-landmarks)).
 - The candidate cannot go to `run --body-reconstruction` by itself. That needs a schema 1.1 report with a
   `candidate_assessment` of every region, whose areas somebody has to measure on the candidate.

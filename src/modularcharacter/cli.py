@@ -2438,6 +2438,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["body-fit"]:
         from modularcharacter.body_fit_cli import main as body_fit_main
         return body_fit_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-template"]:
+        from modularcharacter.body_template_cli import main as body_template_main
+        return body_template_main(effective_argv[1:])
     if effective_argv[:1] == ["material"]:
         from modularcharacter.material_cli import main as material_main
         return material_main(effective_argv[1:])

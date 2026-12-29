@@ -72,6 +72,7 @@ The main character pipeline is complemented by two asset-quality workflows:
 | Customization | `parameters`, `customize` | Maps existing shape keys to a shared catalog of parameters, applies presets to an exported character in a checked Blender preview | [Parameters](docs/PARAMETERS.md), [Design](docs/CUSTOMIZATION.md) |
 | Face | `face regions`, `face diagnose`, `face repair`, `face apply`, `face run`, `face validate` | Where brows, eyes, irises, lips and skin lie on the mesh, from landmarks in renders of the head, what is wrong with their textures, materials and UVs, a painting of what is missing, and a copy of the asset with it in its texture | [Face Repair](docs/FACE_REPAIR.md) |
 | Body fit | `body-fit` | Moves the incomplete regions of a body mesh towards a template, by landmarks a person placed, in a copy with a report. Experimental: adds no missing surface, tried on generated meshes only | [Body Fit](docs/BODY_FIT.md) |
+| Body template | `body-template` | Makes the template for `body-fit`, with regions and landmarks, from the CC0 base mesh of MakeHuman, which is downloaded by hand | [Body Template](docs/BODY_TEMPLATE.md) |
 | Contamination | `texture-contamination inspect`, `repair`, `inpaint` | Finds skin colours painted on clothes and cloth colours on skin, given face labels, with a mask of the texels, what ten views show of each and a picture; suspicions for a person. `repair` fills small ones with clean surface from beside them, in a copy that is compared with the asset; `inpaint` can have an image model on a local ComfyUI paint what has no clean place beside it; a person has to accept it | [Texture Contamination](docs/TEXTURE_CONTAMINATION.md) |
 | Materials | `material inspect`, `material refine`, … | Material inventory, profile-driven PBR changes in a copy, optional repainting by a local ComfyUI, baking | [Material Refinement](docs/MATERIAL_REFINEMENT.md) |
 
@@ -200,7 +201,7 @@ A summary as of 2026-12-29, in the order planned. The checklist, with what is do
 
 - **Review in ComfyUI** ([issue #37](https://github.com/devforgood/ModularCharacter/issues/37), [ComfyUI Extension](docs/COMFYUI_EXTENSION.md)). The review panel, the gate and the pipeline nodes ran in a real ComfyUI. Next: the nodes for single steps, which have automated tests only, and a person using the panel.
 - **Unreal Engine 5.9** ([Unreal Verification](docs/UNREAL_VERIFICATION.md)). Exports import and skin as in Blender. Next: which bones a real AnimSequence drives ([issue #36](https://github.com/devforgood/ModularCharacter/issues/36)).
-- **Incomplete bodies** ([issue #38](https://github.com/devforgood/ModularCharacter/issues/38), [Body Reconstruction](docs/BODY_RECONSTRUCTION.md)). Contracts, checks and approvals exist, and `body-fit` moves existing surface towards a template. Next: a try on a real character, then completing the missing surface, which nothing does yet.
+- **Incomplete bodies** ([issue #38](https://github.com/devforgood/ModularCharacter/issues/38), [Body Reconstruction](docs/BODY_RECONSTRUCTION.md)). Contracts, checks and approvals exist, and `body-fit` moves existing surface towards a template that `body-template` makes. Next: a try on a real character, then completing the missing surface, which nothing does yet.
 
 ### 3. Parts of different characters
 
