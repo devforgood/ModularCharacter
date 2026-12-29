@@ -60,6 +60,7 @@ from modularcharacter.core.segmentation.separation import (
 
 REPORT_SCHEMA_VERSION = "1.14"
 MAX_EXTRA_VIEWS = 16
+VIEW_SIZE, VIEW_SAMPLES = 768, 4
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
@@ -156,9 +157,9 @@ def build_parser() -> argparse.ArgumentParser:
         "Draw from up to N more directions, chosen one at a time for the surface the "
         "fixed directions do not show. Not with --masks: masks are drawn per view, and "
         "which views there will be is not known beforehand. Default: 0."))
-    parser.add_argument("--view-size", type=int, default=768,
+    parser.add_argument("--view-size", type=int, default=VIEW_SIZE,
                         help="Side of the square renders in pixels.")
-    parser.add_argument("--render-samples", type=int, default=4)
+    parser.add_argument("--render-samples", type=int, default=VIEW_SAMPLES)
     parser.add_argument("--list-shells", action="store_true", help=(
         "Write a list of the mesh's shells, a picture of each and a shell label file "
         "to fill in. Implies --render-views."))

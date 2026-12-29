@@ -12,7 +12,7 @@ from test_blender_texture_contamination import figure, inspect
 from modularcharacter.cli import main
 from modularcharacter.core.inspection.files import sha256_file
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 
 READ = """import bpy, numpy, sys
 source, target = sys.argv[-2:]

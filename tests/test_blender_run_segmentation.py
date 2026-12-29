@@ -8,12 +8,13 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
 import test_blender_segmentation as segmentation
 from test_blender_run import pictures_for_review, read, run, statuses
 
 from modularcharacter.cli import main
 
-pytestmark = segmentation.pytestmark
+pytestmark = [segmentation.pytestmark, pytest.mark.usefixtures("quick_pictures")]
 # The one-mesh character of the segmentation tests, and their stand-in for the model.
 character = segmentation.character
 sam2_stand_in = segmentation.sam2_stand_in

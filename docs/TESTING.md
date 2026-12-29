@@ -106,8 +106,18 @@ pytest -m "blender and blender_face" -n 3 --dist loadfile
 - Quality 작업은 Blender가 없는 환경에서 빠른 테스트와 린트를 계속 수행한다. Blender 작업은 Blender 표시 테스트만 수행한다.
 - matrix는 최대 6개 Blender 러너를 동시에 사용한다. CI 실제 실행 시간과 러너 사용량을 확인한 뒤 그룹 수와 워커 수를 조정한다.
 
+## 2026-12-29 그림을 그리는 테스트 줄이기
+
+긴 테스트가 시작하는 프로세스를 하나씩 재어 보니, 얼굴 복원 테스트는 시간의 약 80%를 Cycles 렌더(`blender_segment.py`)에 썼다. 그 테스트들은 명령이 그림으로 무엇을 하는지를 확인할 뿐, 그림의 품질을 확인하지 않는다.
+
+- **`quick_pictures`** (`tests/conftest.py`, 모듈 범위): 픽셀당 표본을 1로, 크기 옵션이 없는 명령의 시점 그림을 256픽셀로 줄인다. 얼굴, 텍스처 오염, 실행 중 분할 테스트가 쓴다. 가까이 그린 얼굴 그림과 오염 검사 그림은 크기를 재는 데 쓰이므로 표본만 줄이고 크기(1024픽셀)는 그대로 둔다.
+- **제품 설정은 바뀌지 않았다.** 기본값은 `tests/test_picture_settings.py`가 확인한다. 그 설정 그대로 Blender에서 그리는 테스트도 남겼다: `test_a_run_without_comfyui_never_succeeds`(얼굴), `test_a_clean_figure_passes`(오염)가 `shipped_pictures`를 쓴다. 새 테스트가 그림의 품질이나 표본 수에 기대면 `shipped_pictures`를 쓴다.
+- **같은 실행을 두 번 하지 않는다.** `test_blender_comfyui_nodes.py`의 테스트 두 개가 같은 실행을 각자 처음부터 했다. 이제 모듈 픽스처 하나를 함께 쓴다. 확인하는 내용은 빼지 않았다.
+
+로컬에서 워커 4개로 긴 파일 네 개(`face_run`, `face_run_again`, `run_segmentation`, `comfyui_nodes`)를 돌리면 783초에서 458초가 되었다. 두 번 모두 다른 프로그램이 CPU를 쓰고 있었고 바꾸지 않은 단계도 10~40% 빨라졌으므로, 줄어든 시간이 모두 이 변경 덕은 아니다. 렌더 42번의 합은 938초에서 265초가 되었다.
+
 ## 더 줄일 수 있는 일 (아직 하지 않음)
 
-- 긴 테스트 자체를 줄인다. `test_one_command_repairs_a_face_and_a_person_accepts_it`(277초)와 `test_irises_of_another_colour_…`(189초)는 파일을 나눈 뒤에도 각각 한 워커를 그만큼 차지한다.
-- `test_blender_face_regions.py`(387초)와 `test_blender_comfyui_nodes.py`(426초)는 이제 자기 그룹에서 가장 긴 파일이다. 모듈 범위 픽스처를 함께 쓰는 테스트끼리 묶어 나눌 수 있다.
 - rig 그룹(1070초)은 파일이 11개라 워커를 3개로 늘리면 줄어든다. 러너의 CPU와 메모리를 확인한 뒤 정한다.
+- `blender_render_views.py`(검토용 그림)는 작은 그림 몇 장에 10초 넘게 걸린다. 무엇이 느린지는 재지 않았다.
+- ComfyUI 노드 테스트는 `modularcharacter` 명령을 테스트마다 20~30번 시작한다. 명령이 시작할 때 모든 모듈을 불러오는 시간이 그만큼 되풀이된다.

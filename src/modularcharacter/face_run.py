@@ -21,6 +21,7 @@ from modularcharacter.adapters.blender.runner import (
 )
 from modularcharacter.adapters.comfyui.client import DEFAULT_URL
 from modularcharacter.adapters.vision import face_landmarks
+from modularcharacter.core.face_repair import closeup
 from modularcharacter.core.face_repair.plan import drift
 from modularcharacter.core.face_repair.verdict import verdict
 from modularcharacter.core.jsonfile import write_json
@@ -209,7 +210,7 @@ def compare_views(args: argparse.Namespace, blender: Path, source: Path, folder:
     try:
         job_path.write_text(json.dumps({
             "object": read(folder, "applied")["object"], "size": close["picture_size"],
-            "samples": 16, "directions": [[name, directions[name]] for name in names],
+            "samples": closeup.SAMPLES, "directions": [[name, directions[name]] for name in names],
             "output_dir": str(before), "masks": [], "frame": close["frame"],
             "opaque": "everything"}), encoding="utf-8")
         run_blender_script(blender, script_path("blender_segment.py"), [
