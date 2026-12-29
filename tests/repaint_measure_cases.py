@@ -1,6 +1,6 @@
-"""Cases for the repaint measures. They need numpy, which the project's own
-environment does not have and Blender's Python does: `test_repaint_measures.py`
-runs them where numpy is installed, `test_blender_material.py` inside Blender."""
+"""Cases for the repaint measures. They need numpy, which Blender's Python
+has and the development environment installs: `test_repaint_measures.py` runs them
+there, `test_blender_material.py` inside Blender."""
 from __future__ import annotations
 
 import numpy

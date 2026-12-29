@@ -292,7 +292,7 @@ def test_rules_are_checked_and_name_only_words_that_were_asked_for() -> None:
 
 
 def test_skin_coloured_cloth_that_touches_no_skin_can_be_left_out(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     size = 40
     picture = picture_of(size, 40)            # the whole picture in the skin's colour
     picture[:, 18:22] = (10, 10, 200)         # but for a strip that parts left from right
@@ -378,7 +378,7 @@ SKIN, CLOTH = (220, 170, 140), (40, 60, 160)
 
 def picture_of(size: int, split: int):
     """Skin left of column `split`, cloth from it on."""
-    numpy = pytest.importorskip("numpy")
+    import numpy
     picture = numpy.zeros((size, size, 3), dtype=numpy.uint8)
     picture[:, :split] = SKIN
     picture[:, split:] = CLOTH
@@ -386,7 +386,7 @@ def picture_of(size: int, split: int):
 
 
 def test_the_skin_colour_is_learnt_from_face_masks_and_found_elsewhere(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     size = 40
     # Left half skin, right half cloth; the face mask covers part of the skin and a little
     # cloth that a clothing mask also covers, so that cloth is not taken as skin. The
@@ -417,7 +417,7 @@ def test_the_skin_colour_is_learnt_from_face_masks_and_found_elsewhere(script) -
 
 
 def test_too_little_skin_to_learn_from_gives_no_masks(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     picture = picture_of(10, 10)
     face = numpy.ones((10, 10), dtype=bool)
     masks, summary = script.skin_colour(
@@ -429,7 +429,7 @@ def test_too_little_skin_to_learn_from_gives_no_masks(script) -> None:
 
 
 def test_the_commonest_colour_is_learnt_whatever_else_the_masks_show(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     rng = numpy.random.default_rng(3)
     skin, hair = (60.0, 14.0, 15.0), (30.0, 30.0, 20.0)
     face = numpy.concatenate([rng.normal(skin, 1.0, size=(600, 3)),
@@ -449,7 +449,7 @@ def test_the_commonest_colour_is_learnt_whatever_else_the_masks_show(script) -> 
 
 
 def test_the_colour_of_a_bearded_face_is_sought_on_nose_and_cheeks(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     size = 60
     hair = (40, 25, 15)
     picture = numpy.full((size, size, 3), hair, dtype=numpy.uint8)
@@ -468,7 +468,7 @@ def test_the_colour_of_a_bearded_face_is_sought_on_nose_and_cheeks(script) -> No
 
 
 def test_an_uncertain_skin_colour_does_not_overrule_the_clothes(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     size = 40
     ids = numpy.zeros((size, size), dtype=numpy.int32)
     left = numpy.zeros((size, size), dtype=bool)
@@ -491,7 +491,7 @@ def test_an_uncertain_skin_colour_does_not_overrule_the_clothes(script) -> None:
 
 
 def test_a_sample_of_many_colours_does_not_let_everything_pass_for_skin(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     rng = numpy.random.default_rng(4)
     wide = rng.normal((55.0, 12.0, 14.0), 12.0, size=(4000, 3))
     _, covariance, _ = script.fit_colour([wide], [wide])
@@ -499,7 +499,7 @@ def test_a_sample_of_many_colours_does_not_let_everything_pass_for_skin(script) 
 
 
 def test_only_patches_with_enough_sure_hair_are_kept(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     chance = numpy.zeros((20, 40))
     chance[2:12, 2:12] = 0.4        # half of this patch is sure
     chance[2:12, 2:7] = 0.8
@@ -511,7 +511,7 @@ def test_only_patches_with_enough_sure_hair_are_kept(script) -> None:
 
 
 def test_the_head_is_looked_for_at_the_top_of_the_figure(script) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     shown = numpy.zeros((400, 400), dtype=bool)
     shown[20:60, 180:220] = True        # a head, off the middle of the outstretched arms
     shown[60:320, 60:300] = True
@@ -523,7 +523,7 @@ def test_the_head_is_looked_for_at_the_top_of_the_figure(script) -> None:
 
 
 def test_body_pixels_are_taken_out_of_the_masks_of_clothes_only(script, tmp_path: Path) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     image = pytest.importorskip("PIL.Image")
     hair, cap = numpy.zeros((10, 10), dtype=bool), numpy.zeros((10, 10), dtype=bool)
     hair[:, :5], cap[:, 3:] = True, True

@@ -5,7 +5,7 @@ import pytest
 
 from modularcharacter.core.face_repair.plan import judge_applied
 
-numpy = pytest.importorskip("numpy")
+import numpy
 
 from modularcharacter.adapters.blender.face_project import (  # noqa: E402
     PADDING, Camera, carry, enlarged,

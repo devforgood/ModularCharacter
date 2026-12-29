@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy
 import pytest
 from fake_comfyui import FakeComfyUI
 from jsonschema import Draft202012Validator
@@ -122,9 +123,6 @@ def test_a_job_given_up_on_is_cancelled() -> None:
             client.wait("job1", timeout_seconds=0.05, poll_seconds=0.01)
         assert fake.posts == [("/queue", {"delete": ["job1"]}),
                               ("/interrupt", {"prompt_id": "job1"})]
-
-
-numpy = pytest.importorskip("numpy")
 
 
 def picture_of_regions():

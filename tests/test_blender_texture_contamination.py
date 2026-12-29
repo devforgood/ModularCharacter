@@ -53,7 +53,7 @@ def test_a_clean_figure_passes(
 
 def test_stains_are_found_across_the_seam_and_masked_in_the_texture(
         blender: str, tmp_path: Path) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     source = figure(blender, tmp_path, "stain", "sleeve")
     before = sha256_file(source)
     code, report, folder = inspect(source, blender)
