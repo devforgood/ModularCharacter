@@ -139,12 +139,17 @@ def register_template_landmarks(
     *,
     min_confidence: float = 0.5,
     max_rms_error: float | None = None,
+    fit_landmark_ids: Sequence[str] | None = None,
 ) -> dict:
     """Fit a rigid source-to-template transform from named paired landmarks.
 
     Each landmark has landmark_id, position (x,y,z), and confidence. Pairing is by
     landmark_id. Confidence weights the fit; low-confidence points are rejected.
     Collinear configurations fail closed because they cannot constrain 3D rotation.
+
+    fit_landmark_ids limits the landmarks that decide the transform and its RMS error; the
+    others only get a residual. Name those of trusted regions: a region that is off the
+    template otherwise tilts the whole fit and hides part of its own residual.
     """
     min_confidence = _finite_threshold(
         "min_confidence", min_confidence, minimum=0.0, maximum=1.0
@@ -204,9 +209,22 @@ def register_template_landmarks(
         pairs.append((identifier, _vector3(f"template {identifier}", template["position"]),
                       _vector3(f"source {identifier}", source["position"]), confidence))
 
-    template_points = [item[1] for item in pairs]
-    source_points = [item[2] for item in pairs]
-    weights = [item[3] for item in pairs]
+    if fit_landmark_ids is None:
+        fit_ids = set(common)
+    else:
+        if (isinstance(fit_landmark_ids, (str, bytes))
+                or not isinstance(fit_landmark_ids, Sequence)
+                or any(not isinstance(identifier, str) for identifier in fit_landmark_ids)):
+            raise ValueError("fit_landmark_ids must be a sequence of strings")
+        fit_ids = set(fit_landmark_ids)
+        if fit_ids - set(common):
+            raise ValueError(f"fit_landmark_ids are unknown: {sorted(fit_ids - set(common))}")
+        if len(fit_ids) < 3:
+            raise ValueError("at least three landmarks are required to fit")
+    fitting = [item for item in pairs if item[0] in fit_ids]
+    template_points = [item[1] for item in fitting]
+    source_points = [item[2] for item in fitting]
+    weights = [item[3] for item in fitting]
     template_center = _centroid(template_points, weights)
     source_center = _centroid(source_points, weights)
     centered_template = [tuple(p[i] - template_center[i] for i in range(3))
@@ -241,7 +259,8 @@ def register_template_landmarks(
             "landmark_id": identifier, "error": error, "weight": weight,
             "residual_vector": list(residual_vector),
         })
-        weighted_squared += weight * error * error
+        if identifier in fit_ids:
+            weighted_squared += weight * error * error
     rms_error = math.sqrt(weighted_squared / total_weight)
     status = "needs_review" if max_rms_error is not None and rms_error > max_rms_error else "registered"
     w, x, y, z = quaternion
@@ -258,7 +277,8 @@ def register_template_landmarks(
     ]
     return {
         "status": status, "method": "weighted_rigid_landmark_fit_v1",
-        "landmark_count": len(pairs), "transform_source_to_template": transform,
+        "landmark_count": len(pairs), "fit_landmark_count": len(fitting),
+        "transform_source_to_template": transform,
         "rms_error": rms_error, "residuals": residuals,
         "scale_applied": 1.0,
         "limitations": ["rigid_alignment_only", "no_mesh_deformation",

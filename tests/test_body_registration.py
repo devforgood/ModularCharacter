@@ -207,3 +207,20 @@ def test_registration_rejects_boolean_landmark_confidence():
     source[0]["confidence"] = True
     with pytest.raises(ValueError, match="invalid confidence"):
         register_template_landmarks(_landmarks(TEMPLATE), source)
+
+
+def test_landmarks_left_out_of_the_fit_keep_their_whole_residual() -> None:
+    fixed = {"a": (0, 0, 0), "b": (1, 0, 0), "c": (0, 1, 0)}
+    template = [{"landmark_id": name, "position": place, "confidence": 1.0}
+                for name, place in {**fixed, "off": (1, 1, 0)}.items()]
+    source = [{"landmark_id": name, "position": place, "confidence": 1.0}
+              for name, place in {**fixed, "off": (1, 1, 0.5)}.items()]
+    result = register_template_landmarks(template, source, fit_landmark_ids=list(fixed))
+    assert (result["landmark_count"], result["fit_landmark_count"]) == (4, 3)
+    assert result["rms_error"] == pytest.approx(0.0, abs=1e-9)
+    [off] = [item for item in result["residuals"] if item["landmark_id"] == "off"]
+    assert off["residual_vector"] == pytest.approx([0.0, 0.0, -0.5])
+    for wrong, message in ((["a", "b"], "at least three"), (["a", "b", "x"], "unknown"),
+                           ("abc", "sequence of strings")):
+        with pytest.raises(ValueError, match=message):
+            register_template_landmarks(template, source, fit_landmark_ids=wrong)

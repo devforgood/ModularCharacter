@@ -77,7 +77,9 @@ weighted rigid least-squares initialization from paired named landmarks. It:
 - rejects duplicate IDs, non-finite positions, invalid/low confidence and collinear sets;
 - weights each pair by the lower of its template/source confidence;
 - returns a row-major 4x4 source-to-template transform, per-landmark residuals and weighted RMS error;
-- optionally marks a fit `needs_review` when its RMS error exceeds a caller-supplied limit.
+- optionally marks a fit `needs_review` when its RMS error exceeds a caller-supplied limit;
+- optionally lets only named landmarks decide the transform (`fit_landmark_ids`), and gives
+  the others a residual only.
 
 This is rigid alignment only: no scale fitting, non-rigid deformation, mesh edits,
 missing-surface generation, UV/material work or rig transfer is performed. A rigid fit
@@ -163,6 +165,33 @@ region adjacency and protected boundaries must be supplied by a trusted adapter.
 It does not edit meshes or attributes, infer body landmarks, calibrate radii, or
 approve deformation. Production integration still requires Blender validation
 and visual review on representative licensed characters.
+
+## Phase 4g — displacements from landmarks
+
+`solve_region_displacements` in `src/modularcharacter/core/body_region_solve.py` joins the
+steps above, from landmarks to derived coordinates:
+
+1. Source and template are laid over each other by the landmarks of regions assessed
+   `complete`, at least three. A landmark shared with any other region does not count. With all landmarks
+   in the fit, a region that is off the template tilts the whole body and hides its own
+   error: in the test case 7 mm were left of an arm that is 63 mm off.
+2. Each region gets the mean residual of its landmarks as one displacement (Phase 4),
+   turned from template space back into the space of the source.
+3. The displacement fades out from the source vertices the landmarks lie on (Phase 4f) and
+   is applied with its limit (Phase 4d).
+4. The report gives, for each region, the distance of its landmarks to the template before
+   and after. A fitted region that came no nearer needs review.
+
+Only `partial` and `missing_geometry` regions are fitted, as the
+[fitting contract](BODY_TEMPLATE_FITTING_CONTRACT.md) says. Every other region is an anchor
+that does not move. So is a region whose landmarks are too few, disagree or are over the
+limit, and every region when the registration is over its limit; these need review.
+
+Not done: a rotation or scale of a region, for which one displacement cannot stand; finding
+landmarks, their vertices or the regions; the rest of the contract's report (surface area,
+percentiles, attributes) and a schema for it; a command. It was tried on a generated strip
+only. The limits are the caller's and are not calibrated. The result is an unapproved
+candidate and still goes through the checks of Phase 4e.
 
 ## Evidence and safety rules
 

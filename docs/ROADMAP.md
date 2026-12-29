@@ -204,7 +204,7 @@ A thin client of the commands: it approves nothing by itself ([ComfyUI Extension
 ## Body reconstruction (issue #38)
 Works on data it is given and creates no missing surface yet ([Body Reconstruction](BODY_RECONSTRUCTION.md)).
 - [x] Contracts for the assessment report and the body template, and rigid registration by landmarks.
-- [~] Region-aware fitting. Given displacements are applied to a copy in Blender and its geometry is checked. How they fade over the surface is calculated from seeds a caller gives (`body_region_falloff.py`); nothing works out the displacements, the seeds or the regions.
+- [~] Region-aware fitting. Given displacements are applied to a copy in Blender and its geometry is checked. One displacement for each incomplete region is worked out from paired landmarks and fades out over the surface (`body_region_solve.py`, tried on a generated strip only). Open: rotation and scale of a region, finding landmarks and regions, a command.
 - [x] Approval of regions bound to file hashes, in `run` and in the ComfyUI panel; an open one blocks the export.
 - [ ] Completing missing regions, with UVs, materials and rig.
 - [ ] A try on real characters.
