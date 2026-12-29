@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/body-fit-request.schema.json",
+  "title": "Body fit request",
+  "description": "What a person gives `modularcharacter body-fit` beside the mesh, the template profile and the assessment: where the template's landmarks lie on the mesh, which regions are neighbours, and limits in world units.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "landmarks",
+    "region_adjacency",
+    "limits"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "landmarks": {
+      "type": "object",
+      "minProperties": 3,
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "vertex_index",
+          "confidence"
+        ],
+        "properties": {
+          "vertex_index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "region_adjacency": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "uniqueItems": true
+      }
+    },
+    "protected_vertex_indices": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": [
+        "falloff_radius",
+        "max_displacement",
+        "max_residual_spread",
+        "max_rms_error"
+      ],
+      "properties": {
+        "falloff_radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_displacement": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_residual_spread": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_rms_error": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_edge_displacement_delta": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

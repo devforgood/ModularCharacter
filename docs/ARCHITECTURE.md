@@ -116,9 +116,11 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `export-manifest` | 1.16 (1.0 to 1.15 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |
 | `deformation-profile` | 1.1 (1.0 still accepted) | `modularcharacter parameters` |
+| `body-fit-request` | 1.0 | a person; read by `modularcharacter body-fit` ([Body Fit](BODY_FIT.md)) |
+| `body-fit-report` | 1.0 | `modularcharacter body-fit` |
 | `body-reconstruction-report` | 1.1 (1.0 still accepted) | `core.body_reconstruction` assessment core (measurements supplied by an adapter) |
 | `body-reconstruction-binding` | no version field | a person; read by `modularcharacter run --body-reconstruction` ([Run](RUN.md#body-reconstruction-review-in-a-run)) |
-| `body-template-profile` | 1.0 | contract only; nothing writes one yet ([Body Template Fitting](BODY_TEMPLATE_FITTING_CONTRACT.md)) |
+| `body-template-profile` | 1.0 | a person; read by `modularcharacter body-fit`, nothing writes one yet ([Body Template Fitting](BODY_TEMPLATE_FITTING_CONTRACT.md)) |
 | `body-region-approval` | 1.0 | one record of `body-region-approvals` |
 | `body-region-approvals` | 1.0 | `modularcharacter decide --decision approve` on a body region ([Body Region Approval Store](BODY_REGION_APPROVAL_STORE.md)) |
 | `body-region-decisions` | 1.0 | `modularcharacter decide` on a body region: rejections and requests for changes |

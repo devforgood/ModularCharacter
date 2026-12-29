@@ -28,6 +28,8 @@ def test_expected_schemas_exist() -> None:
         "attachment-anchors.schema.json",
         "body-reconstruction-report.schema.json",
         "bone-mapping.schema.json",
+        "body-fit-report.schema.json",
+        "body-fit-request.schema.json",
         "body-reconstruction-binding.schema.json",
         "body-region-approval.schema.json",
         "body-region-approvals.schema.json",

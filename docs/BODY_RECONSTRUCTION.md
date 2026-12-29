@@ -117,7 +117,8 @@ separate object and mesh datablock from those derived coordinates. It rejects
 shape-key meshes, verifies topology identity, protected-boundary preservation,
 face inversion, degenerate faces and optional edge displacement discontinuity.
 A triangle BVH detects intersections between non-adjacent triangles; topological
-neighbours are excluded to avoid treating shared edges as collisions. Triangles that
+neighbours, also across a seam where the vertices are split, are excluded to avoid treating
+shared edges as collisions. Triangles that
 cross in the source already are counted (`source_self_intersection_pair_count`) and not
 held against the candidate; a pair that crosses only in the candidate fails it. Coplanar or
 near-tangent intersections may require manual review. The focused Blender fixture
@@ -188,10 +189,16 @@ that does not move. So is a region whose landmarks are too few, disagree or are 
 limit, and every region when the registration is over its limit; these need review.
 
 Not done: a rotation or scale of a region, for which one displacement cannot stand; finding
-landmarks, their vertices or the regions; the rest of the contract's report (surface area,
-percentiles, attributes) and a schema for it; a command. It was tried on a generated strip
-only. The limits are the caller's and are not calibrated. The result is an unapproved
+landmarks, their vertices or the regions. Generated meshes only so far.
+Between landmarks the displacement has faded a little, so a region with few landmarks
+gets dents: midway between two that are a quarter of the radius apart it is 4 % short, at half the
+radius 16 %. The limits are the caller's and are not calibrated. The result is an unapproved
 candidate and still goes through the checks of Phase 4e.
+
+## Phase 4h — the command and its report
+
+`python -m modularcharacter body-fit` runs Phase 4g and the checks of Phase 4e on a mesh file
+and writes a candidate mesh with a report ([Body Fit](BODY_FIT.md)).
 
 ## Evidence and safety rules
 

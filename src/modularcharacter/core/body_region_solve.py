@@ -151,6 +151,7 @@ def solve_region_displacements(
         "method": "landmark_region_displacement_solve_v1",
         "status": "needs_review" if needs_review else applied["status"],
         "regions": regions,
+        "vertex_influences": falloff["normalized_influences"],
         "registration": registration,
         "parameters": {
             "falloff_radius": falloff["falloff_radius"],
