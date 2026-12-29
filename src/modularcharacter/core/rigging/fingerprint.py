@@ -34,7 +34,7 @@ VERIFY_AXIS_TOLERANCE = 1e-3  # between the bones' axes, each made unit length
 # the same rig read from GLB or FBX moved by up to 0.000013 of it, and from an armature
 # whose scale was applied by 0.00003; two characters on the same bone names by 0.04.
 SAME_POSITION_SHARE = 1e-4
-SKELETON_PROFILE_SCHEMA_VERSION = "1.0"
+SKELETON_PROFILE_SCHEMA_VERSION = "1.1"
 _PROFILE_ID_LENGTH = 16
 
 Matrix = Sequence[Sequence[float]]
@@ -133,6 +133,13 @@ def profile_rest_matrices(profile: Mapping[str, Any]) -> dict[str, list]:
     """The same, read from a skeleton profile."""
     return {bone["name"]: [list(row) for row in bone["rest_matrix"][:3]]
             for bone in profile["bones"] if bone["use_deform"]}
+
+
+def profile_bones(profile: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A skeleton profile's bones as the inspector writes them: a profile calls the
+    parent `parent_name`."""
+    return [{"name": bone["name"], "parent": bone.get("parent_name"),
+             "use_deform": bone["use_deform"]} for bone in profile["bones"]]
 
 
 def structure_difference(found: Sequence[Bone], target: Sequence[Bone]) -> dict[str, list]:

@@ -60,13 +60,14 @@ from modularcharacter.core.segmentation.separation import (
 
 REPORT_SCHEMA_VERSION = "1.14"
 MAX_EXTRA_VIEWS = 16
+VIEW_SIZE, VIEW_SAMPLES = 768, 4
 VIEW_DIR = "views"
 PARTS_DIR = "parts"
 SHELL_DIR = "shells"
 SKIN_THRESHOLD = 6.25   # chi-squared, three degrees of freedom, 90 %
 MANIFEST_NAME = "manifest.json"
 POSE_PROFILE_NAME = "pose-profile.json"   # as modularcharacter.cli names it
-MANIFEST_SCHEMA_VERSION = "1.3"   # the one modularcharacter.cli writes
+MANIFEST_SCHEMA_VERSION = "1.4"   # the one modularcharacter.cli writes
 MASK_OFF_TARGET_WARNING = 0.2   # share of a mask's pixels that show nothing of the object
 REPORT_NAME = "segmentation-report.json"
 PLAN_SUMMARY = ("parameters", "pairs", "boundary", "label_counts", "faces_cut",
@@ -156,9 +157,9 @@ def build_parser() -> argparse.ArgumentParser:
         "Draw from up to N more directions, chosen one at a time for the surface the "
         "fixed directions do not show. Not with --masks: masks are drawn per view, and "
         "which views there will be is not known beforehand. Default: 0."))
-    parser.add_argument("--view-size", type=int, default=768,
+    parser.add_argument("--view-size", type=int, default=VIEW_SIZE,
                         help="Side of the square renders in pixels.")
-    parser.add_argument("--render-samples", type=int, default=4)
+    parser.add_argument("--render-samples", type=int, default=VIEW_SAMPLES)
     parser.add_argument("--list-shells", action="store_true", help=(
         "Write a list of the mesh's shells, a picture of each and a shell label file "
         "to fill in. Implies --render-views."))

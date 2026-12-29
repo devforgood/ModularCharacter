@@ -10,6 +10,8 @@ python -m modularcharacter run <asset> --refine-material Jacket_MAT=worn_leather
 python -m modularcharacter run <asset> <helmet> --anchors anchors.json
 python -m modularcharacter run <asset> --body-reconstruction body-binding.json
 python -m modularcharacter run <asset> <asset> --part PART_ID --part PART_ID
+python -m modularcharacter run <character> <asset> --part BODY --part GARMENT --convert GARMENT=BODY
+python -m modularcharacter run <character> <asset> --part BODY --part GARMENT --convert GARMENT=BODY --mapping bones.json
 python -m modularcharacter resume <output_root>/runs/<run_id>
 python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 ```
@@ -20,6 +22,8 @@ python -m modularcharacter stop <output_root>/runs/<run_id> --by "<name>"
 - `--anchors FILE` says where the parts without skin weights belong ([below](#anchors-in-a-run)).
 - `--body-reconstruction FILE` binds an already-generated schema 1.1 body report and its four exact artifacts into the plan. The report and artifacts must exist before the run; the binding file is validated and included in the run identity and resume record.
 - `--part PART_ID` (may be given several times) uses only these parts of the assets ([below](#choosing-parts)).
+- `--convert GARMENT=BODY` (may be given several times) fits a garment of a later asset to the skeleton of the first ([below](#converting-a-garment-in-a-run)).
+- `--mapping FILE` (may be given several times) says which bones answer to which, for a garment of `--convert` whose skeleton has other bones.
 - `--config`, `--output-root` and `--blender` are as in the other commands.
 
 - `resume` gives a run again from its report, with the inputs and options the report recorded ([below](#resume-the-same-run-from-its-report)).
@@ -51,14 +55,31 @@ Paths are relative to the binding file unless absolute. The report must be
 schema 1.1, its `source.sha256` must match the source mesh, and its `source.asset_id`
 must be one of the source asset IDs in the assembly plan. The run validates
 all four artifacts before it starts, adds the resolved paths and pinned hashes
-to the assembly plan, and includes the binding plus artifact hashes in the run ID. The same
-binding file is recorded for `resume`; changing the file or any bound artifact
+to the assembly plan, and includes the hashes of the four artifacts in the run ID; where
+the files lie does not count, so the same evidence in a moved folder is the same run. (Runs
+made with a body reconstruction before run report 1.10 counted the paths as well: `resume`
+refuses them, and giving the `run` command again makes a new run.) The binding file is
+recorded for `resume`, which refuses one that changed since; changing any bound artifact
 means a different run and cannot reuse the old run's approvals.
 
 After the run, `reviews <run>` lists each `needs_review` region and
 `decide <run> <request-id>` records an approval, rejection or request for
 changes. The ComfyUI review panel uses the same request list. Export refuses
 `failed` geometry and `needs_review` regions without a current approval.
+A run whose regions still wait for that approval ends `needs_review` at `export` and
+says how to record it; run again with the same inputs and it goes on. Evidence no
+approval could release (failed or incomplete geometry checks, a candidate assessment
+that is missing, incomplete or made with looser thresholds than 0.95 coverage and 0.75
+confidence) is refused before the run starts. When a bound file changes later, `reviews`
+gives the run as `stale`.
+
+The plan of such a run is in `assemblies/<assembly_id>-body-<hash>/`, apart from the plan
+of the same parts without the evidence, and approvals of validation checks, which lie
+beside the plan, are given for each separately. The assembly stage gives the body part the
+candidate's vertex positions ([Assembly](ASSEMBLY.md#body-candidate)) and fails when the
+candidate is anything but the part with vertices moved. Validation examines the moved body,
+and an approval of the regions releases its export.
+
 This option binds a report that was generated elsewhere; it does not run the
 body reconstruction assessment itself.
 
@@ -69,6 +90,7 @@ body reconstruction assessment itself.
 | `materials` | `material refine --mode parameters --material NAME=PROFILE` on the one asset; `skipped` when no material was named | the refinement completed: every named material was refined and the check of what the copy kept passed |
 | `extract` | `extract` for each asset, or for the refined copy: inspection, pose classification and conversion, part extraction | every asset gave at least one part |
 | `segment` | `segment --job-workspace --separate` with the given labels; `skipped` when none were given | the parts were written and kept what the source had. A segmentation that needs review does not stop the run here: the gate decides |
+| `convert` | `convert --part GARMENT --target <first asset> --body BODY` for each `--convert`; `skipped` without one | each garment was converted and waits for its review, which the gate asks for at `plan`; `needs_review` when one could not be converted yet because a review it rests on is open |
 | `plan` | `plan` over all workspaces, or over the segmented parts, target the first workspace | the gate accepted every part |
 | `assemble` | `assemble` | Blender assembled the plan |
 | `validate` | `validate` | every check passed |
@@ -111,7 +133,19 @@ Without `--part` every part of every asset is planned, and one rejected part sto
 - Part IDs are known once the assets are extracted. A run with several assets lists the parts of each, with category and source object, among the findings of `plan`; run again with `--part`, and nothing is extracted a second time.
 - An ID the assets do not have fails the run at `plan`, and the finding lists the parts there are.
 - The chosen parts belong to the run ID; the order they are given in does not. `resume` chooses the same ones.
-- Choosing does not make a part fit. When a part is rejected for its skeleton, the finding names the bones that differ or how far apart they rest, and the next step gives the `--part` options of the parts that are left ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). Parts of different skeletons cannot be combined yet.
+- Choosing does not make a part fit. When a part is rejected for its skeleton, the finding names the bones that differ or how far apart they rest, and the next step gives the `--part` options of the parts that are left ([Compatibility Gate](COMPATIBILITY.md#what-a-rejection-says)). A garment whose skeleton has the same bones in other places can be fitted with `--convert`, and one whose skeleton has other bones with `--mapping` besides; other parts of different skeletons cannot be combined.
+
+## Converting a garment in a run
+
+`--convert GARMENT=BODY` names two parts by ID: a garment of a later asset, and the body of the first asset whose skin weights it gets. The run then does what [`convert`](CONVERSION.md) does, with the `conversion` settings of the configuration file, and plans the converted garment in the place of the one that was named. With `--part`, name the original garment there as well.
+
+- **Only what is named is converted.** No setting turns it on, and a garment `convert` refuses fails the run at this stage with its reason.
+- **It always stops for a person.** The first run ends `needs_review` at `plan`, with the command to approve the conversion and the pictures on the review page. After the approval, `resume` keeps the conversion as it is and goes on.
+- Where the pose or the segmentation of the garment's asset or of the body still needs a review, nothing is converted yet and the run stops for that review first.
+- The garment's other parts stay in their asset and are on the other skeleton still: choose the parts with `--part`, or the gate rejects them.
+- **A garment whose skeleton has other bones needs a [mapping file](CONVERSION.md#skeletons-with-other-bones)**, given with `--mapping`. Without one the run stops at this stage and gives the command that drafts it. The file names its skeleton, so it is used for every garment of `--convert` on that skeleton; one that fits none, a second one for the same skeleton, and a draft nobody reviewed are refused. It belongs to the run ID by its content, and `resume` refuses one that changed.
+- `--scale` has no option here. A conversion with a given scale is made with `convert`, and its workspace planned with `plan`.
+- A run with a label file takes one asset, so it converts nothing.
 
 ## What it never does
 
@@ -132,9 +166,9 @@ On the one real character at hand (2026-12-23, SAM 2.1 small and Grounding DINO 
 
 ## Running again
 
-The run ID is derived from the hashes of the inputs, the name, the extraction mode, the label file, the profiles given for materials, the anchor file and the chosen parts, so the same run again has the same ID and replaces its report.
+The run ID is derived from the hashes of the inputs, the name, the extraction mode, the label file, the profiles given for materials, the anchor file, the chosen parts, the conversions and their mapping files, so the same run again has the same ID and replaces its report.
 
-A material refinement is kept the same way ([above](#material-refinement-in-a-run)). An asset is not extracted again when its workspace is still what the earlier extraction left: the same source hash, the same recorded settings, the same tool version, and every recorded file present with its recorded hash. The stage then says so. This matters for approvals: extracting again writes the same results under new dates, and an approval holds only for the files it was given for. Files that a person or a later command adds to the workspace (`approvals.json`, `segmentation/`, `review/`, the deformation profile) do not count as a change. Anything else that differs, a part edited by hand for one, causes a new extraction, and approvals of the old files then no longer apply.
+A material refinement is kept the same way ([above](#material-refinement-in-a-run)). An asset is not extracted again when its workspace is still what the earlier extraction left: the same source hash, the same recorded settings (where the output lies is none of them), the same tool version, and every recorded file present with its recorded hash. The stage then says so. This matters for approvals: extracting again writes the same results under new dates, and an approval holds only for the files it was given for. Files that a person or a later command adds to the workspace (`approvals.json`, `segmentation/`, `review/`, the deformation profile) do not count as a change. Anything else that differs, a part edited by hand for one, causes a new extraction, and approvals of the old files then no longer apply.
 
 Planning, assembly, validation and export are always run again.
 
@@ -216,7 +250,7 @@ Not guaranteed:
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.9; 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.12; 1.11 had no `bone_mappings`, 1.10 had no `convert` stage and no `conversions`, 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`, 1.9 no `body_reconstruction` in `invocation`):
 
 | Field | Meaning |
 |---|---|
@@ -227,12 +261,14 @@ Not guaranteed:
 | `material_refinement` | The profile ID per named material, or null |
 | `attachment_anchors` | File name and SHA-256 of the anchor file, or null. The anchors are in the plan |
 | `chosen_parts` | The IDs given with `--part`, sorted, or null when every part was planned |
+| `conversions` | The `garment` and `body` of every `--convert`, sorted, or null (since 1.11) |
+| `bone_mappings` | File name and SHA-256 of every `--mapping` file and the garment's skeleton it is for, or null (since 1.12) |
 | `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on |
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, the logs of the programs it started (`logs`: path and hash; [Development](DEVELOPMENT.md)), start time and seconds |
 | `next_steps` | What a person can do when the run stopped. For a cancelled run: who asked, and the command that gives it again |
 | `stop_request` | Null, or the request to stop this run found in its folder: `requested_by`, `requested_at`, `note`, and `honoured` (true: the run ended because of it; false: it came while the last stage worked and stopped nothing) |
-| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `parts` (each `--part`, as given; since 1.9), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
+| `invocation` | How the run was given, for `resume`: the absolute path of each input (`inputs`, in the order of the report's `inputs`), `name` and `mode` as given or null, `segmentation` (kind and absolute path of the label or word file, or null), `refine_material` (each `NAME=PROFILE`), `anchors` (absolute path of the anchor file, or null; since 1.7), `parts` (each `--part`, as given; since 1.9), `convert` (each `--convert`, as given; since 1.11), `mappings` (absolute path of each mapping file; since 1.12), `body_reconstruction` (absolute path and SHA-256 of the binding file, or null; since 1.10), `config` (absolute path and SHA-256 of the configuration file, or null), `output_root` (absolute), and `blender` (the executable, only when `--blender` gave it). Null when a program started the run without saying how |
 
 **`invocation` holds paths of the machine the run was made on**, which can contain a user name or a project name. The report is a local file under the output root, like the workspaces; nothing that is exported with the character reads it, and the export manifest (`export.json`) has no such field. Look at it before sending a run folder to somebody else. Before 1.5 the report named the inputs by file name and hash only; absolute paths were, and are, also in the sentences of `next_steps` and in the path of an output a stage wrote outside the output root. The review page shows none of `invocation`.
 
@@ -243,12 +279,12 @@ The plan file is written again by each later stage, so its hash under `assemble`
 Beside the report every run writes `runs/<run_id>/review.html`, and prints its path: one page, in Korean, that a person opens in a browser to see how far the run came and what waits for them. It is a static file without scripts that loads nothing from the network; it shows what the report and the plan say and decides nothing.
 
 - For every stage: its status, its findings, and the pictures drawn for it. For a cancelled run, the stage it stopped before and who asked.
-- For validation, every check with its status and findings, the figures behind a seam finding (`seam_origins`), the pictures, the review file to open in Blender, and then one of three: the approval that stands (who, when, of what kind), the `approve` command to record one, or that the check cannot be approved by a person (a failed check, or one that is not `seams`, `intersections` or `pose_deformation`).
+- For validation, every check with its status and findings, the figures behind a seam finding (`seam_origins`), the pictures, the review file to open in Blender, and then one of three: the approval that stands (who, when, of what kind), the `approve` command to record one, or that the check cannot be approved by a person (a failed check, or one that is not among [those a person can let pass](VALIDATION.md#approving-a-check-that-needs-review)).
 - What a person can do next, as the report lists it.
 
 When the run stops at validation it draws into `runs/<run_id>/review/validation/`: the assembled character (`assembled.png`) and each review file `validate` wrote in its colours (`seams.png`, `intersections.png`, `pose_deformation.png`), from the front, the side and the back side by side, and a closer sheet on what a file marks red (`<check>_detail.png`). These are the pictures `approve --subject validation --reviewed` takes. They are drawn again on every such stop and the earlier ones removed; where Blender cannot render, the stop says so, the page has no pictures, and the review files remain.
 
-The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is written as a ComfyUI extension and has not yet been run in a real ComfyUI ([ComfyUI Extension](COMFYUI_EXTENSION.md#5-the-extension-the-first-slice-built-not-yet-run-in-comfyui)). The same extension has nodes that give `run` and `resume` from a ComfyUI workflow, through `--json` ([ComfyUI Extension](COMFYUI_EXTENSION.md#6-references-and-the-nodes-that-start-pipeline-work-built-not-yet-run-in-comfyui)).
+The page is written again by every run with the same inputs, so after an approval it shows the approval and the stages that then ran. It cannot approve anything itself: that takes the command it names. A screen with buttons for that is the ComfyUI extension ([ComfyUI Extension](COMFYUI_EXTENSION.md#5-the-extension-the-first-slice)). The same extension has nodes that give `run` and `resume` from a ComfyUI workflow, through `--json` ([ComfyUI Extension](COMFYUI_EXTENSION.md#6-references-and-the-nodes-that-start-pipeline-work)).
 
 ## For a program: `run --json` and `resume --json`
 
@@ -278,13 +314,63 @@ python -m modularcharacter reviews <output_root>/runs/<run_id>
 python -m modularcharacter decide <output_root>/runs/<run_id> <request ID> --decision approve|reject|request-changes --reviewer "<name>" --comment "<text>"
 ```
 
-- `reviews` prints as JSON every review request of the run: the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. Since `reviews_version` 1.2 it also gives the report's stages (status, seconds, findings), the result of every validation check, and the report's `stop_request`. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise (a cancelled run included), `2` without a report.
+- `reviews` prints as JSON every review request of the run (`scope` `run`, with the run's ID as `scope_id`): the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. Since `reviews_version` 1.2 it also gives the report's stages (status, seconds, findings), the result of every validation check, and the report's `stop_request`. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise (a cancelled run included), `2` without a report.
 - `decide` answers one request by its ID. `approve` records the same approval as the `approve` command, through the same code. `reject` and `request-changes` need a comment and are written to `review-decisions.json` beside the approvals; they let nothing pass, and they withdraw an approval of the same request that stood.
 - **A "no" starts nothing.** `reject` and `request-changes` run no stage again, repair nothing and delete nothing. `reviews` then shows, for that request, who said no with their comment (`held_back`) and what a person can do (`next_steps`): change the input, the labels or the configuration and give `run` with them, which with changed inputs or labels is another run with its own ID and reviews; or approve the request after all, which is possible while its files are unchanged.
 - The ID of a request is derived from its files and findings. When they change, a decision for the old ID is refused (exit code `1`, `stale_request`).
 - Neither command runs a stage. After an approval the run is given again, as above. A run does not go on by itself. When the report says how the run was given, `reviews` names the command for that (`resume_command`), and `decide` repeats it in `next` once everything asked is approved.
 - While the run is going, `reviews` reports the state `running` with what the marker says (`running`: process, host, stage) and lists no request, and `decide` is refused (exit code `1`, `running`): the files a decision would be about may be about to change. A marker whose process is gone gives the state `interrupted`; the requests are then listed from the files as they are and can be answered, and an approval holds for those files only, as always. While the run is going, `running.stop_request` says whether somebody asked it to stop.
 - A run that was asked to stop and did has the state `cancelled`. Its requests, if its plan has any, are listed and can be answered as always: a decision is about files and bound to their hashes, not to how the run ended. `resume_command` names the command that gives it again.
+
+### A plan or a workspace without a run
+
+A plan or an asset workspace that the single commands made (`extract`, `segment`, `plan`, `assemble`, `validate`) has no run report. Since `reviews_version` 1.3 both commands take one in place of a run:
+
+```powershell
+python -m modularcharacter reviews --workspace <output_root>/<asset_id>
+python -m modularcharacter reviews --plan <output_root>/assemblies/<assembly_id>
+python -m modularcharacter reviews --steps <output_root>
+python -m modularcharacter decide --plan <output_root>/assemblies/<assembly_id> <request ID> --decision approve --reviewer "<name>"
+```
+
+- The listing has the fields of a run's, those of a run null, and says what it is of: `scope` is `workspace` or `plan`, `scope_id` the asset or assembly ID. The requests are built by the same code as a run's: the same IDs for the same files and findings, the same rules, the same records in the same places. A request approved through a run is approved here, and the other way round.
+- `--workspace` asks for the pose of an asset whose parts were extracted or segmented there and whose pose profile did not pass, and for a segmentation that did not simply complete: the reviews a plan's gate would turn on for its parts, before there is a plan. `workspace` says what is there (`manifest_sha256`, `source`, `derived_from`, `extraction`, `pose`, `segmentation` with its parts, whether `run` would keep it (`stands`) and how many shells a vote left open).
+- `--plan` asks for what the plan's gate turns on, for the checks its validation sent to review (each of `seams`, `intersections`, `pose_deformation`, `bone_influences`, `engine_import`, `garment_slots`), and for the body regions of a plan that binds a body reconstruction ([Body-region review requests](BODY_REGION_REVIEW_RUN_INTEGRATION.md)); when the files of that binding changed, the listing is `stale` and has no requests. `--workspace` does not ask for body regions: only a plan's binding names the report and its artifacts. `plan` says how far it is (`sha256`, `status`, `policy`, `part_count`, `accepted`, `rejected` with the reason codes, `assets`, `output`, `export`). The pictures are those in `review/validation/` beside the plan, which `validate --review-pictures` draws; a run's pictures are with the run.
+- `state` says only what is asked of a person: `clear` when nothing is (no request, and nothing failed), `review_required`, `approved`, `rejected`, `changes_requested`, `failed` for what no approval answers (a part rejected for another reason than a review, an extraction, assembly or validation that failed), or `stale` for a plan whose body reconstruction evidence changed. How far the work is stands in `plan.status` or `workspace`. Exit code `0` for `clear` and `approved`, `1` otherwise.
+- A plan that is `rejected` and whose reviews are all approved has the state `approved` and says in `next_steps` that `plan` is to be given again: the approvals are there, the plan was written before them.
+- `--steps` lists every asset workspace and every plan under an output root in one call, the one changed last first: `{"scope": "steps", "root", "items": [{"kind", "id", "state", "status", "requests", "waiting", "problem", "modified"}]}`. One that cannot be read is listed with why. Exit code `0`.
+- `decide --plan` and `decide --workspace` record as for a run. There is no run to give again; `next` says so.
+
+## For a program: the single steps
+
+`inspect`, `pose`, `extract`, `plan`, `assemble`, `validate` and `export` take `--json`: one JSON object on standard output and the sentences on standard error, with the exit codes as they are. Exit code `1` alone does not tell a plan the gate rejected from a Blender that failed; the object does.
+
+| Field | Meaning |
+|---|---|
+| `step_version` | `1.0` |
+| `command` | The command |
+| `status` | `completed` (exit `0`); `stopped` (exit `1`): the command did its work and the result is not one that passes (a rejected plan, a validation that needs review or failed); `failed` (exit `1`): the work could not be done; `error` (exit `2`): it could not be carried out as given |
+| `reason` | Null with `completed` and `stopped`. With `failed`: `blender_failed`, or `conflict` when a record changed meanwhile. With `error`: `bad_input` or `blender_not_found` |
+| `message` | With `failed` and `error`, the sentence printed as `error: ...` |
+| `result` | The word of the record the step wrote: the pose profile's status (`extract`, `pose`), the plan's status (`plan`, `assemble`), the validation's result (`validate`), `exported` (`export`) |
+| `kept` | True when nothing was done again because what was there still stands |
+| `workspace`, `asset_id`, `source_file`, `converted_from`, `part_count` | Of `inspect`, `pose`, `extract`: the workspace the result is in (the converted copy's when the pose was converted) |
+| `plan`, `assembly_id`, `output`, `export`, `validated`, `validation_approvals`, `pictures` | Of `plan`, `assemble`, `validate`, `export`: the plan file, the assembled file, the export folder, whether the export is of a plan the checks alone validated, the checks whose approval by a person it rests on instead (what the sentence "Validated with approvals" says; empty otherwise), the pictures `validate --review-pictures` drew |
+
+Nothing in it is a decision: the fields are what the command prints as sentences. `segment`, `material`, `face` and `texture-contamination` have no `--json`.
+
+Options that make a step safe to give again, which `run` always applied inside and the plain commands did not have:
+
+- `extract --keep-unchanged`: parts extracted before from the same file with the same settings and unchanged since are not extracted again. Extracting again writes the same files anew and ends an approval of them.
+- `plan --keep-assembled`: a plan that was assembled from the same parts with the same decisions, whose assembled file is unchanged, is left as it is. `assemble --keep-assembled`: a plan that is assembled, in the format asked for, with its file unchanged, is not assembled again; approvals of its validation are of that file.
+- `validate --review-pictures`: when the result needs review and a check waits for a person or cannot be approved, draw the assembled character and what each check marks into `review/validation/` beside the plan, with the `pictures.json` an approval's `--reviewed` is checked against. Once every check that needs review has an approval that stands, nothing is drawn again, as in `run`: the pictures a person named stay. What Blender prints is kept in `logs/validation_pictures.log` beside the plan. Without the option `validate` draws nothing, as before.
+
+Options that hold a rule against a configuration file:
+
+- `plan --require-pose-profile`: a Pose Profile is required of every part whatever `compatibility.require_pose_profile` says. Together with `--allow-unknown-pose` it is a usage error.
+- `export --require-validated`: a plan that is not validated is exported only on approvals of every check its validation sent to review, whatever `export.require_validated` says. Together with `--allow-unvalidated` it is a usage error.
+
+`run` sets both by itself. A program that gives the single steps passes them, so that no configuration file it is handed can relax a gate; the ComfyUI extension's step nodes do ([ComfyUI Extension](COMFYUI_EXTENSION.md#9-the-single-steps-as-nodes-not-yet-run-in-comfyui)).
 
 ## For a program: `versions`
 
@@ -293,15 +379,15 @@ python -m modularcharacter versions
 python -m modularcharacter --version
 ```
 
-`versions` prints one JSON object and exits `0`. It reads no file and needs no Blender. A program asks it before it relies on a field of another command, to know whether this pipeline is new enough; the ComfyUI extension's setup check does ([ComfyUI Extension](COMFYUI_EXTENSION.md#8-the-setup-check-the-settings-view-and-refusals-that-say-why-built-not-yet-run-in-comfyui)).
+`versions` prints one JSON object and exits `0`. It reads no file and needs no Blender. A program asks it before it relies on a field of another command, to know whether this pipeline is new enough; the ComfyUI extension's setup check does ([ComfyUI Extension](COMFYUI_EXTENSION.md#8-the-setup-check-the-settings-view-and-refusals-that-say-why)).
 
 | Field | Meaning |
 |---|---|
 | `versions_version` | The version of this object, `1.0` |
 | `tool` | `name` (`modularcharacter`) and `version`, the package's version: what `--version` prints as plain text |
 | `python` | The version of the Python that ran the command |
-| `interfaces` | The version of what each thing for a program says of itself: `reviews_version` (`reviews`), `result_version` (`run --json`, `resume --json`), `run_report_version` (`schema_version` of `run-report.json`), `marker_version` (`running.json`), `stop_version` (`stop-request.json`) |
-| `commands` | The commands a program can give and read the answer of: `decide`, `inspect`, `resume`, `reviews`, `run`, `stop`, `versions` |
+| `interfaces` | The version of what each thing for a program says of itself: `reviews_version` (`reviews`), `result_version` (`run --json`, `resume --json`), `step_version` (`--json` of the single steps), `run_report_version` (`schema_version` of `run-report.json`), `marker_version` (`running.json`), `stop_version` (`stop-request.json`) |
+| `commands` | The commands a program can give and read the answer of: `assemble`, `body-review`, `decide`, `export`, `extract`, `inspect`, `plan`, `pose`, `resume`, `reviews`, `run`, `stop`, `validate`, `versions` |
 
 A pipeline from before this command answers `versions` with exit code `2` and the usage on standard error; `--version` works there too.
 

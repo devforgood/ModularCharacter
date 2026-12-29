@@ -13,11 +13,15 @@ import pytest
 from modularcharacter.cli import main
 from conftest import REPO_ROOT, run_blender
 
+from modularcharacter.core.export.unreal_materials import material_plans
+
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from verify_unreal import (  # noqa: E402
     changed_files,
+    compression,
     import_warnings,
     judge,
+    picture_problems,
     renamed,
     texture_links_not_in_fbx,
     texture_links_unreal_ignores,
@@ -27,6 +31,7 @@ EXPECTED = {
     "bones": {"rig:Root": {"parent": None, "head": [0, 0, 1]},
               "rig:Tip": {"parent": "rig:Root", "head": [0, 0.5, 1]}},
     "meshes": {"SK_A": {"triangles": 2, "collapsible_triangles": 0, "bone_influences": 2, "materials": ["Skin.001"],
+                        "signed_volume_cm3": 5.0,
                         "morph_targets": ["Wide"]}},
     "poses": [{"name": "rest", "moves": [], "morphs": [], "meshes": ["SK_A"]},
               {"name": "turn", "moves": [{}], "morphs": [], "meshes": ["SK_A"]},
@@ -42,6 +47,7 @@ EXPECTED = {
          "read_by_unreal": False, "srgb": False}]},
 }
 FOUND = {"skeleton": "S", "triangles": 2, "bone_influences": 2, "materials": ["Skin_001"],
+         "signed_volume_cm3": -5.0,
          "morph_targets": ["Wide"],
          "material_assets": [{
              "slot": "Skin_001", "material": "/Game/Check/A/Skin_001.Skin_001", "default": False,
@@ -80,6 +86,47 @@ def test_verdicts() -> None:
                                  "materials": {"Skin.001": "Skin_001"}, "morph_targets": {}}
 
 
+def test_faces_that_look_inwards_do_not_pass_though_every_vertex_is_in_place() -> None:
+    turned = {"parts": {"SK_A": {**FOUND, "signed_volume_cm3": 5.0}}, "combined": [dict(FOUND)]}
+    assert failed(turned, distances()) == {"faces"}
+    turned["combined"][0]["signed_volume_cm3"] = 5.0
+    assert failed(turned, distances()) == {"faces", "combined"}
+    turned["parts"]["SK_A"]["signed_volume_cm3"] = float("nan")  # not measured, not passed
+    assert "faces" in failed(turned, distances())
+
+
+def test_materials_made_from_the_manifest_are_held_to_it() -> None:
+    links = [("Base Color", "textures/T_Skin Color.png", "rgb"),
+             ("Normal", "textures/T_Skin_Normal.png", "rgb"),
+             ("Roughness", "textures/T_Skin_Gloss.png", "rgb")]
+    plans = material_plans({"materials": [{
+        "name": "Skin.001", "shader": "principled", "values": {"Metallic": 0.0},
+        "links": [{"input": key, "file": file, "channel": channel, "inverted": False}
+                  for key, file, channel in links]}]})
+
+    def problems(change) -> dict:
+        unreal = copy.deepcopy(UNREAL)
+        slot = unreal["parts"]["SK_A"]["material_assets"][0]
+        slot["textures"].append({"name": "T_Skin_Gloss", "source_file": None, "srgb": False,
+                                 "compression": "TC_MASKS"})
+        slot.update(connected=["Base Color", "Metallic", "Normal", "Roughness"],
+                    pixel_shader_instructions=90)
+        change(slot)
+        found = judge(EXPECTED, unreal, distances(), plans=plans)
+        return {name: lines for name, lines in found.items() if lines}
+
+    assert problems(lambda slot: None) == {}
+    # The roughness FBX did not carry is now asked for, and as data.
+    assert set(problems(lambda slot: slot["textures"].pop())) == {"textures"}
+    assert set(problems(lambda slot: slot["textures"][-1].update(srgb=True))) == {
+        "texture_colour_space"}
+    assert problems(lambda slot: slot["connected"].remove("Metallic")) == {
+        "material_inputs": ["SK_A: nothing is on Metallic of Skin.001"]}
+    assert problems(lambda slot: slot.update(pixel_shader_instructions=0)) == {
+        "material_inputs": ["SK_A: the material for Skin.001 does not compile"]}
+    assert set(problems(lambda slot: slot.pop("connected"))) == {"material_inputs"}
+
+
 def test_only_triangles_without_area_may_be_missing() -> None:
     def with_counts(collapsible: int, found: int) -> set[str]:
         expected, unreal = copy.deepcopy(EXPECTED), copy.deepcopy(UNREAL)
@@ -98,7 +145,7 @@ COLLAPSIBLE = """
 import sys
 sys.path.insert(0, {scripts!r})
 import bpy
-from blender_unreal_check import collapsible_triangles
+from blender_unreal_check import collapsible_triangles, signed_volume
 mesh = bpy.data.meshes.new("M")
 # one with an area; one drawn to an edge with equal UVs; the same with UVs apart
 mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 0)], [], [(0, 1, 2), (0, 3, 1), (0, 3, 2)])
@@ -110,6 +157,14 @@ obj = bpy.data.objects.new("O", mesh)
 bpy.context.scene.collection.objects.link(obj)
 bpy.context.view_layer.update()
 assert collapsible_triangles(obj) == 1, collapsible_triangles(obj)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(3, 0, 0))
+cube = bpy.context.active_object
+assert abs(signed_volume(cube) - 1e6) < 1, signed_volume(cube)
+cube.scale = (-1, 1, 1)  # Blender goes on showing the outside of a mirrored mesh
+bpy.context.view_layer.update()
+assert abs(signed_volume(cube) - 1e6) < 1, signed_volume(cube)
+cube.data.flip_normals()
+assert abs(signed_volume(cube) + 1e6) < 1, signed_volume(cube)
 """
 
 
@@ -236,3 +291,36 @@ def test_blender_measures_and_compares(blender: str, assets: Path, tmp_path: Pat
     assert compared["SK_Hero_Body01"]["morph Wide"]["largest_distance_cm"] < 1e-3
     assert compared["SK_Hero_Body01"]["morph Wide"]["bounds_unreal_cm"][1][0] == pytest.approx(20)
     assert compared["SK_Hero_Clothing01"]["rest"]["largest_distance_cm"] < 1e-3
+
+
+def test_a_character_is_held_to_its_place_while_it_moves() -> None:
+    expected = {**EXPECTED, "motion": [
+        {"name": "walk at 1.00 s", "clip": "walk", "meshes": ["SK_A"]}]}
+
+    def verdict(**measured) -> dict:
+        compared = distances()
+        compared["SK_A"].update(measured)
+        return {name: problems for name, problems in judge(expected, UNREAL, compared).items()
+                if problems}
+
+    def at(away: float) -> dict:
+        return {"walk at 1.00 s": {"largest_distance_cm": away, "vertices_over_0.01_cm": 1,
+                                   "moved_by_compression_cm": 0.3}}
+
+    assert verdict(**at(0.06)) == {}
+    assert set(verdict(**at(0.2))) == {"motion"}
+    assert verdict() == {"motion": ["SK_A: walk at 1.00 s was not measured"]}
+    assert "motion" not in judge(EXPECTED, UNREAL, distances())
+    assert compression({"SK_A": at(0.0)}) == 0.3 and compression(distances()) is None
+
+
+def test_a_picture_that_shows_nothing_is_a_problem(tmp_path: Path) -> None:
+    (tmp_path / "unreal_lit.png").write_bytes(b"png")
+    views = {"front": 0.2, "side": 0.1, "back": 0.2}
+    assert picture_problems(tmp_path, {"pictures": {"unreal_lit.png": views}}) == []
+    assert picture_problems(tmp_path, {"pictures": {"unreal_lit.png": {**views, "side": 0.0}}}) == [
+        "unreal_lit.png: only background from the side"]
+    assert picture_problems(tmp_path, {"pictures": {"unreal_colour.png": views}}) == [
+        "unreal_colour.png was not written"]
+    assert "no display" in picture_problems(tmp_path, {"pictures_error": "no display"})[0]
+    assert picture_problems(tmp_path, {}) != []

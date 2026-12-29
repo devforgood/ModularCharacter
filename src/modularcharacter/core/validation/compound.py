@@ -6,8 +6,8 @@ classifier finds from positions and hierarchy; bone names are never read, so
 there is no table of names to fall out of step with a rig. A rig in which the
 limbs are not found gets no compound poses, and the result says so.
 
-Positions are in the scene's coordinate system (Z up, character facing -Y), as
-the classifier takes them. Every angle here is a choice, not a calibrated
+Positions are in the scene's coordinate system (Z up). A character faces -Y unless
+its toes point the other way. Every angle here is a choice, not a calibrated
 value: what the poses show is recorded and judges nothing.
 """
 from __future__ import annotations
@@ -37,6 +37,8 @@ COMPOUND_POSES: tuple[dict[str, Any], ...] = (
 )
 SIDES = ("left", "right")
 _PARALLEL = 1e-6
+_TOE_REACH = 0.01             # of skeleton height: toes this far behind the ankle point back
+_JOINT_REACH = 0.03           # of skeleton height: bones this close share a joint
 _MIRROR_TOLERANCE = 0.02      # of skeleton height, as in the pose classifier
 WORST_PAIRS = 5
 
@@ -103,17 +105,34 @@ def limb_roles(bones: Sequence[Mapping[str, Any]],
             queue.extend(children.get(found[-1], []))
         return found
 
+    height = max(head[2] for head in heads.values()) - min(head[2] for head in heads.values())
+
     def at(mark: str, under: str) -> str | None:
-        """The bone under `under` whose head is the joint the classifier marked."""
+        """The bone under `under` that turns at the joint the classifier marked.
+
+        Game rigs have several bones there: the forearm or calf, and twist, elbow and
+        sleeve bones beside or under it. The limb is the one that carries the most, a
+        hand with its fingers or a foot; turning a helper would leave them behind.
+        """
         if mark not in marks:
             return None
-        nearest = min(below(under), default=None,
-                      key=lambda name: (_length(_sub(heads[name], marks[mark])), name))
-        height = max(head[2] for head in heads.values()) - min(
-            head[2] for head in heads.values())
-        if nearest is None or _length(_sub(heads[nearest], marks[mark])) > 1e-3 * height:
+        here = [name for name in below(under)
+                if _length(_sub(heads[name], marks[mark])) <= _JOINT_REACH * height]
+        return min(here, default=None, key=lambda name: (
+            -len(below(name)), _length(_sub(heads[name], marks[mark])), name))
+
+    def end_of(lower: str, mark: Vector | None) -> Vector | None:
+        """Where a forearm or calf ends: at the classifier's mark if a bone under it is
+        there, else at the bone below it that carries the most. None if nothing is."""
+        if mark is not None and any(
+                _length(_sub(heads[name], mark)) <= _JOINT_REACH * height
+                for name in below(lower)):
+            return mark
+        apart = [name for name in children.get(lower, [])
+                 if _length(_sub(heads[name], heads[lower])) > _JOINT_REACH * height]
+        if not apart:
             return None
-        return nearest
+        return heads[min(apart, key=lambda name: (-len(below(name)), name))]
 
     roles: dict[str, Any] = {"upper_arm": {}, "forearm": {}, "thigh": {}, "calf": {}}
     joints: dict[str, dict[str, Any]] = {}
@@ -129,27 +148,43 @@ def limb_roles(bones: Sequence[Mapping[str, Any]],
                 joints[top] = {"pivot": list(points[0]),
                                "direction": list(_sub(points[1], points[0]))}
             lower = at(f"{side}_{middle}", top)
-            if lower is not None and points[1] and points[2]:
+            end = end_of(lower, points[2]) if lower is not None else None
+            if end is not None:
                 roles[second][side] = lower
-                joints[lower] = {"pivot": list(points[1]),
-                                 "direction": list(_sub(points[2], points[1]))}
+                joints[lower] = {"pivot": list(heads[lower]),
+                                 "direction": list(_sub(end, heads[lower]))}
     # The spine: from the bone both arms hang from, up to but without the bone
     # both legs hang from.
     arm_lines = [_ancestors(name, parents) for name in roles["upper_arm"].values()]
     leg_lines = [_ancestors(name, parents) for name in roles["thigh"].values()]
     chest = next((name for name in arm_lines[0][1:] if name in arm_lines[1][1:]), None)
     pelvis = next((name for name in leg_lines[0][1:] if name in leg_lines[1][1:]), None)
+    if chest is not None and chest == pelvis:
+        # A pair of things at the belt, weapons or a coat, taken for arms that were not
+        # found. Turning them would test nothing that the pose is named for.
+        return {"roles": {}, "joints": {}, "missing": [], "reason": (
+            f"What was found as arms hangs from {pelvis}, as the legs do; the arms were "
+            "not found.")}
     spine: list[str] = []
-    if chest is not None and pelvis is not None and pelvis in _ancestors(chest, parents):
-        line = _ancestors(chest, parents)
-        spine = list(reversed(line[:line.index(pelvis)]))       # lowest first
+    if chest is not None and pelvis is not None:
+        line, hips = _ancestors(chest, parents), _ancestors(pelvis, parents)
+        # Usually the pelvis itself; on some rigs pelvis and spine hang side by side.
+        base = next((name for name in line if name in hips), None)
+        spine = list(reversed(line[:line.index(base)])) if base else []    # lowest first
         for name in spine:
             joints[name] = {"pivot": list(heads[name]), "direction": None}
     roles["spine"] = spine
     missing = sorted(
         [f"{side}_{role}" for role in ("upper_arm", "forearm", "thigh", "calf")
          for side in SIDES if side not in roles[role]] + ([] if spine else ["spine"]))
-    return {"roles": roles, "joints": joints, "missing": missing, "reason": None}
+    toes = []
+    for side in SIDES:
+        ankle = marks.get(f"{side}_ankle")
+        under = [heads[name] for name in below(roles["thigh"][side])
+                 if ankle and heads[name][2] < ankle[2]]
+        toes.append(min(under, key=lambda head: head[2])[1] - ankle[1] if under else 0.0)
+    return {"roles": roles, "joints": joints, "missing": missing, "reason": None,
+            "faces_back": min(toes) > _TOE_REACH * height}
 
 
 def pose_turns(pose: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, Any]:
@@ -162,6 +197,8 @@ def pose_turns(pose: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, A
     roles, joints = found["roles"], found["joints"]
     turns, skipped = [], []
     for role, degrees, kind, vector in pose["turns"]:
+        if found["faces_back"]:
+            vector = (vector[0], -vector[1], vector[2])
         if role == "spine":
             names = roles.get("spine") or []
             if not names:

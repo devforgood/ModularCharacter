@@ -13,10 +13,11 @@ The source file is read in place and never modified.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,12 +37,20 @@ from modularcharacter.core.assembly.anchors import (
     BONE_ANCHOR, AnchorError, parse_anchors, scene_transform,
 )
 from modularcharacter.core.assembly.order import assembly_order, category_findings
+from modularcharacter.core.assembly.slots import GARMENT_SLOTS, judge_slots
 from modularcharacter.core.approval.records import (
     KINDS, SUBJECTS, UNRECORDED_KIND, ApprovalError, check_pose, check_segmentation, make_approval,
     standing_approvals, with_approval, without_approval,
 )
+from modularcharacter.core.conversion.mapping import (
+    MappingError, mapped_skeletons, parse_mapping,
+)
+from modularcharacter.core.conversion.record import (
+    RECORD_NAME as CONVERSION_NAME, ConversionError, check_conversion, crossing_at_rest,
+    transferred_sentence,
+)
 from modularcharacter.core.approval.body_reconstruction_store import (
-    body_region_export_blockers, current_artifact_hashes,
+    body_region_open_items, current_artifact_hashes, standing_body_region_approvals,
 )
 from modularcharacter.core.approval.validation import (
     CHECKS as APPROVABLE_CHECKS, VALIDATION_APPROVALS_NAME, check_validation,
@@ -49,7 +58,7 @@ from modularcharacter.core.approval.validation import (
     with_validation_approval, without_validation_approval,
 )
 from modularcharacter.core.compatibility.gate import (
-    approval_kind_warnings, build_plan, difference_text,
+    REASONS, approval_entry, approval_kind_warnings, build_plan, difference_text,
 )
 from modularcharacter.core.customization.bones import bone_bindings, judge_measurements
 from modularcharacter.core.customization.catalog import load_catalog
@@ -97,12 +106,17 @@ from modularcharacter.core.rigging.fingerprint import (
 from modularcharacter.core.rigging.status import asset_rig_class, part_rig_class
 from modularcharacter.core.rigging.stray import limbs_of
 from modularcharacter.adapters.blender.baseline import measure_parts
-from modularcharacter.core.validation.assembly import engine_notes, evaluate_assembly
+from modularcharacter.core.validation.assembly import (
+    engine_notes,
+    evaluate_assembly,
+    evaluate_engine_import,
+)
+from modularcharacter.core.validation.weight_storage import judge_storage, storage_note
 from modularcharacter.core.validation.baseline import (
-    BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
+    APPROVED_PAIR, BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
 )
 
-MANIFEST_SCHEMA_VERSION = "1.3"
+MANIFEST_SCHEMA_VERSION = "1.4"
 REPORT_SCHEMA_VERSION = "1.3"
 MANIFEST_NAME = "manifest.json"
 INSPECTION_NAME = "inspection.json"
@@ -122,6 +136,9 @@ CUSTOMIZED_DIR = "customized"
 REVIEW_DIR = "review"
 SEAM_BASELINE_NAME = "seam-baseline.json"
 
+
+# The format of what the single steps print with `--json` (`step_result`).
+STEP_VERSION = "1.0"
 
 APPROVALS_NAME = "approvals.json"
 # Written beside the pictures `run` draws for a review: the SHA-256 of the file each
@@ -264,7 +281,8 @@ class Job:
 
     def recorded_config(self) -> dict[str, Any]:
         """The settings used, without machine-specific paths unless asked for."""
-        recorded = self.config.model_dump(mode="json")
+        # `convert` keeps its settings in its own record; nothing here depends on them.
+        recorded = self.config.model_dump(mode="json", exclude={"conversion"})
         if not self.config.inspection.include_absolute_paths:
             recorded["blender"]["executable"] = None
             if self.config.output_root.is_absolute():
@@ -667,6 +685,12 @@ def load_target_profile(target: Path) -> dict[str, Any]:
     elif (target / CHARACTER_NAME).is_file():
         listed = read_json(target / CHARACTER_NAME).get("skeleton_profiles", [])
         records = sorted({entry["record"] for entry in listed})
+        if not records:
+            raise UsageError(
+                f"{target} has no skeleton: no part of this asset is weighted to bones, and "
+                "nothing here makes a rig. Give the character bones and weights first, or "
+                "pass the skeleton of another asset as --target for parts with an anchor."
+            )
         if len(records) != 1:
             raise UsageError(
                 f"{target} has {len(records)} skeleton profiles; "
@@ -705,8 +729,11 @@ def load_workspace_parts(workspace: Path) -> tuple[list[dict[str, Any]], dict[st
     if not (workspace / CHARACTER_NAME).is_file():
         raise UsageError(f"Not a job workspace (no {CHARACTER_NAME}): {workspace}")
     manifest_path = workspace / MANIFEST_NAME
-    stage = read_json(manifest_path)["stages"].get("extraction") if manifest_path.is_file() else {}
-    if (stage or {}).get("status") != "completed":
+    stages = read_json(manifest_path)["stages"] if manifest_path.is_file() else {}
+    if (stages.get("conversion") or {}).get("status") == "failed":
+        raise UsageError(f"The conversion in {workspace} failed; it has no part "
+                         f"({CONVERSION_NAME} says why).")
+    if (stages.get("extraction") or stages.get("conversion") or {}).get("status") != "completed":
         raise UsageError(f"No completed extraction in {workspace}; run `extract` first.")
     parts, states = [], {}
     for entry in read_json(workspace / CHARACTER_NAME).get("parts", []):
@@ -754,6 +781,8 @@ def approval_subject(folder: Path, subject: str) -> tuple[list[str], dict[str, s
             "pose_profile_id": profile.get("pose_profile_id"),
             "source_pose": profile.get("source_pose"), "result_pose": profile.get("result_pose"),
             "normalization_method": profile.get("normalization_method")}
+    if subject == "conversion":
+        return conversion_subject(folder)
     directory = folder / "segmentation"
     path = directory / SEGMENTATION_REPORT_NAME
     if not path.is_file():
@@ -773,6 +802,33 @@ def approval_subject(folder: Path, subject: str) -> tuple[list[str], dict[str, s
         "confidence": report.get("confidence"), "target_object": report.get("target_object"),
         "part_ids": [part["part_id"] for part in report["separation"]["parts"]],
         "label_source": (report.get("label_source") or {}).get("kind")}
+
+
+def conversion_subject(folder: Path) -> tuple[list[str], dict[str, str], dict]:
+    """`approval_subject` for a garment whose skin weights were converted."""
+    path = folder / CONVERSION_NAME
+    if not path.is_file():
+        raise ApprovalError(f"No conversion in {folder}; run `convert`.")
+    record = read_json(path)
+    try:
+        accepted = check_conversion(record)
+    except ConversionError as error:
+        raise ApprovalError(str(error)) from error
+    part_id = record["output"]["part_id"]
+    listed = f"{PARTS_DIR}/{part_id}.json"
+    if not (folder / listed).is_file():
+        raise ApprovalError(f"Part record missing: {folder / listed}")
+    name = read_json(folder / listed)["file"]["path"]
+    files = {CONVERSION_NAME: sha256_file(path), listed: sha256_file(folder / listed)}
+    if not (folder / name).is_file():
+        raise ApprovalError(f"Part file missing: {folder / name}")
+    files[name] = sha256_file(folder / name)
+    if files[name] != record["output"]["file_sha256"]:
+        raise ApprovalError(f"Part file {name} is not the one the conversion made.")
+    return accepted, files, {
+        "conversion_id": record["conversion_id"], "part_id": part_id,
+        "method": record["method"], "garment_part_id": record["source"]["part_id"],
+        "body_part_id": record["target"]["body"]["part_id"]}
 
 
 def reviewed_pictures(paths: Sequence[Path]) -> list[dict[str, Any]]:
@@ -886,14 +942,8 @@ def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: 
     return approval, path
 
 
-def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
-    """The standing approvals that apply to each of a workspace's parts, by part ID.
-
-    An approval stands while every file it was about has the hash it had. The
-    pose approval is of the profile the part names; the segmentation approval
-    names the parts it covers.
-    """
-    folder = asset_folder(workspace)
+def standing_in(folder: Path) -> dict[str, dict[str, Any]]:
+    """The approvals in an asset's folder that still apply, by subject."""
     path = folder / APPROVALS_NAME
     if not path.is_file():
         return {}
@@ -901,7 +951,17 @@ def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dic
     current = {name: (sha256_file(folder / name) if (folder / name).is_file() else None)
                for approval in document.get("approvals", [])
                for name in approval.get("files") or {}}
-    standing = standing_approvals(document, current)
+    return standing_approvals(document, current)
+
+
+def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dict]:
+    """The standing approvals that apply to each of a workspace's parts, by part ID.
+
+    An approval stands while every file it was about has the hash it had. The
+    pose approval is of the profile the part names; the segmentation approval
+    names the parts it covers, the conversion approval the one part it made.
+    """
+    standing = standing_in(asset_folder(workspace))
     found: dict[str, dict] = {}
     for part in parts:
         mine = {}
@@ -911,9 +971,38 @@ def approvals_for(workspace: Path, parts: list[dict[str, Any]]) -> dict[str, dic
         cut = standing.get("segmentation")
         if cut and part["part_id"] in (cut["details"].get("part_ids") or []):
             mine["segmentation"] = cut
+        made = standing.get("conversion")
+        if made and part["part_id"] == made["details"].get("part_id"):
+            mine["conversion"] = made
         if mine:
             found[part["part_id"]] = mine
     return found
+
+
+def conversions_of(workspace: Path, parts: list[dict[str, Any]], roots: Sequence[Path]
+                   ) -> tuple[dict[str, dict], dict[str, dict]]:
+    """For the parts of a workspace whose skin weights were converted: the conversion
+    record by part ID, where there is one, and the standing approval of the pose they rest
+    in. That pose is the target character's, so its approval is looked for in the folder
+    of the asset the reference body is of, among `roots`."""
+    folder = asset_folder(workspace)
+    records: dict[str, dict] = {}
+    poses: dict[str, dict] = {}
+    for part in parts:
+        said = (part.get("rig") or {}).get("conversion")
+        if not said:
+            continue
+        try:
+            records[part["part_id"]] = read_json(folder / CONVERSION_NAME)
+        except (OSError, json.JSONDecodeError):
+            pass                # the gate rejects a converted part without its record
+        body_asset = (said.get("body") or {}).get("asset_id")
+        for root in (*roots, folder.parent / str(body_asset)):
+            pose = standing_in(root).get("pose") if root.name == body_asset else None
+            if pose and pose["details"].get("pose_profile_id") == part.get("pose_profile_id"):
+                poses[part["part_id"]] = pose
+                break
+    return records, poses
 
 
 def load_anchors(path: Path, profile: dict[str, Any]) -> tuple[dict[str, dict], dict[str, Any]]:
@@ -926,6 +1015,56 @@ def load_anchors(path: Path, profile: dict[str, Any]) -> tuple[dict[str, dict], 
     except (AnchorError, json.JSONDecodeError, UnicodeDecodeError) as error:
         raise UsageError(f"Anchor file {path.name} cannot be used: {error}.") from error
     return anchors, {"file_name": path.name, "sha256": sha256_file(path)}
+
+
+def load_bone_mappings(paths: Sequence[Path]) -> list[dict[str, Any]]:
+    """The mapping files of bones (`convert --mapping`) that were given, each with its
+    absolute path, its hash and the skeletons it is for. Whether its bones are theirs shows
+    where the skeletons are at hand."""
+    found: list[dict[str, Any]] = []
+    for path in paths:
+        path = path.expanduser().resolve()
+        if not path.is_file():
+            raise UsageError(f"Mapping file not found: {path}")
+        try:
+            document = read_json(path)
+            source, target = mapped_skeletons(document)
+        except (MappingError, json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise UsageError(f"Mapping file {path.name} cannot be used: {error}.") from error
+        if other := next((entry["path"].name for entry in found
+                          if entry["source_skeleton_profile_id"] == source), None):
+            raise UsageError(f"Mapping files {other} and {path.name} are for one skeleton "
+                             f"({source}); only one of them can hold.")
+        found.append({"path": path, "document": document, "sha256": sha256_file(path),
+                      "source_skeleton_profile_id": source,
+                      "target_skeleton_profile_id": target})
+    return found
+
+
+def mapping_entry(mapping: Mapping[str, Any]) -> dict[str, str]:
+    """What a plan and a run report say of a mapping file."""
+    return {"file_name": mapping["path"].name, "sha256": mapping["sha256"],
+            "source_skeleton_profile_id": mapping["source_skeleton_profile_id"]}
+
+
+def mapped_parts(mappings: Sequence[Mapping[str, Any]], skeletons: Mapping[str, dict],
+                 target: dict[str, Any]) -> set[str]:
+    """The parts whose skeleton one of the mapping files leads to the target from. A file
+    that fits no part, or not these skeletons, is refused: it would say nothing."""
+    parts: set[str] = set()
+    for mapping in mappings:
+        those = {name for name, profile in skeletons.items()
+                 if profile["skeleton_profile_id"] == mapping["source_skeleton_profile_id"]}
+        try:
+            if not those:
+                raise MappingError(f"no part is on its skeleton "
+                                   f"{mapping['source_skeleton_profile_id']}")
+            parse_mapping(mapping["document"], skeletons[min(those)], target)
+        except MappingError as error:
+            raise UsageError(f"Mapping file {mapping['path'].name} cannot be used: "
+                             f"{error}.") from error
+        parts |= those
+    return parts
 
 
 def assembly_stands(path: Path, planned: dict[str, Any], config: PipelineConfig
@@ -962,26 +1101,40 @@ def part_name(part: dict[str, Any]) -> str:
 def plan(
     workspaces: list[Path], target: Path, config: PipelineConfig, output: Path | None,
     only: list[str] | None = None, anchor_file: Path | None = None,
-    keep_assembled: bool = False,
+    keep_assembled: bool = False, variant: str | None = None,
+    mapping_files: Sequence[Path] = (),
 ) -> tuple[dict[str, Any], Path]:
     """Run the compatibility gate over the parts of some workspaces; write the plan.
 
     With `keep_assembled`, a plan that was already assembled from the same parts with
     the same decisions, and whose assembled file is unchanged, is left as it is and
-    returned: what was decided about that assembly then still holds."""
+    returned: what was decided about that assembly then still holds.
+
+    `variant` keeps a plan that carries more than its parts (a body reconstruction
+    binding) in a folder of its own, away from the plan of the same parts without it.
+
+    `mapping_files` say which bones of a garment's skeleton answer to the target's. They
+    let no part pass; such a garment is `convertible`."""
     profile = load_target_profile(target)
+    mappings = load_bone_mappings(mapping_files)
     anchors, anchor_source = (load_anchors(anchor_file, profile) if anchor_file is not None
                               else ({}, None))
     parts: list[dict[str, Any]] = []
     states: dict[str, str] = {}
     approvals: dict[str, dict] = {}
     skeletons: dict[str, dict] = {}
+    conversions: dict[str, dict] = {}
+    roots = [asset_folder(path) for path in (*workspaces, target) if path.is_dir()]
     for workspace in workspaces:
         found, found_states = load_workspace_parts(workspace)
         parts += found
         states.update(found_states)
         approvals.update(approvals_for(workspace, found))
         skeletons.update(part_skeletons(workspace, found))
+        records, poses = conversions_of(workspace, found, roots)
+        conversions.update(records)
+        for part_id, pose in poses.items():
+            approvals.setdefault(part_id, {})["pose"] = pose
     if stray := sorted(set(anchors) - {part["part_id"] for part in parts}):
         raise UsageError("Anchors for parts that are not in the given workspaces: "
                          + ", ".join(stray))
@@ -992,21 +1145,25 @@ def plan(
                 f"No such part in the given workspaces: {', '.join(unknown)}. They have "
                 + ", ".join(map(part_name, parts)) + ".")
         parts = [part for part in parts if part["part_id"] in only]
+    mapped = mapped_parts(mappings, skeletons, profile)
     try:
         result = build_plan(
             parts, profile,
             require_pose_profile=config.compatibility.require_pose_profile,
             file_states=states, approvals=approvals, anchors=anchors,
             rests={name: profile_rest_matrices(found) for name, found in skeletons.items()},
-            skeletons=skeletons,
+            skeletons=skeletons, conversions=conversions, mapped=mapped,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
     if anchor_source is not None:
         result["anchor_source"] = anchor_source
+    if mappings:
+        result["bone_mappings"] = [mapping_entry(mapping) for mapping in mappings]
     result["tool"] = {"name": "modularcharacter", "version": __version__}
     if output is None:
-        output = config.output_root / ASSEMBLIES_DIR / result["assembly_id"] / PLAN_NAME
+        folder = result["assembly_id"] + (f"-{variant}" if variant else "")
+        output = config.output_root / ASSEMBLIES_DIR / folder / PLAN_NAME
     output = output.expanduser().resolve()
     if keep_assembled and (standing := assembly_stands(output, result, config)):
         return standing, output
@@ -1141,11 +1298,36 @@ def recorded_triangulation(part_file: Path) -> dict | None:
     return (read_json(record_path).get("geometry") or {}).get("triangulated")
 
 
-def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list[dict[str, Any]]:
+def approved_pair(files: dict[str, Path], hashes: dict[str, str],
+                  target_skeleton_profile_id: str | None) -> dict[str, Any] | None:
+    """What a plan records of two parts (`files`) of which one was converted to be worn on
+    the other: how they crossed then, and the approval of that conversion. None when
+    neither was, when the approval does not stand, or when a file or the skeleton is
+    another now."""
+    for path in files.values():
+        folder = path.parent.parent
+        try:
+            approval = standing_in(folder).get("conversion")
+            if approval is None or CONVERSION_NAME not in approval["files"]:
+                continue
+            pair = crossing_at_rest(read_json(folder / CONVERSION_NAME), hashes,
+                                    target_skeleton_profile_id)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if pair is not None:
+            return {"measured_on": APPROVED_PAIR, "pair": pair,
+                    "approval": approval_entry(approval)}
+    return None
+
+
+def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path],
+                    target_skeleton_profile_id: str | None = None) -> list[dict[str, Any]]:
     """For every pair of planned parts that one baseline describes as they are: what
-    it says of the pair, and what it was measured on. Pairs of different assets, and
-    parts whose files are not the ones measured, have none. Neither has a part an anchor
-    placed: the baseline is of where it was in its asset, not of where it is now."""
+    it says of the pair, and what it was measured on. Of parts of different assets only a
+    converted garment and the body it was converted to have one, from the conversion a
+    person approved. Parts whose files are not the ones measured have none. Neither has a
+    part an anchor placed: the baseline is of where it was in its asset, not of where it
+    is now."""
     cache: dict[Path, dict | None] = {}
 
     def baseline_of(part_id: str) -> tuple[Path, dict | None]:
@@ -1169,7 +1351,21 @@ def known_baselines(parts: list[dict[str, Any]], files: dict[str, Path]) -> list
             if pair is not None:
                 found.append({"a": a, "b": b, "measured_on": baseline["measured_on"],
                               "pair": pair})
+                continue
+            if here != there and (worn := approved_pair(
+                    {part: files[part] for part in (a, b)},
+                    {part: hashes[part] for part in (a, b)}, target_skeleton_profile_id)):
+                found.append({"a": a, "b": b, **worn})
     return found
+
+
+def garments_and_body(parts: list[dict[str, Any]], marks: Sequence[float]) -> dict[str, Any]:
+    """Which parts of a plan `validate` measures the fit of: every garment to the body.
+    With no body, or several, there is nothing to say which one a garment is worn on."""
+    named = {category: sorted(entry["part_id"] for entry in parts
+                              if entry.get("category") == category)
+             for category in ("body", "clothing")}
+    return {"bodies": named["body"], "garments": named["clothing"], "marks": list(marks)}
 
 
 def known_seams(parts: list[dict[str, Any]], files: dict[str, Path]) -> dict[str, Any]:
@@ -1243,6 +1439,14 @@ def assemble(
     files = {entry["part_id"]: find_part_file(entry, roots) for entry in ordered}
     anchors = {entry["part_id"]: anchor_job(entry, files[entry["part_id"]], result)
                for entry in ordered}
+    candidate = None
+    if result.get("body_reconstruction") is not None:
+        _, _, artifacts = body_reconstruction_evidence(plan_path, result)
+        asset = result["body_reconstruction"]["asset_id"]
+        candidate = {"source_mesh": str(artifacts["source_mesh"]),
+                     "candidate_mesh": str(artifacts["candidate_mesh"]),
+                     "parts": [entry["part_id"] for entry in ordered
+                               if entry.get("source_asset_id") == asset]}
     blender = find_blender(config.blender.executable)
 
     export_format = config.assembly.export_format
@@ -1270,6 +1474,7 @@ def assemble(
                    "triangulated": recorded_triangulation(files[entry["part_id"]]),
                    "anchor": anchors[entry["part_id"]]}
                   for entry in ordered],
+        "body_candidate": candidate,
     })
     try:
         try:
@@ -1286,6 +1491,13 @@ def assemble(
             raise ValueError("the assembled file was not written")
         if [part["part_id"] for part in done["parts"]] != [e["part_id"] for e in ordered]:
             raise ValueError("the assembled parts are not the planned parts")
+        for part in done["parts"]:
+            if part.get("body_candidate"):
+                part["body_candidate"].update({
+                    f"{label}_sha256": result["body_reconstruction"]["hashes"][label]
+                    for label in ("source_mesh", "candidate_mesh")})
+        if sum("body_candidate" in part for part in done["parts"]) != (candidate is not None):
+            raise ValueError("the body candidate was not applied to one part")
         for part in done["parts"]:  # what the part was like when extracted, for validate
             record_path = files[part["part_id"]].with_suffix(".json")
             geometry = (read_json(record_path).get("geometry") or {}
@@ -1296,7 +1508,8 @@ def assemble(
                     "cut_boundary_edge_count": geometry.get("cut_boundary_edge_count", 0),
                     "weld_tolerance": geometry.get("weld_tolerance"),
                 }
-        done["intersection_baselines"] = known_baselines(ordered, files)
+        done["intersection_baselines"] = known_baselines(
+            ordered, files, result.get("target_skeleton_profile_id"))
         # The open edges the parts had, by place, for validate to compare with: kept
         # beside the plan, which names the file and its hash.
         seams = known_seams(ordered, files)
@@ -1319,6 +1532,7 @@ def assemble(
         result_path.unlink(missing_ok=True)
 
     findings = category_findings(entries)
+    garments = judge_slots(entries, config.assembly.garment_slots)
     experimental = bool(result.get("policy", {}).get("experimental_override"))
     result.pop("error", None)
     result.update(
@@ -1336,8 +1550,13 @@ def assemble(
         validation={
             "shared_skeleton": "passed",
             "weight_integrity": "passed",
+            "bone_influences": "not_run",
+            "engine_import": "not_run",
             "categories": "needs_review" if findings else "passed",
             "category_findings": findings,
+            GARMENT_SLOTS: garments["result"],
+            "garment_slot_parts": garments["parts"],
+            "findings": {GARMENT_SLOTS: garments["findings"]} if garments["findings"] else {},
             "seams": "not_run",
             "intersections": "not_run",
             "pose_deformation": "not_run",
@@ -1347,6 +1566,12 @@ def assemble(
     result["tool"] = {"name": "modularcharacter", "version": __version__}
     write_json(plan_path, result)
     return result, output
+
+
+def slot_sentences(validation: dict[str, Any]) -> list[str]:
+    """What there is to say of the garments' places: the findings, and what was not judged."""
+    note = (validation.get("garment_slot_parts") or {}).get("note")
+    return [*(validation.get("findings") or {}).get(GARMENT_SLOTS, []), *([note] if note else [])]
 
 
 def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
@@ -1382,7 +1607,9 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
                    "--seam-review-file", str(seam_review_file),
                    "--edge-stretch-limit", repr(limits["max_pose_edge_stretch"]),
                    "--tear-limits", json.dumps(tear_limits),
-                   "--weld-tolerance", repr(config.inspection.weld_tolerance)]
+                   "--weld-tolerance", repr(config.inspection.weld_tolerance),
+                   "--fit", json.dumps(garments_and_body(result["parts"],
+                                                         config.conversion.distance_marks))]
     attachments = {part["part_id"]: part["attachment"]
                    for part in result.get("assembly", {}).get("parts", [])
                    if part.get("attachment")}
@@ -1430,19 +1657,33 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
              for entry in result["assembly"]["intersection_baselines"]}
             if "intersection_baselines" in result.get("assembly", {}) else None),
         limits=limits, attachments=attachments,
+        deform_bones_only=config.export.deform_bones_only,
     )
     kept = {key: result["validation"][key] for key in
             ("shared_skeleton", "categories", "category_findings", "pose_profiles")
             if key in result.get("validation", {})}
+    storage = judge_storage(measured.get("pose"), measured.get("compound_poses"))
     # Checks made at assembly time count too: a plan is validated only if all passed.
     earlier = [kept.get(key, "not_run") for key in ("shared_skeleton", "categories",
                                                     "pose_profiles")]
-    all_passed = verdict["overall"] == "passed" and all(value == "passed" for value in earlier)
+    # Judged again from the plan: an assembly from before the check has no result, and the
+    # slots are those of the configuration in use now.
+    garments = judge_slots(result["parts"], config.assembly.garment_slots)
+    if garments["findings"]:
+        verdict["findings"][GARMENT_SLOTS] = garments["findings"]
+    all_passed = (verdict["overall"] == garments["result"] == "passed"
+                  and all(value == "passed" for value in earlier))
     result["validation"] = {
         **kept,
         **verdict["results"],
+        GARMENT_SLOTS: garments["result"],
+        "garment_slot_parts": garments["parts"],
         "findings": verdict["findings"],
-        "engine_notes": engine_notes(measured["meshes"], measured.get("skeleton")),
+        "engine_notes": engine_notes(
+            measured["meshes"], measured.get("skeleton"),
+            storage_measured=storage["largest_distance_cm"] is not None) + storage_note(storage),
+        # No check depends on it: it is a setting of the import, not a fault of the mesh.
+        "unreal_import": storage,
         "seam_origins": verdict["seam_origins"],
         "intersection_origins": verdict["intersection_origins"],
         "review_files": [
@@ -1474,6 +1715,8 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
             "compound_poses": measured.get("compound_poses"),
             "weight_symmetry": measured.get("weight_symmetry"),
             "intersections": measured.get("intersections", []),
+            # How far the garments lie from the body: recorded, not judged.
+            "fit": measured.get("fit"),
             **({"attachments": measured.get("attachments")} if attachments else {}),
             # Without the bone names: the skeleton profile has them.
             "skeleton": {key: value for key, value in (measured.get("skeleton") or {}).items()
@@ -1518,9 +1761,25 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
     four artifact paths and their pinned hashes. Paths are relative to the plan
     folder unless absolute; the report asset must occur in plan.parts.
     """
-    binding = plan.get("body_reconstruction")
-    if binding is None:
-        return []
+    waiting, closed = body_reconstruction_open_items(plan_path, plan)
+    if waiting or closed:
+        raise UsageError("Body reconstruction approval gate: " + "; ".join(closed + waiting) + ".")
+    return []
+
+
+def body_reconstruction_open_items(plan_path: Path, plan: Any) -> tuple[list[str], list[str]]:
+    """What the body evidence a plan carries still lacks for an export: what a person can
+    approve and has not, and what nobody can. Both empty when the plan carries none.
+    Raises when the evidence is not what the plan was bound to."""
+    if not isinstance(plan, dict) or plan.get("body_reconstruction") is None:
+        return [], []
+    return body_region_open_items(*body_reconstruction_evidence(plan_path, plan))
+
+
+def body_reconstruction_evidence(plan_path: Path, plan: dict[str, Any]
+                                 ) -> tuple[Path, dict[str, Any], dict[str, Path]]:
+    """The workspace, the report and the four files a plan is bound to, unchanged since."""
+    binding = plan["body_reconstruction"]
     if not isinstance(binding, dict) or not isinstance(binding.get("artifacts"), dict):
         raise UsageError("Plan body_reconstruction must name workspace and artifact paths.")
     if not binding.get("workspace") or not binding.get("report"):
@@ -1567,11 +1826,26 @@ def body_reconstruction_export_gate(plan_path: Path, plan: dict[str, Any]) -> li
                       if isinstance(part, dict)}
     if asset_id not in planned_assets:
         raise UsageError("Body reconstruction report asset is not among the planned source assets.")
-    workspace = resolved(binding["workspace"])
-    blockers = body_region_export_blockers(workspace, report, artifact_paths)
-    if blockers:
-        raise UsageError("Body reconstruction approval gate: " + "; ".join(blockers) + ".")
-    return []
+    return resolved(binding["workspace"]), report, artifact_paths
+
+
+def applied_body_candidate(plan_path: Path, plan: dict[str, Any]) -> dict[str, Any] | None:
+    """What the export manifest says of the body candidate a plan is bound to; None for a
+    plan without one. Refuses an assembly that does not hold the candidate."""
+    if plan.get("body_reconstruction") is None:
+        return None
+    hashes = plan["body_reconstruction"]["hashes"]
+    holding = [part for part in (plan.get("assembly") or {}).get("parts", [])
+               if part.get("body_candidate")]
+    if len(holding) != 1 or any(holding[0]["body_candidate"].get(f"{label}_sha256")
+                                != hashes[label] for label in ("source_mesh", "candidate_mesh")):
+        raise UsageError("The assembled file does not hold the body candidate this plan is "
+                         "bound to; assemble the plan again.")
+    standing = standing_body_region_approvals(*body_reconstruction_evidence(plan_path, plan))
+    return {"part_id": holding[0]["part_id"], **holding[0]["body_candidate"],
+            "approvals": [{key: approval.get(key) for key in (
+                "approval_id", "region_id", "reviewer", "approved_at", "kind")}
+                for _, approval in sorted(standing.items())]}
 
 
 def export(
@@ -1618,6 +1892,22 @@ def export(
             f"{result['validation'].get('result', 'not run')}). Run `validate`, or pass "
             "--allow-unvalidated to export it marked as not validated."
         )
+    # Which bones are written is a setting of the export, so it can differ from the one
+    # validation judged by, and a plan validated before this check existed has none.
+    if validated or reviews:
+        measured = result["validation"].get("measurements") or {}
+        engine, said = evaluate_engine_import(
+            measured.get("meshes", []), measured.get("skeleton"),
+            deform_bones_only=config.export.deform_bones_only)
+        if engine != "passed" and said != (
+                result["validation"].get("findings") or {}).get("engine_import"):
+            if config.export.require_validated:
+                raise UsageError(
+                    f"Validation did not judge what this export writes: {' '.join(said)} Run "
+                    "`validate` again with the same configuration, or pass "
+                    "--allow-unvalidated to export it marked as not validated.")
+            validated, reviews = False, []
+    body_candidate = applied_body_candidate(plan_path, result)
     assembled = plan_path.parent / result["output"]["path"]
     if not assembled.is_file() or sha256_file(assembled) != result["output"]["sha256"]:
         raise UsageError(f"Assembled file is missing or changed: {assembled}")
@@ -1710,6 +2000,9 @@ def export(
             # A plan from before kinds were recorded does not say.
             "kind": approval.get("kind") or UNRECORDED_KIND}
             for entry in result["parts"] for approval in entry.get("approvals") or []}.values()),
+        # Parts whose skin weights were taken from another body, from what and by what.
+        "conversions": [{"part_id": entry["part_id"], **entry["conversion"]}
+                        for entry in result["parts"] if entry.get("conversion")],
         "skeleton": {
             "skeleton_profile_id": result["target_skeleton_profile_id"],
             "fingerprint_version": result.get("target_fingerprint_version"),
@@ -1732,6 +2025,11 @@ def export(
                 # The bone a person attached a rigid part to, and where in the scene.
                 "anchor": anchored.get(part["part_id"]),
                 "mesh_name": part["mesh_name"],
+                # Whose skin weights the mesh has: its author's, ones taken from another
+                # body, or the one bone an anchor names.
+                "skinning": ("anchor" if part["part_id"] in anchored else
+                             "transferred" if by_id[part["part_id"]].get("conversion")
+                             else "author"),
                 "file": part["file"],
                 "sha256": sha256_file(target / part["file"]),
                 **{key: done["files"][part["file"]]["meshes"][part["mesh_name"]][key]
@@ -1743,12 +2041,20 @@ def export(
         ],
         "fbx_settings": {**settings, "add_leaf_bones": False, "bake_anim": False,
                          "object_types": ["ARMATURE", "MESH"],
+                         # blender_export.py: without_bind_poses
+                         "bind_pose_list": False,
                          "options": fbx_options(
                              deform_bones_only=settings["deform_bones_only"],
                              mesh_smooth_type=settings["mesh_smooth_type"])},
         "textures": [{**texture, "sha256": sha256_file(target / texture["file"])}
                      for texture in textures],
+        "materials": done["materials"],
+        # How to import the files into Unreal; its answer is null where the plan was not
+        # validated since this is measured.
+        "unreal_import": result["validation"].get("unreal_import") or judge_storage(None, None),
         "customization": customization,
+        # The part whose vertices were moved to an approved body candidate, or null.
+        "body_candidate": body_candidate,
         # Checks validation sent to review that a person approved; without them the
         # plan would not have been exported.
         "validation_approvals": [
@@ -1767,12 +2073,15 @@ def export(
         f"({lost['inputs']}); FBX did not carry that link. The texture file is exported."
         for file_name, found in done["files"].items()
         for lost in found.get("unreferenced_textures", [])})
+    manifest["warnings"] += [transferred_sentence(entry["part_id"], entry)
+                             for entry in manifest["conversions"]]
     manifest["warnings"] += result["validation"].get("engine_notes", [])
     manifest["warnings"] += [
         warning + (" Not a production export." if "development" in warning else "")
         for warning in approval_kind_warnings(
             [approval["kind"] for approval in manifest["approvals_used"]]
-            + [approval["kind"] for approval in manifest["validation_approvals"]])]
+            + [approval["kind"] for approval in manifest["validation_approvals"]]
+            + [approval["kind"] for approval in (body_candidate or {}).get("approvals", [])])]
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
             "A deformation profile needs review: a parameter has more than one shape key "
@@ -1924,11 +2233,21 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--config", type=Path, help="YAML configuration file")
         command.add_argument("--output-root", type=Path, help="override output_root")
         command.add_argument("--blender", type=Path, help="override blender.executable")
+        add_json(command)
+
+    def add_json(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--json", action="store_true",
+                             help="print one JSON object that says how the command ended, "
+                                  "for a program, in place of the sentences (docs/RUN.md)")
 
     add_common(commands.add_parser("inspect", help="write an inspection report"))
     extract = commands.add_parser("extract", help="extract parts into separate files")
     add_common(extract)
     extract.add_argument("--mode", choices=["objects", "materials"], help="override the mode")
+    extract.add_argument("--keep-unchanged", action="store_true",
+                         help="do not extract again what was extracted before from the same "
+                              "file with the same settings and is unchanged since, as `run` "
+                              "does: extracting again ends the approvals of those files")
 
     add_common(commands.add_parser(
         "pose", help="classify the asset's pose and write its pose profile"
@@ -1949,8 +2268,22 @@ def build_parser() -> argparse.ArgumentParser:
     planner.add_argument("--anchors", type=Path, metavar="FILE",
                          help="JSON file that says which bone each part without skin weights is "
                               "attached to, and where (docs/ASSEMBLY.md)")
+    planner.add_argument("--mapping", type=Path, action="append", default=[], metavar="FILE",
+                         help="mapping file of a garment's bones (`convert --mapping`), to be "
+                              "told which garments can be converted; it lets nothing pass and "
+                              "may be given several times")
     planner.add_argument("--allow-unknown-pose", action="store_true",
                          help="do not reject parts for lacking a pose profile")
+    planner.add_argument("--require-pose-profile", action="store_true",
+                         help="require a pose profile of every part whatever the "
+                              "configuration says, as `run` does; not together with "
+                              "--allow-unknown-pose")
+    planner.add_argument("--keep-assembled", action="store_true",
+                         help="leave a plan as it is that was already assembled from the same "
+                              "parts with the same decisions and whose assembled file is "
+                              "unchanged, as `run` does: approvals of its validation are of "
+                              "that file")
+    add_json(planner)
 
     approver = commands.add_parser(
         "approve", help="record a person's approval of a result that needs review")
@@ -1958,8 +2291,8 @@ def build_parser() -> argparse.ArgumentParser:
                           help="job workspace of the asset; for --subject validation the "
                                "assembly plan or its folder")
     approver.add_argument("--subject", required=True, choices=(*SUBJECTS, "validation"),
-                          help="what was reviewed: the pose profile, the segmentation, or "
-                               "a check that validation sent to review")
+                          help="what was reviewed: the pose profile, the segmentation, "
+                               "the conversion of a garment, or a check that validation sent to review")
     approver.add_argument("--check", choices=APPROVABLE_CHECKS,
                           help="with --subject validation: the check that was reviewed")
     approver.add_argument("--reviewer", help="who reviewed it")
@@ -1998,6 +2331,10 @@ def build_parser() -> argparse.ArgumentParser:
     assembler.add_argument("--blender", type=Path, help="override blender.executable")
     assembler.add_argument("--format", choices=["glb", "fbx", "blend"],
                            help="override assembly.export_format")
+    assembler.add_argument("--keep-assembled", action="store_true",
+                           help="do not assemble again a plan that is assembled and whose "
+                                "file is the one it describes, as `run` does")
+    add_json(assembler)
 
     validator = commands.add_parser(
         "validate", help="check an assembled character and record the results in its plan"
@@ -2006,6 +2343,11 @@ def build_parser() -> argparse.ArgumentParser:
     validator.add_argument("--config", type=Path, help="YAML configuration file")
     validator.add_argument("--output-root", type=Path, help="override output_root")
     validator.add_argument("--blender", type=Path, help="override blender.executable")
+    validator.add_argument("--review-pictures", action="store_true",
+                           help="when checks need review, draw the assembled character and "
+                                "what each check marks into review/validation beside the "
+                                "plan, as `run` draws them into its folder")
+    add_json(validator)
 
     customizer = commands.add_parser(
         "customize",
@@ -2029,10 +2371,63 @@ def build_parser() -> argparse.ArgumentParser:
                                "output_root")
     exporter.add_argument("--allow-unvalidated", action="store_true",
                           help="export a plan whose validation did not pass, marked as such")
+    exporter.add_argument("--require-validated", action="store_true",
+                          help="refuse a plan that is not validated and has checks without "
+                               "a standing approval, whatever the configuration says, as "
+                               "`run` does; not together with --allow-unvalidated")
     exporter.add_argument("--config", type=Path, help="YAML configuration file")
     exporter.add_argument("--output-root", type=Path, help="override output_root")
     exporter.add_argument("--blender", type=Path, help="override blender.executable")
+    add_json(exporter)
     return parser
+
+
+STEP_FACTS = ("result", "kept", "workspace", "asset_id", "source_file", "converted_from",
+              "part_count", "plan", "assembly_id", "output", "export", "validated",
+              "validation_approvals", "pictures")
+
+
+def step_result(command: str, code: int, facts: dict[str, Any]) -> dict[str, Any]:
+    """What a single step prints with `--json`: one object that tells a program how
+    the command ended, which the exit code alone does not (1 is both a plan the
+    gate rejected and a Blender that failed).
+
+    `status` is `completed` (exit 0), `stopped` when the command did its work and
+    the result is not one that passes (a rejected plan, a validation that needs
+    review or failed; exit 1), `failed` when the work could not be done (Blender
+    failed, a record changed meanwhile; exit 1) and `error` when it could not be
+    carried out as given (exit 2; `reason` `bad_input` or `blender_not_found`).
+    `result` is the word of the record the step wrote: the pose profile's status
+    for `extract` and `pose`, the plan's status for `plan` and `assemble`, the
+    validation's result for `validate`. `kept` says that nothing was done again
+    because what was there still stands. Nothing here is decided: the fields are
+    what the command printed as sentences."""
+    failure = facts.get("failure")
+    return {"step_version": STEP_VERSION, "command": command,
+            "status": ("error" if code == 2 else "failed") if failure
+            else "completed" if code == 0 else "stopped",
+            "reason": failure[0] if failure else None,
+            "message": failure[1] if failure else None,
+            **{name: facts.get(name) for name in STEP_FACTS}}
+
+
+def assembled_already(plan_path: Path, config: PipelineConfig
+                      ) -> tuple[dict[str, Any], Path] | None:
+    """The plan and its assembled file when the plan is assembled, in the format
+    asked for, and the file is still the one the plan describes; None otherwise."""
+    plan_path = plan_path.expanduser().resolve()
+    try:
+        earlier = read_json(plan_path) if plan_path.is_file() else None
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(earlier, dict) or earlier.get("status") not in ("assembled", "validated"):
+        return None
+    made = earlier.get("output") or {}
+    file = plan_path.parent / str(made.get("path"))
+    if (made.get("format") != config.assembly.export_format or not file.is_file()
+            or sha256_file(file) != made.get("sha256")):
+        return None
+    return earlier, file
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2067,10 +2462,28 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["stop"]:
         from modularcharacter.run_cli import stop_main
         return stop_main(effective_argv[1:])
+    if effective_argv[:1] == ["convert"]:
+        from modularcharacter.convert_cli import main as convert_main
+        return convert_main(effective_argv[1:])
     if effective_argv[:1] == ["segment"]:
         from modularcharacter.segment_cli import main as segment_main
         return segment_main(effective_argv[1:])
     args = build_parser().parse_args(argv)
+    facts: dict[str, Any] = {}
+    if not getattr(args, "json", False):
+        return carry_out(args, facts)
+    # The one thing on standard output is the object; the sentences go to standard error.
+    printed = sys.stdout
+    with contextlib.redirect_stdout(sys.stderr):
+        code = carry_out(args, facts)
+    print(json.dumps(step_result(args.command, code, facts), indent=2, ensure_ascii=False),
+          file=printed)
+    return code
+
+
+def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
+    """Do what a command line asks for and print what came of it: the exit code.
+    `facts` is given what `--json` prints of it."""
     try:
         config = load_config(args.config)
         if args.output_root:
@@ -2080,10 +2493,19 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, "mode", None):
             config.extraction.mode = args.mode
         if args.command == "plan":
+            if args.allow_unknown_pose and args.require_pose_profile:
+                raise UsageError("--require-pose-profile and --allow-unknown-pose contradict "
+                                 "each other.")
             if args.allow_unknown_pose:
                 config.compatibility.require_pose_profile = False
+            if args.require_pose_profile:
+                config.compatibility.require_pose_profile = True
             result, path = plan(args.workspaces, args.target, config, args.output, args.part,
-                                args.anchors)
+                                args.anchors, keep_assembled=args.keep_assembled,
+                                mapping_files=args.mapping)
+            kept = result["status"] in ("assembled", "validated")
+            facts.update(plan=str(path), assembly_id=result["assembly_id"],
+                         result=result["status"], kept=kept)
             summary = result["summary"]
             if not config.compatibility.require_pose_profile:
                 print("EXPERIMENTAL: pose profiles were not required. This plan is for "
@@ -2096,15 +2518,22 @@ def main(argv: list[str] | None = None) -> int:
                           + ", ".join(entry["reason_codes"]))
                     if told := difference_text(entry):
                         print(f"    {told}")
+                    if "conversion_required" in entry["reason_codes"]:
+                        print(f"    {REASONS['conversion_required']}")
                 if entry["attachment_anchor"] == BONE_ANCHOR:
                     print(f"  {entry['part_id']}: attached to {entry['anchor']['bone']} by the "
                           "anchor file")
+                if entry["conversion"]:
+                    print("  " + transferred_sentence(entry["part_id"], entry["conversion"]))
                 for approval in entry["approvals"]:
                     print(f"  {entry['part_id']}: {approval['subject']} approved by "
                           f"{approval['reviewer']} ({approval['approval_id']}, "
                           f"{approval['kind']})")
+            if kept:
+                print("  assembled before from the same parts with the same decisions and "
+                      "unchanged since; the plan was left as it is.")
             print(f"Plan: {path}")
-            return 0 if result["status"] == "planned" else 1
+            return 0 if result["status"] == "planned" or kept else 1
         if args.command == "approve":
             if not args.withdraw and not (args.reviewer or "").strip():
                 raise UsageError("Say who reviewed it with --reviewer.")
@@ -2151,7 +2580,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "assemble":
             if args.format:
                 config.assembly.export_format = args.format
-            result, path = assemble(args.plan, config, args.workspace)
+            standing = assembled_already(args.plan, config) if args.keep_assembled else None
+            result, path = standing or assemble(args.plan, config, args.workspace)
+            facts.update(plan=str(args.plan.expanduser().resolve()), output=str(path),
+                         assembly_id=result["assembly_id"], result=result["status"],
+                         kept=standing is not None)
+            if standing:
+                print(f"Assembly {result['assembly_id']}: assembled before and unchanged "
+                      "since, not assembled again.")
+                print(f"Output: {path}")
+                return 0
             if result["validation"]["pose_profiles"] != "passed":
                 print("EXPERIMENTAL: assembled from a plan that did not require pose "
                       "profiles. Not a production assembly.")
@@ -2159,15 +2597,32 @@ def main(argv: list[str] | None = None) -> int:
                   f"skeleton, categories {result['validation']['categories']}.")
             for finding in result["validation"]["category_findings"]:
                 print(f"  review: {finding}")
+            for sentence in slot_sentences(result["validation"]):
+                print(f"  garments: {sentence}")
             print(f"Output: {path}")
             return 0
         if args.command == "export":
+            if args.allow_unvalidated and args.require_validated:
+                raise UsageError("--require-validated and --allow-unvalidated contradict "
+                                 "each other.")
             if args.allow_unvalidated:
                 config.export.require_validated = False
+            if args.require_validated:
+                config.export.require_validated = True
             manifest, path = export(args.plan, config, args.name, args.workspace)
-            if not manifest["validated"]:
+            facts.update(plan=str(args.plan.expanduser().resolve()), export=str(path),
+                         assembly_id=manifest.get("assembly_id"), result="exported",
+                         validated=manifest["validated"],
+                         validation_approvals=[approval["check"] for approval
+                                               in manifest["validation_approvals"]])
+            if manifest["validation_approvals"]:
+                print("Validated with approvals: the checks alone did not pass the plan; what "
+                      "they sent to review was approved, as listed here.")
+            elif not manifest["validated"]:
                 print("NOT VALIDATED: exported from a plan whose validation did not pass. "
                       "Not a production export.")
+            for entry in manifest["conversions"]:
+                print(transferred_sentence(entry["part_id"], entry))
             for approval in manifest["approvals_used"]:
                 print(f"Rests on an approval: {approval['subject']} approved by "
                       f"{approval['reviewer']} ({approval['approval_id']}, {approval['kind']}).")
@@ -2208,15 +2663,53 @@ def main(argv: list[str] | None = None) -> int:
             for check, found in checks["findings"].items():
                 for finding in found:
                     print(f"  {checks[check]} {check}: {finding}")
+            if note := (checks.get("garment_slot_parts") or {}).get("note"):
+                print(f"  garments: {note}")
             for check in ("categories", "pose_profiles"):
                 if checks.get(check) != "passed":
                     print(f"  {checks.get(check, 'not_run')} {check}")
+            plan_path = args.plan.expanduser().resolve()
             for review in checks.get("review_files", []):
-                print(f"  to look at ({review['check']}): "
-                      f"{args.plan.expanduser().resolve().parent / review['file']}")
+                print(f"  to look at ({review['check']}): {plan_path.parent / review['file']}")
+            pictures: list[Path] = []
+            # As `run` draws them: only while a check waits for a person or cannot be
+            # approved. Once every one is approved the pictures a person named stay.
+            if args.review_pictures and checks["result"] == "needs_review" and any(
+                    open_reviews(checks, validation_approvals(plan_path, result))):
+                from modularcharacter.run_cli import validation_pictures
+                pictures = validation_pictures({"plan": plan_path, "run_dir": plan_path.parent},
+                                               result, config)
+                print(f"  pictures: {pictures[0].parent} "
+                      f"({', '.join(picture.name for picture in pictures)})" if pictures else
+                      "  pictures of what is to be reviewed could not be drawn by this Blender.")
+            facts.update(plan=str(plan_path), assembly_id=result["assembly_id"],
+                         result=checks["result"],
+                         pictures=[picture.name for picture in pictures])
             return 0 if result["status"] == "validated" else 1
         job = Job(args.input, config)
         source_job = job
+        before = None
+        if args.command == "extract" and args.keep_unchanged:
+            from modularcharacter.run_cli import extracted_before
+            before = extracted_before(job)
+        if before is not None:
+            # Extracting again would write the same parts under new dates, and end
+            # every approval a person gave for the files as they are.
+            workspace, manifest = before
+            derived = workspace != job.workspace
+            pose = manifest["stages"].get("pose_normalization", {})
+            count = manifest["stages"]["extraction"]["part_count"]
+            facts.update(
+                workspace=str(workspace), asset_id=manifest["asset_id"], kept=True,
+                result=pose.get("result"), part_count=count,
+                source_file=str(job.workspace / DERIVED_DIR / f"{manifest['asset_id']}.blend"
+                                if derived else job.source),
+                converted_from=str(job.source) if derived else None)
+            print(f"Asset {manifest['asset_id']}: {count} parts, pose "
+                  f"{pose.get('result_pose')} ({pose.get('result')}); extracted before with "
+                  "the same settings and unchanged since, not extracted again.")
+            print(f"Workspace: {workspace}")
+            return 0
         if args.command == "pose":
             job, profile = job.normalize_pose()
             print(f"Asset {source_job.asset_id}: rig {profile['rig_status']}, pose "
@@ -2243,14 +2736,28 @@ def main(argv: list[str] | None = None) -> int:
         if args.command != "inspect" and conversion_review.is_file():
             print(f"  to look at (pose conversion): {conversion_review}")
         print(f"Workspace: {job.workspace}")
-    except (ConfigError, UsageError, BlenderNotFoundError, FileNotFoundError,
-            json.JSONDecodeError) as error:
+        facts.update(workspace=str(job.workspace), asset_id=job.asset_id, kept=False)
+        if args.command == "extract":
+            facts.update(result=job.pose["status"], part_count=len(records),
+                         source_file=str(job.source),
+                         converted_from=str(job.converted_from) if job.converted_from
+                         else None)
+        elif args.command == "pose":
+            facts.update(result=profile["status"])
+    except BlenderNotFoundError as error:
+        facts["failure"] = ("blender_not_found", str(error))
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    except (ConfigError, UsageError, FileNotFoundError, json.JSONDecodeError) as error:
+        facts["failure"] = ("bad_input", str(error))
         print(f"error: {error}", file=sys.stderr)
         return 2
     except ChangedSinceRead as error:
+        facts["failure"] = ("conflict", str(error))
         print(f"error: {error}", file=sys.stderr)
         return 1
     except BlenderRunError as error:
+        facts["failure"] = ("blender_failed", str(error))
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

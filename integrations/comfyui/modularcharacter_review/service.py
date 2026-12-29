@@ -11,8 +11,11 @@ question on and the answer back. It adds three things of its own:
 
 - which folders may be touched at all: runs under the output roots of the
   settings, named by root number and run ID, never by a path from a request;
+  and, for work done a step at a time, the asset workspaces and the plans
+  under those roots, named by root number and their ID in the same way;
 - which pictures may be read: those Core listed for a request of that run, and
-  only when they lie in the run's `review` folder;
+  only when they lie in the run's `review` folder, or in that of an asset
+  workspace under the same roots (the pictures of a converted garment);
 - the bookkeeping of `resume` processes it started (one per run at a time, the
   exit code and the last lines of output), in memory only, and the last lines
   of what a process started by a node printed (`Tails`).
@@ -42,11 +45,19 @@ from .settings import Settings
 REPORT_NAME = "run-report.json"
 MARKER_NAME = "running.json"
 RUNS_DIR = "runs"
+ASSEMBLIES_DIR = "assemblies"
+PLAN_NAME = "assembly-plan.json"
+MANIFEST_NAME = "manifest.json"
+# What the panel can look at: a run, or a plan or an asset workspace that no run made.
+KINDS = ("run", "plan", "workspace")
 PICTURES_DIR = "review"
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+ASSET_ID = re.compile(r"asset-[0-9a-f]{16}")
 REQUEST_ID = re.compile(r"review-[0-9a-f]{16}")
 DECISIONS = ("approve", "reject", "request-changes")
 PASSED = ("approved", "completed")
+# Of a plan or an asset workspace by itself: every request approved, or none asked.
+STEP_PASSED = ("approved", "clear")
 CALL_SECONDS = 120
 RUNS_LISTED = 40
 OUTPUT_LINES = 200
@@ -180,6 +191,49 @@ def locate(settings: Settings, index: Any, run_id: Any) -> Path:
     return found
 
 
+def kind_of(kind: Any) -> str:
+    """The kind a request names: `run` when it names none."""
+    if kind in (None, ""):
+        return "run"
+    if kind not in KINDS:
+        raise Problem("bad_input", f"`scope` must be one of {', '.join(KINDS)}.", 400)
+    return kind
+
+
+def locate_item(settings: Settings, index: Any, identity: Any, kind: Any = None) -> Path:
+    """The folder of a run, of a plan (`<root>/assemblies/<ID>`) or of an asset
+    workspace (`<root>/<ID>`), from the number of its output root and its ID.
+
+    As for a run: the ID is a single name, and the folder must be that very
+    folder once every link is followed, and hold the plan or the manifest."""
+    kind = kind_of(kind)
+    if kind == "run":
+        return locate(settings, index, identity)
+    root = root_of(settings, index)
+    if not isinstance(identity, str) or not RUN_ID.fullmatch(identity) or ".." in identity \
+            or identity in (RUNS_DIR, ASSEMBLIES_DIR):
+        raise Problem("bad_input", f"`run` must be the ID of a {kind}.", 400)
+    wanted = root / ASSEMBLIES_DIR / identity if kind == "plan" else root / identity
+    try:
+        found = wanted.resolve()
+    except OSError as error:
+        raise Problem("not_found", f"There is no {kind} {identity}.", 404) from error
+    holds = PLAN_NAME if kind == "plan" else MANIFEST_NAME
+    if found != wanted or not found.is_dir() or not (found / holds).is_file():
+        raise Problem("not_found", f"There is no {kind} {identity} under output root {index}.",
+                      404)
+    return found
+
+
+def target_of(kind: str, folder: Path) -> list[str]:
+    """How Core's `reviews` and `decide` are told what is meant."""
+    if kind == "plan":
+        return ["--plan", str(folder / PLAN_NAME)]
+    if kind == "workspace":
+        return ["--workspace", str(folder)]
+    return [str(folder)]
+
+
 def locate_folder(settings: Settings, folder: Any) -> Path:
     """The folder of a run given as a path (the gate node): only a run under one
     of the output roots of the settings."""
@@ -237,13 +291,19 @@ PICTURES = Pictures()
 
 
 def reviews(settings: Settings, run_dir: Path, runner: Runner = run_core,
-            pictures: Pictures = PICTURES) -> dict[str, Any]:
-    """What `modularcharacter reviews` says of a run, as it says it."""
-    code, out, err = runner(["reviews", str(run_dir)], settings)
+            pictures: Pictures = PICTURES, kind: str = "run") -> dict[str, Any]:
+    """What `modularcharacter reviews` says of a run, as it says it; with
+    `kind`, of a plan or an asset workspace by itself (`run_dir` is its folder)."""
+    code, out, err = runner(["reviews", *target_of(kind, run_dir)], settings)
     listing = answer_of(code, out, err)
     if "requests" not in listing or "state" not in listing:
         raise Problem(str(listing.get("reason") or "bad_input"),
                       str(listing.get("message") or "The run cannot be read."), 400)
+    if kind != "run" and listing.get("scope") != kind:
+        # A pipeline from before reviews 1.3 would have read the folder as a run.
+        raise Problem("core_outdated", "This ModularCharacter does not list a plan or a "
+                      f"workspace by itself (reviews {listing.get('reviews_version')}; 1.3 "
+                      "does).", 502)
     pictures.remember(run_dir, listing)
     return listing
 
@@ -308,24 +368,50 @@ def list_runs(settings: Settings, runner: Runner = run_core, pictures: Pictures 
                 entry["runs"] = list(pool.map(
                     lambda folder: summary(settings, folder, runner, pictures),
                     folders[:limit]))
+        # What was done a step at a time and no run made: one call of Core per root.
+        entry["steps"] = list_steps(settings, root, runner, limit) if settings.python else {
+            "items": [], "more": 0, "problem": None, "reason": None}
         roots.append(entry)
     return {"configured": bool(settings.output_roots) and bool(settings.python),
             "settings": settings.source, "problems": list(settings.problems),
             "allow_remote": settings.allow_remote, "roots": roots}
 
 
+def list_steps(settings: Settings, root: Path, runner: Runner = run_core,
+               limit: int = RUNS_LISTED) -> dict[str, Any]:
+    """The asset workspaces and the plans under one output root, the one changed
+    last first, as `modularcharacter reviews --steps` gives them in one call.
+    A pipeline that cannot say gives none, and why."""
+    try:
+        answer = answer_of(*runner(["reviews", "--steps", str(root)], settings))
+    except Problem as problem:
+        return {"items": [], "more": 0, "problem": str(problem), "reason": problem.reason}
+    items = answer.get("items")
+    if answer.get("scope") != "steps" or not isinstance(items, list):
+        return {"items": [], "more": 0, "reason": "core_outdated",
+                "problem": str(answer.get("message") or "This ModularCharacter does not list "
+                               "workspaces and plans (reviews 1.3 does).")}
+    items = [item for item in items if isinstance(item, dict) and item.get("kind") in KINDS
+             and isinstance(item.get("id"), str) and RUN_ID.fullmatch(item["id"])]
+    return {"items": items[:limit], "more": max(0, len(items) - limit), "problem": None,
+            "reason": None}
+
+
 def picture(settings: Settings, run_dir: Path, request_id: Any, name: Any,
-            runner: Runner = run_core, pictures: Pictures = PICTURES) -> Path:
+            runner: Runner = run_core, pictures: Pictures = PICTURES,
+            kind: str = "run") -> Path:
     """The file of a picture Core listed for a request of this run.
 
     Looked up by request ID and name in the listing; the path the listing gives
-    is served only when it is a PNG file inside the run's `review` folder."""
+    is served only when it is a PNG file inside the run's `review` folder, or directly
+    in the `review` folder of an asset workspace under one of the output roots: there
+    lie the pictures of a conversion, which a plan or a run only refers to."""
     if not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id) \
             or not isinstance(name, str) or not name:
         raise Problem("bad_input", "A picture is named by `request` and `name`.", 400)
     path = pictures.find(run_dir, request_id, name)
     if path is None:
-        reviews(settings, run_dir, runner, pictures)
+        reviews(settings, run_dir, runner, pictures, kind)
         path = pictures.find(run_dir, request_id, name)
     if path is None:
         raise Problem("not_found", f"Request {request_id} lists no picture {name}.", 404)
@@ -333,8 +419,10 @@ def picture(settings: Settings, run_dir: Path, request_id: Any, name: Any,
         found = path.resolve()
     except OSError as error:
         raise Problem("not_found", f"The picture {name} cannot be read.", 404) from error
-    folder = run_dir / PICTURES_DIR
-    if folder not in found.parents or found.suffix.lower() != ".png" or not found.is_file():
+    folder, workspace = run_dir / PICTURES_DIR, found.parent.parent
+    of_an_asset = (found.parent.name == PICTURES_DIR and ASSET_ID.fullmatch(workspace.name)
+                   and workspace.parent in settings.output_roots)
+    if not (folder in found.parents or of_an_asset) or found.suffix.lower() != ".png" or not found.is_file():
         raise Problem("not_found", f"The picture {name} is not in the run's review folder.",
                       404)
     return found
@@ -355,7 +443,7 @@ def _words(value: Any, name: str, limit: int, *, needed: bool = False) -> str | 
 
 def decide(settings: Settings, run_dir: Path, request_id: Any, decision: Any, reviewer: Any,
            comment: Any = None, reviewed: Any = None, runner: Runner = run_core,
-           pictures: Pictures = PICTURES) -> tuple[int, dict[str, Any]]:
+           pictures: Pictures = PICTURES, kind: str = "run") -> tuple[int, dict[str, Any]]:
     """Pass one decision to `modularcharacter decide` and give back what it said,
     with the HTTP status that goes with it: 200 recorded, 409 refused by Core
     (`stale_request`, `conflict`, `not_approvable`, `running`), 400 bad input.
@@ -374,9 +462,9 @@ def decide(settings: Settings, run_dir: Path, request_id: Any, decision: Any, re
     if not isinstance(names, list) or len(names) > PICTURES_NAMED \
             or not all(isinstance(name, str) for name in names):
         raise Problem("bad_input", "`reviewed` must be a list of picture names.", 400)
-    paths = [str(picture(settings, run_dir, request_id, name, runner, pictures))
+    paths = [str(picture(settings, run_dir, request_id, name, runner, pictures, kind))
              for name in dict.fromkeys(names)]
-    arguments = ["decide", str(run_dir), request_id, f"--decision={decision}",
+    arguments = ["decide", *target_of(kind, run_dir), request_id, f"--decision={decision}",
                  f"--reviewer={reviewer}", "--kind=human"]
     if comment is not None:
         arguments.append(f"--comment={comment}")

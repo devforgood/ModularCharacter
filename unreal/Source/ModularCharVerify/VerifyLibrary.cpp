@@ -4,6 +4,7 @@
 #include "ShaderCompiler.h"
 #include "SkinVertices.h"
 
+#include "Animation/AnimSequence.h"
 #include "Animation/MorphTarget.h"
 #include "AssetCompilingManager.h"
 #include "Components/PoseableMeshComponent.h"
@@ -153,6 +154,27 @@ bool UVerifyLibrary::GetMeshCounts(USkeletalMesh* Mesh, int32& Triangles, int32&
 	return true;
 }
 
+double UVerifyLibrary::GetSignedVolume(USkeletalMesh* Mesh)
+{
+	const FSkeletalMeshLODRenderData* Lod = GetLod(Mesh);
+	if (!Lod)
+	{
+		return 0.0;
+	}
+	const FPositionVertexBuffer& Positions = Lod->StaticVertexBuffers.PositionVertexBuffer;
+	TArray<uint32> Indices;
+	Lod->MultiSizeIndexContainer.GetIndexBuffer(Indices);
+	double Sum = 0.0;
+	for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+	{
+		const FVector A(Positions.VertexPosition(Indices[Index]));
+		const FVector B(Positions.VertexPosition(Indices[Index + 1]));
+		const FVector C(Positions.VertexPosition(Indices[Index + 2]));
+		Sum += FVector::DotProduct(A, FVector::CrossProduct(B, C));
+	}
+	return Sum / 6.0;
+}
+
 bool UVerifyLibrary::WritePosedVertices(USkeletalMesh* Mesh, USkeletalMesh* Leader, const TMap<FName, float>& Morphs,
 	const TArray<FName>& Bones, const TArray<FVector>& Offsets, const TArray<FQuat>& Rotations, const FString& File)
 {
@@ -193,6 +215,47 @@ bool UVerifyLibrary::WritePosedVertices(USkeletalMesh* Mesh, USkeletalMesh* Lead
 			Component->MorphTargetWeights[Index] = Morph.Value;
 		}
 	}
+	TArray<FVector3f> Vertices;
+	return SkinVertices(Component, Vertices)
+		&& FFileHelper::SaveArrayToFile(TArrayView<const uint8>(
+			reinterpret_cast<const uint8*>(Vertices.GetData()), Vertices.Num() * sizeof(FVector3f)), *File);
+}
+
+bool UVerifyLibrary::PoseByAnimation(USkeletalMeshComponent* Component, UAnimSequence* Animation, float Time)
+{
+	if (!Component || !Animation || Time < 0.f || Time > Animation->GetPlayLength() + UE_KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	Component->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Component->SetUpdateAnimationInEditor(true);
+	Component->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	Component->SetAnimation(Animation);
+	Component->SetPosition(Time, false);
+	Component->TickAnimation(0.f, false);
+	Component->RefreshBoneTransforms();
+	Component->UpdateBounds();
+	Component->MarkRenderTransformDirty();
+	Component->MarkRenderDynamicDataDirty();
+	Component->DoDeferredRenderUpdates_Concurrent();
+	return true;
+}
+
+bool UVerifyLibrary::WriteAnimatedVertices(USkeletalMesh* Mesh, USkeletalMesh* Leader, UAnimSequence* Animation, float Time, const FString& File)
+{
+	if (!GetLod(Mesh) || !GetLod(Leader))
+	{
+		return false;
+	}
+	FScopedActor Scope;
+	USkeletalMeshComponent* Pose = Scope.Add<USkeletalMeshComponent>(Leader);
+	if (!PoseByAnimation(Pose, Animation, Time))
+	{
+		return false;
+	}
+	USkeletalMeshComponent* Component = Scope.Add<USkeletalMeshComponent>(Mesh);
+	Component->SetLeaderPoseComponent(Pose, true);
 	TArray<FVector3f> Vertices;
 	return SkinVertices(Component, Vertices)
 		&& FFileHelper::SaveArrayToFile(TArrayView<const uint8>(

@@ -13,10 +13,13 @@ import * as model from "./review_model.js";
 const REVIEWER_KEY = "modularcharacter.review.reviewer";
 const POLL_MS = 3000;
 const STYLE_ID = "modularcharacter-review-style";
+const NODE_PREFIX = "ModularCharacter";
+const SAID = "modularcharacter_said";   // the name of the widget that shows a node's sentence
+const NOTICE_MS = 2000;                 // from a node's start to the run it starts being marked
 
 const STYLE = `
 .mcr { box-sizing: border-box; height: 100%; overflow-y: auto; padding: 10px;
-  color: var(--fg-color, #ddd); font-size: 13px; line-height: 1.45; }
+  color: var(--fg-color, #ddd); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .mcr * { box-sizing: border-box; }
 .mcr h2 { font-size: 15px; margin: 0 0 8px; }
 .mcr h3 { font-size: 13px; margin: 12px 0 4px; }
@@ -35,7 +38,7 @@ const STYLE = `
   user-select: all; }
 .mcr-badge { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px;
   border: 1px solid currentColor; white-space: nowrap; }
-.mcr-s-approved, .mcr-s-completed { color: #6c6; }
+.mcr-s-approved, .mcr-s-completed, .mcr-s-clear { color: #6c6; }
 .mcr-s-review_required, .mcr-s-interrupted, .mcr-s-changes_requested { color: #db5; }
 .mcr-s-failed, .mcr-s-rejected, .mcr-s-stale, .mcr-s-unreadable { color: #e77; }
 .mcr-s-running, .mcr-s-pending, .mcr-s-cancelled { color: #7bd; }
@@ -63,6 +66,9 @@ const STYLE = `
   background: rgba(0, 0, 0, .3); white-space: pre-wrap; word-break: break-all; }
 .mcr details summary { cursor: pointer; font-size: 12px; opacity: .8; }
 .mcr-s-ok { color: #6c6; }
+.mcr-said { box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 6px;
+  overflow: auto; font: 11px/1.4 sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--input-text, #ddd); background: var(--comfy-input-bg, #222); user-select: text; }
 .mcr-s-warning { color: #db5; }
 .mcr-s-problem { color: #e77; }
 .mcr-s-not_checked { opacity: .6; }
@@ -116,8 +122,8 @@ async function ask(route, body) {
   return { ok: response.ok, status: response.status, answer };
 }
 
-function pictureUrl(root, run, requestId, name) {
-  const route = model.pictureRoute(root, run, requestId, name);
+function pictureUrl(chosen, requestId, name) {
+  const route = model.pictureRoute(chosen.root, chosen.run, requestId, name, chosen.kind);
   return typeof api.apiURL === "function" ? api.apiURL(route) : route;
 }
 
@@ -131,13 +137,35 @@ async function loadTexts() {
   }
 }
 
+function addStyle() {
+  if (!document.getElementById(STYLE_ID)) {
+    document.head.append(h("style", { id: STYLE_ID }, STYLE));
+  }
+}
+
+/** Show on a node the sentence it returned (`ui.text`). ComfyUI's page does not
+ *  show it by itself, and "stopped for review" is no error: without this a
+ *  person sees only that the job is done. Never saved with the workflow. */
+function showSaid(node, output) {
+  const said = [].concat((output && output.text) || []).join("\n");
+  let widget = (node.widgets || []).find((one) => one.name === SAID);
+  if (!widget) {
+    if (!said || typeof node.addDOMWidget !== "function") return;
+    addStyle();
+    widget = node.addDOMWidget(SAID, "text", h("pre", { class: "mcr-said" }),
+      { serialize: false, getMinHeight: () => 90 });
+    widget.serialize = false;
+  }
+  widget.element.replaceChildren(document.createTextNode(said));
+}
+
 class ReviewPanel {
   constructor(texts) {
     this.texts = texts;
     this.root = null;          // the element ComfyUI gave
     this.runs = null;          // answer of GET /runs
     this.runsProblem = null;
-    this.chosen = null;        // { root, run }
+    this.chosen = null;        // { root, run, kind }: kind is run, plan or workspace
     this.detail = null;        // { listing, job }
     this.detailProblem = null;
     this.forms = new Map();    // request ID -> { comment, reviewed: Set of names }
@@ -164,9 +192,7 @@ class ReviewPanel {
   }
 
   mount(element) {
-    if (!document.getElementById(STYLE_ID)) {
-      document.head.append(h("style", { id: STYLE_ID }, STYLE));
-    }
+    addStyle();
     this.unmount();            // the tab may be drawn again without having been closed
     this.root = element;
     this.render();
@@ -229,14 +255,18 @@ class ReviewPanel {
   async loadDetail() {
     if (!this.chosen) return;
     const chosen = this.chosen;
-    const { ok, answer } = await ask(`${model.API}/reviews?${model.query(chosen)}`);
+    const { ok, answer } = await ask(
+      `${model.API}/reviews?${model.query(model.chosenQuery(chosen))}`);
     if (this.chosen !== chosen) return;       // another run was chosen meanwhile
     this.detail = ok ? answer : null;
     this.detailProblem = ok ? null : model.problemOf(this.texts, answer);
+    // "It stops after this stage" is said of a run that is going, and of no other.
+    if (ok && answer.listing.state !== "running" && this.stopMessage
+        && this.stopMessage.kind === "ok") this.stopMessage = null;
   }
 
-  async choose(root, run) {
-    this.chosen = { root, run };
+  async choose(root, run, kind = "run") {
+    this.chosen = { root, run, kind };
     this.detail = null;
     this.detailProblem = null;
     this.resumeMessage = null;
@@ -264,6 +294,20 @@ class ReviewPanel {
     this.render();
   }
 
+  /** A node of this package began or ended: what is shown may be of before.
+   *  Asked again once, unless the panel is asking already or nobody looks. */
+  async notice() {
+    if (!this.root || this.busy || this.view !== "runs") return;
+    if (this.detail && model.shouldPoll(this.detail.listing, this.detail.job)) return;
+    const seen = () => JSON.stringify([this.runs, this.detail]);
+    const before = seen();
+    const { ok, answer } = await ask(`${model.API}/runs`);
+    if (!ok || this.busy) return;
+    this.runs = answer;
+    await this.loadDetail();
+    if (seen() !== before) this.render();
+  }
+
   form(request) {
     if (!this.forms.has(request.request_id)) {
       this.forms.set(request.request_id, { comment: "", reviewed: new Set() });
@@ -285,7 +329,7 @@ class ReviewPanel {
     this.messages.set(request.request_id, { kind: "note", lines: [this.t("request.sending")] });
     this.render();
     const { ok, answer } = await ask(`${model.API}/decision`, model.decisionBody(
-      this.chosen.root, this.chosen.run, request, decision, filled));
+      this.chosen.root, this.chosen.run, request, decision, filled, this.chosen.kind));
     if (ok && answer.status === "recorded") {
       this.forms.delete(request.request_id);
       this.messages.set(request.request_id, { kind: "ok", lines: [
@@ -304,7 +348,8 @@ class ReviewPanel {
     this.busy = true;
     this.resumeMessage = null;
     this.render();
-    const { ok, answer } = await ask(`${model.API}/resume`, this.chosen);
+    const { ok, answer } = await ask(`${model.API}/resume`,
+      { root: this.chosen.root, run: this.chosen.run });
     if (ok) {
       this.resumeMessage = { kind: "ok", lines: [this.t("resume.started")] };
     } else {
@@ -418,7 +463,7 @@ class ReviewPanel {
       }
       for (const run of root.runs) {
         const chosen = this.chosen && this.chosen.root === root.index
-          && this.chosen.run === run.run_id;
+          && this.chosen.kind === "run" && this.chosen.run === run.run_id;
         parts.push(h("button", {
           class: `mcr-run${chosen ? " mcr-chosen" : ""}`,
           title: run.problem || run.modified || "",
@@ -434,6 +479,40 @@ class ReviewPanel {
         parts.push(h("div", { class: "mcr-hint" },
           this.t("panel.more_runs", { count: root.more })));
       }
+      parts.push(this.stepList(root));
+    }
+    return h("div", {}, parts);
+  }
+
+  /** What was made a step at a time under one output root: its asset
+   *  workspaces and its plans, each chosen and decided as a run is. */
+  stepList(root) {
+    const steps = root.steps || { items: [] };
+    const rows = model.stepRows(this.texts, root);
+    const parts = [h("h4", {}, this.t("panel.steps")),
+      h("div", { class: "mcr-hint" }, this.t("panel.steps_hint"))];
+    if (steps.problem) {
+      parts.push(h("div", { class: "mcr-error" }, this.t("panel.steps_problem"),
+        h("div", { class: "mcr-hint" }, steps.problem)));
+    } else if (!rows.length) {
+      parts.push(h("div", { class: "mcr-hint" }, this.t("panel.no_steps")));
+    }
+    for (const row of rows) {
+      const chosen = this.chosen && this.chosen.root === root.index
+        && this.chosen.kind === row.kind && this.chosen.run === row.id;
+      parts.push(h("button", {
+        class: `mcr-run${chosen ? " mcr-chosen" : ""}`,
+        title: row.problem || row.modified || "",
+        onclick: () => this.choose(root.index, row.id, row.kind) },
+        h("span", {}, `${row.label} `, h("span", { class: "mcr-path" }, row.id)),
+        h("span", { class: "mcr-row" },
+          row.status ? h("span", {}, row.status) : null,
+          row.waiting ? h("span", {}, this.t("panel.waiting", { count: row.waiting })) : null,
+          this.badge(row.state))));
+    }
+    if (steps.more) {
+      parts.push(h("div", { class: "mcr-hint" },
+        this.t("panel.more_steps", { count: steps.more })));
     }
     return h("div", {}, parts);
   }
@@ -494,6 +573,7 @@ class ReviewPanel {
     if (this.detailProblem) return this.problem(this.detailProblem);
     if (!this.detail) return h("div", { class: "mcr-hint" }, this.t("panel.loading"));
     const { listing, job, node } = this.detail;
+    if (model.isStep(listing)) return this.stepDetail(listing);
     const help = model.stateHelp(this.texts, listing.state);
     const parts = [
       h("h3", {}, `${this.t("panel.run")} `, h("span", { class: "mcr-path" }, listing.run_id),
@@ -516,19 +596,44 @@ class ReviewPanel {
         h("ul", {}, listing.next_steps.map((step) => h("li", {}, step))));
     }
     parts.push(this.resumeArea(listing, job));
-    if (listing.state !== "running") {
-      parts.push(h("h4", {}, this.t("panel.requests", { count: listing.requests.length })));
-      if (!listing.requests.length) {
-        parts.push(h("div", { class: "mcr-hint" }, this.t("panel.no_requests")));
-      }
-      // An answer about a request that is no longer listed (its files changed)
-      // has no card to stand in; it is shown here.
-      const listed = new Set(listing.requests.map((request) => request.request_id));
-      for (const [identity, found] of this.messages) {
-        if (!listed.has(identity)) parts.push(this.message(found));
-      }
-      for (const request of listing.requests) parts.push(this.requestCard(listing, request));
+    if (listing.state !== "running") parts.push(this.requestList(listing, "panel.no_requests"));
+    return h("div", {}, parts);
+  }
+
+  /** The requests of a listing, each with its form. */
+  requestList(listing, noneKey) {
+    const parts = [h("h4", {}, this.t("panel.requests", { count: listing.requests.length }))];
+    if (!listing.requests.length) {
+      parts.push(h("div", { class: "mcr-hint" }, this.t(noneKey)));
     }
+    // An answer about a request that is no longer listed (its files changed)
+    // has no card to stand in; it is shown here.
+    const listed = new Set(listing.requests.map((request) => request.request_id));
+    for (const [identity, found] of this.messages) {
+      if (!listed.has(identity)) parts.push(this.message(found));
+    }
+    for (const request of listing.requests) parts.push(this.requestCard(listing, request));
+    return parts;
+  }
+
+  /** A plan or an asset workspace by itself: where it stands, how far it is,
+   *  and its requests. There is no run to continue or to stop: after a
+   *  decision the workflow is queued again. */
+  stepDetail(listing) {
+    const help = model.stateHelp(this.texts, listing.state, listing);
+    const parts = [
+      h("h3", {}, `${this.t(`panel.kind_${listing.scope}`)} `,
+        h("span", { class: "mcr-path" }, listing.scope_id), " ", this.badge(listing.state)),
+      help ? h("div", { class: "mcr-hint" }, help) : null,
+      h("h4", {}, this.t("panel.step_status")),
+      model.stepSummary(this.texts, listing).map((line) => h("div", {}, line)),
+      h("div", { class: "mcr-hint" }, this.t("panel.step_no_resume")),
+    ];
+    if ((listing.next_steps || []).length) {
+      parts.push(h("h4", {}, this.t("panel.next_steps")),
+        h("ul", {}, listing.next_steps.map((step) => h("li", {}, step))));
+    }
+    parts.push(this.requestList(listing, "panel.no_requests_step"));
     return h("div", {}, parts);
   }
 
@@ -675,8 +780,7 @@ class ReviewPanel {
   }
 
   picture(request, picture, form, open) {
-    const url = pictureUrl(this.chosen.root, this.chosen.run, request.request_id,
-                           picture.name);
+    const url = pictureUrl(this.chosen, request.request_id, picture.name);
     return h("div", { class: "mcr-picture" },
       h("img", { src: url, alt: picture.name, loading: "lazy",
                  title: this.t("request.open_picture"),
@@ -693,11 +797,41 @@ class ReviewPanel {
   }
 }
 
+/** Follow ComfyUI's execution messages, for this package's nodes only: a run
+ *  that a node starts again does not stay on the page as it was before. */
+function followNodes(panel) {
+  let ours = false;
+  const later = () => setTimeout(() => panel.notice(), NOTICE_MS);
+  api.addEventListener("executing", (event) => {
+    const node = event.detail === null || event.detail === undefined ? null
+      : app.graph && app.graph.getNodeById(event.detail);
+    if (!node || !String(node.type).startsWith(NODE_PREFIX)) return;
+    ours = true;
+    later();
+  });
+  for (const name of ["execution_success", "execution_error", "execution_interrupted"]) {
+    api.addEventListener(name, () => {
+      if (!ours) return;
+      ours = false;
+      panel.notice();
+    });
+  }
+}
+
 app.registerExtension({
   name: "modularcharacter.review",
+  beforeRegisterNodeDef(nodeType, nodeData) {
+    if (!String(nodeData.name).startsWith(NODE_PREFIX)) return;
+    const before = nodeType.prototype.onExecuted;
+    nodeType.prototype.onExecuted = function (output, ...rest) {
+      if (before) before.call(this, output, ...rest);
+      showSaid(this, output);
+    };
+  },
   async setup() {
     const texts = await loadTexts();
     const panel = new ReviewPanel(texts);
+    followNodes(panel);
     app.extensionManager.registerSidebarTab({
       id: "modularcharacter-review",
       icon: "pi pi-check-square",

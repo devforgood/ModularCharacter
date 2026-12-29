@@ -22,6 +22,13 @@ import numpy
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from modularcharacter.adapters.blender.weight_storage import (  # noqa: E402
+    StoredWeights,
+    carried_bones,
+)
+
 TURN_DEGREES = 30.0
 TURNED_BONES = 4
 
@@ -154,6 +161,19 @@ def collapsible_triangles(obj) -> int:
                for triangle in mesh.loop_triangles)
 
 
+def signed_volume(obj) -> float:
+    """The volume a mesh encloses in cm3, negative when its faces look inwards.
+
+    As Blender shows them: under a mirrored scale it turns the faces back. For an open
+    mesh the number is no volume, but it still changes its sign when the faces turn.
+    """
+    obj.data.calc_loop_triangles()
+    points = [obj.matrix_world @ vertex.co * 100 for vertex in obj.data.vertices]
+    total = sum(points[a].dot(points[b].cross(points[c]))
+                for a, b, c in (triangle.vertices for triangle in obj.data.loop_triangles)) / 6
+    return -total if obj.matrix_world.determinant() < 0 else total
+
+
 def measure(export: Path, work: Path) -> None:
     manifest = read(export / "export.json")
     files = exported_files(export, manifest)
@@ -184,6 +204,7 @@ def measure(export: Path, work: Path) -> None:
             "triangles": len(obj.data.loop_triangles),
             "collapsible_triangles": collapsible_triangles(obj),
             "bone_influences": influences,
+            "signed_volume_cm3": signed_volume(obj),
             "materials": sorted(slot.material.name for index, slot in enumerate(obj.material_slots)
                                 if slot.material and index in used_materials),
             "morph_targets": [key.name for key in obj.data.shape_keys.key_blocks[1:]]
@@ -205,8 +226,13 @@ def measure(export: Path, work: Path) -> None:
     keys = sorted({key for mesh in described.values() for key in mesh["morph_targets"]})
     poses += [{"name": f"morph {key}", "moves": [], "morphs": [key]} for key in keys]
 
+    stored = {name: StoredWeights(obj, armature) for name, obj in meshes.items()}
     for index, pose in enumerate(poses):
         apply_pose(armature, pose["moves"])
+        if pose["moves"]:  # how far Unreal's 8-bit weights should carry a vertex
+            carried = carried_bones(armature)
+            pose["eight_bit_distance_cm"] = {
+                name: stored[name].largest_distance_cm(carried) for name in stored}
         set_shape_keys(meshes, dict.fromkeys(pose["morphs"], 1.0))
         pose["meshes"] = [name for name, mesh in described.items()
                           if not pose["morphs"] or set(pose["morphs"]) & set(mesh["morph_targets"])]
@@ -252,7 +278,7 @@ def compare(work: Path) -> None:
     """Distances in centimetres, both ways: nothing missing and nothing extra."""
     expected = read(work / "expected.json")
     result = {}
-    for pose in expected["poses"]:
+    for pose in expected["poses"] + expected.get("motion", []):
         for name in pose["meshes"]:
             found_file = work / f"unreal_{pose['index']}_{name}.f32"
             if not found_file.is_file():
@@ -271,6 +297,11 @@ def compare(work: Path) -> None:
                 "bounds_unreal_cm": [found.min(0).round(3).tolist(),
                                      found.max(0).round(3).tolist()],
             }
+            played = work / f"unreal_{pose['index']}_{name}_compressed.f32"
+            if played.is_file():  # the same vertices in the same order
+                moved = numpy.fromfile(played, dtype=numpy.float32).reshape(-1, 3) - found
+                result[name][pose["name"]]["moved_by_compression_cm"] = round(
+                    float(numpy.linalg.norm(moved, axis=1).max()), 5)
     (work / "compared.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
 
 

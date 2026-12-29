@@ -19,6 +19,7 @@ from modularcharacter.adapters.process_log import LogFolder
 from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
+from modularcharacter.core.face_repair import closeup
 from modularcharacter.core.face_repair.plan import judge_applied
 from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.inspection.files import sha256_file
@@ -163,7 +164,7 @@ def apply(args: argparse.Namespace) -> int:
         directions = view_directions(given["regions"])
         run("blender_segment.py", {
             "object": diagnosis["object"], "directions": list(directions.items()),
-            "size": view["picture_size"], "samples": 16, "output_dir": out / "views", "masks": [],
+            "size": view["picture_size"], "samples": closeup.SAMPLES, "output_dir": out / "views", "masks": [],
             "frame": view["frame"], "opaque": "everything", "albedo": True},
             "--action", "views", "--input", str(blend))
         for path in (out / "views").glob("*.npy.gz"):

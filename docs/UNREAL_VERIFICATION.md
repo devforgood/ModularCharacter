@@ -15,7 +15,7 @@ An export dir is the `export/` directory `modularcharacter export` wrote. The to
 3. has Unreal import the part files on one shared Skeleton and the combined file on its own, using Interchange's default settings, and skin the parts in the same poses, following the first part by Leader Pose;
 4. compares the two vertex by vertex, both ways.
 
-It checks bones, parents and bone positions, the shared Skeleton, triangles, influences per vertex, material and morph target names, that every slot has a material of the character and not one of the engine, that this material samples each exported texture whose link the FBX carries and Unreal reads ([Textures](#textures)), that a texture feeding base colour is read as colour and one feeding normal, metallic or roughness as data, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. `--high-precision-weights` imports with 16-bit weights; when a pose fails without it and passes with it, the cause is Unreal's 8-bit storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores. The material and texture checks and the tie of a result to the export's file hashes (issue #24) were first run in Unreal on 2026-12-23. When the engine-side code for the materials fails, the skinning comparison still runs and the material checks fail as not measured.
+It checks bones, parents and bone positions, the shared Skeleton, triangles, the side the faces look to (by the sign of the volume they enclose; since 2026-12-27), influences per vertex, material and morph target names, that every slot has a material of the character and not one of the engine, that this material samples each exported texture whose link the FBX carries and Unreal reads ([Textures](#textures)), that a texture feeding base colour is read as colour and one feeding normal, metallic or roughness as data, warnings Interchange gives about the files, and the vertex distances: at most 0.01 cm at rest and for morph targets, 0.1 cm in a pose. Results go to `data/output/unreal-check/<name>/result.json`. The weights are imported in 8 or 16 bits as the export's manifest says (`unreal_import`), in 8 when it does not say. `--high-precision-weights` and `--default-weights` import in 16 or 8 bits whatever it says; when a pose fails in 8 bits and passes in 16, the cause is Unreal's storage and not the file. The export directories are not changed. Imported assets stay in `unreal/Content/Check/`, which git ignores. The material and texture checks and the tie of a result to the export's file hashes (issue #24) were first run in Unreal on 2026-12-23. When the engine-side code for the materials fails, the skinning comparison still runs and the material checks fail as not measured.
 
 Unreal may have fewer triangles than the export only by those that collapse: its skeletal mesh build joins corners in the same place (0.00002 cm) whose UVs differ by no more than 1/1024 and whose tangents and weights agree, and leaves out a triangle that is left with two corners. Blender counts the triangles this can happen to, without looking at tangents and weights, so the count is an upper bound; none of them has an area. Fewer than that, or more than were exported, fails. The number missing is in `dropped_triangles`.
 
@@ -31,9 +31,66 @@ What Unreal's default import takes from an FBX file written by Blender, seen on 
 | Metallic, Specular IOR Level, Emission Strength | **not sampled**: Blender links them to `ReflectionFactor`, `SpecularFactor` and `EmissiveFactor`, and Unreal does not read a texture there |
 | Alpha | the link is not in the FBX; the export's manifest warns |
 
-Links that do not arrive are no failure of the export. They are listed in `result.json` as `texture_links_not_in_fbx` and `texture_links_unreal_ignores` and printed as `connect by hand`. The files are in `textures/`, and `unreal/Scripts/materials.py` builds a material with roughness and metallic from the manifest. `passed` therefore does not mean that the character looks right without that step.
+Links that do not arrive are no failure of the export. They are listed in `result.json` as `texture_links_not_in_fbx` and `texture_links_unreal_ignores` and printed as `connect by hand`. The files are in `textures/`. `passed` therefore does not mean that the character looks right as it was imported.
 
-The vertices are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets. Nothing is rendered.
+### Materials from the manifest
+
+`unreal/Scripts/connect_materials.py` replaces the imported materials by ones made from what the export's manifest says of them (`materials`, schema 1.13; an older export has to be written again). Import the FBX files, then in the editor's Cmd console:
+
+```
+py "<repository>/unreal/Scripts/connect_materials.py" "<export dir>" /Game/Characters/Girl
+```
+
+It finds the meshes of the export in that folder by name, puts textures and materials into `<folder>/Materials`, gives the slots the new materials and saves what it touched. Run again, it makes them over. The editor needs the Python Editor Script Plugin.
+
+- Base colour, emission (colour times strength), normal, roughness, metallic, specular and alpha are connected, from the channel the manifest names and inverted where it says so; an input without a texture gets its value from Blender. A colour picture on an input that takes one number gives its luminance, as in Blender.
+- Roughness, metallic, specular and alpha pictures are read as data, normal maps with green flipped and at the strength they had.
+- A material with a picture on alpha is masked, at a clip value of 0.25, and not translucent. Every material is two-sided. Ambient occlusion is not connected, because Blender's shader has no input for it and the manifest does not name one.
+- **Nothing is guessed.** What cannot be made exactly is printed as `By hand`: a link through other nodes, an input Unreal's default shading does not have, one alpha value over a whole surface, a picture that would have to be colour and data at once, a material that is not one Principled BSDF. Such a material keeps what it had on import; such an input is left alone.
+
+`tools/verify_unreal.py --connect-materials` does the same to the imported parts and holds the materials to the manifest: every texture used and read the right way, every input connected, and shaders that compile (check `material_inputs`). It does not judge the picture on the screen ([Pictures](#pictures)). The first run compiles the shaders: about nine minutes for 21 materials, against half a minute without.
+
+Tried on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0):
+
+| Export | Result | By hand |
+|---|---|---|
+| girl2, 5 parts | passed; without the option it fails on two roughness textures | none |
+| Eidos, 16 parts | passed | none |
+| Eleanor, 8 parts | passed; without the option it fails on three roughness textures | none |
+| A generated character with packed and inverted channels, a normal map at half strength, emission, a separate alpha picture and a coat | passed | the coat |
+
+### Pictures
+
+`--pictures` draws the imported parts together, at rest, from the front, side and back, and writes two pictures beside `result.json`:
+
+- `unreal_lit.png`: with three plain lights that turn with the camera, so that every view is lit alike;
+- `unreal_colour.png`: the bare base colour, to hold against what [`tools/render_views.py`](DEVELOPMENT.md) draws of the assembled `.blend`.
+
+With `--connect-materials` they show the materials made from the manifest, without it those of Unreal's default import. The check `pictures` fails only when a view could not be drawn or shows nothing but background; the share of each view that is not background is under `pictures` in `result.json`. **What the pictures show is for a person to judge.**
+
+Looked at on 2026-12-27 for Eidos (16 parts, `--connect-materials`): shape, textures, normal maps and base colour look the same as in Blender, from the workbench for the base colour and from Eevee with the same three lights for the lit one. Thin strands of hair at the front and sides are fewer in Unreal, because the material is masked and not translucent. The pictures also showed what no check had: her eyes were white, in Blender as in Unreal. The downloaded file has the see-through layers of the game's eye shader (reflection, tear film, shadow) opaque and without a texture, and they covered the eyes; the brows and lashes were white for want of a material. That is put right in the copy the pipeline is given, and with it (11 parts) the eyes show and every check passes. The generated character has one colour a texture and shows only that something is drawn. Not looked at: the other characters, packaged builds, translucency, and Lumen or a level's own light.
+
+### In motion
+
+`--motion motion.json` also puts animation clips on the character and compares it while it moves. The file is the one `tools/try_cape.py` takes ([form](../scripts/blender_clip_motion.py)). Blender lays the clips on the character's skeleton and writes them to an FBX file; Unreal imports that for the Skeleton of the parts and plays it on the first part, which the others follow. At two moments of each clip every vertex is held against the assembled `.blend` in the pose Blender reads from the same file (check `motion`, at most 0.1 cm). With `--pictures` one of these moments of each clip is drawn too (`unreal_motion_<clip>_lit.png`).
+
+Run on 2026-12-27 with Mixamo's Longbow Locomotion Pack, which is not in the repository: standing, walking, running, turning by 90 degrees and a crouched walk, 10 moments.
+
+| Character | Result | Largest distance | Added by Unreal's compression |
+|---|---|---|---|
+| Eidos, 266 bones, 11 parts | passed | 0.016 cm | 0.31 cm |
+| girl2, 53 bones, 5 parts, 8-bit weights | **failed** on `motion` | 0.143 cm | 0.35 cm |
+| girl2, `--high-precision-weights` | passed | 0.0008 cm | 0.35 cm |
+
+- **Compression.** Unreal compresses an animation on import, and that alone moved a vertex by up to 0.35 cm. It belongs to the animation and not to the character, so the check reads the keys as they were imported, and the result gives the other number beside it (`moved_by_animation_compression_cm`) without judging it.
+- **Weights.** girl2 bends further here than the 30 degrees of the ordinary check, and 8 bits are no longer enough for the limit. Its manifest asks for "Use High Precision Skin Weights" since ([Weights in 8 bits](#weights-in-8-bits)).
+- **Bounds.** Without a physics asset the bounds of a mesh stay with its root bone. In a clip that travels in the hips the head, a part of its own, left them and was not drawn while the body was. The pictures use enlarged bounds. In a game, move the actor or the root bone, or give the parts a physics asset; following a leader does not help by itself, the leader needs one.
+- **Helper bones.** A clip moves only the bones it names; the others follow their parents. In the game Eidos comes from, helper bones have a motion of their own. Without it the ornaments behind her shoulders stand up to 2.2 cm further off the body than at rest; the 14 pieces that open most are all theirs. This was measured by hand in Blender and is not a check.
+- In the pictures of Eidos and, drawn in Blender with clothes that are not part of the export, of girl2, shoulders, hips and knees bend without collapsing.
+
+Not tried: animation made for the character's own skeleton, Unreal's own retargeting, root motion, a packaged game.
+
+The comparison of vertices does not depend on any of the pictures: they are skinned on the CPU by the module, with the engine's bone matrices and the imported weights and morph targets.
 
 ## Results
 
@@ -43,9 +100,104 @@ The vertices are skinned on the CPU by the module, with the engine's bone matric
 | g1, g2, g3 | 65 | 125,336 each | **failed** in 3 of 4 poses, all else passed | 0.52 cm | passed, 0.0017 cm |
 | Eleanor, 8 parts | 57 | 169,766 | passed | 0.064 cm | passed, 0.0002 cm |
 
-At rest every vertex is within 0.0001 cm in all five. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
+Run again on 2026-12-27 (Unreal Engine 5.9.0, Blender 5.3.0, after the changes of that week):
 
-The generated 19-influence sample is deliberately invalid under the pipeline's default Unreal limit: `validate` must return `needs_review`. The sample builder exports it with `--allow-unvalidated` solely so the Unreal import check can demonstrate the engine's truncation from 19 influences to 8. Its manifest is not a production-validated export. Ordinary pipeline fixtures use at most 3 influences per vertex while still exercising all 19 bones across the mesh; the dedicated high-influence fixture tests the review gate.
+| Export | Result | Largest distance in a pose |
+|---|---|---|
+| Generated sample, 19 influences | **failed** as before, on influences and poses only | 5.90 cm |
+| One part with 19 influences, exported on an approval of `bone_influences` | **failed** the same way | 5.90 cm |
+| One part with 8 influences, validated | passed | 0.039 cm |
+| Two parts, prepared and exported through the ComfyUI nodes | passed | 0.00002 cm |
+| Eleanor, 8 parts | **failed** on one check: three roughness textures are read as colour ([Textures](#textures)); shape, skeleton, influences and poses passed | 0.064 cm |
+
+The second row is what approving `bone_influences` means: the approval lets the file out and does not change what Unreal does with it. The box of the fixture is 1 m wide and follows all bones equally, which is as bad as it gets; for a real character look at the pose distances before relying on such an approval. Eleanor passed on 2026-12-21, before the texture check existed.
+
+### Weights in 8 bits
+
+Tried on 2026-12-28 for issue #21 (Unreal Engine 5.9.0, Blender 5.3.0). The engine's source says how weights are stored: they are made to add up to 1 in 16 bits, each is cut to its upper 8 bits, and what is cut off is given to the strongest bone. So no vertex loses weight. `core/validation/weight_storage.py` does the same, and `result.json` holds the calculated distances against those of Unreal (`eight_bit_weights`):
+
+| Character, imported in 8 bits | Poses times parts | Calculated, largest | Unreal, largest | Largest difference |
+|---|---|---|---|---|
+| girl2, 4 bends, walking and running | 40 | 0.1227 cm | 0.1221 cm | 0.0006 cm |
+| Eleanor, 4 bends | 32 | 0.0642 cm | 0.0642 cm | 0.0001 cm |
+| Eidos, 4 bends | 44 | 0 | 0.0001 cm | 0.0001 cm |
+
+What `validate` then says of them, from its own poses:
+
+| Character | Largest distance | Pose | 16 bits |
+|---|---|---|---|
+| girl2 | 0.131 cm | `crouch` | yes |
+| Eleanor | 0.158 cm | `arms_raised_elbows_bent` | yes |
+| Eidos | 0 | any | no: its weights are whole steps of 8 bits already |
+
+- girl2 and Eidos were validated and exported again from copies and imported as their manifests say. girl2, in 16 bits, is within 0.0006 cm also while walking and running, where it failed in 8; Eidos passes in 8.
+- Eleanor passes the check of the import in 8 bits, because that turns only the four most used bones, one at a time. Not imported in 16 bits this time; on 2026-12-21 that gave 0.0002 cm. Her motion was not tried: the thumb of her rig is held in place and the check refuses to pose it.
+- The vertices are skinned by the check's module. A picture drawn on the GPU of girl2's hair, carried 20 m from the origin, is the same in 8 and 16 bits, so nothing is pulled towards the origin there either.
+
+### Converted garments
+
+Run on 2026-12-28 (Unreal Engine 5.9.0, Blender 5.3.0) on two [converted garments](CONVERSION.md), each with the body it was converted for, and on one of them as its author made it. All three were exported on development approvals with `--allow-unvalidated`, for this check alone; `poses` turns the four most used bones by 30 degrees.
+
+| Export | Bones on a vertex, body and garment | 8 bits, largest distance | 16 bits, largest distance |
+|---|---|---|---|
+| Guard 1 on guard 2, same bones | 4 and 6 | 0.074 cm, on the body; 0.062 cm on the garment | 0.0005 cm |
+| Guard 1 with the author's weights | 4 | 0.066 cm | 0.0002 cm |
+| Eleanor's stockings on guard 2, through a mapping of bones | 4 and 4 | 0.044 cm | 0.0005 cm |
+
+- **Transferred weights arrive as any others do.** The parts share one skeleton, no influence is lost, and every vertex is where Blender has it. In 16 bits, as all three manifests ask, and with `--connect-materials` every check passes. In 8 bits the last one fails on its roughness texture, for the [reason known](#textures).
+- 8 bits cost a converted garment about what they cost its original. From the poses of `validate`, which go further, the manifest gives 0.159 cm for the converted guard and 0.130 cm for the original, both while crouching and both over the limit of 0.1 cm.
+- The transfer blends the weights of three corners and so gives a vertex more bones than either mesh had: 6 against 4. None here reached the 8 that `max_influences` allows, so the cut at 8 was not tried on a converted garment.
+- The pictures show both at rest as in Blender: the guard whole, and the stockings standing out behind the legs of a character they do not fit. Unreal neither repairs nor worsens a bad fit.
+- Not tried: animation clips on a converted garment.
+
+### Several root bones and mirrored meshes
+
+Tried on 2026-12-27 for issue #32 (Unreal Engine 5.9.0, Blender 5.3.0). Every case is the generated humanoid with 19 bones under one root, exported by the pipeline from an FBX source; a prop is a box on two bones of its own.
+
+| Case | What Unreal made of it |
+|---|---|
+| One root; the same with a prop under it | passed |
+| A second root with a prop on it | **failed**: the second root and the bone below it are missing in every part and in the combined file. The prop is there and is bound to the first root: turning that moves its vertices by 19.8 cm where they should stay |
+| Three roots, a prop on each of the two others | **failed** the same way for both |
+| A second root that no vertex follows | **failed**: that bone is missing, everything else is right |
+| The same root as the first bone of the file | **failed**: all 19 bones of the character are missing, and its body is bound to the helper |
+| A prop with scale (-1, 1, 1) | **failed**: every vertex is in its place and the faces are inside out |
+| The armature with scale (-1, 1, 1) | **failed**: the faces of every part are inside out |
+| A prop with scale (1, 2, 1) | passed |
+
+- Unreal keeps the first root of the file and says nothing: Interchange gave no warning in any case, each file became one skeletal mesh, and the parts shared one Skeleton.
+- So `validate` fails an export with several root bones and sends a mirrored mesh to review (the check `engine_import`, [Validation](VALIDATION.md#checks)). A helper root fails too although no vertex is lost: which root is kept hangs on the order in the file.
+- Blender's FBX import marks every bone as a deform bone, so a helper root of an FBX source counts as one that is exported. In a `.blend` with the flag off it is not written.
+- Not tried: saving and opening the imported assets again, and Unreal's older FBX importer.
+
+### The list of bind poses
+
+An FBX file says twice where the bones were when the mesh was bound: in a matrix beside the weights of every bone, and in a list of bind poses. Blender writes both. On 2026-12-27 a game character (`Eidos`, 266 bones, 16 parts, Unreal Engine 5.9.0, Blender 5.3.0) passed every check of the pipeline and came into Unreal with its vertices up to 176 m away, 100 times too large, with a warning that the bind pose is not valid.
+
+- Interchange asks the FBX SDK whether the list agrees with the hierarchy. Asked directly, with the SDK of the engine, it named two of the 266 bones. It compares place, scale and Euler angles relative to the parent, to within 0.0001, for angles of a degree. The exporter's numbers, in single precision, are not closer than that where the angles are near 90 degrees about Y. Eleanor passed with 0.0000995.
+- When it says no, Interchange moves the vertices by the pose at time zero, and there the transform of the mesh object is lost: the scale of 100 the exporter writes for metres, or a turn.
+- Without the list the SDK makes one from the matrices beside the weights, and accepts it. So the export leaves the list out ([Export](EXPORT.md#fbx-settings)).
+
+| Eidos | Unreal | Largest distance |
+|---|---|---|
+| as exported before | **failed**: bind pose refused in all 17 files | 17,571 cm |
+| list written again from the exact transforms (head only) | **failed** the same way | 16,816 cm |
+| data in centimetres, no scale on the objects | right, but the warning stays, and Eleanor now got it too | 0.015 cm |
+| **without the list** | **passed**, no warning | 0.00008 cm |
+
+Eleanor and the generated character with morph targets come in as before without the list. Of the applications that read FBX only Unreal and Blender were tried.
+
+### Named FBX options and the exporter's defaults
+
+For issue #26, on Blender 5.3.0: every option the export names has the value the exporter has by default, but for the project's own choices ([Export](EXPORT.md#fbx-settings)). The options left unnamed concern animation, batches and the file dialog. The generated humanoid with a prop and Eleanor were each exported twice from one assembled file, once with the 24 other options named and once without them. What Unreal made of both, and all vertex distances, are identical. The FBX files are not byte for byte: Blender writes the time and new IDs into each.
+
+### A body candidate on a real character
+
+For Eleanor, whose body part has 65,594 vertices, a [body candidate](ASSEMBLY.md#body-candidate) was made by moving the skin of the torso outwards by up to 1 cm (a test shape, not a reconstruction). 4,045 vertices were moved in the assembly; the crossings with hair and clothing this made were sent to review, and the export was refused until they, the open edges and the region were approved (approvals of the kind `development`: nobody judged the character). In Unreal the body has the candidate's shape and every check passed but the three roughness textures.
+
+At rest every vertex is within 0.0001 cm in all five of the first table. None of the four real characters is a validated assembly; they were exported with `--allow-unvalidated` to test the files.
+
+The generated 19-influence sample is deliberately invalid under the pipeline's default Unreal limit: `validate` must return `needs_review`. The sample builder exports it with `--allow-unvalidated` solely so the Unreal import check can demonstrate the engine's truncation from 19 influences to 8. Its manifest is not a production-validated export. The ordinary fixture is a box that follows three bones (hips, spine and chest) with 3 influences per vertex; `humanoid_a_every_bone` has a box along each of the 19 bones, for the bend check; the dedicated high-influence fixtures test the review gate.
 
 - **Axes and scale:** 1 Blender unit is 100 cm, X stays, Y flips, Z stays up.
 - **Skeleton:** no extra `Armature` bone; every part file is accepted on the Skeleton made by the first. The combined file becomes one skeletal mesh.
@@ -53,12 +205,12 @@ The generated 19-influence sample is deliberately invalid under the pipeline's d
 - **Leader Pose:** followers move with the leader's bones. A morph target set on a leader component also acts on a follower that has one of that name.
 - **Bone-driven parameters:** `shoulder_width` and `hip_width`, applied as component-space bone offsets, land within 0.0001 cm of Blender's preview.
 - **Names:** the part of a name before its last `:` is dropped, spaces in bone names become `-`, and other characters an object name cannot hold become `_`. `renamed` in `result.json` lists them.
-- **Bind pose:** Unreal compares each bone's stored bind matrix with its place in the hierarchy and, when one is off by about 0.0001, discards the bind pose of the whole mesh with a warning. Cape bones laid along the cape did that, through a matrix error of 1e-5, and the mesh came in lying on its back. Pointing the bones up cured it. An asset with bones pointing down in a Y-up armature could meet the same; the check reports the warning.
+- **Bind pose:** Unreal can throw away the bind pose of a whole mesh over a list in the file that the export no longer writes ([below](#the-list-of-bind-poses)). Until 2026-12-27 it did: cape bones laid along the cape brought the mesh in lying on its back, and pointing the bones up cured it. The check still reports the warning.
 - **Pirate with a repaired face** (2026-12-23, 76 bones, one part, texture enlarged to 4096): **failed**, only on the bind pose warning, for the part and for the combined file. Largest distance 0.028 cm. The repaired base colour and the normal map are sampled, read as colour and as data. 327 of 23,530 triangles are missing; 365 can collapse. They belong to spare parts the author drew to a point.
 - g1 to g3 with [cape bones](POSE_CONVERSION.md#cape-bones) (85 bones): passed, 0.0014 cm with 16-bit weights.
 - g1 to g3 lose most to 8-bit weights because their weights add up to as little as 0.59 and 61,811 of them are below 1/255. Import such a character with "Use High Precision Skin Weights".
 
-Not checked: rendering, materials and textures by eye, animation (check 18 below), packaged builds, and the older FBX importer.
+Not checked: materials and textures by eye but for [one character](#pictures), animation in a game (check 18 below), packaged builds, and the older FBX importer.
 
 ## Animation track coverage
 
@@ -83,8 +235,11 @@ target Skeleton as its denominator.
 This is a track-presence measure: a listed track may contain no meaningful
 motion, and an absent track may still inherit motion from an animated parent.
 It does not prove runtime retargeting, pose quality, or visual compatibility.
-The Unreal Editor/commandlet must be run against real AnimSequence assets to
-confirm the engine-side API and results.
+Run on 2026-12-27 against real AnimSequence assets: the engine's `Tutorial_Idle`
+and `Tutorial_Walk_Fwd` (another skeleton) cover 0 of 19 bones of the fixture and are
+listed as unmatched; an animation imported for the fixture's own skeleton covers 19 of
+19. An asset path that does not exist leaves the whole export `NOT CHECKED`, with the
+path in `unreal_error.txt`.
 
 ## Cape physics
 

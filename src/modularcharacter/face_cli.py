@@ -21,6 +21,7 @@ from modularcharacter.adapters.blender.runner import (
     BlenderNotFoundError, BlenderRunError, find_blender, run_blender_script, script_path,
 )
 from modularcharacter.adapters.vision import face_landmarks
+from modularcharacter.core.face_repair import closeup
 from modularcharacter.core.face_repair.detectors import diagnose
 from modularcharacter.core.face_repair.regions import (
     FACE_VIEWS, RegionParameters, fill_unseen, fuse_regions, summarize_regions,
@@ -34,8 +35,7 @@ REPORT_NAME = "face-regions.json"
 LABELS_NAME = "face-region-labels.json"
 DIAGNOSIS_NAME = "face-diagnosis.json"
 SCHEMA_VERSION = "1.0"
-CLOSE_UP_SIZE = 1024
-CLOSE_UP_SAMPLES = 16
+VIEW_SIZE, VIEW_SAMPLES = 768, 8
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -67,8 +67,8 @@ def _arguments(regions: argparse.ArgumentParser) -> None:
                          help=f"face_landmarker.task (or {face_landmarks.MODEL_VARIABLE})")
     regions.add_argument("--min-detection", type=float, default=0.5,
                          help="score a face needs to count as found (MediaPipe's default)")
-    regions.add_argument("--view-size", type=int, default=768)
-    regions.add_argument("--render-samples", type=int, default=8)
+    regions.add_argument("--view-size", type=int, default=VIEW_SIZE)
+    regions.add_argument("--render-samples", type=int, default=VIEW_SAMPLES)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -240,13 +240,13 @@ def main(argv: list[str] | None = None) -> int:
             # One picture to measure the textures in, the same size for every face: the
             # colours alone, and solid, as the pixel-to-face map has the surface.
             in_blender("closeup", "blender_segment.py", "--action", "views", job={
-                **job, "frame": close, "size": CLOSE_UP_SIZE, "samples": CLOSE_UP_SAMPLES,
+                **job, "frame": close, "size": closeup.SIZE, "samples": closeup.SAMPLES,
                 "directions": [[seen_in["view"], facing[seen_in["view"]]]],
                 "output_dir": str(workspace / "closeup"), "opaque": "everything",
                 "albedo": True})
             report["head"]["closeup"] = {
                 "view": seen_in["view"], "frame": {key: close[key] for key in ("center", "size")},
-                "direction": list(facing[seen_in["view"]]), "picture_size": CLOSE_UP_SIZE}
+                "direction": list(facing[seen_in["view"]]), "picture_size": closeup.SIZE}
     except (BlenderRunError, face_landmarks.LandmarkError, OSError, json.JSONDecodeError,
             KeyError, ValueError) as error:
         return finish("failed", [str(error)])

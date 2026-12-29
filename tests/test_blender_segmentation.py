@@ -600,7 +600,7 @@ def test_the_mesh_is_separated_into_parts_that_keep_what_the_source_had(
 
         record = read(workspace / part["record"])
         assert part_errors(record) == []
-        assert record["schema_version"] == "1.3" and record["category"] == label
+        assert record["schema_version"] == "1.4" and record["category"] == label
         assert record["part_id"] == part["part_id"]
         assert record["file"] == {"path": f"segmentation/{part['file']}", "format": "blend",
                                   "sha256": digest(workspace / part["file"])}
@@ -751,7 +751,7 @@ def test_a_job_workspace_around_it_records_the_segmentation(
     manifest = read(job / "manifest.json")
     schema = read(ROOT / "schemas" / "manifest.schema.json")
     assert list(Draft202012Validator(schema).iter_errors(manifest)) == []
-    assert manifest["schema_version"] == "1.3"
+    assert manifest["schema_version"] == "1.4"
     report = read(workspace / "segmentation-report.json")
     stage = manifest["stages"]["segmentation"]
     assert (stage["status"], stage["result"], stage["review_required"]) == (

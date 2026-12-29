@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator,
+)
+
+from modularcharacter.core.assembly.slots import DEFAULT_SLOTS
 
 PartCategory = Literal["head", "hair", "body", "clothing", "accessory", "unknown"]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class ConfigError(ValueError):
@@ -94,6 +99,10 @@ class PoseConfig(_Section):
 
 class AssemblyConfig(_Section):
     export_format: Literal["glb", "fbx", "blend"] = "blend"
+    garment_slots: dict[Name, list[Name]] = Field(
+        default_factory=lambda: {slot: list(names) for slot, names in DEFAULT_SLOTS.items()},
+        description="Places on the body and the subcategories that take each. A list given "
+                    "here replaces the built-in one as a whole.")
 
 
 class ValidationConfig(_Section):
@@ -124,6 +133,40 @@ class DeformationConfig(_Section):
         default=0.0075, ge=0, description="Largest change of an edge's length far away.")
     max_far_fraction: float = Field(
         default=0.005, ge=0, le=1, description="Share of a mesh's edges that may stretch there.")
+
+
+class ConversionConfig(_Section):
+    """Settings of `convert`. Recorded in every conversion and part of its ID."""
+
+    method: Literal["nearest_surface"] = "nearest_surface"
+    max_influences: int = Field(
+        default=8, ge=1, description="Bones a vertex may follow; Unreal keeps 8 by default.")
+    min_weight: float = Field(
+        default=1 / 255, ge=0, lt=1, description="Smaller weights are dropped: one step of a "
+                                                 "weight stored in 8 bits.")
+    distance_marks: tuple[Annotated[float, Field(gt=0)], Annotated[float, Field(gt=0)]] = Field(
+        default=(0.02, 0.05), description="Distances from the body, as shares of the height, "
+                                          "that choose what a finding says. Uncalibrated.")
+    size_ratio_band: float = Field(
+        default=1.1, ge=1, description="A scale of this factor or more, or of its inverse or "
+                                       "less, is a finding. Uncalibrated.")
+    fit_limbs: bool = Field(
+        default=False, description="Turn and lengthen the garment between the joints to those "
+                                   "of the target before the weights are taken.")
+
+    def recorded(self) -> dict[str, Any]:
+        """As a conversion records them. `fit_limbs` is left out where it is off: a setting
+        that did nothing would give every conversion there is another ID."""
+        settings = self.model_dump(mode="json")
+        if not settings["fit_limbs"]:
+            del settings["fit_limbs"]
+        return settings
+
+    @model_validator(mode="after")
+    def _marks_in_order(self) -> ConversionConfig:
+        if not self.distance_marks[0] < self.distance_marks[1]:
+            raise ValueError("distance_marks: the inner mark has to be below the outer one")
+        return self
 
 
 class ExportConfig(_Section):
@@ -180,6 +223,7 @@ class PipelineConfig(_Section):
     extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
     pose: PoseConfig = Field(default_factory=PoseConfig)
     compatibility: CompatibilityConfig = Field(default_factory=CompatibilityConfig)
+    conversion: ConversionConfig = Field(default_factory=ConversionConfig)
     assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
     validation: ValidationConfig = Field(default_factory=ValidationConfig)
     deformation: DeformationConfig = Field(default_factory=DeformationConfig)

@@ -14,7 +14,10 @@
   "properties": {
     "schema_version": {
       "enum": [
-        "1.0"
+        "1.0",
+        "1.1",
+        "1.2",
+        "1.3"
       ]
     },
     "assembly_id": {
@@ -52,9 +55,12 @@
             "enum": [
               "seams",
               "intersections",
-              "pose_deformation"
+              "pose_deformation",
+              "bone_influences",
+              "engine_import",
+              "garment_slots"
             ],
-            "description": "The check that was reviewed. A check that failed, and any other check, cannot be approved."
+            "description": "The check that was reviewed; bone_influences since 1.1, engine_import since 1.2, garment_slots since 1.3. A check that failed, and any other check, cannot be approved."
           },
           "kind": {
             "enum": [
@@ -173,9 +179,12 @@
             "enum": [
               "seams",
               "intersections",
-              "pose_deformation"
+              "pose_deformation",
+              "bone_influences",
+              "engine_import",
+              "garment_slots"
             ],
-            "description": "The check that was reviewed. A check that failed, and any other check, cannot be approved."
+            "description": "The check that was reviewed; bone_influences since 1.1, engine_import since 1.2, garment_slots since 1.3. A check that failed, and any other check, cannot be approved."
           },
           "kind": {
             "enum": [

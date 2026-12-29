@@ -56,6 +56,52 @@ def _index_set(name: str, values: Sequence[int]) -> set[int]:
     return result
 
 
+def _solve_harmonic(linked: list[list[int]], degree: list[float], pulled: list[float],
+                    tolerance: float, max_iterations: int) -> tuple[list[float], int, bool]:
+    """One coordinate of the field at the free vertices, by conjugate gradients.
+
+    Solves `degree[i] * x[i] - sum(x[j] for j in linked[i]) = pulled[i]`: each value is
+    the mean of its neighbours', `pulled` holding the sum over the fixed ones. It has
+    converged when no value is further than `tolerance` from that mean, measured on the
+    solution itself and not on the running residual, which rounding makes drift. Returns
+    the values, the iterations used and whether they converged.
+    """
+    count = len(degree)
+    values = [0.0] * count
+
+    def left_over() -> list[float]:
+        return [pulled[i] - degree[i] * values[i] + sum(values[j] for j in linked[i])
+                for i in range(count)]
+
+    def small(residual: list[float]) -> bool:
+        return all(abs(residual[i]) <= tolerance * degree[i] for i in range(count))
+
+    residual, used = left_over(), 0
+    while not small(residual):
+        scaled = [residual[i] / degree[i] for i in range(count)]
+        direction = scaled
+        strength = math.fsum(a * b for a, b in zip(residual, scaled, strict=True))
+        while not small(residual):
+            if used >= max_iterations:
+                return values, used, False
+            used += 1
+            across = [degree[i] * direction[i] - sum(direction[j] for j in linked[i])
+                      for i in range(count)]
+            curvature = math.fsum(a * b for a, b in zip(direction, across, strict=True))
+            if not curvature > 0.0:        # nothing left that numbers this small can tell
+                return values, used, False
+            step = strength / curvature
+            values = [a + step * b for a, b in zip(values, direction, strict=True)]
+            residual = [a - step * b for a, b in zip(residual, across, strict=True)]
+            scaled = [residual[i] / degree[i] for i in range(count)]
+            before, strength = strength, math.fsum(
+                a * b for a, b in zip(residual, scaled, strict=True))
+            direction = [a + strength / before * b
+                         for a, b in zip(scaled, direction, strict=True)]
+        residual = left_over()             # and once more from here if it only seemed small
+    return values, used, True
+
+
 def solve_bounded_region_displacement(
     source_vertices: Sequence[Sequence[float]],
     region_vertex_indices: Sequence[int],
@@ -64,16 +110,19 @@ def solve_bounded_region_displacement(
     *,
     protected_vertex_indices: Sequence[int] = (),
     max_displacement: float = 0.05,
-    tolerance: float = 1e-8,
-    max_iterations: int = 500,
+    tolerance: float = 1e-10,
+    max_iterations: int = 5000,
 ) -> dict:
     """Solve a region-local harmonic displacement field with fixed constraints.
 
     Anchor displacements are hard constraints. Protected vertices are fixed at
-    zero displacement. Other region vertices are updated by deterministic
-    Jacobi averaging over the supplied undirected, unweighted graph. Every
-    connected component must contain an anchor; unsupported components fail
-    closed instead of being extrapolated.
+    zero displacement. Every other region vertex takes the mean of its
+    neighbours in the supplied undirected, unweighted graph. That is one sparse
+    linear system, solved by deterministic conjugate gradients until no vertex is
+    further than `tolerance` from that mean. A field that has not got there within
+    `max_iterations` comes back as `needs_review`. Every connected component must
+    contain an anchor; unsupported components fail closed instead of being
+    extrapolated.
 
     The returned coordinates are a candidate copy. Inputs are never mutated.
     """
@@ -160,28 +209,30 @@ def solve_bounded_region_displacement(
     for index in region - fixed:
         displacement[index] = (0.0, 0.0, 0.0)
 
-    converged = not (region - fixed)
-    iterations = 0
-    for iteration in range(1, max_iterations + 1):
-        next_displacement = dict(displacement)
-        max_delta = 0.0
-        for index in sorted(region - fixed):
-            adjacent = neighbors[index]
-            if not adjacent:
-                raise ValueError(f"unconstrained isolated vertex {index}")
-            updated = tuple(
-                sum(displacement[neighbor][axis] for neighbor in adjacent) / len(adjacent)
-                for axis in range(3)
-            )
-            next_displacement[index] = updated
-            max_delta = max(max_delta, _norm(tuple(
-                updated[axis] - displacement[index][axis] for axis in range(3)
-            )))
-        displacement = next_displacement
-        iterations = iteration
-        if max_delta <= epsilon:
-            converged = True
-            break
+    # A component without a free vertex has nothing to solve; every other free vertex
+    # reaches an anchor, so the system below is symmetric positive definite.
+    free = sorted(region - fixed)
+    slot = {index: position for position, index in enumerate(free)}
+    linked = [sorted(slot[other] for other in neighbors[index] if other in slot)
+              for index in free]
+    degree = [float(len(neighbors[index])) for index in free]
+    solved, iterations, converged = [], 0, True
+    for axis in range(3):
+        pulled = [math.fsum(displacement[other][axis] for other in sorted(neighbors[index])
+                            if other in fixed) for index in free]
+        values, used, settled = _solve_harmonic(
+            linked, degree, pulled, epsilon / 2.0, max_iterations)
+        solved.append(values)
+        iterations = max(iterations, used)
+        converged = converged and settled
+    for position, index in enumerate(free):
+        vector = (solved[0][position], solved[1][position], solved[2][position])
+        size = _norm(vector)
+        if not converged and size > limit:
+            # An unfinished solution may overshoot, which the finished one cannot. It
+            # goes to review as it is, but never further than anything was allowed to.
+            vector = tuple(component * limit / size for component in vector)
+        displacement[index] = vector
 
     moved = {index: displacement[index] for index in sorted(region)}
     magnitudes = [_norm(vector) for vector in moved.values()]
@@ -194,7 +245,7 @@ def solve_bounded_region_displacement(
     boundary_error = max((_norm(moved[index]) for index in protected), default=0.0)
     return {
         "status": "candidate" if converged else "needs_review",
-        "method": "bounded_harmonic_region_field_v1",
+        "method": "bounded_harmonic_region_field_v2",
         "vertices": output_vertices,
         "region_vertex_indices": sorted(region),
         "anchor_vertex_indices": sorted(anchors),
@@ -208,7 +259,7 @@ def solve_bounded_region_displacement(
         "limitations": [
             "candidate_only_requires_human_approval",
             "graph_harmonic_interpolation_not_anatomical_inference",
-            "unweighted_graph_and_fixed_iteration_solver",
+            "unweighted_graph_ignores_edge_lengths",
             "does_not_detect_face_foldovers_or_self_intersections",
             "does_not_generate_missing_surfaces",
         ],

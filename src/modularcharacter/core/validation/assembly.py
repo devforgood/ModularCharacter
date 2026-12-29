@@ -17,6 +17,7 @@ from modularcharacter.core.validation.deformation import (
     describe_tears,
 )
 from modularcharacter.core.validation.baseline import (
+    APPROVED_PAIR,
     AS_GIVEN,
     compare_crossing,
     describe_origin,
@@ -33,8 +34,8 @@ DEFAULT_LIMITS = {
     "intersection_growth_tolerance": 0.01,
     **DEFAULT_TEAR_LIMITS,
 }
-CHECKS = ("structure", "weight_integrity", "materials", "pose_deformation",
-          "intersections", "seams")
+CHECKS = ("structure", "weight_integrity", "bone_influences", "engine_import", "materials",
+          "pose_deformation", "intersections", "seams")
 ATTACHMENTS = "attachments"  # judged besides these when a part is attached by an anchor
 _ORDER = {"passed": 0, "not_run": 1, "needs_review": 2, "failed": 3}
 
@@ -42,8 +43,7 @@ _ORDER = {"passed": 0, "not_run": 1, "needs_review": 2, "failed": 3}
 ENGINE_BONE_INFLUENCES = 8  # bones Unreal Engine keeps for a vertex by default (KI-21)
 
 
-_SCALE = {"mirrored": "is mirrored (an odd number of its scale's axes is negative): its "
-                      "faces can come out inside out in an FBX file",
+_SCALE = {"mirrored": "is mirrored (an odd number of its scale's axes is negative)",
           "non_uniform": "has a different scale on each axis"}
 
 
@@ -54,14 +54,50 @@ def _same_names(what: str, names: Sequence[str], *, bone: bool = False) -> list[
             for group in same_unreal_names(names, bone=bone)]
 
 
+def evaluate_engine_import(meshes: Sequence[Mapping[str, Any]],
+                           skeleton: Mapping[str, Any] | None, *,
+                           deform_bones_only: bool = True) -> tuple[str, list[str]]:
+    """What importing these meshes into Unreal Engine 5.9 is known to break, and the result.
+
+    Both were seen there (docs/UNREAL_VERIFICATION.md) and neither with a warning. Of
+    several roots it keeps the first in the file; the other bones are gone and their
+    vertices hang on that root: the file cannot be used, so the check fails. A mesh that
+    is mirrored in the scene comes out with its faces inside out; that shows or not by
+    its material, so a person decides. `deform_bones_only` is the export's setting: with
+    it a root that has no deform bone under it is not written. A skeleton that was not
+    measured is not passed.
+    """
+    if skeleton is None:
+        return "not_run", ["Not run: the skeleton was not measured."]
+    findings, results = [], []
+    roots = skeleton["deform_root_bones" if deform_bones_only else "root_bones"]
+    if len(roots) > 1:
+        findings.append(
+            f"The export has {len(roots)} root bones ({', '.join(roots)}). Unreal Engine "
+            "keeps the first one in the file, drops the others with every bone below them, "
+            "and binds their vertices to the one it kept. Put them under one root in the "
+            "source.")
+        results.append("failed")
+    for mesh in meshes:
+        # A plan validated before the place in the scene was measured has the scale only.
+        if mesh.get("mirrored_in_scene", "mirrored" in mesh.get("scale_findings", [])):
+            findings.append(f"{mesh['name']} is mirrored in the scene: Unreal Engine imports "
+                            "it with its faces inside out.")
+            results.append("needs_review")
+    return _worst(results), findings
+
+
 def engine_notes(meshes: Sequence[Mapping[str, Any]],
-                 skeleton: Mapping[str, Any] | None = None) -> list[str]:
+                 skeleton: Mapping[str, Any] | None = None, *,
+                 storage_measured: bool = False) -> list[str]:
     """What a game engine will change in these meshes and this skeleton, or may trip over.
 
-    Nothing here is wrong with the file, so no check result depends on it: the meshes
-    are as their sources were. It is what a person importing them has to know before
-    the character comes out differently in the engine. A mesh or skeleton measured
-    before a number was taken says nothing about it.
+    No check result depends on a note: the meshes are as their sources were. It is what
+    a person importing them has to know before the character comes out differently in the
+    engine, and the checks `bone_influences` and `engine_import` judge some of it. A mesh
+    or skeleton measured before a number was taken says nothing about it. Small weights are
+    a hint that 8 bits may not do; where that itself was measured (`storage_measured`,
+    weight_storage.py) the hint is left out.
     """
     notes = []
     if skeleton is not None:
@@ -71,12 +107,15 @@ def engine_notes(meshes: Sequence[Mapping[str, Any]],
                 f"The skeleton has {len(roots)} root bones ({', '.join(roots)})"
                 + (f", {len(deform)} of them with deform bones ({', '.join(deform)})"
                    if deform != roots else "")
-                + ". The import into Unreal Engine was checked with one root only.")
+                + ". Unreal Engine keeps only the first of those that are exported.")
         notes += [f"The armature {_SCALE[finding]}." for finding in skeleton["scale_findings"]]
         notes += _same_names("The bones", skeleton["bones"], bone=True)
     for mesh in meshes:
         notes += [f"{mesh['name']} {_SCALE[finding]}."
                   for finding in mesh.get("scale_findings", [])]
+        if mesh.get("mirrored_in_scene"):
+            notes.append(f"{mesh['name']} is mirrored in the scene: Unreal Engine imports it "
+                         "with its faces inside out.")
         notes += _same_names(f"{mesh['name']}: the materials",
                              [name for name in mesh["materials"] if name])
         notes += _same_names(f"{mesh['name']}: the morph targets", mesh.get("morph_targets", []))
@@ -92,7 +131,7 @@ def engine_notes(meshes: Sequence[Mapping[str, Any]],
                 f"{mesh['max_bone_influences']}). Unreal Engine keeps "
                 f"{ENGINE_BONE_INFLUENCES} for a vertex by default, so these vertices will "
                 "deform differently there.")
-        if mesh.get("small_weight_count"):
+        if mesh.get("small_weight_count") and not storage_measured:
             notes.append(
                 f"{mesh['name']}: {mesh['small_weight_count']} weights are smaller than 1/255, "
                 "one step of an 8-bit weight. Unreal Engine stores weights in 8 bits by "
@@ -139,6 +178,7 @@ def evaluate_assembly(
     intersection_baselines: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
     limits: Mapping[str, float] | None = None,
     attachments: Mapping[str, Mapping[str, Any]] | None = None,
+    deform_bones_only: bool = True,
 ) -> dict[str, Any]:
     """Return {check: result}, the findings behind them, and an overall result.
 
@@ -147,7 +187,8 @@ def evaluate_assembly(
     should look: parts cutting into each other, open edges, loose weights.
 
     `intersection_baselines` maps a pair of part IDs (sorted) to what the baseline
-    of their asset says of them: `{"pair": ..., "measured_on": ...}`. A pair that
+    of their asset, or the approved conversion of one onto the other, says of them:
+    `{"pair": ..., "measured_on": ...}`. A pair that
     is not in it has no baseline. None means nobody looked for one, and every
     crossing needs review as it did before there were baselines.
 
@@ -197,19 +238,28 @@ def evaluate_assembly(
                 f"{mesh['max_weight_sum_error']:.4f}."
             )
             weights.append("needs_review")
-        counts = mesh.get("bone_influence_counts")
-        if counts is not None:
-            over_limit = sum(vertices for count, vertices in counts.items()
-                             if int(count) > ENGINE_BONE_INFLUENCES)
-            if over_limit:
-                findings["weight_integrity"].append(
-                    f"{mesh['name']}: {over_limit} of {mesh['vertex_count']} vertices use "
-                    f"more than {ENGINE_BONE_INFLUENCES} bone influences (up to "
-                    f"{mesh.get('max_bone_influences', 'an unknown number')}); "
-                    "Unreal Engine's default limit can change their deformation."
-                )
-                weights.append("needs_review")
     results["weight_integrity"] = _worst(weights)
+
+    # -- more bones on a vertex than an engine keeps by default: the weights are sound,
+    # and whether it matters depends on them and on the project's limit, so a person
+    # decides. A check of its own: approving it must not let weights that do not add
+    # up pass with it.
+    for mesh in meshes:
+        over_limit = sum(vertices for count, vertices in
+                         (mesh.get("bone_influence_counts") or {}).items()
+                         if int(count) > ENGINE_BONE_INFLUENCES)
+        if over_limit:
+            findings["bone_influences"].append(
+                f"{mesh['name']}: {over_limit} of {mesh['vertex_count']} vertices use "
+                f"more than {ENGINE_BONE_INFLUENCES} bone influences (up to "
+                f"{mesh.get('max_bone_influences', 'an unknown number')}); "
+                "Unreal Engine's default limit can change their deformation."
+            )
+    results["bone_influences"] = "needs_review" if findings["bone_influences"] else "passed"
+
+    # -- what the engine is known to break on import
+    results["engine_import"], findings["engine_import"] = evaluate_engine_import(
+        meshes, measured.get("skeleton"), deform_bones_only=deform_bones_only)
 
     # -- materials
     materials = []
@@ -260,7 +310,8 @@ def evaluate_assembly(
     # -- parts cutting into each other
     # A crossing needs review unless the asset its parts are from had it already:
     # sound characters cross themselves, and that is told from a crossing that
-    # assembly or a later change added by the baseline of the asset.
+    # assembly or a later change added by the baseline of the asset. So is a converted
+    # garment on its reference body, by the crossing a person approved with the conversion.
     overlaps = [pair for pair in measured.get("intersections", []) if pair["face_pairs"]]
     intersection_origins = []
     for pair in overlaps:
@@ -276,8 +327,8 @@ def evaluate_assembly(
     # The same surface twice is no crossing of two garments, and flat faces that lie on
     # each other need not cross at all. Parts of one asset are as the asset has them.
     for pair in measured.get("intersections", []):
-        known = tuple(sorted((pair["a"], pair["b"]))) in (intersection_baselines or {})
-        if not known and (copied := describe_copy(pair)):
+        known = (intersection_baselines or {}).get(tuple(sorted((pair["a"], pair["b"]))))
+        if (not known or known["measured_on"] == APPROVED_PAIR) and (copied := describe_copy(pair)):
             findings["intersections"].append(copied)
     results["intersections"] = "needs_review" if findings["intersections"] else "passed"
 

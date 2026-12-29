@@ -27,19 +27,42 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from modularcharacter.core.export.naming import unreal_name  # noqa: E402
+from modularcharacter.core.export.unreal_materials import material_plans  # noqa: E402
 
 PROJECT = REPO_ROOT / "unreal" / "ModularCharVerify.uproject"
 BLENDER_SCRIPT = REPO_ROOT / "scripts" / "blender_unreal_check.py"
+MOTION_SCRIPT = REPO_ROOT / "scripts" / "blender_motion_check.py"
+CLIP_SCRIPT = REPO_ROOT / "scripts" / "blender_clip_motion.py"
 UNREAL_SCRIPT = REPO_ROOT / "unreal" / "Scripts" / "import_and_measure.py"
 DISTANCE_CM = 0.01
 # Unreal stores skin weights in 8 bits by default, which alone moved the posed
 # vertices of a character with clean weights by up to 0.064 cm. More than this limit
-# means weights the default cannot hold; --high-precision-weights tells the two apart.
+# means weights the default cannot hold; the manifest's `unreal_import` says so beforehand.
 POSED_DISTANCE_CM = 0.1
 
 
 def read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def high_precision(manifest: dict, forced: bool | None) -> bool:
+    """Whether to import with 16-bit weights: as the export says, unless told otherwise.
+    An export that does not say gets Unreal's default."""
+    if forced is not None:
+        return forced
+    return bool((manifest.get("unreal_import") or {}).get("high_precision_skin_weights"))
+
+
+def eight_bit_prediction(expected: dict, compared: dict) -> dict | None:
+    """The largest distance 8-bit weights were calculated to cause, and how far any such
+    calculation is from what Unreal did. Only for a character imported with 8 bits."""
+    pairs = [(calculated, compared[name][pose["name"]]["largest_distance_cm"])
+             for pose in expected["poses"] + expected.get("motion", [])
+             for name, calculated in pose.get("eight_bit_distance_cm", {}).items()
+             if pose["name"] in compared.get(name, {})]
+    return {"calculated_cm": max(calculated for calculated, _ in pairs),
+            "largest_difference_cm": round(max(abs(a - b) for a, b in pairs), 5)
+            } if pairs else None
 
 
 def renamed(expected: dict) -> dict[str, dict[str, str]]:
@@ -67,22 +90,48 @@ def triangle_problem(found: int, meshes: Iterable[dict]) -> str | None:
 
 
 def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_CM,
-          posed_limit: float = POSED_DISTANCE_CM, warnings: Sequence[str] = ()) -> dict:
+          posed_limit: float = POSED_DISTANCE_CM, warnings: Sequence[str] = (),
+          plans: dict | None = None) -> dict:
     """Every check with the problems it found; an empty list is a pass.
 
-    Names are compared as Unreal writes them; see `renamed` for the difference.
+    Names are compared as Unreal writes them; see `renamed` for the difference. `plans`:
+    the materials were made from the manifest, and are held to that instead of to what
+    the import takes from the FBX file.
     """
     checks: dict[str, list[str]] = {name: [] for name in (
-        "bones", "bone_positions", "shared_skeleton", "triangles", "bone_influences",
-        "materials", "material_assigned", "textures", "texture_colour_space",
+        "bones", "bone_positions", "shared_skeleton", "triangles", "faces",
+        "bone_influences", "materials", "material_assigned", "textures", "texture_colour_space",
         "morph_targets", "rest", "poses", "morph_shapes", "combined")}
     checks["import_warnings"] = list(warnings)
+    if plans is not None:
+        checks["material_inputs"] = []
+    if "motion" in expected:
+        checks["motion"] = []
+
+    def wanted_textures(name: str) -> list[dict]:
+        if plans is None or plans[name]["inputs"] is None:
+            return [texture for texture in expected.get("textures", {}).get(name, [])
+                    if texture["in_fbx"] and texture["read_by_unreal"]]
+        return [{"file": file, "srgb": kind == "colour", "inputs": sorted(
+                    key for key, entry in plans[name]["inputs"].items()
+                    if entry.get("file") == file)}
+                for file, kind in plans[name]["files"].items()]
+
+    def made(label: str, name: str, entry: dict) -> None:
+        """A material made from the manifest has every input of its plan and compiles."""
+        inputs = set(plans[name]["inputs"]) - {"Emission Strength"}  # one with its colour
+        if missing := sorted(inputs - set(entry.get("connected", []))):
+            checks["material_inputs"].append(
+                f"{label}: nothing is on {', '.join(missing)} of {name}")
+        if not entry.get("pixel_shader_instructions"):
+            checks["material_inputs"].append(f"{label}: the material for {name} does not compile")
 
     def materials(label: str, wanted: list[str], found: dict) -> None:
         """Each slot has a material of its own that samples the textures FBX carried."""
         if "material_assets" not in found:  # not measured is not passed
             why = found.get("materials_error", "the import script did not report them")
-            for check in ("material_assigned", "textures"):
+            for check in ("material_assigned", "textures",
+                          *(["material_inputs"] if plans is not None else [])):
                 checks[check].append(f"{label}: materials were not measured: {why}")
             return
         slots = {entry["slot"]: entry for entry in found["material_assets"]}
@@ -93,11 +142,11 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
                     f"{label}: {name} has " + ("no slot" if entry is None else
                                                f"the engine's {entry['material']}"))
                 continue
+            if plans is not None and plans[name]["inputs"] is not None:
+                made(label, name, entry)
             sampled = {key: texture for texture in entry["textures"]
                        for key in (texture["name"], texture.get("source_file"))}
-            for texture in expected.get("textures", {}).get(name, []):
-                if not (texture["in_fbx"] and texture["read_by_unreal"]):
-                    continue
+            for texture in wanted_textures(name):
                 file = Path(texture["file"])
                 used = sampled.get(file.name) or sampled.get(unreal_name(file.stem))
                 if used is None:
@@ -136,6 +185,10 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
         bones(name, found["bones"])
         if problem := triangle_problem(found["triangles"], [wanted]):
             checks["triangles"].append(f"{name}: {problem}")
+        # Y flips between the two programs, and the sign of a volume with it. Positions
+        # alone do not tell: a mesh turned inside out has every vertex in its place.
+        if not found["signed_volume_cm3"] * wanted["signed_volume_cm3"] < 0:
+            checks["faces"].append(f"{name}: the faces are inside out")
         if found["bone_influences"] != wanted["bone_influences"]:
             checks["bone_influences"].append(
                 f"{name}: {found['bone_influences']} instead of {wanted['bone_influences']}")
@@ -143,14 +196,16 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
             if sorted(found[key]) != sorted(map(unreal_name, wanted[key])):
                 checks[key].append(f"{name}: {found[key]} instead of {wanted[key]}")
         materials(name, wanted["materials"], found)
-        for pose in expected["poses"]:
+        for pose in expected["poses"] + expected.get("motion", []):
             if name not in pose["meshes"]:
                 continue
-            kind = "morph_shapes" if pose["morphs"] else "poses" if pose["moves"] else "rest"
+            kind = ("motion" if "clip" in pose else "morph_shapes" if pose["morphs"]
+                    else "poses" if pose["moves"] else "rest")
             measured = compared.get(name, {}).get(pose["name"])
             if measured is None:
                 checks[kind].append(f"{name}: {pose['name']} was not measured")
-            elif measured["largest_distance_cm"] > (posed_limit if pose["moves"] else limit):
+            elif measured["largest_distance_cm"] > (
+                    posed_limit if kind in ("poses", "motion") else limit):
                 checks[kind].append(
                     f"{name}: {pose['name']}: a vertex is {measured['largest_distance_cm']} cm "
                     f"away, {measured['vertices_over_0.01_cm']} over 0.01 cm")
@@ -161,6 +216,9 @@ def judge(expected: dict, unreal: dict, compared: dict, limit: float = DISTANCE_
         bones("combined", combined["bones"])
         if problem := triangle_problem(combined["triangles"], expected["meshes"].values()):
             checks["combined"].append(f"triangles: {problem}")
+        volumes = [mesh["signed_volume_cm3"] for mesh in expected["meshes"].values()]
+        if not abs(combined["signed_volume_cm3"] + sum(volumes)) <= 0.01 * sum(map(abs, volumes)):
+            checks["combined"].append("the faces of a part are inside out")
         morphs = sorted({unreal_name(key) for mesh in expected["meshes"].values()
                          for key in mesh["morph_targets"]})
         if combined["morph_targets"] != morphs:
@@ -207,6 +265,25 @@ def import_warnings(log: str, export: Path) -> list[str]:
     return sorted(line for line in found if export.as_posix() + "/" in line)
 
 
+def compression(compared: dict) -> float | None:
+    """How far Unreal's default compression of an animation carried a vertex from where the
+    keys put it. It is a setting of the animation, not of the character: told, not judged."""
+    return max((pose["moved_by_compression_cm"] for mesh in compared.values()
+                for pose in mesh.values() if "moved_by_compression_cm" in pose), default=None)
+
+
+def picture_problems(work: Path, unreal: dict) -> list[str]:
+    """Whether the pictures were drawn. What they show is for a person to judge."""
+    if "pictures" not in unreal:
+        return ["nothing was drawn: "
+                + unreal.get("pictures_error", "the import script did not report any")]
+    return ([f"{name}: only background from the {view}"
+             for name, views in unreal["pictures"].items()
+             for view, covered in views.items() if not covered]
+            + [f"{name} was not written" for name in unreal["pictures"]
+               if not (work / name).is_file()])
+
+
 def run_blender(blender: Path, script: Path, *arguments: str) -> str | None:
     """Run one Blender step; return the end of its output when it failed."""
     done = subprocess.run(
@@ -214,6 +291,17 @@ def run_blender(blender: Path, script: Path, *arguments: str) -> str | None:
          "--python", str(script), "--", *arguments],
         capture_output=True, text=True, errors="replace", check=False)
     return None if done.returncode == 0 else (done.stdout + done.stderr)[-2000:]
+
+
+def expect_poses(blender: Path, export: Path, work: Path, motion: Path | None) -> str | None:
+    """Have Blender say where every vertex should be; return what went wrong, if anything."""
+    places = "--export", str(export), "--work", str(work)
+    steps = [(BLENDER_SCRIPT, "measure", *places)]
+    if motion:
+        steps += [(MOTION_SCRIPT, "prepare", *places),
+                  (CLIP_SCRIPT, "--work", str(work), "--motion", str(motion.resolve())),
+                  (MOTION_SCRIPT, "expect", *places)]
+    return next(filter(None, (run_blender(blender, *step) for step in steps)), None)
 
 
 def build_project(engine: Path) -> str | None:
@@ -233,13 +321,29 @@ def main() -> int:
     parser.add_argument("--engine", type=Path, required=True, help="Unreal Engine directory")
     parser.add_argument("--output", type=Path,
                         default=REPO_ROOT / "data" / "output" / "unreal-check")
-    parser.add_argument("--high-precision-weights", action="store_true",
-                        help="import with 16-bit skin weights instead of Unreal default")
+    precision = parser.add_mutually_exclusive_group()
+    precision.add_argument("--high-precision-weights", dest="precise", action="store_true",
+                           default=None, help="import with 16-bit skin weights, whatever the "
+                           "export's manifest says (unreal_import)")
+    precision.add_argument("--default-weights", dest="precise", action="store_false",
+                           help="import with Unreal's default 8-bit skin weights, whatever the "
+                           "manifest says")
+    parser.add_argument("--connect-materials", action="store_true",
+                        help="replace the imported materials by ones made from the export's "
+                             "manifest (unreal/Scripts/materials.py) and check those")
+    parser.add_argument("--pictures", action="store_true",
+                        help="also draw the imported parts from the front, side and back, lit "
+                             "and as bare base colour, for a person to look at")
+    parser.add_argument("--motion", type=Path,
+                        help="also put animation clips on the character and compare it while it "
+                             "moves; for the file see scripts/blender_clip_motion.py")
     parser.add_argument("--animation-asset", action="append", default=[],
                         help="Unreal asset path of an AnimSequence already imported in the project; repeatable")
     args = parser.parse_args()
     editor = args.engine / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
     works: dict[Path, Path] = {}
+    plans: dict[Path, dict] = {}
+    precise: set[Path] = set()
     for export in args.exports:
         if not (export / "export.json").is_file():
             print(f"error: {export} has no export.json", file=sys.stderr)
@@ -249,7 +353,15 @@ def main() -> int:
             print(f"error: two exports are named {work.name}", file=sys.stderr)
             return 2
         works[work] = export.resolve()
-    for path in (args.blender, editor):
+        if high_precision(read(export / "export.json"), args.precise):
+            precise.add(work)
+        if args.connect_materials:
+            try:
+                plans[work] = material_plans(read(export / "export.json"))
+            except ValueError as error:
+                print(f"error: {export}: {error}", file=sys.stderr)
+                return 2
+    for path in (args.blender, editor, *([args.motion] if args.motion else [])):
         if not path.is_file():
             print(f"error: {path} not found", file=sys.stderr)
             return 2
@@ -266,9 +378,8 @@ def main() -> int:
         return 1
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        failures = list(pool.map(lambda item: run_blender(
-            args.blender, BLENDER_SCRIPT, "measure", "--export", str(item[1]), "--work", str(item[0])),
-            works.items()))
+        failures = list(pool.map(lambda item: expect_poses(
+            args.blender, item[1], item[0], args.motion), works.items()))
         for work, failure in zip(works, failures, strict=True):
             if failure:
                 print(f"error: Blender could not measure {work.name}:\n{failure}",
@@ -277,13 +388,20 @@ def main() -> int:
         # The editor's command line loses quotes inside -script, so paths go this way.
         environment = {**os.environ,
                        "MODULARCHARACTER_CHECK": json.dumps([work.as_posix() for work in works]),
-                       "MODULARCHARACTER_HIGH_PRECISION": str(int(args.high_precision_weights)),
+                       "MODULARCHARACTER_HIGH_PRECISION": json.dumps(
+                           [work.as_posix() for work in works if work in precise]),
+                       "MODULARCHARACTER_CONNECT_MATERIALS": str(int(args.connect_materials)),
+                       "MODULARCHARACTER_PICTURES": str(int(args.pictures)),
                        "MODULARCHARACTER_ANIMATIONS": json.dumps(args.animation_asset)}
         log = args.output.resolve() / "unreal.log"
         with log.open("w", encoding="utf-8", errors="replace") as stream:
             subprocess.run(
                 f'"{editor}" "{PROJECT}" -run=pythonscript -script="{UNREAL_SCRIPT.as_posix()}" '
-                "-unattended -nosplash -nullrhi -stdout", stdout=stream,
+                "-unattended -nosplash -stdout "
+                # Materials are compiled only where something could be drawn.
+                + ("-AllowCommandletRendering -NoTextureStreaming"  # or pictures show small mips
+                   if args.connect_materials or args.pictures else "-nullrhi"),
+                stdout=stream,
                 stderr=subprocess.STDOUT, env=environment, check=False)
         list(pool.map(lambda work: run_blender(
             args.blender, BLENDER_SCRIPT, "compare", "--work", str(work)), works))
@@ -298,15 +416,28 @@ def main() -> int:
         unreal, compared = read(work / "unreal.json"), read(work / "compared.json")
         expected = read(work / "expected.json")
         checks = judge(expected, unreal, compared, warnings=import_warnings(
-            log.read_text(encoding="utf-8", errors="replace"), works[work]))
+            log.read_text(encoding="utf-8", errors="replace"), works[work]),
+            plans=plans.get(work))
+        if args.pictures:
+            checks["pictures"] = picture_problems(work, unreal)
         checks["export_files"] = changed_files(works[work], expected["export"])
+        by_hand = (texture_links_not_in_fbx(expected) + texture_links_unreal_ignores(expected)
+                   if work not in plans else sorted(
+                       f"{name}: {line}" for name, plan in plans[work].items()
+                       for line in plan["by_hand"]))
         result = {"name": work.name, "engine": unreal["engine"],
                   "export_directory": str(works[work]),
                   "export": expected["export"],
                   "texture_links_not_in_fbx": texture_links_not_in_fbx(expected),
                   "texture_links_unreal_ignores": texture_links_unreal_ignores(expected),
+                  "materials_from_manifest": args.connect_materials,
+                  "connect_by_hand": by_hand,
+                  "moved_by_animation_compression_cm": compression(compared),
+                  "pictures": unreal.get("pictures", {}),
                   "dropped_triangles": dropped_triangles(expected, unreal),
-                  "high_precision_weights": args.high_precision_weights,
+                  "high_precision_weights": work in precise,
+                  "eight_bit_weights": (None if work in precise
+                                        else eight_bit_prediction(expected, compared)),
                   "result": "failed" if any(checks.values()) else "passed", "checks": checks,
                   "renamed": renamed(expected),
                   "morph_weight_from_leader": unreal["morph_weight_from_leader"],
@@ -315,12 +446,18 @@ def main() -> int:
         passed &= result["result"] == "passed"
         largest = max(pose["largest_distance_cm"] for mesh in compared.values()
                       for pose in mesh.values())
-        print(f"{work.name}: {result['result']}, largest vertex distance {largest} cm")
+        print(f"{work.name}: {result['result']}, largest vertex distance {largest} cm, "
+              f"{16 if work in precise else 8}-bit weights")
         for name, problems in checks.items():
             print(f"  {name}: {'ok' if not problems else f'{len(problems)} problems'}")
             for problem in problems[:5]:
                 print(f"    {problem}")
-        for link in result["texture_links_not_in_fbx"] + result["texture_links_unreal_ignores"]:
+        if result["pictures"]:
+            print(f"  look at {len(result['pictures'])} pictures in {work}")
+        if args.motion:
+            print("  Unreal's compression of the animation moved a vertex by up to "
+                  f"{compression(compared)} cm")
+        for link in by_hand:
             print(f"  connect by hand: {link}")
         for name, count in result["dropped_triangles"].items():
             print(f"  {name}: {count} triangles fewer in Unreal")

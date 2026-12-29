@@ -113,7 +113,7 @@ The pose profile records `normalization_method: bone_transform`, `bind_pose_bake
 | Attributes preserved | Topology counts, UV layers, material slots and indices, vertex groups and weights, shape-key names compared before and after | Any differs |
 | Distortion | Every edge's length before and after | A mesh is torn, as defined under [Validation](VALIDATION.md#folds-and-tears) |
 
-For each mesh the profile records the verdict (`parameters.meshes[].tears`) and the distribution of the changes (`edge_changes`, `surface_area_ratio`, `volume_ratio`; fields as in [Validation](VALIDATION.md#pose-deformation)). The reasons quote both for a torn mesh.
+For each mesh the profile records the verdict (`parameters.meshes[].tears`) and the distribution of the changes (`edge_changes`, `surface_area_ratio`, `volume_ratio`; fields as in [Validation](VALIDATION.md#pose-deformation)). The reasons quote both for a torn mesh, and say when the mesh is coarse: then a sound fold can be held as well ([Validation](VALIDATION.md#folds-and-tears)).
 
 When a mesh is torn, the conversion also writes `review/pose_conversion.blend` in the source asset's workspace and `pose` and `extract` print its path: every torn mesh, in its converted shape, coloured by edge change as described under [Validation](VALIDATION.md#pose-deformation). The profile names it in `parameters.review_file` and the manifest lists it with the stage's files. `tools/render_views.py --color-attribute edge_change` draws it.
 

@@ -14,7 +14,8 @@
   "properties": {
     "schema_version": {
       "enum": [
-        "1.0"
+        "1.0",
+        "1.1"
       ]
     },
     "scope": {
@@ -22,7 +23,7 @@
         "asset",
         "assembly"
       ],
-      "description": "What the decisions are about: an asset (its pose or segmentation) or an assembly (a check of its validation)."
+      "description": "What the decisions are about: an asset (its pose, its segmentation or, since 1.1, the conversion that made it) or an assembly (a check of its validation)."
     },
     "scope_id": {
       "type": "string",
@@ -72,6 +73,7 @@
             "enum": [
               "pose",
               "segmentation",
+              "conversion",
               "validation"
             ]
           },

@@ -24,7 +24,15 @@
         "1.5",
         "1.6",
         "1.7",
-        "1.8"
+        "1.8",
+        "1.9",
+        "1.10",
+        "1.11",
+        "1.12",
+        "1.13",
+        "1.14",
+        "1.15",
+        "1.16"
       ]
     },
     "assembly_id": {
@@ -89,9 +97,10 @@
               "convertible",
               "incompatible",
               "unknown",
-              "anchored"
+              "anchored",
+              "converted"
             ],
-            "description": "How the part's skeleton compares with the target. anchored, since 1.5: a rigid part, which has none, that a person gave an anchor for."
+            "description": "How the part's skeleton compares with the target. anchored, since 1.5: a rigid part, which has none, that a person gave an anchor for. converted, since 1.13: a garment whose skin weights were taken from a body on the target skeleton; never exact, although its fingerprints are the target's. convertible, written since 1.15 and always rejected: a garment on a skeleton with other bones, for which a mapping file was given (`plan --mapping`)."
           },
           "attachment_anchor": {
             "type": [
@@ -217,7 +226,8 @@
                 "subject": {
                   "enum": [
                     "pose",
-                    "segmentation"
+                    "segmentation",
+                    "conversion"
                   ]
                 },
                 "reviewer": {
@@ -287,6 +297,34 @@
               }
             }
           },
+          "skeleton_size": {
+            "description": "Since 1.12. How high the part's skeleton stands and the target's, from the lowest to the highest deform bone in scene units; bones far away from the body do not count. `skeleton_size_mismatch` is given from it, and only beside another mismatch of the skeleton. Null for a part without a skeleton to compare, or when its skeleton profile is not in its workspace.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "height",
+              "target_height",
+              "ratio"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "target_height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "ratio": {
+                "description": "The part's height as a multiple of the target's.",
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          },
           "skeleton_difference": {
             "description": "Since 1.8. With `skeleton_structure_mismatch`: the deform bones that differ from the target's, by name. A renamed bone is one missing and one extra. Null when the structure agrees, was not compared, or the part's skeleton profile is not in its workspace.",
             "type": [
@@ -345,6 +383,102 @@
                 }
               }
             }
+          },
+          "conversion": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Since 1.13. For a part of the class converted: what its skin weights were taken from and by what. Its approval is under `approvals`, with those the garment rested on before. Null for any other part.",
+            "required": [
+              "conversion_id",
+              "algorithm_version",
+              "tool_version",
+              "method",
+              "scale",
+              "source",
+              "body",
+              "mapping_sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "conversion_id": {
+                "type": "string",
+                "pattern": "^conversion-[0-9a-f]{16}$"
+              },
+              "algorithm_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tool_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "method": {
+                "enum": [
+                  "nearest_surface"
+                ]
+              },
+              "scale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "source": {
+                "type": "object",
+                "description": "The garment it was made from.",
+                "required": [
+                  "asset_id",
+                  "part_id",
+                  "file_sha256"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "part_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "file_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "body": {
+                "type": "object",
+                "description": "The reference body the weights were taken from.",
+                "required": [
+                  "asset_id",
+                  "part_id",
+                  "file_sha256"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "part_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "file_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "mapping_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "SHA-256 of the file that says which bone answers to which; null when equal names did."
+              }
+            }
           }
         },
         "additionalProperties": true,
@@ -400,6 +534,116 @@
         }
       }
     },
+    "bone_mappings": {
+      "description": "Since 1.15. The mapping files of bones the plan was made with (`plan --mapping`, bone-mapping.schema.json), each for the garments on one skeleton. They let no part pass. Absent without one.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "file_name",
+          "sha256",
+          "source_skeleton_profile_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "source_skeleton_profile_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "body_reconstruction": {
+      "description": "Since 1.9. The body reconstruction evidence `run --body-reconstruction` bound to this plan; `export` refuses the plan while it is not approved. Absent when none was given. Paths are absolute or relative to the plan.",
+      "type": "object",
+      "required": [
+        "workspace",
+        "report",
+        "asset_id",
+        "artifacts",
+        "hashes"
+      ],
+      "properties": {
+        "workspace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "report": {
+          "type": "string",
+          "minLength": 1
+        },
+        "asset_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifacts": {
+          "type": "object",
+          "required": [
+            "report",
+            "source_mesh",
+            "candidate_mesh",
+            "topology"
+          ],
+          "properties": {
+            "report": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source_mesh": {
+              "type": "string",
+              "minLength": 1
+            },
+            "candidate_mesh": {
+              "type": "string",
+              "minLength": 1
+            },
+            "topology": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "hashes": {
+          "type": "object",
+          "required": [
+            "report",
+            "source_mesh",
+            "candidate_mesh",
+            "topology"
+          ],
+          "properties": {
+            "report": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "source_mesh": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "candidate_mesh": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "topology": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -436,6 +680,72 @@
             "failed",
             "not_applicable"
           ]
+        },
+        "bone_influences": {
+          "description": "Since 1.9. Whether any vertex follows more bones than Unreal Engine keeps by default (8). needs_review can be approved by a person; before 1.9 it was part of weight_integrity.",
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "engine_import": {
+          "description": "Since 1.11. Whether Unreal Engine is known to break the file on import: failed for more than one exported root bone, needs_review, which can be approved by a person, for a mesh that is mirrored in the scene.",
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "garment_slots": {
+          "description": "Since 1.16. Whether garments of different assets take the same place on the body, by their subcategory and the slots of the configuration. needs_review can be approved by a person: a jacket over a shirt is right.",
+          "type": "string",
+          "enum": [
+            "not_run",
+            "passed",
+            "needs_review",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "garment_slot_parts": {
+          "description": "Since 1.16. The part IDs in each slot, the clothing whose subcategory is in no slot (not judged), and the sentence that says so where it matters.",
+          "type": "object",
+          "required": [
+            "slots",
+            "unplaced",
+            "note"
+          ],
+          "properties": {
+            "slots": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "unplaced": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
         },
         "categories": {
           "type": "string",
@@ -539,7 +849,7 @@
           }
         },
         "intersection_origins": {
-          "description": "Since 1.4. For every crossing that was measured, how it stands to the baseline of the asset its parts are from (docs/VALIDATION.md). source_asset and before_conversion need no review. `growth` lists the figures that exceed the baseline; `added_by_conversion` what a pose conversion added, null when that was not measured.",
+          "description": "Since 1.4. For every crossing that was measured, how it stands to the baseline of the asset its parts are from (docs/VALIDATION.md). source_asset, before_conversion and, since 1.14, approved_pair need no review; approved_pair is a converted garment on its reference body, crossing as in the conversion a person approved. `growth` lists the figures that exceed the baseline; `added_by_conversion` what a pose conversion added, null when that was not measured.",
           "type": "array",
           "items": {
             "type": "object",
@@ -592,6 +902,7 @@
                 "enum": [
                   "source_asset",
                   "before_conversion",
+                  "approved_pair",
                   "derived_copy",
                   "increased",
                   "no_baseline"
@@ -685,6 +996,14 @@
             "pattern": "^approval-[0-9a-f]{16}$"
           },
           "description": "Approvals without which some part of this plan would have been rejected. Empty when the plan rests on checks alone."
+        },
+        "conversions_used": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^conversion-[0-9a-f]{16}$"
+          },
+          "description": "Since 1.13. The conversions of the parts whose skin weights are not their author's."
         }
       },
       "additionalProperties": true
@@ -745,7 +1064,7 @@
       "additionalProperties": true,
       "properties": {
         "intersection_baselines": {
-          "description": "Since 1.4. For every pair of planned parts that one intersection baseline describes as the files they are: what it says of the pair (`pair`, as in schemas/intersection-baseline.schema.json; `face_pairs` 0 for a pair that did not cross) and what it was measured on. Pairs of different assets, or of files that were not measured, are not listed. Absent in a plan assembled before baselines were recorded.",
+          "description": "Since 1.4. For every pair of planned parts that one intersection baseline describes as the files they are: what it says of the pair (`pair`, as in schemas/intersection-baseline.schema.json; `face_pairs` 0 for a pair that did not cross) and what it was measured on. Since 1.14 also a converted garment and its reference body, `measured_on` approved_pair: `pair` is what the conversion record measured and `approval` the person's approval of that conversion. Other pairs of different assets, or of files that were not measured, are not listed. Absent in a plan assembled before baselines were recorded.",
           "type": "array",
           "items": {
             "type": "object",
@@ -766,10 +1085,16 @@
                 "type": "string",
                 "enum": [
                   "source",
-                  "derived_copy"
+                  "derived_copy",
+                  "approved_pair"
                 ]
               },
               "pair": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "approval": {
+                "description": "Since 1.14, with approved_pair: which approval, by whom, when and of what kind.",
                 "type": "object",
                 "additionalProperties": true
               }
@@ -782,6 +1107,40 @@
           "items": {
             "type": "object",
             "properties": {
+              "body_candidate": {
+                "description": "Since 1.10, for the part that got the vertex positions of the body candidate the plan is bound to: the hashes of the two meshes, how many vertices the part has and how many moved further than the weld tolerance, and the longest move in scene units.",
+                "type": "object",
+                "required": [
+                  "source_mesh_sha256",
+                  "candidate_mesh_sha256",
+                  "vertex_count",
+                  "moved_vertex_count",
+                  "max_displacement"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "source_mesh_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "candidate_mesh_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "vertex_count": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "moved_vertex_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "max_displacement": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
               "attachment": {
                 "description": "Since 1.5, for an anchored part: the bone it was bound to, its bounds in the scene, and the vertex groups named like bones that were removed because they would have become weights.",
                 "type": "object",

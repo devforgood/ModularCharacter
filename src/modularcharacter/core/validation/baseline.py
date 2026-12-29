@@ -7,14 +7,17 @@ assembly, or a change after extraction, added. Nothing here judges a crossing.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 BASELINE_NAME = "intersection-baseline.json"
-BASELINE_SCHEMA_VERSION = "1.2"
+BASELINE_SCHEMA_VERSION = "1.3"   # 1.3: `carried_over`, for a converted garment
 # What the parts were cut from: the asset as it was given, or a copy of it that the
 # pipeline changed first (a converted pose, cloth cut free and given bones).
 MEASURED_ON = ("source", "derived_copy")
+# What a plan says a pair was measured on when no asset had it: a converted garment on its
+# reference body, as in the conversion record that a person approved.
+APPROVED_PAIR = "approved_pair"
 
 
 def make_baseline(*, asset_id: str, measured_on: str, part_files: Mapping[str, str],
@@ -73,6 +76,41 @@ def seam_baseline(baseline: Mapping[str, Any] | None, part_id: str,
             "edges": part["edges"], "not_as_given": part["not_as_given"]}
 
 
+def carried_over(baseline: Mapping[str, Any] | None, source: Mapping[str, Any], *,
+                 asset_id: str, part_id: str, sha256: str, scale: float,
+                 offset: Sequence[float], conversion_id: str, tool_version: str,
+                 fitted: Sequence[Sequence[float]] | None = None) -> dict[str, Any] | None:
+    """The baseline of a converted garment, from that of the part it was made of: its open
+    edges where the scale and the offset put them, and which of them the asset the garment
+    is from does not have. Nothing is measured again. `fitted` are the same edges where the
+    conversion put them, when it did more than scale and move the garment. None when `baseline` cannot speak for
+    the part (`source`: `asset_id`, `part_id`, `file_sha256`)."""
+    seams = seam_baseline(baseline, source["part_id"], source["file_sha256"])
+    if seams is None:
+        return None
+    edges = [[round(scale * value + offset[at % 3], 6) for at, value in enumerate(edge)]
+             for edge in seams["edges"]] if fitted is None else [list(edge) for edge in fitted]
+    return {
+        "schema_version": BASELINE_SCHEMA_VERSION,
+        "asset_id": asset_id,
+        "measured_at": baseline["measured_at"],
+        "tool": {"name": "modularcharacter", "version": tool_version},
+        "blender_version": baseline["blender_version"],
+        "measured_on": "derived_copy",
+        "carried_over": {"conversion_id": conversion_id,
+                         **{key: source[key] for key in ("asset_id", "part_id", "file_sha256")}},
+        "parts": {part_id: sha256},
+        "pair_count": 0,
+        "pairs": [],
+        "open_edges": {
+            "compared_with": seams["compared_with"], "tolerance": scale * seams["tolerance"],
+            "weld_tolerance": baseline["open_edges"]["weld_tolerance"],
+            "parts": {part_id: {"count": len(edges),
+                                "as_given": len(edges) - len(seams["not_as_given"]),
+                                "not_as_given": seams["not_as_given"], "edges": edges}}},
+    }
+
+
 def baseline_pair(baseline: Mapping[str, Any] | None, first: str, second: str,
                   part_files: Mapping[str, str]) -> dict[str, Any] | None:
     """What `baseline` says about the crossing of two parts, or None when it does not
@@ -96,6 +134,7 @@ def baseline_pair(baseline: Mapping[str, Any] | None, first: str, second: str,
 # How a crossing in an assembly stands to the baseline of the asset its parts are from.
 ORIGINS = (
     "source_asset",   # as in the asset as it was given: nothing for a person to look at
+    "approved_pair",  # of two assets, and as in the conversion of these files a person approved
     "derived_copy",   # as when extracted, but from a copy the pipeline changed first
     "before_conversion",  # from a copy in a converted pose, and as before the conversion
     "increased",      # more than the baseline says
@@ -105,7 +144,7 @@ ORIGINS = (
 # and not judged: it changes by one or two when a file format writes the same mesh.
 JUDGED = ("area", "max_distance")
 # Origins that leave nothing for a person to look at.
-AS_GIVEN = ("source_asset", "before_conversion")
+AS_GIVEN = ("source_asset", "before_conversion", APPROVED_PAIR)
 
 
 def _sides(pair: Mapping[str, Any], first: str) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
@@ -148,6 +187,8 @@ def compare_crossing(pair: Mapping[str, Any], base: Mapping[str, Any] | None,
         return {**found, "origin": "increased"}
     if measured_on == "source":
         return {**found, "origin": "source_asset"}
+    if measured_on == APPROVED_PAIR:
+        return {**found, "origin": APPROVED_PAIR}
     found["added_by_conversion"] = added_by_conversion(base, first, tolerance)
     return {**found, "origin": "derived_copy" if found["added_by_conversion"] != []
             else "before_conversion"}
@@ -193,7 +234,9 @@ def describe_origin(found: Mapping[str, Any]) -> str:
             f"{entry['measured']:.4g}" if entry["part"] and entry["baseline"] is not None
             else f"{entry['figure']} {entry['baseline'] or 0} -> {entry['measured']}"
             for entry in found["growth"])
-        return (f"More than when the parts were extracted "
+        when = ("in the conversion a person approved"
+                if found["measured_on"] == APPROVED_PAIR else "when the parts were extracted")
+        return (f"More than {when} "
                 f"({found['baseline_face_pairs']} face pairs then): {grown}.")
     if found["origin"] == "derived_copy" and found.get("added_by_conversion"):
         added = "; ".join(
@@ -214,5 +257,8 @@ def describe_origin(found: Mapping[str, Any]) -> str:
         return (f"As when the parts were extracted ({found['baseline_face_pairs']} face pairs) "
                 "from a copy in a converted pose, and the conversion added nothing to it: "
                 "the asset as it was given crossed there already.")
+    if found["origin"] == APPROVED_PAIR:
+        return (f"As in the conversion of these two files that a person approved "
+                f"({found['baseline_face_pairs']} face pairs).")
     return (f"As in the asset as it was given ({found['baseline_face_pairs']} face pairs "
             "when its parts were extracted).")

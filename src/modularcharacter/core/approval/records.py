@@ -19,8 +19,8 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-APPROVALS_SCHEMA_VERSION = "1.1"
-SUBJECTS = ("pose", "segmentation")
+APPROVALS_SCHEMA_VERSION = "1.2"   # 1.2: the subject conversion
+SUBJECTS = ("pose", "segmentation", "conversion")
 # Who stands behind an approval: a person who looked; a tool or agent a person
 # let decide for them; or a stand-in entered while developing or testing, which
 # is no sign-off of anything.
@@ -128,6 +128,10 @@ def make_approval(subject: str, reviewer: str, note: str | None, accepted: list[
         raise ApprovalError("An approval names the person who reviewed.")
     if not files:
         raise ApprovalError("An approval names the files it is about.")
+    if subject == "conversion" and not reviewed:
+        raise ApprovalError("A conversion is not approved unseen: name what was looked at "
+                            "with --reviewed, the pictures or the conversion.blend that "
+                            "`convert` wrote into review/.")
     # A person's approval of no pictures keeps the ID it had before kinds existed.
     key = "|".join([subject, reviewer, approved_at,
                     *(f"{path}={digest}" for path, digest in sorted(files.items())),

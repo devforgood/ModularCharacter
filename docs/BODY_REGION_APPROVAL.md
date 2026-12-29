@@ -19,6 +19,12 @@ Schema: [body-region-approval.schema.json](../schemas/body-region-approval.schem
 
 ## Integration boundary
 
-This slice establishes the Core record and stale-approval rule. It does **not yet** add a CLI command, persistence file, ComfyUI route/panel action, or a reconstruction export gate. The existing `reviews` / `decide` interface currently supports pose, segmentation and assembly validation requests only. Those integrations must be added before this record can be created from the ComfyUI review panel or used to release a reconstructed body.
+This module is the Core record and the rule for when an approval is stale. Built on it:
+
+- `body-region-approvals.json` and `body-region-decisions.json` in the workspace, and the export gate ([Body-region approval persistence and export gate](BODY_REGION_APPROVAL_STORE.md));
+- `modularcharacter body-review list|decide`, and `reviews` / `decide` for a run made with `--body-reconstruction` ([Run](RUN.md#body-reconstruction-review-in-a-run));
+- the ComfyUI review panel, through the same `reviews` / `decide` ([ComfyUI Extension](COMFYUI_EXTENSION.md)).
+
+The assembly gives the body part the candidate's vertex positions ([Assembly](ASSEMBLY.md#body-candidate)), and an approval releases the export of it. A candidate with other vertices or faces than its source mesh fails the assembly: new surface cannot be carried over yet.
 
 No Blender execution or real-character visual review is claimed by these pure-Python tests.

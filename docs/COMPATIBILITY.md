@@ -12,7 +12,7 @@ python -m modularcharacter plan <workspace> [<workspace> ...] --target <target>
 
 - `<workspace>` is a job workspace written by `extract`. All its parts are checked, or only those named with `--part PART_ID` (repeatable).
 - `--target` is a skeleton profile file (`skeletons/skeleton-….json`), or a job workspace that has exactly one skeleton.
-- The plan is written to `<output_root>/assemblies/<assembly_id>/assembly-plan.json`, or to `--output`.
+- The plan is written to `<output_root>/assemblies/<assembly_id>/assembly-plan.json`, or to `--output`. A run with `--body-reconstruction` keeps its plan in a folder of its own ([Run](RUN.md#body-reconstruction-review-in-a-run)).
 
 Exit codes: `0` the plan is `planned`, `1` it is `rejected`, `2` bad input. A rejected plan is still written, with the reasons.
 
@@ -20,7 +20,7 @@ Blender is not needed for this command.
 
 ## Decision
 
-A part is **accepted** when its compatibility class is `exact`, or `anchored` for a rigid part, and no requirement is missing. Everything else is rejected, each with one or more reason codes. Missing information is always a reason to reject.
+A part is **accepted** when its compatibility class is `exact`, `anchored` for a rigid part, or `converted` for a [converted garment](CONVERSION.md), and no requirement is missing. Everything else is rejected, each with one or more reason codes. Missing information is always a reason to reject.
 
 A plan is **`planned`** when it has at least one part and every part was accepted. One rejected part makes the plan `rejected`: the plan describes the combination that was asked for, and leaving a part out quietly would describe a different one.
 
@@ -33,6 +33,7 @@ Decided from the part's `rig` section and the target profile.
 | `exact` | Skinned; same fingerprint version and structural fingerprint as the target, and the same bind pose: equal bind-pose fingerprints, or every deform bone within tolerance of the target's | none |
 | `incompatible` | Structural fingerprint differs | `skeleton_structure_mismatch` |
 | `incompatible` | Bind pose differs: the fingerprints differ and the rest transforms are not within tolerance, or the part's skeleton profile is not in its workspace to compare | `bind_pose_mismatch` |
+| `incompatible` | Beside one of the two above, never alone: the part's skeleton is at least 1.1 times as high as the target's, or the target's as the part's | `skeleton_size_mismatch` |
 | `incompatible` | Has an armature but no weighted vertex | `weights_missing` |
 | `anchored` | Not bound to a skeleton, or parented to a bone without skin weights, and a person gave an [anchor](#attachment) for it | none |
 | `unknown` | Not bound to a skeleton, no anchor | `not_rigged` |
@@ -40,13 +41,18 @@ Decided from the part's `rig` section and the target profile.
 | `unknown` | The anchor's bone is not in the target, or deforms nothing | `anchor_bone_unknown`, `anchor_bone_not_deform` |
 | `anchored` | No skinned part is planned with it, so there is no skeleton to hang it on (rejected) | `anchor_without_skeleton` |
 | as without it | An anchor was given for a part that is not rigid (rejected) | `anchor_not_applicable` |
+| `converted` | The part's skin weights were taken from a body on the target skeleton, its conversion record holds for this file, and a person approved it | none |
+| `converted` | The same without a standing approval (rejected) | `conversion_needs_review` |
+| `unknown` | The part says it was converted, and its conversion record is gone, of an unknown kind, or of another file | `conversion_record_missing`, `conversion_record_unsupported`, `conversion_record_mismatch` |
+| `incompatible` | The conversion failed | `conversion_failed` |
+| `convertible` | A garment on a skeleton with other bones, for which a reviewed [mapping file](CONVERSION.md#skeletons-with-other-bones) was given with `--mapping` (rejected as before) | `conversion_required`, beside `skeleton_structure_mismatch` |
 | `unknown` | Rig status missing or unrecognized | `rig_status_unknown` |
 | `unknown` | Part has no fingerprints | `fingerprints_missing` |
 | `unknown` | Target has no fingerprints or no deform bones | `target_fingerprints_missing` |
 | `unknown` | Fingerprint algorithm versions differ | `fingerprint_version_mismatch` |
 | `unknown` | Part and target agree on a fingerprint version this tool no longer computes (a workspace written before the algorithm changed); extract the assets again | `fingerprint_version_unsupported` |
 
-`compatible` and `convertible` are never produced. They need approved profile aliases and conversion, which do not exist. A skeleton that matches in structure but not in bind pose is reported as `incompatible`, not `convertible`.
+`compatible` is never produced, and `convertible` accepts nothing: it says that [`convert`](CONVERSION.md) can go on, which is a command of its own. The gate reads that the file is reviewed and speaks of these two skeletons; whether its pairs agree with the arms and legs that were found, and whether every bone with weight is in it, `convert` checks. A `--mapping` file for a skeleton no given part is on, or for another target, is refused. A skeleton that matches in structure but not in bind pose is reported as `incompatible`, not `convertible`.
 
 ### Requirements
 
@@ -78,12 +84,13 @@ Equal bind-pose fingerprints settle it. When they differ, the gate reads the par
 
 ### What a rejection says
 
-The verdict is the reason codes. For the two about the skeleton, `plan` and `run` also print where it differs, and the plan entry holds it in full (assembly plan 1.8):
+The verdict is the reason codes. For those about the skeleton, `plan` and `run` also print where it differs, and the plan entry holds it in full (assembly plan 1.8):
 
 - `skeleton_structure_mismatch`: `skeleton_difference` names the target's deform bones the part's skeleton lacks (`missing`), the ones only the part has (`extra`), and those under another deform parent (`reparented`). A renamed bone is one missing and one extra. No distance is measured then: the bones are not the same ones.
 - `bind_pose_mismatch` alone: `bind_pose_match` has the largest distance (`position_error`, scene units), the bone it is at (`bone`), the target's height to compare it with (`target_height`) and `axis_error`.
+- `skeleton_size` (since 1.12), on every skinned part whose skeleton could be compared, accepted or not: the height of its skeleton and of the target's in scene units, from the lowest to the highest deform bone, and the first as a multiple of the second (`ratio`). `skeleton_size_mismatch` puts it into words for a part that is rejected for its skeleton anyway, so that "twice as large" can be told from "another character". It rejects nothing by itself. The mark of 1.1 is uncalibrated; the ratio is what counts. Bones far away from the body are left out, such as a point for gunfire metres under the floor: those farther than six times the usual distance from the middle, behind a gap (more than twice as far as the bone before them). What lies nearer, a light above the head or a weapon on the back, counts, so the height of a game rig can be up to a tenth too large.
 
-Both need the part's skeleton profile in its workspace; without it only the codes are given. None of it changes what is accepted.
+All need the part's skeleton profile in its workspace; without it only the codes are given. None of it changes what is accepted.
 
 ## Pose requirement
 
@@ -140,7 +147,7 @@ The same parts, target, policy and approvals give the same plan, byte for byte a
 
 - The gate trusts the part records and the target profile. It checks that part files match their recorded hash, not that a file's content matches its record; the assembler fingerprints each part file's armature again.
 - Part records keep `compatibility.class: unknown`. Compatibility is relative to a target, so the verdict lives in the plan.
-- Missing or duplicate categories (two bodies, no head) are not checked. That belongs to assembly.
+- Missing or duplicate categories (two bodies, no head) and two garments for one place are not checked. That belongs to [assembly](ASSEMBLY.md#garment-slots). One part file under two part IDs is refused (exit code `2`, no plan), unless anchors place the copies.
 - Unrigged and rigidly attached parts are rejected unless an anchor was given. Whether an anchor names the right place is not judged.
 - The gate assembles nothing; [`assemble`](ASSEMBLY.md) builds a planned plan. Seams and intersections are checked by [`validate`](VALIDATION.md).
 - Three real rigs saved again as `.blend`, GLB and FBX, and with their armature's scale applied, were the same skeleton; six other characters, two of them on the same bones, were not ([results](REAL_CHARACTER_RESULTS.md#skeleton-identity-with-fingerprint-v2)). Rigs exported by other tools than Blender were not tried (KI-20).

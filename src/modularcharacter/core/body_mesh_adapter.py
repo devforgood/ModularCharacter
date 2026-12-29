@@ -82,7 +82,10 @@ def bind_mesh_region_weights(
         samples,
         protected_sample_ids=[str(index) for index in sorted(protected)],
     )
-    review_count = sum(sample["status"] == "needs_review" for sample in normalized["samples"])
+    # Normalization sorts by sample ID as text ("10" before "2"); the displacement step
+    # reads the samples in vertex order.
+    ordered = sorted(normalized["samples"], key=lambda sample: int(sample["sample_id"]))
+    review_count = sum(sample["status"] == "needs_review" for sample in ordered)
     return {
         "schema_version": "1.0",
         "method": "hash_bound_explicit_vertex_region_adapter_v1",
@@ -91,7 +94,7 @@ def bind_mesh_region_weights(
             "topology_sha256": topology_hash,
             "vertex_count": vertex_count,
         },
-        "normalized_influences": normalized["samples"],
+        "normalized_influences": ordered,
         "summary": {
             "vertex_count": vertex_count,
             "normalized_vertex_count": vertex_count - review_count,

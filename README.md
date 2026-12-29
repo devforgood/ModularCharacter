@@ -54,8 +54,9 @@ The repository is organized around a local processing core, Blender execution ad
 | Score | `segment-score` | Compares a segmentation with reference labels it was not shown (for measuring, not part of a run); reference cases come from characters whose author modelled the pieces apart (`tools/segmentation_truth.py`) | [Segmentation](docs/SEGMENTATION.md) (Korean) |
 | Extract | `extract` | Writes each mesh object, or each material region, as a part file with a part record | [Extraction](docs/EXTRACTION.md) |
 | Plan | `plan` | The compatibility gate: compares parts with a target skeleton by fingerprint and writes an assembly plan | [Compatibility Gate](docs/COMPATIBILITY.md), [Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md) |
-| Approve | `approve` | Records that a person reviewed a pose conversion or segmentation that needs review, for the files as they are; the gate accepts nothing else in its place | [Compatibility Gate](docs/COMPATIBILITY.md#approvals) |
-| Review | `reviews`, `decide` | For a screen or an agent: lists what waits for a person in a run as JSON, and records an answer by request ID — an approval exactly as `approve` does, a rejection or a request for changes as a record that lets nothing pass. A review panel for ComfyUI that calls them, shows how far a run is and can ask it to stop, and nodes that give `inspect`, `run` and `resume` from a ComfyUI workflow, stop at reviews and show a run's report and validation, are written in `integrations/comfyui/` and have not yet been run in a real ComfyUI. `versions` prints which pipeline this is and the version of what each command prints | [ComfyUI Extension](docs/COMFYUI_EXTENSION.md), [사용 안내 (Korean user guide)](docs/COMFYUI_EXTENSION_GUIDE.ko.md) |
+| Convert | `convert` | Fits a garment to another character, with the same bones in other places or with a person's file of which bone answers to which: scales a copy and takes its skin weights from that character's body. Always needs a person's review | [Converting a Garment](docs/CONVERSION.md) |
+| Approve | `approve` | Records that a person reviewed a pose conversion, segmentation or converted garment that needs review, for the files as they are; the gate accepts nothing else in its place | [Compatibility Gate](docs/COMPATIBILITY.md#approvals) |
+| Review | `reviews`, `decide` | For a screen or an agent: lists what waits for a person in a run as JSON, and records an answer by request ID — an approval exactly as `approve` does, a rejection or a request for changes as a record that lets nothing pass. A review panel for ComfyUI that calls them, shows how far a run is and can ask it to stop, and nodes that give `inspect`, `run` and `resume` from a ComfyUI workflow, stop at reviews and show a run's report and validation, are in `integrations/comfyui/` (tried in ComfyUI 0.49.0); nodes for the single steps `extract`, `segment`, `plan`, `assemble`, `validate` and `export` are there too and have not been run in a ComfyUI. `reviews` and `decide` also take a plan or an asset workspace that no run made. `versions` prints which pipeline this is and the version of what each command prints | [ComfyUI Extension](docs/COMFYUI_EXTENSION.md), [사용 안내 (Korean user guide)](docs/COMFYUI_EXTENSION_GUIDE.ko.md) |
 | Assemble | `assemble` | Puts accepted parts from one or several assets on one shared skeleton, as separate meshes | [Assembly](docs/ASSEMBLY.md) |
 | Validate | `validate` | Checks structure, weights and materials, poses the character and looks for parts cutting into each other | [Validation](docs/VALIDATION.md) |
 | Export | `export` | Writes FBX files for Unreal and a review GLB, with an export manifest | [Export](docs/EXPORT.md) |
@@ -160,11 +161,11 @@ The project follows a **hybrid, preserve-first skeleton policy**:
 ## What works today
 
 
-Measured by about 800 automated tests, most of them running real Blender on generated assets, plus the runs on real characters recorded in [Results on Real Characters](docs/REAL_CHARACTER_RESULTS.md).
+Measured by more than 1,600 automated tests, several hundred of them running real Blender on generated assets, plus the runs on real characters recorded in [Results on Real Characters](docs/REAL_CHARACTER_RESULTS.md).
 
 - **Inspection** of FBX (also the old 6.1 format), OBJ, GLB/glTF and BLEND, with raw and welded topology diagnostics.
 - **Extraction** by object or by material, with UVs, weights, shape keys, custom normals and materials compared against the source after writing.
-- **Skeleton profiles** with versioned structural and bind-pose fingerprints, and a **compatibility gate** that accepts exact matches only and names the reason for every rejection.
+- **Skeleton profiles** with versioned structural and bind-pose fingerprints, and a **compatibility gate** that accepts exact matches, and garments whose conversion a person approved, and names the reason for every rejection.
 - **Pose**: classification of a humanoid's rest pose and conversion from T-pose (or between T and A) to A-pose in a derived copy, with deformation limits calibrated on five real characters.
 - **Assembly** of skinned parts from several assets on one skeleton, with rigid props attached to the bone an anchor file names, **validation** of the result, and **export** to FBX that Unreal Engine 5.9 imports with skinning that matches Blender for posed bones.
 - **Segmentation of a single mesh**: multi-view renders with a pixel-to-face map, fusion of masks from several views, graph-cut refinement of the labels, cutting faces along the boundary, separation into parts with every attribute checked, a confidence score, and the hand-over of those parts to `plan` and `assemble`. Masks can come from files, from SAM 2, or from Grounding DINO plus SAM 2.
@@ -175,50 +176,43 @@ Measured by about 800 automated tests, most of them running real Blender on gene
 
 The full list, with measurements, is [Known Issues](docs/KNOWN_ISSUES.md). The project deliberately distinguishes implemented code from a verified production workflow. In particular:
 
-- **Nothing is approved on a real character.** Eight third-party samples run through inspection, pose and extraction; none ends as an accepted automatic assembly. Sample files are not in the repository.
+- **No real character passes without a person.** Two have gone from file to export, both prepared by hand first and on the project owner's approvals ([results](docs/REAL_CHARACTER_RESULTS.md#a-game-rig-with-helper-bones-and-a-character-without-a-rig)). No converted garment has been approved for use. Sample files are not in the repository.
 - **Limits are uncalibrated.** Validation limits, segmentation parameters and the segmentation confidence score were set on generated meshes. Only the pose deformation limits were calibrated on real data.
 - **Segmentation always needs review on a real character.** On the one tried, labels given per shell cover everything, but the source's non-manifold edges alone send it to review; masks from models reach a clothing IoU of 0.78 at best against those labels. A person can record an approval of it (`approve`); nothing approves it automatically.
-- **The gate is strict on purpose.** Parts on different skeletons are never combined. The same rig saved again by Blender as FBX, GLB or `.blend`, or with its armature scale applied, is recognised (fingerprint v2); rigs written by other tools are unchecked.
-- **Assembly does no fitting.** Parts are placed where they were authored. A garment made for another body shape will cut into the body, and validation will say so.
+- **The gate is strict on purpose.** Parts on different skeletons are not combined, except a garment that was [converted](docs/CONVERSION.md) to the target skeleton and approved by a person. The same rig saved again by Blender as FBX, GLB or `.blend`, or with its armature scale applied, is recognised (fingerprint v2); rigs written by other tools are unchecked.
+- **Assembly does no fitting.** Parts are placed where they were authored. `convert` scales a garment beforehand and, on request, fits the length and direction of the limbs, but not its width. A garment made for another body shape can still cut into the body, and validation will say so.
 - **Only rigged humanoids in T-pose or A-pose.** Other poses and unrigged meshes are rejected.
 - **Unreal** imports and skins the export; runtime part swapping, animation set-up and Mutable are not built.
 - **ComfyUI repainting** has run once against a real local ComfyUI with SDXL base on a real character: it ran end to end and kept everything outside the mask, and it damaged small details (an emblem, a coin). A repaint therefore always needs review.
 
 ## Roadmap and next milestones
 
-In the order planned; the detailed checklist is the [Roadmap](docs/ROADMAP.md).
+A summary as of 2026-12-29, in the order planned. The checklist, with what is done, partly done and open, is the [Roadmap](docs/ROADMAP.md).
 
-### 1. Finish single-mesh segmentation ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13))
+### 1. Make what exists hold on real characters
 
-- Use the mesh's own structure. The real character tried is made of 63 separate shells; labelling them one by one from pictures (`--list-shells`, `--shell-labels`) gave the first complete labelling of a real character. Measured against it, masks from the models are right on 98 % of the area they label but cover under a third of it, and filling the rest in from neighbouring faces ends 11 to 30 % wrong. Letting the masks decide whole shells instead (`--shell-vote`) labelled 35 of the 63 shells with none wrong and left 28 for a person. Next: masks that reach more shells, and a second real character.
-- Reference labels confirmed by a person who knows the asset. The ones above were set by eye during development.
-- Past validation. `approve` now records a person's approval of a reviewed pose conversion or segmentation, tied to the hashes of the files reviewed. With test approvals entered during development (not a real sign-off), the one real character taken furthest was assembled from its body part and clothing part for the first time; validation first sent it to review for 587 intersecting face pairs between body and clothing and for edges already open in the source. Both are now told by measurement from what the pipeline did: the crossings are those the asset had before its pose was converted, and every open edge lies where the asset has one. Eight of those edges end where more than two faces meet, in the clothing, and such edges stay in review, so the character still stops at validation (2026-12-24). The limits involved are still to be calibrated (issue #8).
-- Phase 5: validation on real characters and calibration of the parameters and of the confidence bands. Started on 2026-12-22: four real characters whose authors modelled the pieces apart give reference labels, and `segment-score` measures a run against them. With its thresholds now set from them, voting per raw shell gets at most 2.2 % of what it labels wrong and labels 29–57 % of the surface, leaving the rest for a person; filling from neighbours gets 17–33 % wrong. Bare skin is the main gap; an optional skin colour step brings the 13–33 % that filling gets wrong down to 6–23 % on six characters but does next to nothing for generated ones; what those lacked was mostly hair, which an optional CLIPSeg step (`--hair`) finds on the two generated pirates tried. Nothing a run knows of itself predicts its error, so every real run still goes to review.
+- **Validation limits** ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8)). Two prepared characters have gone from file to export on the project owner's approvals ([results](docs/REAL_CHARACTER_RESULTS.md#a-game-rig-with-helper-bones-and-a-character-without-a-rig)). Next: a person's judgement of what validation holds for review, and limits for customization. Limits are not loosened to make a test pass.
+- **Single-mesh segmentation** ([issue #13](https://github.com/devforgood/ModularCharacter/issues/13), [Segmentation](docs/SEGMENTATION.md)). All steps exist and were measured on real characters against their authors' own objects. Every real run still goes to a person, because nothing a run knows of itself predicts its error. Next: reference labels for a mesh with clothes and body in one surface, a try of mask propagation ([issue #33](https://github.com/devforgood/ModularCharacter/issues/33)), and measuring the rule file and the extra views ([#29](https://github.com/devforgood/ModularCharacter/issues/29), [#31](https://github.com/devforgood/ModularCharacter/issues/31)).
+- **Texture contamination** ([issue #35](https://github.com/devforgood/ModularCharacter/issues/35), [Texture Contamination](docs/TEXTURE_CONTAMINATION.md)). Suspects are found and small ones repaired in a copy. Next: fewer false suspicions, and a person's judgement on real cases.
 
-### 2. Calibrate on real data ([issue #8](https://github.com/devforgood/ModularCharacter/issues/8), [issue #6](https://github.com/devforgood/ModularCharacter/issues/6))
+### 2. The pipeline as a whole
 
-- Take real characters through plan, assemble, validate and export, and set the validation limits from what is measured. Limits are not loosened to make a test pass.
+- **Review in ComfyUI** ([issue #37](https://github.com/devforgood/ModularCharacter/issues/37), [ComfyUI Extension](docs/COMFYUI_EXTENSION.md)). The review panel, the gate and the pipeline nodes ran in a real ComfyUI. Next: the nodes for single steps, which have automated tests only, and a person using the panel.
+- **Unreal Engine 5.9** ([Unreal Verification](docs/UNREAL_VERIFICATION.md)). Exports import and skin as in Blender. Next: which bones a real AnimSequence drives ([issue #36](https://github.com/devforgood/ModularCharacter/issues/36)).
+- **Incomplete bodies** ([issue #38](https://github.com/devforgood/ModularCharacter/issues/38), [Body Reconstruction](docs/BODY_RECONSTRUCTION.md)). Contracts, checks and approvals exist. Next: completing the missing surface, which nothing does yet.
 
-### 3. Skeleton fingerprint v2 ([issue #7](https://github.com/devforgood/ModularCharacter/issues/7))
+### 3. Parts of different characters
 
-- Done for rigs Blender wrote: the gate recognises the same rig across `.blend`, GLB, FBX and armature scales by comparing rest transforms within tolerance ([Skeleton Fingerprint](docs/SKELETON_FINGERPRINT.md)). Left: rigs exported by other tools, other Blender versions.
+- **Garments on another skeleton** ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34), [Converting a Garment](docs/CONVERSION.md)). `convert` scales a garment, takes its weights from the other character's body, and fits the length and direction of the limbs on request (`--fit-limbs`). A person has to approve each result. On the real characters tried, the converted mesh tears in more bends than the original. Next: approved crossings between other parts, and better weights for what lies far from the body.
+- **Fitting to other body shapes.** Nothing fits a garment's width yet.
+- **Unrigged characters**: landmark estimation, posing and rigging. Not started.
+- **Unreal at runtime**: part swapping with Leader Pose, and an evaluation of Mutable as an optional backend ([proposal](docs/UNREAL_MUTABLE.md)). Not started.
 
-### 4. Face texture repair ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14)) and material refinement ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11))
+### On hold until the above calls for it
 
-- Detect artifacts in face textures, repaint them through a local ComfyUI, composite in UV space and gate the result on quality measures. Started: `face regions` finds brows, eyes, irises, lips and skin on the mesh with a local MediaPipe model, and `face diagnose` names missing detail, see-through or metal skin, broken normal maps and UVs that stand in the way of a repair ([Face Repair](docs/FACE_REPAIR.md)). `face repair` paints parts without detail anew with a local ComfyUI, as a picture a person has to look at, and `face apply` puts it into the textures of a copy of the asset; `face run` does all of it and `face validate` takes a person's word for the result. Next: a measure that tells a good painting from a bad one.
-- Done once (2026-12-22, [Material Refinement](docs/MATERIAL_REFINEMENT.md#a-run-against-a-real-comfyui)); next: keeping details out of the mask or below the model's reach, and a measure that can judge a repaint.
-
-### 5. Customization ([issue #5](https://github.com/devforgood/ModularCharacter/issues/5))
-
-- Bone-driven height and build, generated and transferred morph targets, baking a customized character. Clothing is not assumed to follow body changes.
-
-### 6. Unreal Engine 5.9
-
-- Leader Pose part swapping at runtime, animation checks, and an evaluation of Mutable as an optional backend ([proposal](docs/UNREAL_MUTABLE.md)).
-
-### Later
-
-- Unrigged characters (landmark estimation, auto-rigging), poses other than T and A, a canonical skeleton with explicit conversion, combining parts across skeletons, and fitting garments to other body shapes.
+- **Face texture repair** ([issues #14 to #18](https://github.com/devforgood/ModularCharacter/issues/14), [Face Repair](docs/FACE_REPAIR.md)). It runs from diagnosis to a person's acceptance; a measure that tells a good painting from a bad one is missing.
+- **Material refinement** ([issue #11](https://github.com/devforgood/ModularCharacter/issues/11), [Material Refinement](docs/MATERIAL_REFINEMENT.md)). Details have to be kept out of the mask, and no limit judges a repaint.
+- **Numeric customization** ([Numeric Customization](docs/CUSTOMIZATION.md)). Height and build, new morph targets, and baking a customized character are missing.
 
 ## Product decisions and supported scope
 
@@ -240,7 +234,7 @@ Parts fall into six categories: `head`, `hair`, `body`, `clothing`, `accessory`,
 | `schemas/` | JSON Schema contracts for every report and record |
 | `config/` | Example pipeline settings, material profiles, ComfyUI workflows |
 | `tools/`, `unreal/` | Unreal Engine import verification and its project |
-| `integrations/comfyui/` | A ComfyUI custom node package with a review panel over `reviews`, `decide`, `resume` and `stop` and nodes over `inspect`, `run`, `resume` and `reviews`; not part of the Python package, and not yet tried in a real ComfyUI ([ComfyUI Extension](docs/COMFYUI_EXTENSION.md); for users, in Korean: [사용 안내](docs/COMFYUI_EXTENSION_GUIDE.ko.md)) |
+| `integrations/comfyui/` | A ComfyUI custom node package with a review panel over `reviews`, `decide`, `resume` and `stop` and nodes over `inspect`, `run`, `resume` and `reviews`, tried in ComfyUI 0.49.0, and over the single steps from `extract` to `export`, not yet tried in one; not part of the Python package ([ComfyUI Extension](docs/COMFYUI_EXTENSION.md); for users, in Korean: [사용 안내](docs/COMFYUI_EXTENSION_GUIDE.ko.md)) |
 | `tests/` | Unit tests, and Blender tests that build their own assets |
 | `docs/` | One page per stage; start with [Architecture](docs/ARCHITECTURE.md) and [Pipeline](docs/PIPELINE.md) |
 

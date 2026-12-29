@@ -13,11 +13,17 @@ body reconstruction system.
   per-vertex displacement anchors, and protected boundary vertices.
 - Anchor displacements are hard constraints. Protected vertices remain at exactly
   zero displacement.
-- Unanchored vertices are updated by Jacobi averaging over the supplied graph.
+- Every other vertex takes the mean of its neighbours in the supplied graph. That is
+  one sparse linear system, solved by conjugate gradients (method
+  `bounded_harmonic_region_field_v2`). Version 1 averaged step by step for at most 500
+  rounds, which was not enough from about 900 vertices on.
+- `tolerance` (1e-10) is how far a vertex may be from that mean at the end, measured on
+  the solution. A field that has not got there within `max_iterations` (5,000) is
+  `needs_review`, and no vertex of it goes further than `max_displacement`.
 - Every connected component must contain an anchor. Unsupported components fail
   closed rather than receiving guessed motion.
 - Anchor magnitudes and the resulting field are bounded by `max_displacement`.
-- The fixed iteration count/tolerance and sorted vertex traversal make results
+- A fixed starting point, limits and sorted vertex traversal make results
   deterministic for identical inputs.
 
 ## Deliberate limitations
@@ -33,7 +39,8 @@ human review remains mandatory.
 
 The pure-Python tests cover bounded interpolation, exact protected-boundary
 preservation, deterministic output, input immutability, unsupported disconnected
-components, invalid constraints, and non-convergence review status. These tests
+components, invalid constraints, non-convergence review status, and sheets of up to
+3,600 vertices against the field known for them. These tests
 use synthetic graphs and are not a substitute for licensed character visual
 validation or Blender headless geometry tests.
 

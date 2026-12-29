@@ -1,7 +1,7 @@
 """Put animation clips made for one rig on an exported character, one after the other.
 
-Run by tools/try_cape.py --motion, after blender_cape_trial.py prepare. The motion file
-is JSON:
+Run by tools/try_cape.py --motion, after blender_cape_trial.py prepare, and by
+tools/verify_unreal.py --motion, after blender_motion_check.py prepare. The motion file is JSON:
 
     {"directory": "clips", "rest": "character in the pose the clips are relative to.fbx",
      "clips": [{"file": "walk.fbx", "name": "walk", "repeat": 3},
@@ -13,6 +13,7 @@ of the character's, {"Hips": "pelvis"}; an entry whose bone the character does n
 is not used. Their rest poses and proportions may differ. Each bone
 gets the turn the clip gives it against the source's rest pose. The limbs are first laid
 along the source's, because a character converted to A-pose rests with its arms down.
+A bone above the hips stays where it is, and one the clips do not name follows its parent.
 Travel stays in the hips. Writes motion.fbx and adds the phases to job.json.
 """
 from __future__ import annotations
@@ -119,8 +120,6 @@ def main() -> None:
         raise SystemExit("The clips and the character share no bone names; "
                          "say in the motion file under \"bones\" which are the same.")
     hips = next(name for name in target.order if name in common)
-    if target.parent[hips] is not None:
-        raise SystemExit("The character's hips are not the root of its skeleton.")
 
     # The trunk keeps the posture it was modelled in; limbs are laid along the source's.
     limbs = set().union(*(limb_bones(name, target.parent) for name in job["arms"]))
@@ -227,6 +226,7 @@ def main() -> None:
         use_armature_deform_only=True)
     job["phases"] = phases
     job["hips"] = hips
+    job["frames_per_second"] = FPS
     (args.work / "job.json").write_text(json.dumps(job, indent=1), encoding="utf-8")
 
 

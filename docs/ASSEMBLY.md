@@ -68,6 +68,16 @@ The file format is [`schemas/attachment-anchors.schema.json`](../schemas/attachm
 
 Meshes stay separate objects on one skeleton, which is the form Unreal's shared-skeleton and Leader Pose setups expect.
 
+## Body candidate
+
+A plan bound to body reconstruction evidence (`run --body-reconstruction`, [Run](RUN.md#body-reconstruction-review-in-a-run)) names a source mesh and a candidate mesh. The assembler takes the difference between the two and moves the vertices of the body part by it. Weights, UVs, materials and every face stay. Only positions can be carried over, so nothing here fills a surface the body never had.
+
+- The two files (`.obj`, `.fbx`, `.glb` or `.blend`) hold one mesh each, with the same vertices and faces in the same order; only positions differ.
+- The source mesh is the part: exactly one skinned part of the asset has its faces in the same place (world coordinates, within the weld tolerance). Vertices the part's file split or reordered are found by place. A part converted to another pose lies elsewhere; take the source mesh from the part file.
+- Vertices that lie in one place move together, and the part has no shape keys.
+
+Anything else fails the assembly. `assembly.parts[].body_candidate` in the plan records both hashes, how many vertices moved and the longest move; there is no limit on it, a person sees the figure. Validation then examines the moved body like any other. Moved open edges are not where the asset had them, and the seam check says so. The export still waits for the approval of the regions.
+
 ## Checks during assembly
 
 Each of these stops the run:
@@ -78,6 +88,7 @@ Each of these stops the run:
 - The mesh is not deformed by the armature in its file, or has vertices without weight on it.
 - The plan's `local_transform` of an anchored part is not what its anchor gives (exit code `2`, before Blender starts).
 - An armature deforms the mesh of an anchored part, its file does not hold the coordinates its record describes, or a vertex ends more than 0.0001 scene units from its place.
+- A body candidate does not fit ([above](#body-candidate)).
 - More than one armature remains at the end, or the shared skeleton is no longer the target skeleton.
 
 A failed run keeps no output. The plan is updated to `status: failed` with the reason under `error`; running `assemble` again retries it.
@@ -98,10 +109,23 @@ The plan file is updated in place:
 | `shared_skeleton` | `passed`: one armature that is the target skeleton |
 | `weight_integrity` | `passed`: every vertex of every part has weight on the skeleton |
 | `categories` | `passed`, or `needs_review` with `category_findings` when there is no body, or more than one body, head or hair |
+| `garment_slots` | `passed`, or `needs_review` when garments of different assets take one place on the body, [below](#garment-slots); `garment_slot_parts` lists who is where. Assembly plan 1.16 |
 | `pose_profiles` | `passed` when the plan required passed pose profiles; `not_run` for an experimental override plan |
 | `seams`, `intersections`, `pose_deformation` | `not_run` until [`validate`](VALIDATION.md) is run on the plan |
 
 Category findings do not stop the assembly. A character without hair or with layered bodies can be intended.
+
+### Garment slots
+
+Two shirts on one character are a mistake; a jacket over a shirt is not. Names cannot tell which it is, so a person decides.
+
+`assembly.garment_slots` in the [configuration](../config/pipeline.example.yaml) lists places on the body (`top`, `bottom`, `footwear`, `gloves`, `headwear`) and the subcategories that take each. A `clothing` or `accessory` part is put in every slot that lists its `subcategory`, in upper or lower case; a dress takes `top` and `bottom`. A list you write replaces the built-in one as a whole.
+
+- **Garments of different assets in one slot** make the check `needs_review`, with a finding that names the parts and their subcategories. A person can [let it pass](VALIDATION.md#approving-a-check-that-needs-review), unlike two bodies.
+- **Garments of one asset** are not asked about: a left and a right boot, or a jacket over a shirt, are as the asset was given. A converted garment counts as one of the asset it was converted from.
+- **Clothing in no slot is not judged**, and the plan says so: it is listed as `unplaced`, and `assemble`, `validate` and `run` name it when there is a garment of another asset. The check still passes. Nothing sets a subcategory by itself; give it with a [category rule](EXTRACTION.md#categories).
+
+`validate` judges this again from the plan with its own configuration, so an assembly from before the check is judged too. No shape is looked at: a shirt whose subcategory says `boots` is taken at its word.
 
 ## Limits
 

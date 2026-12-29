@@ -19,8 +19,14 @@ from __future__ import annotations
 
 import logging
 
-from .nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+from . import nodes as _run_nodes
+from . import step_nodes as _step_nodes
 from .version import VERSION
+
+# The gate and the nodes over `run`, then the nodes over the single steps.
+NODE_CLASS_MAPPINGS = {**_run_nodes.NODE_CLASS_MAPPINGS, **_step_nodes.NODE_CLASS_MAPPINGS}
+NODE_DISPLAY_NAME_MAPPINGS = {**_run_nodes.NODE_DISPLAY_NAME_MAPPINGS,
+                              **_step_nodes.NODE_DISPLAY_NAME_MAPPINGS}
 
 WEB_DIRECTORY = "./web"
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

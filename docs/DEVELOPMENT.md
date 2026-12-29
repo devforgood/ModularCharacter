@@ -16,7 +16,7 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-`pyproject.toml` is the single source of truth for dependencies. `requirements.txt` only contains `-e .[dev]`.
+`pyproject.toml` is the single source of truth for dependencies. numpy is a development dependency: tests use it for code that runs in Blender's own Python, and nothing outside Blender may import it (`tests/test_package.py`). `requirements.txt` only contains `-e .[dev]`.
 
 ## Checks
 
@@ -32,7 +32,7 @@ CI (`.github/workflows/python-ci.yml`) runs these steps in the `quality` job on 
 
 When to run which tests while working (affected tests per step, the full Blender suite once before a push) is set out in the [test rules](TESTING.md), written in Korean.
 
-`tests/test_comfyui_review_extension.py` tests the ComfyUI review extension (`integrations/comfyui/modularcharacter_review/`) without ComfyUI and without Blender: its Python against run folders built by hand, and, where Node.js is installed (the two tests are skipped otherwise), its panel script against a stand-in page (`tests/js/`). `tests/test_comfyui_character_nodes.py` does the same for the nodes that give `inspect`, `run` and `resume`, `tests/test_comfyui_setup_check.py` tests the extension's setup check, its route and `check.py` with stand-in programs in place of `python` and `blender` (Blender is never started), and `tests/test_blender_comfyui_nodes.py` takes the nodes through real runs with Blender. None of it runs a real ComfyUI; see [ComfyUI Extension](COMFYUI_EXTENSION.md#tests-and-what-kind-they-are).
+`tests/test_comfyui_review_extension.py` tests the ComfyUI review extension (`integrations/comfyui/modularcharacter_review/`) without ComfyUI and without Blender: its Python against run folders built by hand, and, where Node.js is installed (the two tests are skipped otherwise), its panel script against a stand-in page (`tests/js/`). `tests/test_comfyui_character_nodes.py` does the same for the nodes that give `inspect`, `run` and `resume`, `tests/test_comfyui_step_nodes.py` for the nodes that give the single steps (with a stand-in for the steps that start Blender), `tests/test_step_reviews.py` covers what Core says of a plan or a workspace that no run made and what the single steps print with `--json`, `tests/test_comfyui_setup_check.py` tests the extension's setup check, its route and `check.py` with stand-in programs in place of `python` and `blender` (Blender is never started), and `tests/test_blender_comfyui_nodes.py` takes the nodes through real runs and real single steps with Blender. None of it runs a real ComfyUI; see [ComfyUI Extension](COMFYUI_EXTENSION.md#tests-and-what-kind-they-are).
 
 ## Blender tests
 
@@ -40,6 +40,7 @@ The Blender tests generate a small rigged asset inside Blender (`tests/blender/m
 
 - `tests/test_blender_inspector.py` runs the inspector on each format and checks the reports.
 - `tests/test_blender_extraction.py` also covers failures (Blender crash, missing part file, lost geometry, duplicate ID, source changed during the run) by intercepting the Blender call, and unusual source file names.
+- `tests/test_conversion.py` covers the records and decisions of `convert` without Blender; `tests/test_blender_convert.py` runs it from two generated characters to an export, with `.blend` and GLB parts.
 - `tests/test_compatibility.py` covers every class and reason code of the compatibility gate without Blender; `tests/test_blender_plan.py` runs `modularcharacter plan` on parts extracted from the rig variants.
 - `tests/test_anchors.py` covers anchor files, where an anchor puts a part and what the gate and the verdict say of it; `tests/test_blender_anchors.py` takes generated rigid props (`tests/blender/make_anchor_fixture.py`) through assembly, validation and FBX export and measures the files with a script that uses none of the tool's code.
 - `tests/test_blender_assembly.py` assembles parts of two assets, inspects the result as if it were a source asset, and covers refused, tampered and failed runs.
@@ -50,7 +51,8 @@ The Blender tests generate a small rigged asset inside Blender (`tests/blender/m
 - `tests/test_skeleton_verification.py` covers how a skeleton read back from a file is compared with the target; `tests/test_blender_round_trip.py` runs a centimetre-scaled rig, whose values do not sit on the fingerprint's rounding grid, through extract, assemble, validate and export.
 - `tests/test_deformation_summary.py` covers the edge-change distribution recorded by conversion and validation; `tests/test_fbx_version.py` how FBX files the standard importer cannot read are recognized and read; `tests/test_blender_render_views.py` runs `tools/render_views.py` and is skipped where Blender cannot draw. The review files written when a deformation limit is exceeded are covered in `tests/test_blender_validate.py` and `tests/test_blender_pose_convert.py`, the one of open edges in `tests/test_blender_mesh_preservation.py`; `tests/test_review_page.py` covers the page a run writes and `tests/test_blender_run.py` that a run writes it with its pictures.
 - `tests/test_blender_unreal_sample.py` builds the sample for the Unreal check (`tools/build_unreal_sample.py`) and checks the numbers it promises.
-- `tests/test_blender_unreal_check.py` tests the Blender side and the verdicts of `tools/verify_unreal.py`. The Unreal side needs an engine and is run by hand, as is `tools/try_cape.py`.
+- `tests/test_blender_motion_check.py` tests what `tools/verify_unreal.py --motion` expects of a character that moves.
+- `tests/test_blender_unreal_check.py` tests the Blender side and the verdicts of `tools/verify_unreal.py`. The Unreal side needs an engine and is run by hand, as is `tools/try_cape.py`. `tests/test_unreal_materials.py` covers what an Unreal material is planned from and what is left to a person; `tests/test_blender_materials_described.py` which links between a texture and the shader the export describes.
 - `tests/test_export_naming.py` covers export names; `tests/test_blender_export.py` exports a validated assembly, inspects a part FBX, and covers the refusal of unvalidated plans and failed runs.
 - `tests/test_blender_shape_keys.py` compares shape-key shapes (moved positions and offsets, measured by `tests/blender/measure_shape_keys.py`) between a source asset and its parts, its converted copy, the assembled file and every exported file.
 - `tests/test_blender_mesh_preservation.py` measures the mesh and the skeleton (`tests/blender/measure_mesh.py`: triangles, positions, area, bounds, open and non-manifold edges, weight per bone, joints) in the source, the converted copy, the parts, the assembled file and the exported FBX, and requires them to agree. It covers a triangle folded onto a quad, which GLB parts lose and `.blend` parts keep, pose conversion, and `tests/fixtures/rigged61.fbx`, an FBX 6.1 file written by hand that the standard importer refuses.

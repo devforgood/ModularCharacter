@@ -12,7 +12,7 @@ from modularcharacter.core.texture_contamination import (
     NO_DONOR, judge_painting, judge_repair, left_alone, to_paint,
 )
 
-numpy = pytest.importorskip("numpy")
+import numpy
 
 from modularcharacter.adapters.blender import surface_clone as clone  # noqa: E402
 from modularcharacter.adapters.blender import surface_paint as paint  # noqa: E402

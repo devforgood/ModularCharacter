@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/bone-mapping.schema.json",
+  "title": "ModularCharacter Bone Mapping",
+  "description": "Written by a person, or drafted by `modularcharacter convert --propose-mapping` and corrected by one; read by `modularcharacter convert --mapping`: which bone of the target's skeleton answers to each bone of the garment's. See docs/CONVERSION.md. The command also refuses a file for other skeletons, a bone listed twice, a bone neither skeleton has, and pairs that contradict where the arms and legs were found.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "source_skeleton_profile_id",
+    "target_skeleton_profile_id",
+    "reviewed_by",
+    "bones"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "source_skeleton_profile_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_skeleton_profile_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewed_by": {
+      "type": "string",
+      "description": "Who went through the bones. Nobody verifies it. Empty in a draft, and a file with nobody here is refused."
+    },
+    "bones": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Every deform bone that carries weight in the garment has to be here. Several may have one target.",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A deform bone of the garment's skeleton."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "description": "The deform bone of the target skeleton that answers to it, or null when none does. Null needs a policy, which a draft leaves out."
+          },
+          "policy": {
+            "const": "drop",
+            "description": "Only beside a null target. drop: the vertices of this bone follow the body like all others."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of a draft, not read: the part of an arm or leg this bone was found to be on both skeletons."
+          },
+          "distance": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Of a draft, not read: how far the two bones rest apart once the garment is scaled and placed, in shares of the target's height."
+          },
+          "names_equal": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Of a draft, not read: whether the names are one for Unreal Engine. No pair is made because of it."
+          }
+        }
+      }
+    }
+  }
+}

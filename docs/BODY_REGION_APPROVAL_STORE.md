@@ -17,6 +17,11 @@ Core APIs:
   completeness. Incomplete or uncertain assessments remain blocked pending a
   new assessment/report; they cannot be cleared by a geometry-only approval.
 
+A report does not set its own bar: a candidate assessment made with `min_coverage`
+below 0.95 or `min_confidence` below 0.75 is refused, and a geometry result counts only
+when it holds all three checks (`geometry`, `topology`, `vertex_links`) and says exactly
+what they do. These, like `failed` geometry, are nothing an approval can release.
+
 The caller must supply explicit paths for all four artifacts. Missing files,
 wrong report schema, unknown regions and malformed evidence fail closed.
 The FBX exporter calls the gate when an assembly plan carries an explicit
@@ -47,7 +52,8 @@ The FBX exporter calls the gate when an assembly plan carries an explicit
 Paths are resolved relative to the assembly plan unless absolute. `artifacts.report`
 must be the same path as `report`; `asset_id` must match `report.source.asset_id` and one of the assembly plan `parts[].source_asset_id` values. `hashes` must pin the exact four current files.
 `run --body-reconstruction FILE` creates this hash-pinned plan object automatically.
-`--allow-unvalidated` does not bypass this gate.
+`--allow-unvalidated` does not bypass this gate. The export also refuses an assembly that
+does not record the candidate with these hashes ([Assembly](ASSEMBLY.md#body-candidate)).
 Plans without this object retain the existing behavior; they do not imply that a
 body reconstruction check was run.
 

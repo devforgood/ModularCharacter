@@ -10,6 +10,9 @@ armature does not have the expected fingerprints stops the run.
 A part the job gives an anchor for has no weights. It is put where the anchor says
 and bound to the anchor's bone, every vertex with its whole weight, so that every
 later stage finds a skinned mesh like the others. Its mesh data is not changed.
+
+When the job names a body candidate, the one part that is the candidate's source mesh
+gets the candidate's vertex positions; everything else about it stays.
 """
 from __future__ import annotations
 
@@ -38,6 +41,13 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     triangulated_differences,
     world_matrix,
     world_points,
+)
+from modularcharacter.core.body_candidate import (  # noqa: E402
+    CandidateError,
+    Surface,
+    candidate_moves,
+    matching_vertices,
+    part_moves,
 )
 from modularcharacter.core.inspection.topology import same_indexed_mesh  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
@@ -189,6 +199,94 @@ def anchored_differences(before: dict, mesh, armature, bone: str, weld_tolerance
     return differences
 
 
+def surface_of(mesh) -> Surface:
+    points, triangles = indexed_mesh(mesh)
+    return Surface(points, [tuple(polygon.vertices) for polygon in mesh.data.polygons],
+                   triangles)
+
+
+def read_candidate(job: dict) -> dict:
+    """The source mesh of the body candidate and how far the candidate moved each of its
+    vertices. Leaves an empty scene, so that names of the parts stay free."""
+    surfaces = {}
+    for label in ("source_mesh", "candidate_mesh"):
+        path = Path(job[label])
+        try:
+            meshes = [obj for obj in load_part_file(path) if obj.type == "MESH"]
+        except ValueError as error:
+            raise RuntimeError(f"Body candidate: {label} {path.name} cannot be read as a "
+                               f"mesh: {error}") from error
+        if len(meshes) != 1:
+            raise RuntimeError(f"Body candidate: {label} {path.name} must hold one mesh, "
+                               f"found {len(meshes)}.")
+        surfaces[label] = surface_of(meshes[0])
+        reset_to_empty_scene()
+    try:
+        moves = candidate_moves(surfaces["source_mesh"], surfaces["candidate_mesh"])
+    except CandidateError as error:
+        raise RuntimeError(f"Body candidate: {error}.") from error
+    return {"source": surfaces["source_mesh"], "moves": moves, "parts": set(job["parts"])}
+
+
+def apply_candidate(candidate: dict, meshes: dict, recorded: dict, tolerance: float
+                    ) -> tuple[str, dict]:
+    """Give the part that is the candidate's source mesh the candidate's positions.
+    Returns the part's ID and what was done."""
+    found = {}
+    for part_id in sorted(candidate["parts"] & set(meshes)):
+        matches = matching_vertices(surface_of(meshes[part_id]), candidate["source"], tolerance)
+        if matches is not None:
+            found[part_id] = matches
+    if len(found) != 1:
+        raise RuntimeError(
+            "Body candidate: its source mesh has to be exactly one skinned part of the asset, "
+            "face by face and in the same place, and is "
+            + (f"{len(found)} of them: " + ", ".join(found) if found else "none of them") + ".")
+    [(part_id, matches)] = found.items()
+    mesh = meshes[part_id]
+    if mesh.data.shape_keys:
+        raise RuntimeError(f"{part_id}: the body candidate cannot be applied to a mesh with "
+                           "shape keys; it does not say how they should change.")
+    if recorded.get(part_id) and (differences := triangulated_differences(
+            recorded[part_id], triangulated(mesh, tolerance))):
+        raise RuntimeError(f"{part_id}: the part file does not hold the part as it was "
+                           "extracted: " + ", ".join(differences) + ".")
+    try:
+        moves = part_moves(matches, candidate["moves"], tolerance)
+    except CandidateError as error:
+        raise RuntimeError(f"{part_id}: {error}.") from error
+    world = mesh.matrix_world
+    back = world.inverted()
+    wanted = []
+    for vertex, move in zip(mesh.data.vertices, moves, strict=True):
+        place = world @ vertex.co + Vector(move)
+        wanted.append(place)
+        if any(move):
+            vertex.co = back @ place
+    mesh.data.update()
+    off = max((world @ vertex.co - place).length
+              for vertex, place in zip(mesh.data.vertices, wanted, strict=True))
+    if not off <= PLACEMENT_TOLERANCE:
+        raise RuntimeError(f"{part_id}: a vertex is {off:g} units from where the body "
+                           "candidate puts it.")
+    lengths = [Vector(move).length for move in moves]
+    return part_id, {"vertex_count": len(moves),
+                     "moved_vertex_count": sum(length > tolerance for length in lengths),
+                     "max_displacement": round(max(lengths), 6)}
+
+
+def moved_differences(before: dict, mesh, weld_tolerance: float) -> list[str]:
+    """How a part in the written file differs from what the body candidate made of it."""
+    differences = []
+    if not same_indexed_mesh(*before["mesh"], *indexed_mesh(mesh), weld_tolerance):
+        differences += triangulated_differences(before["triangulated"],
+                                                triangulated(mesh, weld_tolerance))
+    off = farthest_apart(before["mesh"][0], world_points(mesh))
+    if not off <= PLACEMENT_TOLERANCE:
+        differences.append(f"it is up to {off:g} units from where the body candidate puts it")
+    return differences
+
+
 def export(path: Path, export_format: str) -> None:
     if export_format == "glb":
         export_glb(path)
@@ -220,10 +318,12 @@ def main():
               "target_bind_pose": job["target_bind_pose_fingerprint"],
               "target_rest_matrices": job.get("target_rest_matrices")}
     reset_to_empty_scene()
+    candidate = read_candidate(job["body_candidate"]) if job.get("body_candidate") else None
 
     shared = None
     assembled = []
     placed = {}
+    skinned = {}
     # The skeleton comes with the skinned parts, so the anchored ones follow them.
     for part in sorted(job["parts"], key=lambda part: part.get("anchor") is not None):
         part_id = part["part_id"]
@@ -275,6 +375,7 @@ def main():
         else:
             rebind(mesh, armature, shared)
         assembled.append(name_and_describe(mesh, part_id, weighted))
+        skinned[part_id] = mesh
 
     order = [part["part_id"] for part in job["parts"]]
     assembled.sort(key=lambda part: order.index(part["part_id"]))
@@ -288,6 +389,16 @@ def main():
     if problems := skeleton_problems(final, **target):
         raise RuntimeError("The shared skeleton is no longer the target skeleton: "
                            + "; ".join(problems) + ".")
+
+    moved = {}
+    if candidate is not None:
+        part_id, applied = apply_candidate(
+            candidate, skinned, {part["part_id"]: part.get("triangulated")
+                                 for part in job["parts"]}, job["weld_tolerance"])
+        next(part for part in assembled if part["part_id"] == part_id)[
+            "body_candidate"] = applied
+        moved[part_id] = {"mesh": indexed_mesh(skinned[part_id]),
+                          "triangulated": triangulated(skinned[part_id], job["weld_tolerance"])}
 
     output = Path(job["output"])
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -315,6 +426,10 @@ def main():
                 changed.append(f"{part_id} has no armature")
             elif differences := anchored_differences(before, found[part_id], rig,
                                                      before["bone"], job["weld_tolerance"]):
+                changed.append(f"{part_id}: " + ", ".join(differences))
+        elif part_id in moved:
+            if differences := moved_differences(moved[part_id], found[part_id],
+                                                job["weld_tolerance"]):
                 changed.append(f"{part_id}: " + ", ".join(differences))
         elif recorded:
             differences = triangulated_differences(

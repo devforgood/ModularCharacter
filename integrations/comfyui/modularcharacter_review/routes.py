@@ -229,20 +229,27 @@ class ReviewRoutes:
             settings, self._runner, self._pictures)))
 
     def reviews(self, call: Call) -> Reply:
+        """What waits in a run; with `scope`, in a plan or an asset workspace that
+        is looked at by itself, named by root number and ID as a run is."""
         def action(settings: Settings) -> Reply:
-            run_dir = service.locate(settings, call.query.get("root"), call.query.get("run"))
+            kind = service.kind_of(call.query.get("scope"))
+            run_dir = service.locate_item(settings, call.query.get("root"),
+                                          call.query.get("run"), kind)
             return Reply(200, {
-                "root": int(call.query["root"]), "run": run_dir.name,
-                "listing": service.reviews(settings, run_dir, self._runner, self._pictures),
+                "root": int(call.query["root"]), "run": run_dir.name, "scope": kind,
+                "listing": service.reviews(settings, run_dir, self._runner, self._pictures,
+                                           kind),
                 "job": self._jobs.status(run_dir),
                 "node": self._tails.status(run_dir)})
         return self._answer(call, action)
 
     def picture(self, call: Call) -> Reply:
         def action(settings: Settings) -> Reply:
-            run_dir = service.locate(settings, call.query.get("root"), call.query.get("run"))
+            kind = service.kind_of(call.query.get("scope"))
+            run_dir = service.locate_item(settings, call.query.get("root"),
+                                          call.query.get("run"), kind)
             path = service.picture(settings, run_dir, call.query.get("request"),
-                                   call.query.get("name"), self._runner, self._pictures)
+                                   call.query.get("name"), self._runner, self._pictures, kind)
             return Reply(200, file=path, headers={
                 "Content-Type": "image/png", "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff"})
@@ -251,11 +258,12 @@ class ReviewRoutes:
     def decision(self, call: Call) -> Reply:
         def action(settings: Settings) -> Reply:
             body = body_of(call)
-            run_dir = service.locate(settings, body.get("root"), body.get("run"))
+            kind = service.kind_of(body.get("scope"))
+            run_dir = service.locate_item(settings, body.get("root"), body.get("run"), kind)
             status, answer = service.decide(
                 settings, run_dir, body.get("request_id"), body.get("decision"),
                 body.get("reviewer"), body.get("comment"), body.get("reviewed"),
-                self._runner, self._pictures)
+                self._runner, self._pictures, kind)
             return Reply(status, answer)
         return self._answer(call, action, write=True)
 

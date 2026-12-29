@@ -16,7 +16,7 @@ from test_blender_texture_contamination import figure, inspect
 from modularcharacter.cli import main
 from modularcharacter.core.inspection.files import sha256_file
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 SIZE = (768, 768)
 CLOTH, SKIN = (31, 51, 115), (204, 148, 120)
 
@@ -54,7 +54,7 @@ def inpaint(asset: tuple[Path, Path], blender: str, *options: str) -> tuple[int,
 
 def test_a_painting_that_fits_is_laid_on_the_stain_alone(
         blender: str, asset: tuple[Path, Path], capsys: pytest.CaptureFixture) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     source, folder = asset
     before = sha256_file(source)
     with FakeComfyUI(colour=CLOTH, size=SIZE, grains=(6,)) as server:

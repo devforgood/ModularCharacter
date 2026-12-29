@@ -70,22 +70,54 @@ CI가 로컬보다 빠르지만, 로컬 전체 테스트를 건너뛰고 푸시�
 - 픽스처 준비는 178초(12 %)다. 시간은 대부분 테스트 본체, 곧 Blender를 실제로 돌리는 데 든다.
 - 워커 4개(4코어 PC, `--dist loadfile`)로는 12분 46초가 걸렸고 결과는 같았다(977 통과, 13 건너뜀). 가장 긴 파일 하나가 한 워커를 차지하므로 그 아래로는 줄지 않는다.
 
+### 2026-12-28 측정과 그룹 재배치
+
+Blender 테스트만(376 통과, 15 건너뜀) 워커 4개로 돌리고 테스트별 시간을 쟀다(`--junitxml`). 워커 4개가 서로 느리게 하므로 숫자는 하나씩 돌릴 때보다 크다. 서로 비교하는 데만 쓴다.
+
+| 그룹 | 재배치 전 | 재배치 후 | 가장 긴 파일 (재배치 후) |
+|---|---|---|---|
+| face | 892초 (파일 2개) | 892초 (파일 3개) | `test_blender_face_regions.py` 387초 |
+| segmentation | 462초 | 677초 | `test_blender_segmentation.py` 322초 |
+| pipeline | 861초 | 646초 | `test_blender_run.py` 366초 |
+| rig | 1070초 | 1070초 | `test_blender_assembly.py` 184초 |
+| texture (새 그룹) | — | 766초 | `test_blender_texture_contamination.py` 299초 |
+| assets | 1731초 | 965초 | `test_blender_comfyui_nodes.py` 426초 |
+
+- 누락은 없었다. Blender를 쓰는 테스트는 모두 `blender` 표시가 있고 정확히 한 그룹에 들어간다.
+- 문제는 균형이었다. assets 그룹이 다른 그룹의 두 배였고, 긴 테스트 둘(277초, 189초)이 `test_blender_face_run.py` 한 파일에 있어 한 워커에서 차례로 돌았다. `test_blender_run.py`(581초)도 한 워커를 차지했다.
+- 고친 것:
+  - `test_blender_face_run.py`의 두 번째 긴 테스트와 짧은 테스트 하나를 `test_blender_face_run_again.py`로 옮겼다. face 그룹은 긴 파일이 셋이므로 CI에서 워커 3개로 돌린다.
+  - `test_blender_run.py`에서 분할 단계 테스트 네 개(215초)를 `test_blender_run_segmentation.py`로 옮겼다. 이름 때문에 가장 짧던 segmentation 그룹에 들어간다.
+  - 텍스처·머티리얼·오염 테스트 파일 여섯 개를 assets에서 떼어 `blender_texture` 그룹으로 만들었다.
+- 테스트 본문과 기대값은 바꾸지 않았다. 옮긴 파일은 원래 파일의 픽스처와 도우미를 가져다 쓴다. 모듈 범위 픽스처는 파일마다 한 번씩 다시 만들어진다.
+
 ## CI 실행 방식
 
-CI의 Blender 테스트는 기능별 5개 matrix 작업으로 분리하고, 각 작업 안에서 pytest-xdist 워커 2개로 병렬 실행한다.
+CI의 Blender 테스트는 기능별 6개 matrix 작업으로 분리하고, 각 작업 안에서 pytest-xdist 워커로 병렬 실행한다. 워커는 face 그룹이 3개, 나머지가 2개다.
 
 ```bash
-pytest -m "blender and blender_face" -n 2 --dist loadfile
+pytest -m "blender and blender_face" -n 3 --dist loadfile
 ```
 
-- 테스트 모듈은 face, segmentation, pipeline, rig, assets 그룹으로 자동 분류한다. `tests/conftest.py`의 수집 훅이 기존 `blender` 표시 테스트에 그룹 표시를 추가하므로 테스트 본문이나 기대값은 바꾸지 않는다.
+- 테스트 모듈은 face, segmentation, pipeline, rig, texture, assets 그룹으로 자동 분류한다. 분류는 파일 이름으로 하므로, 새 테스트 파일의 이름이 그룹을 정한다. `tests/conftest.py`의 수집 훅이 기존 `blender` 표시 테스트에 그룹 표시를 추가하므로 테스트 본문이나 기대값은 바꾸지 않는다.
 - 각 matrix 작업은 자기 그룹만 실행한다. 한 그룹이 실패해도 나머지 그룹은 계속 실행한다.
 - 각 작업 안에서는 `--dist loadfile`로 같은 파일의 테스트를 한 워커에 배정한다.
 - 워커 2개는 GitHub 호스티드 러너의 CPU/메모리 부담을 고려한 보수적인 시작값이다. CI 실행 시간과 메모리 사용량을 확인한 뒤 조정한다.
 - Quality 작업은 Blender가 없는 환경에서 빠른 테스트와 린트를 계속 수행한다. Blender 작업은 Blender 표시 테스트만 수행한다.
-- matrix는 최대 5개 Blender 러너를 동시에 사용한다. CI 실제 실행 시간과 러너 사용량을 확인한 뒤 그룹 수와 워커 수를 조정한다.
+- matrix는 최대 6개 Blender 러너를 동시에 사용한다. CI 실제 실행 시간과 러너 사용량을 확인한 뒤 그룹 수와 워커 수를 조정한다.
+
+## 2026-12-29 그림을 그리는 테스트 줄이기
+
+긴 테스트가 시작하는 프로세스를 하나씩 재어 보니, 얼굴 복원 테스트는 시간의 약 80%를 Cycles 렌더(`blender_segment.py`)에 썼다. 그 테스트들은 명령이 그림으로 무엇을 하는지를 확인할 뿐, 그림의 품질을 확인하지 않는다.
+
+- **`quick_pictures`** (`tests/conftest.py`, 모듈 범위): 픽셀당 표본을 1로, 크기 옵션이 없는 명령의 시점 그림을 256픽셀로 줄인다. 얼굴, 텍스처 오염, 실행 중 분할 테스트가 쓴다. 가까이 그린 얼굴 그림과 오염 검사 그림은 크기를 재는 데 쓰이므로 표본만 줄이고 크기(1024픽셀)는 그대로 둔다.
+- **제품 설정은 바뀌지 않았다.** 기본값은 `tests/test_picture_settings.py`가 확인한다. 그 설정 그대로 Blender에서 그리는 테스트도 남겼다: `test_a_run_without_comfyui_never_succeeds`(얼굴), `test_a_clean_figure_passes`(오염)가 `shipped_pictures`를 쓴다. 새 테스트가 그림의 품질이나 표본 수에 기대면 `shipped_pictures`를 쓴다.
+- **같은 실행을 두 번 하지 않는다.** `test_blender_comfyui_nodes.py`의 테스트 두 개가 같은 실행을 각자 처음부터 했다. 이제 모듈 픽스처 하나를 함께 쓴다. 확인하는 내용은 빼지 않았다.
+
+로컬에서 워커 4개로 긴 파일 네 개(`face_run`, `face_run_again`, `run_segmentation`, `comfyui_nodes`)를 돌리면 783초에서 458초가 되었다. 두 번 모두 다른 프로그램이 CPU를 쓰고 있었고 바꾸지 않은 단계도 10~40% 빨라졌으므로, 줄어든 시간이 모두 이 변경 덕은 아니다. 렌더 42번의 합은 938초에서 265초가 되었다.
 
 ## 더 줄일 수 있는 일 (아직 하지 않음)
 
-- `test_blender_face_run.py`의 긴 테스트 두 개를 나누거나 줄인다. 병렬 실행의 하한도 함께 내려간다.
-- 가장 오래 걸리는 face 그룹은 테스트 파일 단위 병렬화의 하한이 남아 있다. 다음 최적화 후보는 `test_blender_face_run.py`의 두 장시간 테스트다.
+- rig 그룹(1070초)은 파일이 11개라 워커를 3개로 늘리면 줄어든다. 러너의 CPU와 메모리를 확인한 뒤 정한다.
+- `blender_render_views.py`(검토용 그림)는 작은 그림 몇 장에 10초 넘게 걸린다. 무엇이 느린지는 재지 않았다.
+- ComfyUI 노드 테스트는 `modularcharacter` 명령을 테스트마다 20~30번 시작한다. 명령이 시작할 때 모든 모듈을 불러오는 시간이 그만큼 되풀이된다.

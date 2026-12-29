@@ -31,7 +31,15 @@
         "1.5",
         "1.6",
         "1.7",
-        "1.8"
+        "1.8",
+        "1.9",
+        "1.10",
+        "1.11",
+        "1.12",
+        "1.13",
+        "1.14",
+        "1.15",
+        "1.16"
       ]
     },
     "assembly_id": {
@@ -93,7 +101,8 @@
             "type": "string",
             "enum": [
               "pose",
-              "segmentation"
+              "segmentation",
+              "conversion"
             ]
           },
           "reviewer": {
@@ -324,6 +333,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "skinning": {
+            "enum": [
+              "author",
+              "transferred",
+              "anchor"
+            ],
+            "description": "Since 1.15. Whose skin weights the mesh has: its author's, ones taken from another body (`conversions` says from which), or the one bone an anchor names."
           }
         }
       }
@@ -395,6 +412,98 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "materials": {
+      "description": "Since 1.13. How each material of the exported meshes is put together in the assembled file: what an engine needs to make it again, and FBX does not carry.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "shader",
+          "links",
+          "values"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "shader": {
+            "description": "`principled` when one Principled BSDF alone is the surface; null for anything else, and nothing more is then described.",
+            "enum": [
+              "principled",
+              null
+            ]
+          },
+          "links": {
+            "description": "The inputs of the shader something is connected to.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "input",
+                "file",
+                "channel",
+                "inverted"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "input": {
+                  "type": "string"
+                },
+                "file": {
+                  "description": "The exported texture that alone makes the value; null when other nodes have a part in it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^textures/[^/\\\\]+$"
+                },
+                "channel": {
+                  "description": "What of the texture is used. `rgb` on an input that takes one number is its luminance, as in Blender. Null without a file.",
+                  "enum": [
+                    "rgb",
+                    "r",
+                    "g",
+                    "b",
+                    "a",
+                    null
+                  ]
+                },
+                "inverted": {
+                  "description": "The input gets 1 minus the texture, as with a glossiness map on roughness.",
+                  "type": "boolean"
+                },
+                "strength": {
+                  "description": "Of a normal map: how far the normal goes from the surface's own (0) to the picture's (1), or beyond.",
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          },
+          "values": {
+            "description": "The inputs nothing is connected to, of those that matter for an engine: a number, or linear red, green and blue.",
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              ]
             }
           }
         }
@@ -571,6 +680,125 @@
       },
       "additionalProperties": false
     },
+    "unreal_import": {
+      "description": "Since 1.14. Whether the character has to be imported into Unreal Engine with \"Use High Precision Skin Weights\", and what says so: the furthest the engine's default 8-bit weights carry a vertex in the poses validation tries (part, pose, distance), against the limit. Null answers: validation did not measure it.",
+      "type": "object",
+      "required": [
+        "high_precision_skin_weights",
+        "limit_cm",
+        "largest_distance_cm",
+        "part_id",
+        "pose"
+      ],
+      "properties": {
+        "high_precision_skin_weights": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "limit_cm": {
+          "type": "number"
+        },
+        "largest_distance_cm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "part_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pose": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "body_candidate": {
+      "description": "Since 1.10. The part whose vertices were moved to a body candidate, with the hashes of the candidate and of the mesh it was made from, how many of the part's vertices moved, the longest move in scene units, and the approvals of its regions that stood. Null when the plan carried none.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "part_id",
+        "source_mesh_sha256",
+        "candidate_mesh_sha256",
+        "vertex_count",
+        "moved_vertex_count",
+        "max_displacement",
+        "approvals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "type": "string"
+        },
+        "source_mesh_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "candidate_mesh_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "vertex_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "moved_vertex_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_displacement": {
+          "type": "number",
+          "minimum": 0
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "approval_id",
+              "region_id",
+              "reviewer",
+              "approved_at",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "approval_id": {
+                "type": "string"
+              },
+              "region_id": {
+                "type": "string"
+              },
+              "reviewer": {
+                "type": "string"
+              },
+              "approved_at": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "human",
+                  "delegated",
+                  "development"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "validation_approvals": {
       "description": "Since 1.6. Approvals by a person of checks that validation sent to review, without which the plan would not have been exported; `accepted` is what validation said of the check. Empty when the checks alone validated the plan, and when it was exported as not validated. `validated` stays false for a plan that rests on these.",
       "type": "array",
@@ -591,7 +819,10 @@
             "enum": [
               "seams",
               "intersections",
-              "pose_deformation"
+              "pose_deformation",
+              "bone_influences",
+              "engine_import",
+              "garment_slots"
             ]
           },
           "reviewer": {
@@ -619,6 +850,107 @@
         },
         "additionalProperties": false
       }
+    },
+    "conversions": {
+      "type": "array",
+      "description": "Since 1.15. The parts whose skin weights were taken from another body, from what and by what. Empty when every skinned part has its author's.",
+      "items": {
+        "type": "object",
+        "required": [
+          "part_id",
+          "conversion_id",
+          "algorithm_version",
+          "tool_version",
+          "method",
+          "scale",
+          "source",
+          "body",
+          "mapping_sha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "part_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversion_id": {
+            "type": "string",
+            "pattern": "^conversion-[0-9a-f]{16}$"
+          },
+          "algorithm_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tool_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "method": {
+            "enum": [
+              "nearest_surface"
+            ]
+          },
+          "scale": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "source": {
+            "type": "object",
+            "description": "The garment it was made from.",
+            "required": [
+              "asset_id",
+              "part_id",
+              "file_sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "asset_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "part_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "body": {
+            "type": "object",
+            "description": "The reference body the weights were taken from.",
+            "required": [
+              "asset_id",
+              "part_id",
+              "file_sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "asset_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "part_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "mapping_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the file that says which bone answers to which; null when equal names did."
+          }
+        }
+      }
     }
   },
   "allOf": [
@@ -642,7 +974,18 @@
       "if": {
         "properties": {
           "schema_version": {
-            "const": "1.7"
+            "enum": [
+              "1.7",
+              "1.8",
+              "1.9",
+              "1.10",
+              "1.11",
+              "1.12",
+              "1.13",
+              "1.14",
+              "1.15",
+              "1.16"
+            ]
           }
         },
         "required": [
@@ -1011,6 +1354,10 @@
         },
         "options": {
           "$ref": "#/$defs/fbx_export_options"
+        },
+        "bind_pose_list": {
+          "description": "Since 1.12. Whether the FBX files hold a list of bind poses beside the bind matrices at the weights. It is left out: Unreal Engine 5.9 compares it with the hierarchy more closely than it is written, and rejects the bind pose of some rigs. Absent in older manifests, whose files hold one.",
+          "const": false
         }
       },
       "additionalProperties": false

@@ -7,20 +7,18 @@ the JSON file paths and injects the binding into the generated assembly plan.
 
 ```json
 {
-  "body_reconstruction": {
-    "workspace": "../asset-workspace",
+  "workspace": "../asset-workspace",
+  "report": "../asset-workspace/body-reconstruction-report.json",
+  "artifacts": {
     "report": "../asset-workspace/body-reconstruction-report.json",
-    "artifacts": {
-      "report": "../asset-workspace/body-reconstruction-report.json",
-      "source_mesh": "../asset-workspace/source.obj",
-      "candidate_mesh": "../asset-workspace/candidate.obj",
-      "topology": "../asset-workspace/topology.json"
-    }
+    "source_mesh": "../asset-workspace/source.obj",
+    "candidate_mesh": "../asset-workspace/candidate.obj",
+    "topology": "../asset-workspace/topology.json"
   }
 }
 ```
 
-All paths are relative to the assembly plan unless absolute. The report must
+All paths are relative to the binding file unless absolute. The report must
 be schema 1.1; its `source.sha256` must match the source mesh, and its
 `source.asset_id` must match a source asset in the assembly plan. The report file
 must match the parsed report supplied to Core. The request ID includes the

@@ -29,6 +29,7 @@ from modularcharacter.adapters.blender.review import (  # noqa: E402
     write_review_file,
 )
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
+    character_size,
     edge_bone_labels,
     load_source,
     triangles_of,
@@ -432,8 +433,7 @@ def main():
     if any(obj.data.has_custom_normals for obj in meshes):
         warnings.append("Custom normals were kept as stored and may not suit the new shape.")
 
-    size = skeleton_size([armature.matrix_world @ bone.head_local
-                          for bone in armature.data.bones if bone.use_deform])
+    size = character_size(armature, meshes)
     pivots = [armature.matrix_world @ armature.data.bones[rotation["bone"]].head_local
               for rotation in job["rotations"] if abs(rotation["degrees"]) > 1e-6]
     to_armature = armature.matrix_world.inverted()
@@ -482,6 +482,8 @@ def main():
                             and was["weights"] == now["weights"])
         stretch = 1.0
         new_lengths = edge_lengths(obj)
+        if not all(map(math.isfinite, (*old_lengths, *new_lengths))):
+            raise RuntimeError(f"{obj.name}: a vertex position is not a finite number.")
         for old, new in zip(old_lengths, new_lengths, strict=True):
             if old > 1e-9 and new > 1e-9:
                 stretch = max(stretch, new / old, old / new)
@@ -516,7 +518,7 @@ def main():
             "tears": tears,
             "edge_changes": summarize_edge_changes(
                 old_lengths, new_lengths, limit=limit, midpoints=midpoints,
-                labels=edge_bone_labels(obj)),
+                labels=edge_bone_labels(obj), reference_size=size if size > 0 else None),
             "surface_area_ratio": ratio(area_after, area_before),
             "volume_ratio": ratio(volume_after, volume_before),
         })

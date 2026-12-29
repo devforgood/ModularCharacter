@@ -15,7 +15,8 @@ from modularcharacter.cli import main
 pytestmark = pytest.mark.blender
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
-RULES = "extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+RULES = ("extraction:\n  category_rules:\n    - {match: body, category: body, applies_to: object}\n"
+         "    - {match: sleeve, category: clothing, applies_to: object}\n")
 
 
 def read(path: Path) -> dict:
@@ -37,7 +38,8 @@ class Setup:
         config = root / "pipeline.yaml"
         config.write_text(RULES, encoding="utf-8")
         self.workspaces = {}
-        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_all_influences"):
+        for name in ("humanoid_a", "humanoid_a_outfit", "humanoid_a_all_influences",
+                     "humanoid_a_morph"):
             source = assets / f"{name}.fbx"
             assert main(["extract", str(source), "--output-root", str(root),
                          "--blender", blender, "--config", str(config)]) == 0
@@ -97,6 +99,15 @@ def test_export_writes_fbx_per_part_a_combined_fbx_and_a_review_glb(
     assert sum(part["bone_influence_counts"].values()) == part["vertex_count"]
 
     plan = read(plan_path)
+    # Each vertex follows 19 bones alike. Of the eight that are kept, 8 bits give 32 of 255
+    # to seven and 31 to the last: little, but not nothing on a box 1 m wide.
+    setting = manifest["unreal_import"]
+    assert setting == plan["validation"]["unreal_import"]
+    assert setting["high_precision_skin_weights"] is False
+    assert setting["largest_distance_cm"] == pytest.approx(0.065, abs=0.005)
+    assert setting["part_id"] == part["part_id"]
+    assert not any("High Precision" in warning for warning in manifest["warnings"])
+
     assert errors("assembly-plan.schema.json", plan) == []
     assert plan["status"] == "assembled"
     assert plan["export"]["manifest"] == "export/export.json" and not plan["export"]["validated"]
@@ -123,6 +134,22 @@ def test_exported_part_fbx_holds_the_named_mesh_on_the_target_skeleton(
     profiles = read(workspace / "character.json")["skeleton_profiles"]
     assert [p["skeleton_profile_id"] for p in profiles] == [
         manifest["skeleton"]["skeleton_profile_id"]]
+
+
+def test_no_file_holds_a_list_of_bind_poses(setup: Setup, exported: tuple[Path, dict]) -> None:
+    """Unreal Engine throws the bind pose of some rigs away because of it. The bind
+    matrices at the weights stay: the part read back above stands on them."""
+    plan_path, manifest = exported
+    assert manifest["fbx_settings"]["bind_pose_list"] is False
+    files = [manifest["combined"]["file"], *(part["file"] for part in manifest["parts"])]
+    morphs = setup.plan("morphs", "humanoid_a_morph")  # shape keys have bind poses of their own
+    assert setup.export(morphs, "--name", "Morphs") == 0
+    found = [plan_path.parent / "export" / name for name in files]
+    found += sorted((morphs.parent / "export").glob("*.fbx"))
+    assert len(found) >= 4
+    for path in found:
+        data = path.read_bytes()
+        assert b"BindPose" not in data and b"TransformLink" in data
 
 
 def test_unvalidated_plan_is_refused_unless_explicitly_allowed(
@@ -201,7 +228,7 @@ def test_textures_are_written_as_files_the_fbx_can_read(
     export_dir = plan_path.parent / "export"
     manifest = read(export_dir / "export.json")
     assert errors("export-manifest.schema.json", manifest) == []
-    assert manifest["schema_version"] == "1.8"
+    assert manifest["schema_version"] == "1.16"
     textures = {texture["image"]: texture for texture in manifest["textures"]}
     assert set(textures) == {"Skin Color", "SkinGloss"}
     color = textures["Skin Color"]
@@ -219,6 +246,16 @@ def test_textures_are_written_as_files_the_fbx_can_read(
     lost = [warning for warning in manifest["warnings"] if "T_SkinGloss.png" in warning]
     assert len(lost) == 2 and all("Roughness" in warning for warning in lost)
     assert not any("T_Skin_Color.png" in warning for warning in manifest["warnings"])
+    # What an engine needs to make the material again, the link behind the node included.
+    skin, = (material for material in manifest["materials"] if material["name"] == "Skin")
+    assert skin["shader"] == "principled"
+    assert sorted(skin["links"], key=lambda link: link["input"]) == [
+        {"input": "Base Color", "file": "textures/T_Skin_Color.png", "channel": "rgb",
+         "inverted": False},
+        {"input": "Roughness", "file": "textures/T_SkinGloss.png", "channel": "rgb",
+         "inverted": True}]
+    assert skin["values"]["Metallic"] == 0 and skin["values"]["Alpha"] == 1
+    assert "Roughness" not in skin["values"]
     # The FBX refers to the file by a path relative to itself.
     assert b"textures" in (export_dir / "SK_Hero.fbx").read_bytes()
 

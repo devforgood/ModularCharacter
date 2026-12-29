@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from body_region_cases import geometry
 
 from jsonschema import Draft202012Validator
 
@@ -26,8 +27,7 @@ def fixture(root: Path):
     report = {"schema_version": "1.1",
               "source": {"asset_id": "asset-review-test",
                          "sha256": hashlib.sha256(paths["source_mesh"].read_bytes()).hexdigest()},
-              "regions": [{"region_id": "left_hand", "expected_area": 1.0, "geometry_validation": {
-                  "status": "needs_review", "review_reasons": ["boundary_gap"]}}]}
+              "regions": [{"region_id": "left_hand", "expected_area": 1.0, "geometry_validation": geometry("needs_review", "boundary_gap")}]}
     report["regions"][0]["candidate_assessment"] = assess_candidate_region(
         report["regions"][0], hashlib.sha256(paths["candidate_mesh"].read_bytes()).hexdigest(),
         observed_area=1.0, confidence=1.0,

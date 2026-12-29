@@ -8,7 +8,7 @@ from modularcharacter.core.texture_contamination import (
     judge_region, review_reasons, weigh_views,
 )
 
-numpy = pytest.importorskip("numpy")
+import numpy
 
 from modularcharacter.adapters.blender import region_views  # noqa: E402
 from modularcharacter.adapters.blender import surface_patches as patches  # noqa: E402

@@ -9,13 +9,22 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from modularcharacter import contamination_cli, face_cli, segment_cli
+from modularcharacter.core.face_repair import closeup
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAKE_FIXTURE = REPO_ROOT / "tests" / "blender" / "make_fixture.py"
 ALL_FORMATS = ["fbx", "glb", "obj", "blend"]
+# How pictures are drawn, read before any test changes it.
+SHIPPED_PICTURES = [(module, name, getattr(module, name)) for module, name in (
+    (face_cli, "VIEW_SIZE"), (face_cli, "VIEW_SAMPLES"), (closeup, "SIZE"), (closeup, "SAMPLES"),
+    (contamination_cli, "VIEW_SIZE"), (contamination_cli, "VIEW_SAMPLES"),
+    (segment_cli, "VIEW_SIZE"), (segment_cli, "VIEW_SAMPLES"))]
 
 
 def run_blender(blender: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -66,6 +75,32 @@ def assets(blender: str, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out_dir
 
 
+@pytest.fixture(scope="module")
+def quick_pictures() -> Iterator[pytest.MonkeyPatch]:
+    """Pictures with one sample a pixel, and views of 256 pixels where a command has no option
+    for it. Nearly all the time of the tests that ask for this went into drawing.
+
+    For tests of what a command does with its pictures. The shipped numbers are checked in
+    test_picture_settings.py, and each command still has a test in Blender that draws with them."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(face_cli, "VIEW_SIZE", 256)
+        patch.setattr(face_cli, "VIEW_SAMPLES", 1)
+        patch.setattr(closeup, "SAMPLES", 1)
+        patch.setattr(contamination_cli, "VIEW_SAMPLES", 1)
+        patch.setattr(segment_cli, "VIEW_SIZE", 256)
+        patch.setattr(segment_cli, "VIEW_SAMPLES", 1)
+        yield patch
+
+
+@pytest.fixture
+def shipped_pictures(quick_pictures: pytest.MonkeyPatch) -> Iterator[None]:
+    """For one test of a module with `quick_pictures`: the numbers as they are shipped."""
+    with pytest.MonkeyPatch.context() as patch:
+        for module, name, value in SHIPPED_PICTURES:
+            patch.setattr(module, name, value)
+        yield
+
+
 def pending_registry(folder: Path) -> Path:
     """The model registry with nothing approved, whatever the owner decided in the real one."""
     data = json.loads((REPO_ROOT / "config" / "comfyui" / "models.json").read_text("utf-8"))
@@ -86,7 +121,10 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         },
         "blender_rig": lambda name: any(token in name for token in (
             "pose", "skeleton", "extraction", "assembly", "customize",
-            "validate", "export", "unreal",
+            "validate", "export", "unreal", "convert",
+        )),
+        "blender_texture": lambda name: any(token in name for token in (
+            "contamination", "material", "texture",
         )),
     }
     for item in items:

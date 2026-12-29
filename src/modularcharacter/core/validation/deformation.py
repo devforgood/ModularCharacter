@@ -10,9 +10,15 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from statistics import median
 from typing import Any
 
+# A median edge this long, as a share of the skeleton's height, makes a mesh coarse: 0.020 to
+# 0.025 on the real characters whose sound folds passed 0.03, 0.013 or less on the others.
+COARSE_MESH = 0.015
+_FAR_BONE = 6.0  # times the median distance from the middle of the skeleton
+_GAP = 2.0
 COLLAPSED = 1e9  # the factor recorded for an edge that has length on one side only
 _TINY = 1e-9
 PERCENTILES = (("p50", 0.50), ("p90", 0.90), ("p99", 0.99), ("p999", 0.999))
@@ -33,6 +39,54 @@ DEFAULT_TEAR_LIMITS = {
     "max_far_length_change": 0.0075,
     "max_far_fraction": 0.005,       # share of a mesh's edges that may stretch out there
 }
+
+
+def measured_bones(parents: Mapping[str, str | None], weighted: Collection[str],
+                   heads: Mapping[str, Sequence[float]]) -> set[str]:
+    """The bones a character's size is taken from: all but those far away from the body
+    that have nothing to do with the mesh.
+
+    Game rigs also hold points for shots, arrows and drones, some of them many times the
+    character's height away. Counted in, they make every change of length look small. A
+    bone is left out when it lies farther than `_FAR_BONE` times the usual distance from
+    the middle of the skeleton and neither moves the mesh, nor ends or carries a bone
+    that does. The legs above which a shirt hangs move no part of it and still count.
+    """
+    if not parents:
+        return set()
+    middle = [median(heads[name][axis] for name in parents) for axis in range(3)]
+    away = {name: math.dist(heads[name], middle) for name in parents}
+    usual = median(away.values())
+    kept = {name for name in weighted if name in parents}
+    kept |= {name for name, parent in parents.items() if parent in kept}
+    for name in list(kept):
+        parent = parents[name]
+        while parent is not None and parent not in kept:
+            kept.add(parent)
+            parent = parents.get(parent)
+    return kept | {name for name in parents if away[name] <= _FAR_BONE * usual}
+
+
+def body_bones(parents: Mapping[str, str | None], heads: Mapping[str, Sequence[float]]
+               ) -> set[str]:
+    """`measured_bones` for a skeleton of which nobody says what moves the mesh.
+
+    The usual distance is small on a rig with most of its bones in the face, and its feet
+    are then far away by it. So a far bone is only left out behind a gap: when, going
+    outwards, it is more than `_GAP` times as far as the one before it. Legs lead to the
+    feet; nothing leads to a point for shots under the floor."""
+    kept = measured_bones(parents, (), heads)
+    if len(kept) == len(parents):
+        return kept
+    middle = [median(heads[name][axis] for name in parents) for axis in range(3)]
+    away = {name: math.dist(heads[name], middle) for name in parents}
+    reached = max(away[name] for name in kept)
+    for name in sorted(set(parents) - kept, key=lambda name: (away[name], name)):
+        if away[name] > _GAP * reached:
+            break
+        kept.add(name)
+        reached = max(reached, away[name])
+    return kept
 
 
 def skeleton_size(heads: Sequence[Sequence[float]]) -> float:
@@ -220,4 +274,9 @@ def describe_summary(summary: dict[str, Any]) -> str:
         text += " Most are weighted to " + ", ".join(
             f"{entry['label']} ({entry['count']})"
             for entry in summary["over_limit_by_label"][:3]) + "."
+    lengths = (summary.get("edge_length_distribution") or {}).get("all")
+    if lengths and lengths["p50"] >= COARSE_MESH:
+        text += (f" The mesh is coarse, its median edge {lengths['p50']:.1%} of the height: "
+                 "a sound fold can change its edges as much as damage does, so look at "
+                 "the picture.")
     return text

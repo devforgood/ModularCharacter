@@ -91,7 +91,7 @@ def test_what_keeps_texels_from_being_repaired_alone_is_a_blocker(change, expect
 
 
 def test_smoothing_a_texture_lowers_its_detail_and_hair_beside_it_does_not_count() -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     from modularcharacter.adapters.blender.texture_measures import detail, smooth
     size = 120
     grain = numpy.random.default_rng(1).normal(0.0, 6.0, (size, size)) + 150.0

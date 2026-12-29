@@ -136,25 +136,24 @@ def create_bounded_displacement_candidate(
     derived_mesh.calc_loop_triangles()
     triangles = list(derived_mesh.loop_triangles)
     triangle_vertices = [tuple(triangle.vertices) for triangle in triangles]
-    self_intersections = []
-    if len(triangle_vertices) > 1:
-        tree = BVHTree.FromPolygons(
-            [vertex.co.copy() for vertex in derived_mesh.vertices],
-            triangle_vertices,
-            all_triangles=True,
-        )
-        for first, second in tree.overlap(tree):
-            if first >= second:
-                continue
-            if set(triangle_vertices[first]).intersection(triangle_vertices[second]):
-                continue
-            self_intersections.append({
-                "triangle_indices": [first, second],
-                "polygon_indices": [
-                    triangles[first].polygon_index,
-                    triangles[second].polygon_index,
-                ],
-            })
+
+    def crossing_pairs(mesh) -> set[tuple[int, int]]:
+        if len(triangle_vertices) < 2:
+            return set()
+        tree = BVHTree.FromPolygons([vertex.co.copy() for vertex in mesh.vertices],
+                                    triangle_vertices, all_triangles=True)
+        return {(first, second) for first, second in tree.overlap(tree)
+                if first < second and not set(triangle_vertices[first]).intersection(
+                    triangle_vertices[second])}
+
+    # Characters often cross themselves as their author made them. Only what the
+    # displacement added counts against it, told by the same triangles in the source.
+    crossing = crossing_pairs(derived_mesh)
+    crossing_in_source = crossing_pairs(source_mesh)
+    self_intersections = [{
+        "triangle_indices": [first, second],
+        "polygon_indices": [triangles[first].polygon_index, triangles[second].polygon_index],
+    } for first, second in sorted(crossing - crossing_in_source)]
 
     flipped = []
     degenerate = []
@@ -195,6 +194,8 @@ def create_bounded_displacement_candidate(
         "protected_boundary_drift_indices": protected_drift,
         "self_intersection_pairs": self_intersections,
         "self_intersection_pair_count": len(self_intersections),
+        "source_self_intersection_pair_count": len(crossing_in_source),
+        "kept_self_intersection_pair_count": len(crossing & crossing_in_source),
     }
     failures = []
     if self_intersections:
@@ -223,7 +224,7 @@ def create_bounded_displacement_candidate(
         "object": derived_object,
         "report": {
             "schema_version": "1.0",
-            "method": "blender_bounded_displacement_geometry_check_v1",
+            "method": "blender_bounded_displacement_geometry_check_v2",
             "source_object": source_object.name,
             "derived_object": derived_object.name,
             "geometry": geometry,
@@ -238,6 +239,7 @@ def create_bounded_displacement_candidate(
                 "coordinate_frame_is_source_mesh_local_space",
                 "shape_keys_are_rejected",
                 "triangle_bvh_self_intersection_detection_excludes_topological_neighbours",
+                "self_intersections_already_in_the_source_are_counted_not_judged",
                 "coplanar_or_near_tangent_intersections_may_require_manual_review",
                 "no_uv_seam_or_material_quality_judgement",
                 "no_rig_deformation_or_animation_validation",

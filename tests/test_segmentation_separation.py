@@ -123,7 +123,7 @@ def test_a_segmented_part_record_is_a_valid_part_record() -> None:
                          "material_name": None, "label": "clothing"}
     record = finish_part_record(build(raw), segmentation())
     assert schema_errors(record) == []
-    assert record["schema_version"] == "1.3"
+    assert record["schema_version"] == "1.4"
     assert record["category"] == "clothing"
     assert record["category_source"] == {"method": "segmentation", "rule": None}
     assert record["segmentation"]["label"] == "clothing"

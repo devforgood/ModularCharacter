@@ -40,7 +40,7 @@ import modularcharacter_review as extension
 from modularcharacter import cli, run_cli
 from modularcharacter.core import running
 from modularcharacter.core.formats import IMPORT_EXTENSIONS
-from modularcharacter_review import nodes, pipeline, service, texts
+from modularcharacter_review import nodes, pipeline, service, step_nodes, texts
 from modularcharacter_review.settings import Settings, load
 
 
@@ -96,7 +96,12 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
         "ModularCharacterReviewGate", "ModularCharacterLoadCharacter",
         "ModularCharacterAssetInfo", "ModularCharacterPrepareCharacter",
         "ModularCharacterContinueRun", "ModularCharacterExportInfo",
-        "ModularCharacterViewReport", "ModularCharacterValidationResult"}
+        "ModularCharacterViewReport", "ModularCharacterValidationResult",
+        # The single steps (`step_nodes.py`; `test_comfyui_step_nodes.py`).
+        "ModularCharacterStepGate",
+        "ModularCharacterExtractParts", "ModularCharacterSegment", "ModularCharacterPlan",
+        "ModularCharacterAssemble", "ModularCharacterValidate", "ModularCharacterExport",
+        "ModularCharacterDetectContamination", "ModularCharacterFaceDiagnosis"}
     assert set(extension.NODE_DISPLAY_NAME_MAPPINGS) == set(extension.NODE_CLASS_MAPPINGS)
     for name, node in extension.NODE_CLASS_MAPPINGS.items():
         assert node.CATEGORY == "ModularCharacter" and callable(getattr(node, node.FUNCTION))
@@ -107,7 +112,8 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
             for field, (kind, options) in group.items():
                 if isinstance(kind, list):
                     assert all(isinstance(choice, str) for choice in kind), field
-                elif kind in (nodes.SOURCE_TYPE, nodes.RUN_TYPE):
+                elif kind in (nodes.SOURCE_TYPE, nodes.RUN_TYPE, nodes.WORKSPACE_TYPE,
+                              nodes.PLAN_TYPE):
                     assert options == {"forceInput": True}, field    # a link, never a widget
                 else:
                     assert kind in ("STRING", "INT") and "default" in options, field
@@ -115,7 +121,7 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
         assert "ModularCharacter" in extension.NODE_DISPLAY_NAME_MAPPINGS[name]
     # Nothing in the nodes or their adapter records a decision, relaxes the export,
     # or passes on text as extra arguments.
-    for name in ("nodes.py", "pipeline.py"):
+    for name in ("nodes.py", "pipeline.py", "steps.py", "step_nodes.py"):
         source = (PACKAGE / name).read_text(encoding="utf-8")
         for word in ('"decide"', "decide(", "ResumeJobs", "allow-unvalidated", '"approve"',
                      "--allow", "shell=True", "shlex"):
@@ -125,7 +131,8 @@ def test_the_package_lists_the_nodes_and_none_approves() -> None:
               if hasattr(node, "IS_CHANGED") and node.IS_CHANGED() != node.IS_CHANGED()}
     assert always == {"ModularCharacterReviewGate", "ModularCharacterContinueRun",
                       "ModularCharacterExportInfo", "ModularCharacterViewReport",
-                      "ModularCharacterValidationResult"}
+                      "ModularCharacterValidationResult",
+                      *step_nodes.NODE_CLASS_MAPPINGS}
     # The two that only show take a run and give text; they have no field to type in.
     for node in (nodes.ModularCharacterViewReport, nodes.ModularCharacterValidationResult):
         assert node.INPUT_TYPES() == {"required": {"run": (nodes.RUN_TYPE,
@@ -797,7 +804,7 @@ def test_an_interrupted_execution_ends_the_process_and_what_it_started(
     assert "중단되어" in said and "run-00000000000000aa" in said
     pids = json.loads((out / "pids.json").read_text(encoding="utf-8"))
     assert gone(pids), pids
-    assert host.steps and set(host.steps) == {(4, 7)}       # the marker's stage, `assemble`
+    assert host.steps and set(host.steps) == {(5, 8)}       # the marker's stage, `assemble`
     # The stand-in was killed, or interrupted without tidying up: its marker stays, and
     # Core reads it as a run that was interrupted. The next run would replace it.
     run_dir = out / "runs" / "run-00000000000000aa"
@@ -1209,3 +1216,29 @@ def test_the_lines_of_a_long_command_are_handed_to_the_watch(out: Path) -> None:
     seen: list = []
     pipeline.run_long([sys.executable, "-c", "pass"], settings_of(out), 60, pipeline.Host(),
                       seen.append)
+
+
+def test_the_template_is_of_the_nodes_as_they_are_and_names_nothing_of_a_machine() -> None:
+    """The file ComfyUI saved: its nodes, fields and links still fit the nodes here."""
+    text = (PACKAGE / "example_workflows" / "character_preparation.json").read_text("utf-8")
+    workflow = json.loads(text)
+    by_id = {node["id"]: node for node in workflow["nodes"]}
+    assert [node["type"].removeprefix("ModularCharacter") for node in by_id.values()] == [
+        "LoadCharacter", "AssetInfo", "PrepareCharacter", "ReviewGate", "ContinueRun",
+        "ExportInfo"]
+    linked = (nodes.SOURCE_TYPE, nodes.RUN_TYPE)
+    for node in by_id.values():
+        kind = nodes.NODE_CLASS_MAPPINGS[node["type"]]
+        given = kind.INPUT_TYPES()
+        fields = [(spec[0], spec[1].get("default") if len(spec) > 1 else None)
+                  for group in ("required", "optional")
+                  for spec in given.get(group, {}).values() if spec[0] not in linked]
+        # A list of choices has its first as the value.
+        assert node.get("widgets_values", []) == [
+            what[0] if isinstance(what, list) else default for what, default in fields]
+        assert [output["name"] for output in node["outputs"]] == list(kind.RETURN_NAMES)
+    assert len(workflow["links"]) == 5
+    for _, origin, slot, target, target_slot, kind_of in workflow["links"]:
+        assert by_id[origin]["outputs"][slot]["type"] == kind_of
+        assert by_id[target]["inputs"][target_slot]["type"] == kind_of
+    assert not re.search(r"[A-Za-z]:[\\/]|/home/|Users", text)

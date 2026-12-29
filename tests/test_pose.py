@@ -170,6 +170,116 @@ def test_bone_order_and_helper_bones_do_not_matter() -> None:
     assert (first["label"], first["arm_angles"]) == (second["label"], second["arm_angles"])
 
 
+def with_bones(bones: list[dict], *added: tuple[str, str, tuple[float, float, float]]
+               ) -> list[dict]:
+    return [*bones, *({"name": name, "parent_name": parent, "use_deform": True, "rest_matrix": [
+        [1.0, 0.0, 0.0, head[0]], [0.0, 1.0, 0.0, head[1]], [0.0, 0.0, 1.0, head[2]],
+        [0.0, 0.0, 0.0, 1.0]]} for name, parent, head in added)]
+
+
+def test_helper_bones_as_far_as_the_joint_do_not_hide_a_limb() -> None:
+    """As on a game rig: a second bone at the knee whose own child goes back up, and one
+    behind the shoulder that lies farther from the clavicle than the upper arm does."""
+    bones = humanoid(45.0)
+    at = {bone["name"]: [bone["rest_matrix"][row][3] for row in range(3)] for bone in bones}
+    parents = {bone["name"]: bone["parent_name"] for bone in bones}
+    knees = [name for name, head in at.items() if head[2] == 0.55]
+    clavicles = [name for name, head in at.items() if abs(head[0]) == 0.03]
+    assert len(knees) == len(clavicles) == 2
+    added = []
+    for index, knee in enumerate(knees):
+        x, y, z = at[knee]
+        added += [(f"z{index}", parents[knee], (x, y, z)), (f"y{index}", f"z{index}", (x, y, 0.75))]
+    for index, clavicle in enumerate(clavicles):
+        x, _, z = at[clavicle]
+        added.append((f"x{index}", clavicle, (x + (0.16 if x > 0 else -0.16), 0.06, z - 0.02)))
+    result = classify_rest_pose(with_bones(bones, *added))
+    assert result["label"] == "a_pose"
+    assert result["arm_angles"]["mean"] == pytest.approx(45.0, abs=1e-3)
+    assert result["arm_bones"] == classify_rest_pose(bones)["arm_bones"]
+    assert "Helper bones" in result["reasons"][-1]
+
+
+def named(bones: list[dict], *at: tuple[float, float, float]) -> list[str]:
+    """The bones whose heads are at these places."""
+    return [next(bone["name"] for bone in bones if [bone["rest_matrix"][row][3]
+                 for row in range(3)] == pytest.approx(list(place))) for place in at]
+
+
+def knees_with_helpers(bones: list[dict]) -> list[tuple]:
+    """A second bone at each knee, first by distance: only the other way finds the limbs."""
+    thighs = named(bones, (0.1, 0, 1.0), (-0.1, 0, 1.0))
+    return [(f"z{index}", thigh, (0.1 * side, 0, 0.55))
+            for index, (thigh, side) in enumerate(zip(thighs, (1, -1), strict=True))]
+
+
+def test_a_weapon_in_one_hand_does_not_hide_the_arms() -> None:
+    """As on four game rigs: a chain of weapon bones in one hand, longer than the arm, and
+    a point for gunfire 22 metres under the floor that made the legs look short."""
+    bones = humanoid(45.0)
+    x = 0.18 + 0.54 * math.cos(math.radians(45))
+    z = 1.45 - 0.54 * math.sin(math.radians(45))
+    [hand] = named(bones, (x, 0, z))
+    rigged = with_bones(bones, *knees_with_helpers(bones),
+                        ("weapon", hand, (x + 0.1, 0, z)), ("blade", "weapon", (x + 1.2, 0, z)),
+                        ("gunfire", hand, (19.0, 0, -22.0)))
+    plain, result = classify_rest_pose(bones), classify_rest_pose(rigged)
+    assert result["label"] == "a_pose" and "weapons hid the limbs" in result["reasons"][-1]
+    for key in ("arm_bones", "leg_bones", "arm_angles"):
+        assert result[key] == plain[key]
+
+
+def test_a_hip_bone_in_the_place_of_the_thigh_is_not_its_partner() -> None:
+    bones = humanoid(45.0)
+    [hips] = named(bones, (0, 0, 1.0))
+    rigged = with_bones(bones, *knees_with_helpers(bones), ("a", hips, (0.1, 0, 1.0)),
+                        ("b", hips, (-0.1, 0, 1.0)))
+    result = classify_rest_pose(rigged)
+    assert result["label"] == "a_pose"
+    assert result["leg_bones"] == classify_rest_pose(bones)["leg_bones"]
+
+
+def test_weapons_at_the_belt_do_not_stand_in_for_hidden_arms() -> None:
+    """The first look finds the belt weapons, a pair above the legs, and no arms: an elbow
+    guard lies farther from the shoulder than the elbow, and beside a skeleton that a weapon
+    makes taller what is left of the arm is too short for one."""
+    arms = [[(side * 0.05, 0, 1.45), (side * 0.18, 0, 1.45), (side * 0.28, 0, 1.2),
+             (side * 0.38, 0, 0.96)] for side in (1, -1)]
+    guards = [(f"guard{index}", f"c{index}_1", (side * 0.29, 0.08, 1.19))
+              for index, side in enumerate((1, -1))]
+    weapons = [bone for index, side in enumerate((1, -1)) for bone in (
+        (f"w{index}", "hips", (side * 0.21, 0, 1.11)),
+        (f"v{index}", f"w{index}", (side * 0.21, -0.1, 1.31)),
+        (f"u{index}", f"v{index}", (side * 0.21, -0.2, 1.13)))]
+    blade = ("blade", "hips", (0.3, 0, -0.7))
+    result = classify_rest_pose(with_bones(joints_only(*arms, *LEGS), *guards, *weapons, blade))
+    assert result["arm_bones"] == {"left": "c0_1", "right": "c1_1"}
+    assert result["arm_angles"]["mean"] == pytest.approx(68.2, abs=0.1)
+
+
+def test_the_legs_reach_the_ground_and_a_skirt_does_not() -> None:
+    """As on a game rig: chains of a skirt start beside the thighs, a little lower."""
+    skirt = [[(side * 0.17, 0, 0.92), (side * 0.18, 0, 0.74), (side * 0.2, 0, 0.54),
+              (side * 0.22, 0, 0.34)] for side in (1, -1)]
+    arms = [[(side * 0.18, 0, 1.45), (side * 0.38, 0, 1.25), (side * 0.56, 0, 1.07)]
+            for side in (1, -1)]
+    result = classify_rest_pose(joints_only(*arms, *skirt, *LEGS))
+    assert result["leg_bones"] == {"left": "c4_0", "right": "c5_0"}
+    assert result["arm_bones"] == {"left": "c0_0", "right": "c1_0"}
+
+
+def test_a_rig_whose_limbs_are_found_keeps_its_verdict() -> None:
+    """A cape on the clavicles reaches farther than the arms and is not taken for them."""
+    bones = humanoid(45.0)
+    clavicles = [bone["name"] for bone in bones if abs(bone["rest_matrix"][0][3]) == 0.03]
+    added = []
+    for index, clavicle in enumerate(clavicles):
+        side = 1 if index == 0 else -1
+        added += [(f"cape{index}", clavicle, (0.05 * side, 0.1, 1.4)),
+                  (f"hem{index}", f"cape{index}", (0.05 * side, 0.2, 0.3))]
+    assert classify_rest_pose(with_bones(bones, *added)) == classify_rest_pose(bones)
+
+
 def test_uneven_or_bent_arms_are_other() -> None:
     uneven = classify_rest_pose(humanoid(45.0, 0.0))
     assert uneven["label"] == "other" and "differ" in uneven["reasons"][0]

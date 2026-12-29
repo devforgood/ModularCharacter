@@ -14,7 +14,7 @@ from pathlib import Path
 
 import bpy
 import numpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix
 
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -22,8 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from modularcharacter.adapters.blender.review import (  # noqa: E402
     crossing_object,
     seam_object,
-    review_object,
-    vertex_factors,
     write_review_file,
 )
 from modularcharacter.adapters.blender.crossing import (  # noqa: E402
@@ -39,36 +37,30 @@ from modularcharacter.adapters.blender.open_edges import (  # noqa: E402
 from modularcharacter.adapters.blender.scene import (  # noqa: E402
     armature_bones,
     bounds_of,
-    edge_bone_labels,
+    character_size,
     load_source,
     only_bone,
-    triangles_of,
     world_matrix,
 )
+from modularcharacter.adapters.blender.posing import (  # noqa: E402
+    compound_pose_tests,
+    pose_tests,
+    storable,
+    weight_symmetries,
+    world_positions,
+)
+from modularcharacter.adapters.blender.weight_transfer import (  # noqa: E402
+    nearest_places,
+    spread,
+)
+from modularcharacter.adapters.blender.weight_storage import StoredWeights  # noqa: E402
 from modularcharacter.core.inspection.structure import root_bones, scale_findings  # noqa: E402
 from modularcharacter.core.inspection.topology import welded_topology_stats  # noqa: E402
-from modularcharacter.core.pose.classify import classify_rest_pose  # noqa: E402
-from modularcharacter.core.rigging.cape import chain_row  # noqa: E402
 from modularcharacter.core.rigging.fingerprint import (  # noqa: E402
     bind_pose_fingerprint,
     deform_rest_matrices,
     structural_fingerprint,
-    world_rest_matrices,
 )
-from modularcharacter.core.validation.compound import (  # noqa: E402
-    compound_poses,
-    mirrored_bone_pairs,
-    weight_symmetry,
-)
-from modularcharacter.core.validation.deformation import (  # noqa: E402
-    area_and_volume,
-    find_tears,
-    ratio,
-    skeleton_size,
-    summarize_edge_changes,
-)
-
-FOLLOW_OFFSET = Vector((0.37, -0.21, 0.53))
 
 
 def arguments():
@@ -90,34 +82,13 @@ def arguments():
                         help="JSON file: where the open edges of the parts were, by part")
     parser.add_argument("--anchored", type=json.loads, default={},
                         help="JSON object: the bone of each mesh an anchor placed")
+    parser.add_argument("--fit", type=json.loads, default={},
+                        help="JSON object: the meshes that are `bodies` and `garments`, and "
+                             "the distances to count vertices beyond (`marks`)")
     args, unknown = parser.parse_known_args(raw)
     if unknown:
         raise SystemExit("Unknown arguments: " + " ".join(unknown))
     return args
-
-
-def world_positions(obj, evaluated: bool) -> numpy.ndarray:
-    """Vertex positions in world space, at rest or as the current pose deforms them."""
-    if evaluated:
-        depsgraph = bpy.context.evaluated_depsgraph_get()
-        depsgraph.update()
-        mesh = obj.evaluated_get(depsgraph).data
-    else:
-        mesh = obj.data
-    flat = numpy.empty(len(mesh.vertices) * 3, dtype=numpy.float64)
-    mesh.vertices.foreach_get("co", flat)
-    local = numpy.concatenate([flat.reshape(-1, 3), numpy.ones((len(mesh.vertices), 1))], axis=1)
-    return (local @ numpy.array(obj.matrix_world).T)[:, :3]
-
-
-def edges_of(obj) -> numpy.ndarray:
-    flat = numpy.empty(len(obj.data.edges) * 2, dtype=numpy.int64)
-    obj.data.edges.foreach_get("vertices", flat)
-    return flat.reshape(-1, 2)
-
-
-def edge_lengths(points: numpy.ndarray, edges: numpy.ndarray) -> numpy.ndarray:
-    return numpy.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1)
 
 
 SMALL_WEIGHT = 1 / 255  # one step of a weight stored in 8 bits
@@ -157,6 +128,8 @@ def describe_mesh(obj, armature, weld_tolerance: float) -> dict:
         "small_weight_count": small_weights,
         "scale": [round(value, 6) for value in obj.scale],
         "scale_findings": scale_findings(obj.scale),
+        # Its own scale and that of everything above it, the armature's too.
+        "mirrored_in_scene": obj.matrix_world.is_negative,
         "morph_targets": ([key.name for key in mesh.shape_keys.key_blocks[1:]]
                           if mesh.shape_keys else []),
         "boundary_edge_count": welded["boundary_edge_count"],
@@ -227,211 +200,27 @@ def crossings(solids: list, review_file: Path | None) -> list[dict]:
     return found
 
 
-def pose_tests(armature, meshes, bend_degrees: float, limit: float, tear_limits: dict,
-               review_file: Path | None = None) -> dict:
-    """Move the whole skeleton, then turn each bone, and watch the meshes."""
-    rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
-    edges = {obj.name: edges_of(obj) for obj in meshes}
-    rest_lengths = {name: edge_lengths(rest[name], edges[name]) for name in rest}
-    finite = all(numpy.isfinite(points).all() for points in rest.values())
-
-    def reset():
-        for bone in armature.pose.bones:
-            bone.matrix_basis.identity()
-        bpy.context.view_layer.update()
-
-    # 1. Shift every root bone: a fully and correctly weighted vertex moves exactly as far.
-    offset = armature.matrix_world.inverted().to_3x3() @ FOLLOW_OFFSET
-    for bone in armature.pose.bones:
-        if bone.parent is None:
-            bone.matrix = Matrix.Translation(offset) @ bone.matrix
-    bpy.context.view_layer.update()
-    follow = {}
-    for obj in meshes:
-        moved = world_positions(obj, evaluated=True)
-        finite &= bool(numpy.isfinite(moved).all())
-        error = numpy.linalg.norm(moved - rest[obj.name] - numpy.array(FOLLOW_OFFSET), axis=1)
-        follow[obj.name] = round(float(error.max()), 6) if len(error) else 0.0
-    reset()
-
-    # 2. Turn each bone that carries weight about its own X axis.
-    weighted = set()
-    for obj in meshes:
-        names = {group.index: group.name for group in obj.vertex_groups}
-        for vertex in obj.data.vertices:
-            weighted.update(names[g.group] for g in vertex.groups if g.weight > 0)
-    bones = [bone for bone in armature.pose.bones
-             if bone.bone.use_deform and bone.name in weighted]
-    size = skeleton_size([armature.matrix_world @ bone.head_local
-                          for bone in armature.data.bones if bone.use_deform])
-    midpoints = {name: (rest[name][edges[name][:, 0]] + rest[name][edges[name][:, 1]]) / 2
-                 for name in rest}
-    worst = {"max_edge_stretch": 1.0, "worst_bone": None, "worst_mesh": None, "tears": None}
-    worst_key, worst_shape, torn_poses = None, None, []
-    # The chains of a cape swing together: the bones of one row are turned at once,
-    # backwards, away from the body.
-    turns: dict[str, list] = {}
-    for bone in bones:
-        turns.setdefault(chain_row(bone.name) or bone.name, []).append(bone)
-    world = armature.matrix_world
-    for label, turned in turns.items():
-        joints = numpy.array([world @ bone.bone.head_local for bone in turned])
-        for bone in turned:
-            if chain_row(bone.name):
-                pivot = Matrix.Translation(world @ bone.bone.head_local)
-                swing = pivot @ Matrix.Rotation(math.radians(bend_degrees), 4, "X")
-                bone.matrix = (world.inverted() @ swing @ pivot.inverted() @ world
-                               @ bone.bone.matrix_local)
-            else:
-                bone.matrix_basis = Matrix.Rotation(math.radians(bend_degrees), 4, "X")
-        bpy.context.view_layer.update()
-        for obj in meshes:
-            bent = world_positions(obj, evaluated=True)
-            finite &= bool(numpy.isfinite(bent).all())
-            before, after = rest_lengths[obj.name], edge_lengths(bent, edges[obj.name])
-            usable = (before > 1e-9) & (after > 1e-9)
-            collapsed = bool(((before > 1e-9) & (after <= 1e-9)).any())
-            stretch = 1e9 if collapsed else (
-                float(numpy.maximum(after[usable] / before[usable],
-                                    before[usable] / after[usable]).max()) if usable.any() else 1.0)
-            over = (before > 1e-9) | (after > 1e-9)
-            over &= numpy.maximum(before, after) > limit * numpy.minimum(before, after)
-            tears = find_tears(
-                before[over].tolist(), after[over].tolist(),
-                numpy.linalg.norm(midpoints[obj.name][over][:, None] - joints, axis=2)
-                .min(axis=1).tolist(),
-                size=size, edge_count=len(before), stretch_limit=limit, limits=tear_limits)
-            if tears["torn"]:
-                torn_poses.append({"bone": label, "mesh": obj.name, **tears})
-            key = (tears["torn"], tears["largest_change"], stretch)
-            if stretch > 1.0 and (worst_key is None or key > worst_key):
-                worst_key = key
-                worst = {"max_edge_stretch": round(stretch, 6), "worst_bone": label,
-                         "worst_mesh": obj.name, "tears": tears}
-                worst_shape = (obj, bent, after)
-        for bone in turned:
-            bone.matrix_basis.identity()
-    reset()
-    if worst_shape is not None:  # how much of the mesh the worst edge speaks for
-        obj, bent, after = worst_shape
-        points, pairs = rest[obj.name], edges[obj.name]
-        triangles = triangles_of(obj)
-        area_before, volume_before = area_and_volume(points.tolist(), triangles)
-        area_after, volume_after = area_and_volume(bent.tolist(), triangles)
-        worst["edge_changes"] = summarize_edge_changes(
-            rest_lengths[obj.name].tolist(), after.tolist(), limit=limit,
-            midpoints=((points[pairs[:, 0]] + points[pairs[:, 1]]) / 2).tolist(),
-            labels=edge_bone_labels(obj), reference_size=size)
-        worst["surface_area_ratio"] = ratio(area_after, area_before)
-        worst["volume_ratio"] = ratio(volume_after, volume_before)
-        if review_file is not None and worst["tears"]["torn"]:
-            before = rest_lengths[obj.name]
-            both = (before > 1e-9) & (after > 1e-9)
-            factors = numpy.where(both, numpy.maximum(
-                after / numpy.where(both, before, 1.0), before / numpy.where(both, after, 1.0)),
-                numpy.where((before > 1e-9) | (after > 1e-9), 1e9, 1.0))
-            per_vertex = vertex_factors(pairs.tolist(), factors.tolist(), len(points))
-            write_review_file(review_file, [
-                review_object(f"{obj.name}_bent", obj, bent.tolist(), per_vertex, limit)])
-            worst["review_file"] = review_file.name
-    return {"finite": bool(finite), "follow_error": follow, "bones_tested": len(bones),
-            "skeleton_size": round(size, 6), "torn_poses": torn_poses, **worst}
-
-
-def profile_bones(armature) -> list[dict]:
-    """The armature's bones as the pose classifier takes them: world-space rest
-    matrices. The chains of a cape or skirt hang from the body and are no limbs."""
-    bones = armature_bones(armature)
-    rest = world_rest_matrices(bones, world_matrix(armature))
-    return [{"name": bone["name"], "parent_name": bone["parent"],
-             "use_deform": bone["use_deform"], "rest_matrix": rest[bone["name"]]}
-            for bone in bones if not chain_row(bone["name"])]
-
-
-def compound_pose_tests(armature, meshes, others, limit: float, tear_limits: dict,
-                        at_rest: list[dict]) -> dict:
-    """Pose several bones at once and measure what each pose does: how far edges
-    change, whether a mesh tears, and where meshes cut into each other that do not
-    at rest. `meshes` follow the armature; `others` have faces and do not.
-    Measured and recorded; nothing here is judged."""
-    bones = profile_bones(armature)
-    planned = compound_poses(bones, classify_rest_pose(bones))
-    if planned["status"] != "measured":
-        return planned
-    rest = {obj.name: world_positions(obj, evaluated=True) for obj in meshes}
-    edges = {obj.name: edges_of(obj) for obj in meshes}
-    rest_lengths = {name: edge_lengths(rest[name], edges[name]) for name in rest}
-    midpoints = {name: (rest[name][edges[name][:, 0]] + rest[name][edges[name][:, 1]]) / 2
-                 for name in rest}
-    size = skeleton_size([armature.matrix_world @ bone.head_local
-                          for bone in armature.data.bones if bone.use_deform])
-    crossing_at_rest = {(pair["a"], pair["b"]): pair["face_pairs"] for pair in at_rest}
-    to_armature = armature.matrix_world.to_quaternion().inverted()
-    still = [Solid(obj) for obj in others]
-    measured = []
-    for pose in planned["poses"]:
-        for turn in pose["turns"]:
-            bone = armature.pose.bones[turn["bone"]]
-            # The axis is given in the world at rest; the bone turns in its own frame.
-            axis = bone.bone.matrix_local.to_3x3().inverted() @ (
-                to_armature @ Vector(turn["axis"]))
-            bone.matrix_basis = Matrix.Rotation(math.radians(turn["degrees"]), 4, axis)
-        bpy.context.view_layer.update()
-        joints = numpy.array([turn["pivot"] for turn in pose["turns"]])
-        finite, per_mesh, solids = True, {}, []
-        for obj in meshes:
-            bent = world_positions(obj, evaluated=True)
-            finite &= bool(numpy.isfinite(bent).all())
-            before, after = rest_lengths[obj.name], edge_lengths(bent, edges[obj.name])
-            usable = (before > 1e-9) & (after > 1e-9)
-            collapsed = bool(((before > 1e-9) & (after <= 1e-9)).any())
-            stretch = 1e9 if collapsed else (
-                float(numpy.maximum(after[usable] / before[usable],
-                                    before[usable] / after[usable]).max()) if usable.any() else 1.0)
-            over = (before > 1e-9) | (after > 1e-9)
-            over &= numpy.maximum(before, after) > limit * numpy.minimum(before, after)
-            tears = find_tears(
-                before[over].tolist(), after[over].tolist(),
-                numpy.linalg.norm(midpoints[obj.name][over][:, None] - joints, axis=2)
-                .min(axis=1).tolist(),
-                size=size, edge_count=len(before), stretch_limit=limit, limits=tear_limits)
-            per_mesh[obj.name] = {"max_edge_stretch": round(stretch, 6), "tears": tears}
-            if numpy.isfinite(bent).all():
-                solids.append(Solid(obj, bent))
-        found, _ = measure_crossings(sorted(solids + still, key=lambda solid: solid.obj.name))
-        for pair in found:
-            pair["face_pairs_at_rest"] = crossing_at_rest.get((pair["a"], pair["b"]), 0)
-        measured.append({
-            "name": pose["name"], "skipped": pose["skipped"],
-            "turns": [{"bone": turn["bone"], "role": turn["role"], "degrees": turn["degrees"]}
-                      for turn in pose["turns"]],
-            "finite": finite, "meshes": per_mesh,
-            "torn_meshes": sorted(name for name, entry in per_mesh.items()
-                                  if entry["tears"]["torn"]),
-            # Only the pairs that cross in this pose; each says how many of its
-            # triangle pairs cross at rest.
-            "intersections": [pair for pair in found if pair["face_pairs"]],
-        })
-        for bone in armature.pose.bones:
-            bone.matrix_basis.identity()
-    bpy.context.view_layer.update()
-    return {"status": "measured", "reason": None, "missing": planned["missing"],
-            "poses": measured}
-
-
-def weight_symmetries(armature, meshes) -> dict:
-    """For each mesh, how alike the bones of each mirrored pair are weighted."""
-    pairs = mirrored_bone_pairs(profile_bones(armature))
-    found = {}
-    for obj in meshes:
-        names = {group.index: group.name for group in obj.vertex_groups}
-        totals: dict[str, float] = {}
-        for vertex in obj.data.vertices:
-            for group in vertex.groups:
-                name = names[group.group]
-                totals[name] = totals.get(name, 0.0) + group.weight
-        found[obj.name] = weight_symmetry(pairs, totals)
-    return {"mirrored_bone_pairs": len(pairs), "meshes": found}
+def fit_of(solids: dict, asked: dict, height: float) -> dict:
+    """How far the vertices of every garment lie from the body at rest, in shares of the
+    height, and how many lie inside it. Nothing here is judged: a garment that stands off
+    may be a coat, and a body that is missing under its clothes is far from all of them."""
+    bodies = [name for name in asked.get("bodies", []) if name in solids]
+    garments = [name for name in asked.get("garments", []) if name in solids]
+    reason = ("No garment is in the assembly." if not garments else
+              "No body is in the assembly." if not bodies else
+              "There are several bodies." if len(bodies) > 1 else
+              "The skeleton has no size." if not height > 0 else None)
+    if reason:
+        return {"status": "not_measured", "reason": reason, "body": None, "height": None,
+                "garments": []}
+    found = []
+    for name in garments:
+        match = nearest_places(solids[name].points, solids[bodies[0]])
+        distances = match.distances / height
+        found.append({"part_id": name, "smallest": round(float(distances.min()), 6),
+                      **spread(distances, match.inside, asked["marks"])})
+    return {"status": "measured", "reason": None, "body": bodies[0],
+            "height": round(height, 6), "garments": found}
 
 
 def attachment_tests(armature, meshes, anchored: dict, bend_degrees: float) -> dict:
@@ -459,8 +248,7 @@ def attachment_tests(armature, meshes, anchored: dict, bend_degrees: float) -> d
         found[obj.name] = {
             "bone": only_bone(obj, armature),
             "bounds_world": bounds_of(world_positions(obj, evaluated=False).tolist()),
-            # A number JSON can hold, and one no tolerance lets pass.
-            "rigid_error": round(float(error), 6) if numpy.isfinite(error) else 1e9}
+            "rigid_error": storable(float(error))}
     return found
 
 
@@ -490,6 +278,7 @@ def main():
         "compound_poses": None,
         "weight_symmetry": None,
         "attachments": {},
+        "fit": None,
         "intersections": [],
     }
     if armature is not None:
@@ -504,9 +293,10 @@ def main():
         bound = [obj for obj in meshes if obj.data.polygons and any(
             m.type == "ARMATURE" and m.object == armature for m in obj.modifiers)]
         if bound:
+            stored = {obj.name: StoredWeights(obj, armature) for obj in bound}
             result["pose"] = pose_tests(armature, bound, args.bend_degrees,
                                         args.edge_stretch_limit, args.tear_limits,
-                                        args.review_file)
+                                        stored, args.review_file)
             result["attachments"] = attachment_tests(armature, bound, args.anchored,
                                                      args.bend_degrees)
 
@@ -525,12 +315,15 @@ def main():
     if to_review and args.seam_review_file:
         write_review_file(args.seam_review_file, to_review)
 
-    result["intersections"] = crossings(
-        [Solid(obj) for obj in meshes if obj.data.polygons], args.intersection_review_file)
+    solids = [Solid(obj) for obj in meshes if obj.data.polygons]
+    result["intersections"] = crossings(solids, args.intersection_review_file)
+    if armature is not None:
+        result["fit"] = fit_of({solid.obj.name: solid for solid in solids}, args.fit,
+                               character_size(armature, meshes))
     if armature is not None and bound:
         result["compound_poses"] = compound_pose_tests(
             armature, bound, [obj for obj in meshes if obj.data.polygons and obj not in bound],
-            args.edge_stretch_limit, args.tear_limits, result["intersections"])
+            args.edge_stretch_limit, args.tear_limits, result["intersections"], stored)
         result["weight_symmetry"] = weight_symmetries(armature, bound)
 
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")

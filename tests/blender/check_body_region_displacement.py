@@ -146,6 +146,33 @@ def main(output: Path) -> None:
     assert self_crossing["report"]["geometry"]["self_intersection_pair_count"] > 0
     assert [tuple(vertex.co) for vertex in intersection_source.data.vertices] == original_intersection_points
 
+    # A mesh that crosses itself as its author made it: moving it whole adds no crossing,
+    # and one more crossing beside the old one is still found.
+    layered = bpy.data.meshes.new("AlreadyCrossing")
+    layered.from_pydata(
+        [(-1, -1, 0), (1, -1, 0), (0, 1, 0), (-1, -1, -1), (1, -1, 1), (0, 1, 1),
+         (-1, -1, 3), (1, -1, 3), (0, 1, 3)],
+        [], [(0, 1, 2), (3, 4, 5), (6, 7, 8)])
+    already = bpy.data.objects.new("AlreadyCrossing", layered)
+    bpy.context.scene.collection.objects.link(already)
+
+    def moved(points):
+        return apply(already, {**result(points), "mesh_binding": {
+            **result(points)["mesh_binding"], "vertex_count": 9}})
+
+    as_made = [tuple(vertex.co) for vertex in layered.vertices]
+    kept = moved([(x, y, z + 0.05) for x, y, z in as_made])
+    assert kept["status"] == "candidate", kept
+    counted = kept["report"]["geometry"]
+    assert counted["self_intersection_pair_count"] == 0
+    assert counted["source_self_intersection_pair_count"] == 1
+    assert counted["kept_self_intersection_pair_count"] == 1
+    added = moved(as_made[:6] + [(-1, -1, -0.5), (1, -1, 3), (0, 1, 3)])
+    assert added["status"] == "failed", added
+    assert "self_intersection" in added["report"]["reason"]
+    assert all(2 in pair["triangle_indices"]
+               for pair in added["report"]["geometry"]["self_intersection_pairs"])
+
     Path(output).write_text(json.dumps({
         "translation": candidate["report"],
         "inversion": rejected["report"],

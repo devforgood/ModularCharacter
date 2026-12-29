@@ -177,6 +177,62 @@ All seven end `needs_review` in validation for other reasons: open edges in the 
 - Prisoner's right arm mesh ends 0.46 from the middle while its hand bone is at 0.74, and the mesh has no vertex group for that hand. The conversion turned both upper arms by 45 degrees as asked and passed; the arms look different because the mesh does. Nothing checks a mesh against its skeleton (KI-18).
 - The skirt, tabard and cape held for review are what `pose.skirt_bones` and `pose.cape_bones` are for; those runs had both off.
 
+## The compound poses on real characters
+
+Run on 2026-12-28 with Blender 5.3.0 (issue #8), to decide whether the [compound poses](VALIDATION.md#compound-poses) should be judged. Twenty-two characters: the seven above, g1 to g3, the three that went through to an export (Eleanor, Eidos, girl2), the HIT2 swordswoman and eight game rigs not measured before. The game rigs were measured as they are in their files, back in their rest pose. Pictures of fourteen of them in all four poses were looked at by the assistant, not by the project owner; g1 to g3, Eleanor, Eidos and girl2 are as judged before. Largest change of an edge's length as a share of the height, over all meshes:
+
+| Character | Bend test | Arms raised | Arms forward | Crouch | Spine twist | By eye |
+|---|---|---|---|---|---|---|
+| girl2 | 0.017 | 0.006 | 0.004 | 0.011 | 0.003 | sound |
+| Eleanor | 0.016 | 0.020 | 0.009 | 0.019 | 0.012 | sound |
+| Eidos | 0.025 | 0.020 | 0.023 | 0.024 | 0.005 | sound |
+| HIT2 swordswoman | 0.014 | 0.021 | 0.019 | 0.013 | 0.006 | sound |
+| Game rig A | 0.012 | 0.012 | 0.013 | 0.016 | 0.005 | sound |
+| Prisoner | 0.012 | 0.012 | 0.012 | 0.018 | 0 | sound |
+| X Bot | 0.010 | 0 | 0 | 0 | 0 | sound; separate rigid shells |
+| Castle Guard 01 | 0.025 | **0.052** | **0.049** | **0.050** | 0.018 | sound: armpits, and the back of the tabard drawn smoothly over the seat |
+| Peasant Man | 0.026 | **0.032** | **0.034** | 0.029 | 0.005 | sound: armpits |
+| Castle Guard 02 | **0.033** | **0.042** | **0.034** | **0.054** | 0.017 | tabard, as in the bend test; its armpits are as sound as those of 01 |
+| Peasant Girl | **0.044** | 0.011 | 0.008 | **0.080** | 0 | skirt, as in the bend test |
+| Pirate | **0.052** | **0.083** | **0.037** | **0.044** | 0.008 | cape dragged by the arm, as in the bend test |
+| g1, g2, g3 (weights as they were) | **0.25 to 0.28** | **0.08 to 0.09** | **0.19 to 0.21** | **0.33 to 0.36** | **0.21 to 0.24** | cape torn, as in the bend test |
+| Game rig B | 0.018, torn far away | 0.011 | 0.011 | **0.056** | 0.005 | four edges at the front of the skirt, folded in |
+| Game rig C | **0.047** | 0.015 | 0.010 | **0.051** | 0.003 | the low crotch of wide trousers, pulled between the knees |
+| Game rig D | 0.028, torn far away | **0.044** | **0.039** | **0.040** | 0.007 | a few edges of the fur cloak and in the cuffs of the boots |
+| Game rig E | 0.012, torn far away | 0.025 | 0.030 | 0.027 | 0.007 | sound |
+| Game rig F | 0.025 | 0.017 | 0.017 | 0.014 | 0.007 | sound |
+| Game rig G | 0.012 | 0.014 | 0.017 | 0.008 | 0.004 | no picture |
+| Game rig H, head and hands only | 0.004 | 0 | 0 | 0 | 0 | no picture |
+
+Bold is over the limit of 0.03. The arms or legs of game rigs D to H were not found at first; the last five rows were added once they were ([rest-pose-v5](POSE_CLASSIFICATION.md)).
+
+- **The compound poses stay unjudged.** With the limits of the bend test they would hold eleven of these twenty-two. Nine of the eleven are held by the bend test already; the two they would add, Castle Guard 01 and Peasant Man, are sound. No character was found damaged by them alone. A limit high enough to leave the sound ones alone (0.055) finds only what the bend test finds.
+- **The limit of 0.03 stays.** In the bend test every mesh judged sound is at 0.026 or below and the least damaged one at 0.033.
+- Characters with chains of skirt or cape bones are held when one chain is turned alone (game rig B by 6 bones, two others by 3 and 14). No animation does that; it costs a look at the picture.
+
+### Faults found on the way
+
+| Finding | Now |
+|---|---|
+| On four of five biped game rigs a compound pose turned another bone than its name says: a twist or knee bone at the same place as the calf, sleeve bones for the forearm, skirt chains for the thighs. On game rig C it left the feet behind and showed 0.123 on a sound character | The bone that carries the hand or foot is turned, and the legs are the pair that reaches lowest ([rest-pose-v4](POSE_CLASSIFICATION.md)). The table above is measured with this |
+| On one rig a pair of weapons at the belt was raised as arms | The arms are found; where they are not, there are no poses, with the reason |
+| No arms or legs were found on four of nine game rigs, and the wrong arms on a fifth: weapon bones in one hand, a hip bone in the place of the thigh, and a height made too large by far bones. Their pose was `unknown`, or `other` for the wrong reason | All five are read: four A-poses at 48.6 to 60.4 degrees, two of them (0.73) for a person to look at, and one with its arms along the body. The other rigs keep their verdict |
+| Two rigs face the other way, so a crouch would have bent the knees backwards | Forward is where the toes point |
+| On two rigs a point for gunfire hangs 22 metres under the floor. Their height came out as 24 metres, so the largest change was 0.001 and no tear could have been found, in validation or conversion. On two others weapons made the height 1.1 and 1.9 times too large | Bones far from the body that have nothing to do with the mesh [do not count](VALIDATION.md#folds-and-tears). The height is the same as before on the sixteen others compared |
+
+### Long edges
+
+Castle Guard 01 and 02 and Peasant Man have a median edge of 0.020 to 0.025 of the height; all others 0.013 or less. A rule that lets coarse meshes change more was looked for and not found:
+
+| | Change | Factor | Change against the median edge | Distance from the joint | Judged |
+|---|---|---|---|---|---|
+| Castle Guard 01, conversion | 0.045 | 10 to 12 | 1.8 | not recorded | sound |
+| Castle Guard 01, arms raised | 0.052 | 11.8 | 2.1 | 0.10 | sound |
+| Castle Guard 02, bend test | 0.033 | 4.4 | 1.3 | 0.09 | damaged |
+
+The sound fold is the larger one in each figure that could tell them apart, so any allowance for long edges that passes it passes the damage too. The finding now says that the mesh is coarse and that the picture has to decide; the verdict stays `needs_review`.
+
+## Cape bones on g1 to g3
 
 With `pose.cape_bones` on as well, 20 bones are added under the upper spine and 16,721 vertices follow them (18,234 on g3). Largest change of length when a bone turns 30 degrees, on g1:
 
@@ -344,9 +400,108 @@ The real pairs could not show what happens to equal names with different content
 
 One defect was found and fixed on the way: `export` printed neither the approvals of validation checks it rested on nor `DEVELOPMENT APPROVAL` when the only development approval was one of those; the manifest had both.
 
+## What the gate says of other skeletons
+
+Run on 2026-12-28 for stage 0 of [Converting a Part to Another Skeleton](CONVERTIBLE.md#11-stages): 39 skeleton profiles of 24 real characters, which earlier runs had left (some hold more than one skeleton, or are there before and after their pose conversion). Every profile was planned against every other, 1,482 ordered pairs, with a stand-in part record; no part file was opened and nothing was assembled.
+
+- **The verdicts are the same as before the change** on all 1,482 pairs, `skeleton_size_mismatch` aside: 4 are accepted (copies of g1 and g2, which are one rig), the others rejected for the same reasons.
+- `skeleton_size_mismatch` is given on 1,026 pairs, never alone. The ratios run on without a gap from 1.0 to 1.43 and start again at 2.16, so no figure in the first stretch parts like from unlike: 1.1 is a word for a figure that is given with it. Where units differ the ratio is a hundred and more.
+- **Bones under another parent were never named.** The comparison read the parent under the name the inspector uses, and a skeleton profile has another. 52 pairs have such bones and say so now.
+- **Heights.** On four game rigs a point for gunfire hangs 22 metres under the floor or a weapon bone 4 metres over the head: 23.9 to 24.3 and 9.2 scene units high counted from all bones, 1.7 to 2.2 and 4.7 without them. The rule validation uses for this, without its knowledge of which bones move the mesh, took the legs off a rig with most of its bones in the face (0.65 instead of 1.66); the gate therefore leaves a far bone out only behind a gap. On two rigs an arrowhead or an effect bone near the body still makes the height up to a tenth larger.
+
+## The first conversions
+
+Run on 2026-12-28 with Blender 5.3.0, for stage 1 of [Converting a Part to Another Skeleton](CONVERTIBLE.md#11-stages). Two castle guards from one library have the same bones in other places. Each is **one mesh, body and clothes together**: no pair of real characters at hand has equal bones and clothes of their own. So one was declared clothing and the other body, which says how the transfer behaves and nothing about how a real garment fits. Poses and conversions were approved as `development`.
+
+| | Guard 1 on guard 2 | Guard 2 on guard 1 |
+|---|---|---|
+| Scale (heights 2.056 and 2.152) | 1.047 | 0.955 |
+| Vertices | 2,410 | 2,374 |
+| Distance to the body, as shares of the height: median, 99 %, farthest | 0.007, 0.046, 0.061 | 0.006, 0.030, 0.039 |
+| Inside the body | 33.0 % | 44.1 % |
+| Nearest to an open rim of the body | 8.8 % | below 5 % |
+| Follow the opposite side; go between limb and trunk | 4; 34 | 5; 96 |
+| Pieces on one bone that bend now | 9 of 11 | 8 of 8 |
+| Single bones whose turn tears the mesh | **12** of 36 | **10** of 34 |
+| The same mesh with its author's weights, on its own skeleton | **0** of 36 | **2** of 36 |
+
+- Both end `needs_review` after 3 to 4 seconds, 8 with the comparison and the pictures `convert` makes since. The first was approved, planned, assembled, validated and exported; validation ends `needs_review` on `pose_deformation`, `intersections` and `seams`.
+- **The transferred weights are worse than the author's.** Edges that change too much in the compound poses, converted against the same mesh with its author's weights: guard 1 crouching 42 against 9, arms forward 18 against 11, arms raised no more than before; guard 2 crouching 47 against 16, arms forward 34 against 2, arms raised 33 against 10.
+- **Seen in a picture**, resting: as the original. With the arms raised and the hips bent: the limbs follow, spikes stand out of the knees and beside the neck, and the shoulder plates bend.
+- **The approved crossing is not asked about again.** Guard 1 on guard 2 cross in 4,488 face pairs in the conversion and in the assembly alike, with no growth in area or reach. That assembly needed review for it before; now `intersections` passes on the approval that was there.
+- **The garment's openings stay its own.** With its open edges carried over, all 251 of guard 1 lie where they should after the conversion, the assembly and the file round trip (farthest 0.0000013 units off, tolerance 0.00022), and are not asked about. `seams` still needs review for guard 2, the body: 4 of its 279 end at folds.
+- **The same in one run.** `run guard2 guard1 --part … --convert …` stopped for the pose of guard 1, then for the conversion, then at validation for `pose_deformation` and `seams`; each approval stood in the next `resume`. The first try lost the approval of the pose: the run had been given a relative output root, `resume` gives an absolute one, and the assets were extracted again. Fixed.
+- **Fit tells an oversized garment.** Guard 1 converted once more, 1.3 times larger: half of its vertices lie farther than 0.115 of the height from the body, against 0.007, and 65 % beyond 0.05, against 0.7 %. It crosses the body in fewer places than the right size does (1,355 face pairs), so the crossing says nothing about it.
+- g1 and g2 were refused, as they should be: they are on one rig already.
+- Not tried: a separate garment, a mesh of more than 2,410 vertices. Imported into [Unreal Engine](UNREAL_VERIFICATION.md#converted-garments) later the same day.
+
+## A garment on a skeleton with other bones
+
+Run on 2026-12-28 with Blender 5.3.0, for stage 2 of [Converting a Part to Another Skeleton](CONVERTIBLE.md#11-stages).
+
+**The draft of a mapping**, on 20 skeletons of 17 structures, from 19 to 487 bones. All eight limb bones were found on each. Bone names, which the draft does not use, served as the answer where two rigs share more than 30 of them:
+
+| | Right |
+|---|---|
+| 86 ordered pairs of ordinary humanoid rigs: trunk, arms and legs | 1,994 of 2,024 bones (98.5 %) |
+| The same pairs: fingers | 1,418 of 1,726 (82 %); wrong mostly where a hand has one finger beside the thumb |
+| 20 pairs of game rigs with 219 to 487 bones | between 6 of 41 and 61 of 63 |
+
+No draft of the 374 pairs contradicts the landmarks, and none of the 6 ordered pairs with equal bones is refused by them. **On one game rig the classifier took the bones of the skirt and the sleeves for legs and forearms.** A right mapping onto it is refused, and the message says why that can be.
+
+**One garment**: the stockings and shoes of Eleanor (5,412 vertices, 57 bones, names of one tool) on guard 2 (43 bones, names of another). The draft had a guess for 33 bones, all of them right but the head, which it gave to the neck. The rest, twist bones, fingers, neck and pelvis, was filled in by hand, as a development test and no review.
+
+- 8 seconds; scale 1.389; the median distance to the body is 0.017 of the height, the farthest 0.067; 63 % lie inside the body. No vertex changed sides or went between arm and leg.
+- **It cannot be worn like this.** The guard's legs are short for his height, so the garment's knees lie at his thighs: 1,473 vertices went from a leg to the hips, and in a crouch 55 edges change too much against 0 with the author's weights. The pictures show the knees crumple.
+- So the mapping does its work, and one scale for a whole garment does not bridge another build. [Fitting the limbs](#fitting-the-limbs) does it better.
+
+## Fitting the limbs
+
+Run on 2026-12-29 with Blender 5.3.0: two garments converted onto guard 2 with `--fit-limbs` and without. A development test; nobody reviewed the results.
+
+| | Stockings of Eleanor, 5,412 vertices | | Outfit of guard 1, 2,410 vertices | |
+|---|---|---|---|---|
+| | one scale | fitted | one scale | fitted |
+| Median distance to the body, shares of the height | 0.0166 | 0.0174 | 0.0069 | 0.0036 |
+| Farthest | 0.067 | 0.042 | 0.061 | 0.044 |
+| Inside the body | 63 % | 86 % | 33 % | 34 % |
+| Vertices that went between limb and trunk | 1,473 | 0 | 34 | 47 |
+| Bones that tear it, one by one (author's: 0) | 2 | 0 | 12 | 8 |
+| Edges that change too much, arms raised (author's: 0 and 9) | 0 | 0 | 9 | 29 |
+| The same, arms forward (0 and 11) | 0 | 0 | 18 | 39 |
+| The same, crouch (0 and 9) | 55 | 31 | 42 | 24 |
+| Pairs of triangles that cross the body | 1,261 | 581 | 4,488 | 6,560 |
+
+- **On another build it is what was missing.** Thighs became 0.66 and calves 0.59 times as long; knees and ankles lie where the guard's are, and the pictures show stockings around his legs and not behind them. More of them lies inside, because his legs are thicker, which nothing here fits. A crouch still crumples them at the thighs.
+- **On nearly the same build it is no clear gain.** The outfit lies twice as near to the body and tears at fewer bones, but more of its edges change too much when the arms move, and it crosses the body more often because it hugs it; the knee guards crumple in a crouch. This is why it is not on by default.
+- 16 of the outfit's 9,195 custom normals are up to 0.0035 off, by how Blender stores them.
+
+## A game rig with helper bones, and a character without a rig
+
+Run on 2026-12-27 with Blender 5.3.0 and Unreal Engine 5.9.0. Neither file can be redistributed.
+
+**Eidos**, a `.blend` with 268 bones and 16 meshes. What the first run met, and what became of it:
+
+| Finding | In the file or in the pipeline |
+|---|---|
+| No legs found, so the pose was `unknown`: a second bone at each knee and one behind each shoulder hid the limbs | pipeline; fixed ([rest-pose-v3](POSE_CLASSIFICATION.md)). Now A-pose at 60.4 degrees, confidence 0.73, which a person has to look at |
+| The review picture was white: the scene's own compositor painted over it | pipeline; fixed |
+| Every vertex 100 times too far away in Unreal | pipeline; fixed ([the list of bind poses](UNREAL_VERIFICATION.md#the-list-of-bind-poses)) |
+| Two root bones, the second one empty | file; `engine_import` fails it. Removed in a copy |
+| The right knee guard follows a belly bone where the left one follows the thigh, and tears when the leg bends | file; `pose_deformation` fails it. Put on the thigh in the copy |
+| No texture is connected | file; connected by name in the copy |
+| 28 edges of the hair end at a fold | file; `seams` needs a person |
+
+The prepared copy goes through to an export of 16 parts that Unreal takes without a finding: largest distance 0.00008 cm. The alpha of the hair has to be connected by hand. The project owner approved the pose and the hair.
+
+**girl2**, an FBX file with five meshes (228,136 vertices) and no armature. `extract` cuts the five parts and says `unrigged`, pose `unknown`; `run` stops at `plan`, because there is no skeleton to assemble on. That is as intended: nothing here makes a rig. The message was not: it asked for the profile file of one of "0 skeleton profiles". It now says that the asset has no skeleton.
+
+The same file was then given a skeleton of 53 bones outside this repository, by a script that knows this model's joints, takes weights from bone heat and turns the mid-step pose into an A-pose (the right hand, a near fist, is the left one's mirror image). With that, all five parts are accepted, the pose passes at once and every check of the validation passes but `seams`: 12 open edges of the hair end at a fold, which the project owner has approved. Exported, Unreal has every vertex in its place at rest, and within 0.064 cm in the bends, about what 8-bit weights cost other characters. The check fails only on two roughness textures read as colour, as on Eleanor.
+
 ## Not checked
 
 - Import into Unreal Engine, and animation.
+- The angle thresholds of the pose classifier, and the customization limits, against real characters.
 - Whether the edges over the limits in samples A to H are visible defects, and those samples under the new limits.
 - Customization parameters on these characters, beyond sample A's generated shoulder and hip width (2.21 and 2.56 against a limit of 2.0).
 - Splitting a single mesh into head, body and clothing (Phase 3).

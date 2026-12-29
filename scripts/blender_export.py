@@ -10,6 +10,7 @@ compared with what was exported. The assembled file is not changed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
@@ -56,6 +57,36 @@ def arguments():
     return args
 
 
+@contextlib.contextmanager
+def without_bind_poses():
+    """Let Blender's FBX exporter leave out the list of bind poses, for which it has no option.
+
+    A file says twice where the bones were bound: at every bone's weights, and in that
+    list. Unreal Engine 5.9 compares the list with the hierarchy to within 0.0001 of a
+    degree, closer than the exporter's numbers are, and on a rig with bones in the wrong
+    direction it throws the bind pose away: the character came in 100 times too large.
+    Without the list it makes its own from what is at the weights, which agrees
+    (docs/UNREAL_VERIFICATION.md). Blender reads the same from both.
+    """
+    from io_scene_fbx import export_fbx_bin
+
+    name = "fbx_data_bindpose_element"
+    written = getattr(export_fbx_bin, name, None)
+    if written is None:
+        raise RuntimeError(
+            f"The FBX exporter of Blender {bpy.app.version_string} does not write bind poses "
+            "the way this export knows how to leave out; see docs/EXPORT.md.")
+
+    def elsewhere(root, *args, **kwargs):  # its matrices are needed, its element is not
+        return written(export_fbx_bin.elem_empty(None, b"Objects"), *args, **kwargs)
+
+    setattr(export_fbx_bin, name, elsewhere)
+    try:
+        yield
+    finally:
+        setattr(export_fbx_bin, name, written)
+
+
 def export_fbx(path: Path, objects, settings: dict) -> None:
     for obj in bpy.context.view_layer.objects:
         obj.select_set(obj in objects)
@@ -67,10 +98,13 @@ def export_fbx(path: Path, objects, settings: dict) -> None:
         raise RuntimeError(
             f"The FBX exporter of Blender {bpy.app.version_string} has no option "
             + ", ".join(missing) + ". The export names every option; see docs/EXPORT.md.")
-    bpy.ops.export_scene.fbx(
-        filepath=str(path), **{**options, "object_types": set(options["object_types"])})
+    with without_bind_poses():
+        bpy.ops.export_scene.fbx(
+            filepath=str(path), **{**options, "object_types": set(options["object_types"])})
     if not path.is_file():
         raise RuntimeError(f"Exporter did not write {path.name}.")
+    if b"BindPose" in path.read_bytes():
+        raise RuntimeError(f"{path.name} holds a list of bind poses that was to be left out.")
 
 
 IMAGE_SIGNATURES = ((b"\x89PNG", ".png"), (b"\xff\xd8", ".jpg"), (b"DDS ", ".dds"),
@@ -106,6 +140,101 @@ def texture_uses(meshes) -> list[tuple]:
             uses += [(material, node) for node in material.node_tree.nodes
                      if node.type == "TEX_IMAGE" and node.image is not None]
     return uses
+
+
+# The Principled inputs whose value matters where no texture is on them.
+SHADER_VALUES = ("Base Color", "Metallic", "Roughness", "Specular IOR Level", "Alpha",
+                 "Emission Color", "Emission Strength")
+
+
+def image_behind(socket, first_uv: set[str]):
+    """(image node, channel, inverted) that alone makes the value of a linked input, or
+    None when anything else has a part in it: a mix, a curve, another UV map. The strength
+    of a normal map is for the caller to read."""
+    link = socket.links[0]
+    node, output = link.from_node, link.from_socket.name
+    if link.is_muted or node.mute:
+        return None
+    if node.type == "TEX_IMAGE":
+        placed = node.inputs["Vector"]
+        if placed.is_linked:
+            source = placed.links[0].from_node
+            named = source.uv_map if source.type == "UVMAP" else None
+            plain = (source.type == "TEX_COORD" and placed.links[0].from_socket.name == "UV"
+                     or named == "" or named is not None and first_uv == {named})
+            if not plain:
+                return None
+        if node.image is None or node.projection != "FLAT":
+            return None
+        return node, "a" if output == "Alpha" else "rgb", False
+    if node.type == "REROUTE":
+        source = node.inputs[0]
+    elif node.type == "SEPARATE_COLOR" and node.mode == "RGB":
+        source = node.inputs["Color"]
+    elif (node.type == "NORMAL_MAP" and node.space == "TANGENT"
+          and not node.inputs["Strength"].is_linked
+          and (not node.uv_map or first_uv == {node.uv_map})):
+        source = node.inputs["Color"]
+    elif (node.type == "INVERT" and not node.inputs[0].is_linked
+          and node.inputs[0].default_value == 1):
+        source = node.inputs["Color"]
+    else:
+        return None
+    found = image_behind(source, first_uv) if source.is_linked else None
+    if found is None:
+        return None
+    image, channel, inverted = found
+    if node.type == "SEPARATE_COLOR":
+        if channel != "rgb":
+            return None
+        channel = {"Red": "r", "Green": "g", "Blue": "b"}[output]
+    return image, channel, inverted != (node.type == "INVERT")
+
+
+def describe_materials(meshes, textures: list[dict]) -> list[dict]:
+    """What each material is made of: the texture and channel on each input, and the value
+    of the inputs without one. A link that is more than a picture has no file."""
+    file_of = {name: entry["file"] for entry in textures
+               for name in (entry["image"], *entry.get("same_content_images", []))}
+    users: dict[str, tuple] = {}
+    for mesh in meshes:
+        for slot in mesh.material_slots:
+            if slot.material is not None:
+                _, first_uv = users.setdefault(slot.material.name, (slot.material, set()))
+                first_uv.update(layer.name for layer in mesh.data.uv_layers[:1])
+    described = []
+    for name, (material, first_uv) in sorted(users.items()):
+        tree = material.node_tree
+        output = tree.get_output_node("ALL") if tree is not None else None
+        surface = output.inputs["Surface"] if output is not None else None
+        shader = surface.links[0].from_node if surface is not None and surface.is_linked else None
+        entry = {"name": name, "shader": None, "links": [], "values": {}}
+        described.append(entry)
+        if shader is None or shader.type != "BSDF_PRINCIPLED":
+            continue
+        entry["shader"] = "principled"
+        for socket in shader.inputs:
+            if socket.is_linked:
+                before = socket.links[0].from_node
+                bump = before.type == "NORMAL_MAP" and not before.inputs["Strength"].is_linked
+                strength = max(before.inputs["Strength"].default_value, 0.0) if bump else None
+                if strength == 0 and not before.mute:
+                    continue  # the surface as it is, whatever the picture
+                found = image_behind(socket, first_uv)
+                if found is not None and socket.name == "Normal" and (
+                        not bump or found[1:] != ("rgb", False)):
+                    found = None  # a normal map is a picture through a Normal Map node
+                image, channel, inverted = found or (None, None, False)
+                entry["links"].append({
+                    "input": socket.name, "file": image and file_of[image.image.name],
+                    "channel": channel, "inverted": inverted,
+                    **({"strength": round(strength, 6)} if found and bump else {})})
+            elif socket.name in SHADER_VALUES:
+                value = socket.default_value
+                entry["values"][socket.name] = (
+                    [round(part, 6) for part in value[:3]] if socket.type == "RGBA"
+                    else round(value, 6))
+    return described
 
 
 def write_textures(out_dir: Path, meshes) -> list[dict]:
@@ -284,6 +413,7 @@ def main():
         }
     export_glb(out_dir / job["review"])
     textures = write_textures(out_dir, list(meshes.values()))
+    materials = describe_materials(list(meshes.values()), textures)
     materials_of = {part["mesh_name"]: {slot.material.name for slot in
                                         meshes[part["part_id"]].material_slots if slot.material}
                     for part in job["parts"]}
@@ -336,7 +466,7 @@ def main():
             for material, file, inputs in unreferenced]}
 
     result = {"blender": {"version": bpy.app.version_string}, "files": checked,
-              "textures": textures}
+              "textures": textures, "materials": materials}
     args.result.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Exported {len(files)} FBX files and a review GLB.")
 

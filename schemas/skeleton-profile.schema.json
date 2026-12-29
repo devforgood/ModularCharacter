@@ -2,11 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/devforgood/ModularCharacter/schemas/skeleton-profile.schema.json",
   "title": "ModularCharacter Skeleton Profile",
-  "description": "A skeleton and its fingerprints, as specified in docs/SKELETON_FINGERPRINT.md. Written by the inspection stage for every armature. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
+  "description": "A skeleton and its fingerprints, as specified in docs/SKELETON_FINGERPRINT.md. Written by the inspection stage for every armature, and by `convert` for the skeleton a garment was bound to. Shared conventions are defined in docs/ARCHITECTURE.md section 7.",
   "type": "object",
   "required": ["schema_version", "skeleton_profile_id", "profile_kind", "fingerprint_version", "bones", "skeleton_fingerprint", "bind_pose_fingerprint", "coordinate_system", "unit_scale"],
   "properties": {
-    "schema_version": { "type": "string", "const": "1.0" },
+    "schema_version": { "type": "string", "enum": ["1.0", "1.1"] },
     "skeleton_profile_id": { "type": "string", "minLength": 1 },
     "profile_kind": { "type": "string", "enum": ["source", "canonical", "converted"] },
     "source_asset_id": { "type": ["string", "null"] },
@@ -32,6 +32,8 @@
         "additionalProperties": true
       }
     },
+    "converted_from": { "type": ["string", "null"], "description": "Since 1.1, with profile_kind converted: the ID of the skeleton profile the garment came from. The bones and fingerprints here are the target's." },
+    "conversion_id": { "type": ["string", "null"], "pattern": "^conversion-[0-9a-f]{16}$", "description": "Since 1.1, with profile_kind converted: the conversion that bound a garment to this skeleton." },
     "canonical_mapping": {
       "type": ["object", "null"],
       "properties": {

@@ -10,7 +10,7 @@ from modularcharacter.core.validation.compound import (
     COMPOUND_POSES, compound_poses, limb_roles, mirrored_bone_pairs, pose_turns,
     weight_symmetry,
 )
-from test_pose import humanoid
+from test_pose import LEGS, humanoid, joints_only, with_bones
 
 
 def head(bones: list[dict], name: str) -> tuple[float, ...]:
@@ -71,6 +71,70 @@ def test_each_turn_takes_its_limb_where_the_pose_says() -> None:
     assert [turn["role"] for turn in by_name["crouch"]["turns"]] == [
         "left_thigh", "right_thigh", "left_calf", "right_calf"]
     assert all(pose["skipped"] == [] for pose in by_name.values())
+
+
+def test_the_forearm_and_calf_turn_and_not_a_helper_at_the_same_joint() -> None:
+    """Twist, knee and sleeve bones share the joint, and can come first by name. Turned in
+    place of the calf, one left the foot behind and tore a sound character."""
+    bones = humanoid(fingers=True)
+    plain = limb_roles(bones, classify_rest_pose(bones))["roles"]
+    added = []
+    for side in ("left", "right"):
+        thigh, calf = plain["thigh"][side], plain["calf"][side]
+        upper, fore = plain["upper_arm"][side], plain["forearm"][side]
+        knee, elbow = head(bones, calf), head(bones, fore)
+        added += [(f"a{side}twist", calf, knee), (f"a{side}twist_end", f"a{side}twist",
+                                                  (knee[0], 0, 0.4)),
+                  (f"a{side}knee", thigh, knee), (f"a{side}sleeve", upper,
+                                                  (elbow[0], 0.03, elbow[2]))]
+    rigged = with_bones(bones, *added)
+    found = limb_roles(rigged, classify_rest_pose(rigged))
+    assert found["roles"] == plain
+    for side, sign in (("left", 1), ("right", -1)):       # and it points along the limb
+        assert found["joints"][plain["calf"][side]]["direction"] == pytest.approx([0, 0, -0.45])
+        assert found["joints"][plain["forearm"][side]]["direction"][0] * sign > 0.1
+
+
+def test_knees_bend_forward_on_a_character_that_faces_the_other_way() -> None:
+    """Two of nine game rigs face +Y, as their toes show."""
+    def knee_and_shin(toe: float) -> tuple[float, float]:
+        legs = [[(side * 0.09, 0, 1.0), (side * 0.09, 0, 0.55), (side * 0.09, 0, 0.1),
+                 (side * 0.09, toe, 0.03)] for side in (1, -1)]
+        arms = [[(side * 0.18, 0, 1.45), (side * 0.38, 0, 1.25), (side * 0.56, 0, 1.07)]
+                for side in (1, -1)]
+        bones = joints_only(*arms, *legs)
+        crouch = next(pose for pose in compound_poses(bones, classify_rest_pose(bones))["poses"]
+                      if pose["name"] == "crouch")
+        turns = {turn["role"]: turn for turn in crouch["turns"]}
+        return tuple(turned((0, 0, -1), turns[role]["axis"], turns[role]["degrees"])[1]
+                     for role in ("left_thigh", "left_calf"))
+    knee, shin = knee_and_shin(-0.12)
+    assert knee < 0 < shin
+    assert knee_and_shin(0.12) == pytest.approx((-knee, -shin))
+    assert knee_and_shin(0.0) == pytest.approx((knee, shin))        # no toes to go by
+
+
+def test_a_spine_beside_the_pelvis_is_found() -> None:
+    bones = humanoid()
+    above = with_bones([dict(bone) for bone in bones], ("middle", None, (0, 0, 1.0)))
+    spine = next(bone["name"] for bone in bones if head(bones, bone["name"]) == (0, 0, 1.2))
+    for bone in above:
+        if bone["name"] == spine or (bone["parent_name"] is None and bone["name"] != "middle"):
+            bone["parent_name"] = "middle"
+    found = limb_roles(above, classify_rest_pose(above))
+    assert [head(above, name)[2] for name in found["roles"]["spine"]] == [1.2, 1.4]
+    assert found["missing"] == []
+
+
+def test_what_hangs_at_the_belt_is_not_posed_as_arms() -> None:
+    """As on a rig whose arms were not found: the weapons at its hips were raised."""
+    weapons = [[(side * 0.21, 0, 1.11), (side * 0.21, -0.1, 1.31), (side * 0.21, -0.2, 1.13)]
+               for side in (1, -1)]
+    bones = joints_only([], [], *weapons, *LEGS)
+    assert classify_rest_pose(bones)["arm_bones"] == {"left": "c2_0", "right": "c3_0"}
+    poses = compound_poses(bones, classify_rest_pose(bones))
+    assert poses["status"] == "not_run" and poses["poses"] == []
+    assert "hangs from hips, as the legs do" in poses["reason"]
 
 
 def test_a_limb_that_is_not_there_is_named_not_passed_over() -> None:

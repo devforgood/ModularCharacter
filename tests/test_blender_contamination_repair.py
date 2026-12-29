@@ -12,7 +12,7 @@ from test_blender_texture_contamination import figure, inspect
 from modularcharacter.cli import main
 from modularcharacter.core.inspection.files import sha256_file
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 
 READ = """import bpy, numpy, sys
 source, target = sys.argv[-2:]
@@ -46,7 +46,7 @@ def repair(folder: Path, source: Path, blender: str, *options: str) -> tuple[int
 
 def textures(blender: str, folder: Path, source: Path) -> dict:
     """What the material of a .blend reads, by the input it drives."""
-    numpy = pytest.importorskip("numpy")
+    import numpy
     script, target = folder / "read.py", folder / f"{source.stem}.npz"
     script.write_text(READ, encoding="utf-8")
     run_blender(blender, "--factory-startup", "--python", str(script), "--", str(source),
@@ -56,7 +56,7 @@ def textures(blender: str, folder: Path, source: Path) -> dict:
 
 def test_stains_are_filled_across_the_seam_and_nothing_else_changes(
         blender: str, tmp_path: Path) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     source = figure(blender, tmp_path, "stain", "sleeve", "woven", "rough")
     before = sha256_file(source)
     _, inspection, folder = inspect(source, blender)

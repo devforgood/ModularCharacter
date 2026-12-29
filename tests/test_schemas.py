@@ -27,6 +27,7 @@ def test_expected_schemas_exist() -> None:
         "approvals.schema.json",
         "attachment-anchors.schema.json",
         "body-reconstruction-report.schema.json",
+        "bone-mapping.schema.json",
         "body-reconstruction-binding.schema.json",
         "body-region-approval.schema.json",
         "body-region-approvals.schema.json",
@@ -38,6 +39,7 @@ def test_expected_schemas_exist() -> None:
         "character.schema.json",
         "customization-preset.schema.json",
         "customization-result.schema.json",
+        "conversion-record.schema.json",
         "deformation-profile.schema.json",
         "intersection-baseline.schema.json",
         "face-apply.schema.json",
@@ -413,7 +415,7 @@ def test_the_writer_of_run_reports_writes_the_newest_version() -> None:
     from modularcharacter import run_cli
 
     versions = load("run-report.schema.json")["properties"]["schema_version"]["enum"]
-    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.9"
+    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.12"
 
 
 def test_body_reconstruction_report_contract_distinguishes_occlusion_and_missing_geometry() -> None:

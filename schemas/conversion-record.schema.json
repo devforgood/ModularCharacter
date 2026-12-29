@@ -1,0 +1,1206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/conversion-record.schema.json",
+  "title": "Conversion Record",
+  "description": "conversion.json in the workspace of a garment that `modularcharacter convert` made: that the author's skin weights were replaced, by what, from what, and what was measured (docs/CONVERSION.md).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "conversion_id",
+    "algorithm_version",
+    "tool_version",
+    "blender_version",
+    "status",
+    "reasons",
+    "findings",
+    "source",
+    "target",
+    "author_skinning",
+    "method",
+    "settings",
+    "scale",
+    "offset",
+    "mapping",
+    "limits",
+    "preconditions",
+    "measurements",
+    "trial",
+    "output",
+    "converted_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "1.0",
+        "1.1",
+        "1.2",
+        "1.3"
+      ]
+    },
+    "conversion_id": {
+      "type": "string",
+      "pattern": "^conversion-[0-9a-f]{16}$"
+    },
+    "algorithm_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tool_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "blender_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "needs_review",
+        "failed"
+      ],
+      "description": "There is no status that passes: a person decides. A failed conversion has no part and cannot be approved."
+    },
+    "reasons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "description": "What a reviewer is told, or why it failed. An approval keeps these sentences as what was accepted."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "description": "The garment as it was: which part, and the skeleton and pose it had.",
+      "required": [
+        "asset_id",
+        "part_id",
+        "file_sha256",
+        "skeleton_profile_id",
+        "skeleton_fingerprint",
+        "bind_pose_fingerprint",
+        "pose_profile_id",
+        "pose_status",
+        "approvals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "part_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "skeleton_profile_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "skeleton_fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bind_pose_fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "pose_profile_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pose_status": {
+          "enum": [
+            "passed",
+            "needs_review"
+          ]
+        },
+        "approvals": {
+          "type": "array",
+          "description": "Reviews of a person this part rested on when it was converted.",
+          "items": {
+            "type": "object",
+            "required": [
+              "approval_id",
+              "subject",
+              "reviewer",
+              "approved_at",
+              "accepted",
+              "kind"
+            ]
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "description": "The skeleton it was converted for.",
+      "required": [
+        "skeleton_profile_id",
+        "skeleton_fingerprint",
+        "bind_pose_fingerprint",
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "skeleton_profile_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "skeleton_fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bind_pose_fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "body": {
+          "type": "object",
+          "description": "The reference body the weights were taken from.",
+          "required": [
+            "asset_id",
+            "part_id",
+            "file_sha256",
+            "skeleton_profile_id",
+            "skeleton_fingerprint",
+            "bind_pose_fingerprint",
+            "pose_profile_id",
+            "pose_status",
+            "approvals"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "asset_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "part_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "file_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "skeleton_profile_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "skeleton_fingerprint": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "bind_pose_fingerprint": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "pose_profile_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pose_status": {
+              "enum": [
+                "passed",
+                "needs_review"
+              ]
+            },
+            "approvals": {
+              "type": "array",
+              "description": "Reviews of a person this part rested on when it was converted.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "approval_id",
+                  "subject",
+                  "reviewer",
+                  "approved_at",
+                  "accepted",
+                  "kind"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "author_skinning": {
+      "const": "replaced"
+    },
+    "method": {
+      "enum": [
+        "nearest_surface"
+      ]
+    },
+    "settings": {
+      "type": "object",
+      "description": "The `conversion` section of the configuration, defaults included. Part of the ID."
+    },
+    "scale": {
+      "type": "object",
+      "description": "One uniform factor. `skeleton_height`: the target skeleton's height over the source's, joints far from the body left out. `given`: a person's.",
+      "required": [
+        "factor",
+        "from",
+        "source_height",
+        "target_height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "factor": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "from": {
+          "enum": [
+            "skeleton_height",
+            "given"
+          ]
+        },
+        "source_height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "target_height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "offset": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      },
+      "description": "A point p of the garment in its scene went to factor * p + offset."
+    },
+    "fit": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Since 1.3. With `conversion.fit_limbs`, how the garment was fitted to the target's joints after the scale and the offset; null when it was not.",
+      "required": [
+        "segments",
+        "bones"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "segments": {
+          "type": "object",
+          "description": "By name. A vertex went by the mean of the matrices of its bones' segments, by the author's weights.",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "length_factor",
+              "turned_degrees",
+              "matrix"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "length_factor": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "turned_degrees": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 180
+              },
+              "matrix": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "bones": {
+          "type": "object",
+          "description": "The segment of each deform bone of the garment's skeleton.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "mapping": {
+      "type": "object",
+      "description": "How the bones of the two skeletons were taken to correspond: each with the one of its name, or since 1.2 by the file a person gave.",
+      "required": [
+        "by",
+        "file",
+        "sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "enum": [
+            "equal_names",
+            "file"
+          ]
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The name of the mapping file; null without one."
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reviewed_by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Since 1.2, with a file: who it says went through the bones. Nobody verified it."
+        }
+      },
+      "if": {
+        "properties": {
+          "by": {
+            "const": "file"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reviewed_by"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "file": {
+            "type": "null"
+          },
+          "sha256": {
+            "type": "null"
+          },
+          "reviewed_by": false
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "description": "The limits of `validate` the trial was measured with."
+    },
+    "preconditions": {
+      "type": "object",
+      "required": [
+        "joint_distances"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "joint_distances": {
+          "type": "object",
+          "description": "How far each limb joint of the scaled and placed skeleton lies from the target's, as a share of the target's height.",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "measurements": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Of the transfer. Distances are shares of the target's height. Null when the conversion did not get that far.",
+      "required": [
+        "transfer_distance",
+        "body_under_garment",
+        "influences",
+        "small_weights",
+        "unweighted_vertices",
+        "author_bones",
+        "one_bone_share",
+        "limb_agreement",
+        "rigid_pieces",
+        "other_modifiers",
+        "weight_symmetry"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "transfer_distance": {
+          "type": "object",
+          "description": "From each vertex of the garment to the nearest place on the body.",
+          "required": [
+            "vertex_count",
+            "median",
+            "p90",
+            "p99",
+            "largest",
+            "beyond",
+            "inside",
+            "far_bones"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "vertex_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "median": {
+              "type": "number"
+            },
+            "p90": {
+              "type": "number"
+            },
+            "p99": {
+              "type": "number"
+            },
+            "largest": {
+              "type": "number"
+            },
+            "beyond": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "required": [
+                  "mark",
+                  "count",
+                  "share"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "mark": {
+                    "type": "number"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            },
+            "inside": {
+              "type": "object",
+              "required": [
+                "count",
+                "share"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "share": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "far_bones": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "description": "The bones the vertices beyond the outer mark were given to most."
+            }
+          }
+        },
+        "body_under_garment": {
+          "type": "object",
+          "description": "on_rim: vertices whose nearest place on the body is on an open edge of it. The areas are of the body in the garment's range of heights and of the garment, in square scene units.",
+          "required": [
+            "on_rim_count",
+            "on_rim_share",
+            "body_area",
+            "garment_area"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "on_rim_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "on_rim_share": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "body_area": {
+              "type": "number"
+            },
+            "garment_area": {
+              "type": "number"
+            }
+          }
+        },
+        "influences": {
+          "type": "object",
+          "description": "Bones per vertex before the cut to max_influences, and what the cut took.",
+          "required": [
+            "largest",
+            "counts",
+            "vertices_cut",
+            "largest_weight_cut"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "largest": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "counts": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "vertices_cut": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "largest_weight_cut": {
+              "type": "number"
+            }
+          }
+        },
+        "small_weights": {
+          "type": "object",
+          "required": [
+            "dropped",
+            "largest_sum_dropped"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "dropped": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "largest_sum_dropped": {
+              "type": "number"
+            }
+          }
+        },
+        "unweighted_vertices": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "author_bones": {
+          "type": "array",
+          "description": "What the author's skinning was: every deform bone that carried weight in the garment.",
+          "items": {
+            "type": "object",
+            "required": [
+              "bone",
+              "vertices",
+              "weight"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "bone": {
+                "type": "string",
+                "minLength": 1
+              },
+              "vertices": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "weight": {
+                "type": "number"
+              },
+              "target": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "description": "Since 1.2. The target's bone that answers to it; null when none does."
+              }
+            }
+          }
+        },
+        "dropped_bones": {
+          "type": "array",
+          "description": "Since 1.2. The bones of `author_bones` the target has no counterpart for. Their vertices follow the body.",
+          "items": {
+            "type": "object",
+            "required": [
+              "bone",
+              "vertices",
+              "weight"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "bone": {
+                "type": "string",
+                "minLength": 1
+              },
+              "vertices": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "weight": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "one_bone_share": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "limb_agreement": {
+          "type": "object",
+          "description": "By vertex, the limb that had most of the author's weight against the one that has most now.",
+          "required": [
+            "vertex_count",
+            "changed",
+            "moves"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "vertex_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "corresponding": {
+              "type": "object",
+              "description": "Since 1.2, with a mapping file. By vertex, the share of its weight that lies on the bones that answer to the author's, as much on each: the mean, and how many vertices have less than half.",
+              "required": [
+                "mean_share",
+                "vertices_below_half"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mean_share": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "vertices_below_half": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "changed": {
+              "type": "object",
+              "required": [
+                "opposite_side",
+                "arm_against_leg",
+                "limb_against_trunk"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "opposite_side": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "arm_against_leg": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "limb_against_trunk": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "moves": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to",
+                  "vertices"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "vertices": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "rigid_pieces": {
+          "type": "object",
+          "description": "Connected pieces that followed one bone alone, and how many now bend.",
+          "required": [
+            "count",
+            "bending",
+            "bending_vertices"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bending_vertices": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "other_modifiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "weight_symmetry": {
+          "type": "object"
+        },
+        "preservation": {
+          "type": "object",
+          "description": "The written part file, read again, against the garment as it was, through the scale.",
+          "required": [
+            "problems",
+            "checked",
+            "largest_offset"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "checked": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "largest_offset": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "written_weights": {
+          "type": "object",
+          "required": [
+            "unweighted_vertices",
+            "max_sum_error",
+            "max_difference",
+            "on_other_bones"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "unweighted_vertices": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_sum_error": {
+              "type": "number"
+            },
+            "max_difference": {
+              "type": "number"
+            },
+            "on_other_bones": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "fit": {
+          "type": "object",
+          "description": "Since 1.3. How far fitting the limbs moved the vertices beyond the scale and the offset, in shares of the target's height.",
+          "required": [
+            "median_move",
+            "largest_move"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "median_move": {
+              "type": "number",
+              "minimum": 0
+            },
+            "largest_move": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "trial": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Garment and reference body on the target skeleton, measured as `validate` measures an assembly.",
+      "required": [
+        "bend",
+        "intersections",
+        "compound_poses"
+      ],
+      "properties": {
+        "bend": {
+          "type": "object"
+        },
+        "intersections": {
+          "type": "array"
+        },
+        "compound_poses": {
+          "type": "object"
+        },
+        "author": {
+          "type": "object",
+          "description": "Since 1.1. The garment as its author made it (`mesh`), on its own skeleton, in the same bends and poses.",
+          "required": [
+            "mesh",
+            "bend",
+            "compound_poses"
+          ],
+          "properties": {
+            "mesh": {
+              "type": "string",
+              "minLength": 1
+            },
+            "bend": {
+              "type": "object"
+            },
+            "compound_poses": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "output": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The part that was made; null when the conversion failed.",
+      "required": [
+        "part_id",
+        "file_sha256",
+        "review_file"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "review_file": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "converted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "comparison": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Since 1.1. The figures of `trial` with the author's skin weights beside those with the transferred ones; null when nothing was tried. `long_changes` counts edges that changed their length by too much. It decides nothing.",
+      "required": [
+        "bends",
+        "poses"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "bends": {
+          "type": "object",
+          "required": [
+            "bones_tested",
+            "torn",
+            "torn_only_transferred",
+            "torn_only_author"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "bones_tested": {
+              "type": "object",
+              "required": [
+                "author",
+                "transferred"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "transferred": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "torn": {
+              "type": "object",
+              "required": [
+                "author",
+                "transferred"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "author": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "transferred": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "torn_only_transferred": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "torn_only_author": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "poses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "author",
+              "transferred"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "author": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "torn",
+                  "long_changes",
+                  "largest_change",
+                  "max_edge_stretch"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "torn": {
+                    "type": "boolean"
+                  },
+                  "long_changes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "largest_change": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "max_edge_stretch": {
+                    "type": "number"
+                  }
+                }
+              },
+              "transferred": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "torn",
+                  "long_changes",
+                  "largest_change",
+                  "max_edge_stretch"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "torn": {
+                    "type": "boolean"
+                  },
+                  "long_changes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "largest_change": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "max_edge_stretch": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "pictures": {
+      "type": "array",
+      "description": "Since 1.1. The sheets that were drawn for the person who reviews the conversion, all of the part file named in `output`; empty when Blender could not draw.",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "sha256",
+          "shows"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^review/[^/]+\\.png$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "shows": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "needs_review"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "output": {
+            "type": "object"
+          },
+          "measurements": {
+            "type": "object"
+          },
+          "trial": {
+            "type": "object"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "output": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "1.1"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "comparison",
+          "pictures"
+        ]
+      }
+    }
+  ]
+}

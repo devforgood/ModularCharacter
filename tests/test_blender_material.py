@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -348,7 +349,11 @@ def test_the_repaint_measures_in_blenders_python(blender: str, tmp_path: Path) -
          "--python", str(script), "--", str(Path(__file__).resolve().parents[1])],
         capture_output=True, text=True, timeout=300, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "REPAINT MEASURE CASES PASSED:" in result.stdout
+    cases = (Path(__file__).with_name("repaint_measure_cases.py")).read_text(encoding="utf-8")
+    written = len(re.findall(r"^def case_", cases, flags=re.MULTILINE))
+    assert written > 0      # none run is no pass, and neither is one left out
+    assert re.findall(r"^REPAINT MEASURE CASES PASSED: (\d+)", result.stdout,
+                      flags=re.MULTILINE) == [str(written)]
 
 
 GRAINY = """

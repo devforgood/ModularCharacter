@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator
 from modularcharacter.cli import main
 from modularcharacter.core.inspection.files import sha256_file
 
-pytestmark = pytest.mark.blender
+pytestmark = [pytest.mark.blender, pytest.mark.usefixtures("quick_pictures")]
 ROOT = Path(__file__).resolve().parents[1]
 SIZE = 128
 # Boxes on the head, from its middle, in its own size: left, right, bottom, top. Left is +X.

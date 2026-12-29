@@ -8,7 +8,8 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from modularcharacter.core.validation.baseline import (
-    baseline_pair, compare_crossing, describe_origin, make_baseline, seam_baseline,
+    baseline_pair, carried_over, compare_crossing, describe_origin, make_baseline,
+    seam_baseline,
 )
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1] / "schemas"
@@ -101,6 +102,19 @@ def test_a_crossing_the_asset_always_had_is_told_from_one_that_grew() -> None:
     assert compare_crossing(less, BASE, "source", 0.01)["origin"] == "source_asset"
 
 
+def test_a_crossing_a_person_approved_with_a_conversion_is_told_from_one_that_grew() -> None:
+    same = compare_crossing(BASE, BASE, "approved_pair", 0.01)
+    assert same["origin"] == "approved_pair" and same["added_by_conversion"] is None
+    assert "that a person approved (11 face pairs)" in describe_origin(same)
+    more = compare_crossing({**BASE, "in_b": side(5, 0.2, 0.3041)}, BASE, "approved_pair", 0.01)
+    assert more["origin"] == "increased"
+    assert "More than in the conversion a person approved" in describe_origin(more)
+    # They did not cross when it was approved.
+    none = compare_crossing(BASE, {"a": "part-a", "b": "part-b", "face_pairs": 0},
+                            "approved_pair", 0.01)
+    assert none["origin"] == "increased"
+
+
 def test_a_crossing_without_a_usable_baseline_stays_a_matter_of_review() -> None:
     none = compare_crossing(BASE, None, None, 0.01)
     assert none["origin"] == "no_baseline" and none["baseline_face_pairs"] is None
@@ -170,7 +184,7 @@ def test_a_baseline_records_whether_it_was_measured_before_the_conversion() -> N
     pair = {**converted(), "a": "part-a", "b": "part-b"}
     made = baseline(measured_on="derived_copy", converted_from=source, measured={
         **measured(pair), "before_conversion": {"status": "measured", "reason": None}})
-    assert made["schema_version"] == "1.2" and made["before_conversion"] == {
+    assert made["schema_version"] == "1.3" and made["before_conversion"] == {
         "asset_id": source["asset_id"], "sha256": source["sha256"],
         "status": "measured", "reason": None}
     assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(made)] == []
@@ -207,6 +221,26 @@ def test_a_baseline_keeps_the_open_edges_of_its_parts_as_places() -> None:
     assert seam_baseline(made, "part-z", "a" * 64) is None
     assert seam_baseline({**made, "open_edges": None}, "part-a", "a" * 64) is None
     assert seam_baseline(None, "part-a", "a" * 64) is None
+
+
+def test_the_open_edges_of_a_garment_go_with_it_to_another_skeleton() -> None:
+    made = make_baseline(asset_id="asset-" + "1" * 16, measured_on="source", part_files=FILES,
+                         measured={**measured(), "open_edges": edges()},
+                         measured_at="2026-12-24T00:00:00Z", tool_version="0")
+    source = {"asset_id": "asset-" + "1" * 16, "part_id": "part-a", "file_sha256": "a" * 64}
+    to = {"asset_id": "asset-" + "2" * 16, "part_id": "part-n", "sha256": "e" * 64,
+          "scale": 2.0, "offset": [10.0, 20.0, 30.0], "tool_version": "0",
+          "conversion_id": "conversion-" + "2" * 16}
+    moved = carried_over(made, source, **to)
+    assert [error.message for error in Draft202012Validator(SCHEMA).iter_errors(moved)] == []
+    assert seam_baseline(moved, "part-n", "e" * 64) == {
+        "compared_with": "source", "tolerance": 0.0004, "not_as_given": [1],
+        "edges": [[10, 20, 30, 12, 20, 30], [12, 20, 30, 12, 22, 30]]}
+    # Not of this file, or a baseline that does not know what the asset was given with.
+    assert carried_over(made, {**source, "file_sha256": "0" * 64}, **to) is None
+    assert carried_over(None, source, **to) is None
+    unknown = {**made, "open_edges": edges(None)}
+    assert carried_over(unknown, source, **to) is None
 
 
 def test_edges_that_were_not_compared_with_the_asset_give_validation_nothing() -> None:

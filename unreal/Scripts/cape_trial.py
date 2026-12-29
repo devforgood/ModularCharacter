@@ -28,7 +28,7 @@ def trial(work):
     if unreal.EditorAssetLibrary.does_directory_exist(folder):
         unreal.EditorAssetLibrary.delete_directory(folder)
     mesh, = skeletal_meshes(import_fbx(Path(job["fbx"]), folder, high_precision=True))
-    materials.apply(mesh, Path(job["fbx"]).parent, f"{folder}/Materials", unreal_name)
+    materials.apply(mesh, Path(job["fbx"]).parent, f"{folder}/Materials")
     asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
         f"PHYS_{job['name']}_Cape", folder, unreal.PhysicsAsset, None)
     roles = {key: [unreal_name(name, bone=True) for name in names]
