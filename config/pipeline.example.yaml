@@ -103,6 +103,15 @@ assembly:
   # File format of the assembled character: blend, fbx or glb. This is the file
   # that validation and export read; export writes the FBX and GLB for delivery.
   export_format: blend
+  # Places on the body, and the subcategories that take each (upper or lower case; the
+  # slot's own name counts too). Garments of different assets in one slot need review.
+  # A name in two lists takes both places. What you write here replaces the whole list.
+  garment_slots:
+    top: [shirt, blouse, sweater, hoodie, vest, jacket, coat, dress, robe]
+    bottom: [trousers, pants, jeans, shorts, skirt, dress, robe]
+    footwear: [shoe, shoes, boot, boots, sandals]
+    gloves: [glove, gauntlet, gauntlets]
+    headwear: [hat, cap, hood, helmet]
 
 validation:
   # Limits for `validate`. Not calibrated on real characters.

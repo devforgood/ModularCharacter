@@ -109,10 +109,23 @@ The plan file is updated in place:
 | `shared_skeleton` | `passed`: one armature that is the target skeleton |
 | `weight_integrity` | `passed`: every vertex of every part has weight on the skeleton |
 | `categories` | `passed`, or `needs_review` with `category_findings` when there is no body, or more than one body, head or hair |
+| `garment_slots` | `passed`, or `needs_review` when garments of different assets take one place on the body, [below](#garment-slots); `garment_slot_parts` lists who is where. Assembly plan 1.16 |
 | `pose_profiles` | `passed` when the plan required passed pose profiles; `not_run` for an experimental override plan |
 | `seams`, `intersections`, `pose_deformation` | `not_run` until [`validate`](VALIDATION.md) is run on the plan |
 
 Category findings do not stop the assembly. A character without hair or with layered bodies can be intended.
+
+### Garment slots
+
+Two shirts on one character are a mistake; a jacket over a shirt is not. Names cannot tell which it is, so a person decides.
+
+`assembly.garment_slots` in the [configuration](../config/pipeline.example.yaml) lists places on the body (`top`, `bottom`, `footwear`, `gloves`, `headwear`) and the subcategories that take each. A `clothing` or `accessory` part is put in every slot that lists its `subcategory`, in upper or lower case; a dress takes `top` and `bottom`. A list you write replaces the built-in one as a whole.
+
+- **Garments of different assets in one slot** make the check `needs_review`, with a finding that names the parts and their subcategories. A person can [let it pass](VALIDATION.md#approving-a-check-that-needs-review), unlike two bodies.
+- **Garments of one asset** are not asked about: a left and a right boot, or a jacket over a shirt, are as the asset was given. A converted garment counts as one of the asset it was converted from.
+- **Clothing in no slot is not judged**, and the plan says so: it is listed as `unplaced`, and `assemble`, `validate` and `run` name it when there is a garment of another asset. The check still passes. Nothing sets a subcategory by itself; give it with a [category rule](EXTRACTION.md#categories).
+
+`validate` judges this again from the plan with its own configuration, so an assembly from before the check is judged too. No shape is looked at: a shirt whose subcategory says `boots` is taken at its word.
 
 ## Limits
 

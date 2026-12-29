@@ -93,7 +93,7 @@ extraction:
 
 The first matching rule wins, and the record's `category_source` says which rule assigned the category. Object and material names are often meaningless, so treat rules as a manual labelling aid for assets you know, not as recognition.
 
-The canonical categories are `head`, `hair`, `body`, `clothing`, `accessory` and `unknown`. Refinements such as face, armor, footwear or gloves go into the free-form `subcategory`, which a rule can set. A part can be nested under another with `parent_part_id`; baseline extraction leaves it empty.
+The canonical categories are `head`, `hair`, `body`, `clothing`, `accessory` and `unknown`. Refinements such as face, armor, footwear or gloves go into the free-form `subcategory`, which a rule can set. Assembly tells by it which garments take the same place on the body ([slots](ASSEMBLY.md#garment-slots)). A part can be nested under another with `parent_part_id`; baseline extraction leaves it empty.
 
 ### Topology diagnostics
 

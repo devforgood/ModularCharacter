@@ -24,7 +24,8 @@ STAGE_WORDS = {"materials": "머티리얼 정제", "extract": "추출", "segment
 CHECK_WORDS = {"seams": "열린 edge", "intersections": "파츠 간 교차",
                "pose_deformation": "포즈 변형 (찢어짐)",
                "bone_influences": "정점당 뼈 개수 (8개 초과)",
-               "engine_import": "Unreal 가져오기 (루트 뼈, 거울상 메시)"}
+               "engine_import": "Unreal 가져오기 (루트 뼈, 거울상 메시)",
+               "garment_slots": "같은 자리의 옷 (다른 자산끼리)"}
 KIND_WORDS = {"human": "사람", "delegated": "위임", "development": "개발용 (승인 아님)",
               "unrecorded": "기록 없음"}
 

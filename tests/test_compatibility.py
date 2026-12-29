@@ -349,6 +349,18 @@ def test_duplicate_part_is_an_error() -> None:
         build_plan([part("part-a"), part("part-a")], skeleton())
 
 
+def test_one_file_under_two_ids_is_an_error_unless_anchors_place_the_copies() -> None:
+    def rigid(part_id: str) -> dict:
+        return {**part(part_id, armature=None), "file": {"path": "x.blend", "sha256": "a" * 64}}
+
+    body, copies = part("part-c"), [rigid("part-a"), rigid("part-b")]
+    with pytest.raises(ValueError, match="more than once: part-a and part-b"):
+        build_plan([body, *copies], skeleton())
+    anchor = {"bone": "Hips"}
+    with pytest.raises(ValueError, match="more than once"):
+        build_plan([body, *copies, rigid("part-d")], skeleton(), anchors={"part-a": anchor})
+
+
 @pytest.mark.parametrize("parts", [
     [],
     [part()],

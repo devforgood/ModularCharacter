@@ -5,9 +5,14 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator,
+)
+
+from modularcharacter.core.assembly.slots import DEFAULT_SLOTS
 
 PartCategory = Literal["head", "hair", "body", "clothing", "accessory", "unknown"]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class ConfigError(ValueError):
@@ -94,6 +99,10 @@ class PoseConfig(_Section):
 
 class AssemblyConfig(_Section):
     export_format: Literal["glb", "fbx", "blend"] = "blend"
+    garment_slots: dict[Name, list[Name]] = Field(
+        default_factory=lambda: {slot: list(names) for slot, names in DEFAULT_SLOTS.items()},
+        description="Places on the body and the subcategories that take each. A list given "
+                    "here replaces the built-in one as a whole.")
 
 
 class ValidationConfig(_Section):

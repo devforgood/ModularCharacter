@@ -30,7 +30,7 @@ from modularcharacter.core.rigging.fingerprint import (
 )
 from modularcharacter.core.validation.deformation import body_bones, skeleton_size
 
-PLAN_SCHEMA_VERSION = "1.15"
+PLAN_SCHEMA_VERSION = "1.16"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"
@@ -512,6 +512,16 @@ def build_plan(
     duplicates = sorted({part_id for part_id in part_ids if part_ids.count(part_id) > 1})
     if duplicates:
         raise ValueError("Part listed more than once: " + ", ".join(duplicates))
+    # One file under two IDs is the same mesh twice. Only an anchored part can be meant
+    # so: its anchor puts each copy somewhere else.
+    by_file: dict[str, list[str]] = {}
+    for part in parts:
+        digest = (part.get("file") or {}).get("sha256")
+        if digest and part["part_id"] not in (anchors or {}):
+            by_file.setdefault(digest, []).append(part["part_id"])
+    if same := sorted(sorted(ids) for ids in by_file.values() if len(ids) > 1):
+        raise ValueError("The same part file is planned more than once: "
+                         + "; ".join(" and ".join(ids) for ids in same))
     states = file_states or {}
     approvals = approvals or {}     # part ID -> subject -> standing approval
     anchors = {part_id: anchors[part_id] for part_id in part_ids if part_id in (anchors or {})}

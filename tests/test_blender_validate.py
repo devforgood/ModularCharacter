@@ -78,7 +78,8 @@ def test_sound_assembly_is_validated(setup: Setup) -> None:
     checks = plan["validation"]
     assert code == 0 and plan["status"] == "validated" and checks["result"] == "passed"
     for check in ("structure", "weight_integrity", "bone_influences", "materials", "pose_deformation",
-                  "intersections", "seams", "shared_skeleton", "categories", "pose_profiles"):
+                  "intersections", "seams", "shared_skeleton", "categories", "garment_slots",
+                  "pose_profiles"):
         assert checks[check] == "passed", check
     assert checks["findings"] == {}
     assert checks["bones_tested"] == 3  # baseline fixture weights hips, spine and chest
@@ -288,6 +289,62 @@ def test_duplicate_category_keeps_the_plan_from_being_validated(
     assert plan["validation"]["categories"] == "needs_review"
     assert plan["validation"]["intersections"] == "passed"  # one box lies inside the other
     assert "needs_review categories" in capsys.readouterr().out
+
+
+def test_garments_of_two_assets_in_one_slot_wait_for_a_person(
+    setup: Setup, capsys: pytest.CaptureFixture
+) -> None:
+    root, garments = setup.root / "garments", []
+    for name, worn in (("humanoid_a_outfit", "jacket"), ("humanoid_a_shifted", "shirt")):
+        config = setup.root / f"{worn}.yaml"
+        config.write_text("extraction:\n  category_rules:\n    - {match: '*', category: clothing, "
+                          f"subcategory: {worn}}}\n", encoding="utf-8")
+        assert main(["extract", str(setup.assets / f"{name}.fbx"), "--output-root", str(root),
+                     "--blender", setup.blender, "--config", str(config)]) == 0
+        garments.append(root / setup.workspaces[name].name)
+    body = setup.workspaces["humanoid_a"]
+    plan_path = setup.root / "plans" / "two-tops" / "assembly-plan.json"
+    assert main(["plan", str(body), *map(str, garments), "--target", str(body),
+                 "--output", str(plan_path)]) == 0
+    # The garments were extracted once more under this root, with other categories.
+    options = ["--output-root", str(root), "--workspace", str(body), "--blender", setup.blender]
+    capsys.readouterr()
+    assert main(["assemble", str(plan_path), *options]) == 0
+    assert "in the slot top" in capsys.readouterr().out
+    assembled = read(plan_path)
+    assert schema_errors(assembled) == []
+    assert assembled["validation"]["garment_slots"] == "needs_review"
+
+    # An assembly from before the check is judged when it is validated.
+    for key in ("garment_slots", "garment_slot_parts", "findings"):
+        del assembled["validation"][key]
+    plan_path.write_text(json.dumps(assembled), encoding="utf-8")
+    code, plan = setup.validate(plan_path)
+    checks = plan["validation"]
+    assert code == 1 and checks["categories"] == "passed"
+    assert checks["garment_slots"] == checks["result"] == "needs_review"
+    [said] = checks["findings"]["garment_slots"]
+    assert "(jacket)" in said and "(shirt)" in said
+    assert len(checks["garment_slot_parts"]["slots"]["top"]) == 2
+
+    waiting = [name for name, result in checks.items() if result == "needs_review"
+               and name not in ("result", "garment_slots")]
+    for check in waiting:
+        assert main(["approve", str(plan_path), "--subject", "validation", "--check", check,
+                     "--reviewer", "Kim"]) == 0
+    capsys.readouterr()
+    assert main(["export", str(plan_path), *options]) == 2
+    assert "garment_slots" in capsys.readouterr().err
+    assert main(["approve", str(plan_path), "--subject", "validation", "--check",
+                 "garment_slots", "--reviewer", "Kim"]) == 0
+    approvals = read(plan_path.parent / "validation-approvals.json")
+    schema = read(SCHEMAS / "validation-approvals.schema.json")
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(approvals)] == []
+    assert main(["export", str(plan_path), *options]) == 0
+    manifest = read(plan_path.parent / "export" / "export.json")
+    schema = read(SCHEMAS / "export-manifest.schema.json")
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(manifest)] == []
+    assert "garment_slots" in [entry["check"] for entry in manifest["validation_approvals"]]
 
 
 def test_intersecting_parts_need_review(setup: Setup, capsys: pytest.CaptureFixture) -> None:
