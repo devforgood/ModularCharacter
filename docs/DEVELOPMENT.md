@@ -16,7 +16,7 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 ```
 
-`pyproject.toml` is the single source of truth for dependencies. `requirements.txt` only contains `-e .[dev]`.
+`pyproject.toml` is the single source of truth for dependencies. numpy is a development dependency: tests use it for code that runs in Blender's own Python, and nothing outside Blender may import it (`tests/test_package.py`). `requirements.txt` only contains `-e .[dev]`.
 
 ## Checks
 

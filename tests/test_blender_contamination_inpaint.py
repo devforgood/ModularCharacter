@@ -54,7 +54,7 @@ def inpaint(asset: tuple[Path, Path], blender: str, *options: str) -> tuple[int,
 
 def test_a_painting_that_fits_is_laid_on_the_stain_alone(
         blender: str, asset: tuple[Path, Path], capsys: pytest.CaptureFixture) -> None:
-    numpy = pytest.importorskip("numpy")
+    import numpy
     source, folder = asset
     before = sha256_file(source)
     with FakeComfyUI(colour=CLOTH, size=SIZE, grains=(6,)) as server:
