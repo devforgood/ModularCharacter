@@ -249,6 +249,65 @@ def test_coordinate_frame_is_blenders(reports: dict) -> None:
         }
 
 
+def test_what_the_source_says_of_its_axes_and_unit(reports: dict) -> None:
+    said = {kind: report["source"]["conventions"] for kind, report in reports.items()}
+    assert {kind: (found["status"], found["up_axis"], found["front_axis"],
+                   found["unit_in_metres"]) for kind, found in said.items()} == {
+        "fbx": ("stated", "+Y", "+Z", 0.01), "glb": ("fixed_by_format", "+Y", "+Z", 1.0),
+        "obj": ("not_stated", None, None, None), "blend": ("fixed_by_format", "+Z", "-Y", 1.0)}
+
+
+@pytest.fixture(scope="module")
+def described(blender: str, assets: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    found = {}
+    for name in ("described.blend", "described_z_up.fbx"):
+        output = tmp_path_factory.mktemp("described") / "report.json"
+        completed = run_inspector(blender, output, assets / name)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        found[Path(name).suffix[1:]] = json.loads(output.read_text(encoding="utf-8"))
+        assert schema_errors(REPORT_SCHEMA, found[Path(name).suffix[1:]]) == []
+    return found
+
+
+def test_an_fbx_with_other_axes_says_so_and_is_read_alike(described: dict, reports: dict) -> None:
+    said = described["fbx"]["source"]["conventions"]
+    assert (said["up_axis"], said["front_axis"], said["handedness"], said["unit_in_metres"]) == (
+        "+Z", "-Y", "right", 1.0)
+    for corner in ("min", "max"):
+        assert mesh_object(described["fbx"], "Prop")["bounds_world"][corner] == pytest.approx(
+            mesh_object(reports["fbx"], "Prop")["bounds_world"][corner], abs=1e-5)
+
+
+@pytest.mark.parametrize("extension", ["blend", "fbx"])
+def test_actions_say_what_they_animate(described: dict, extension: str) -> None:
+    moved: dict[str, set] = {"bones": set(), "shape_keys": set(), "object_transforms": set()}
+    held = set()
+    for action in described[extension]["actions"]:
+        for kind, names in moved.items():
+            for item in action["animates"][kind]:
+                name = item.get("name", item.get("channel"))
+                (names if item["keys_differ"] else held).add(name)
+    assert moved == {"bones": {"Tip"}, "shape_keys": {"Smile"}, "object_transforms": {"location"}}
+    assert "Root" in held  # it has keys and stays where it is
+
+
+def test_other_objects_with_a_shape_have_bounds(described: dict) -> None:
+    objects = {obj["name"]: obj for obj in described["blend"]["objects"]}
+    assert objects["Line"]["bounds_world"] == {"min": [0.0, 0.0, 0.0], "max": [1.0, 2.0, 3.0]}
+    assert objects["Mark"]["bounds_world"] is None
+    # From joint to joint: the last bone's end is not in every format.
+    assert objects["Rig"]["bounds_world"] == {"min": [0.0, 0.0, 0.0], "max": [0.0, 0.0, 0.5]}
+
+
+def test_images_outside_the_materials_are_listed_apart(described: dict, reports: dict) -> None:
+    report = described["blend"]
+    assert [image["name"] for image in report["images"]] == ["ClothColor"]
+    assert {image["name"]: image["materials"] for image in report["other_images"]} == {
+        "InGroup": ["Trim"], "OnUnused": ["Unused"], "Loose": []}
+    assert all(image["path"] is None for image in report["other_images"])
+    assert all(found["other_images"] == [] for found in reports.values())
+
+
 def test_weld_tolerance_can_be_set(blender: str, assets: Path, tmp_path: Path) -> None:
     output = tmp_path / "report.json"
     completed = run_inspector(blender, output, assets / "fixture.glb", "--weld-tolerance", "0")

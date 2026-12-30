@@ -44,23 +44,47 @@ Write reports under `data\output\`, which git ignores. Other paths under `data\`
 
 ## Report contents
 
-The layout is defined by `schemas/inspection-report.schema.json` (report schema version 1.3, which adds each mesh's `weighted_vertex_count` and each object's `parent_bone`).
+The layout is defined by `schemas/inspection-report.schema.json` (report schema version 1.4, which adds `source.conventions`, `other_images`, what each action animates and the bounds of objects other than meshes).
 
 | Key | Contents |
 |---|---|
-| `source` | File name, format, SHA-256, and optionally the absolute path |
+| `source` | File name, format, SHA-256, the [axes and unit of the file itself](#axes-and-unit-of-the-source), and optionally the absolute path |
 | `blender` | Blender version that produced the report |
 | `scene` | Unit system and scale, coordinate frame, and object, mesh, armature and material counts |
 | `objects` | One entry per scene object; see below |
 | `images` | Image textures used by the materials: name, file name, pixel size, whether packed, color space |
-| `actions` | Animation actions: name and frame range |
+| `other_images` | Images Blender has that no material of an object holds in its own node tree, in the same form, with the `materials` that have them in a node group or that no object uses. An empty list means that nothing has the image |
+| `actions` | Animation actions: name, frame range and [what they animate](#what-an-action-animates) |
 | `warnings` | Missing UVs, materials or armature binding, images that failed to load |
 
-Each object has its name, type, parent, transform, world-space bounds (meshes only), materials, modifiers, constraints and assigned action. The transform is given as local location and scale, `rotation_mode`, local rotation as both XYZ Euler angles and a quaternion derived from the transform, and `matrix_world`.
+Each object has its name, type, parent, transform, world-space bounds, materials, modifiers, constraints and assigned action. The transform is given as local location and scale, `rotation_mode`, local rotation as both XYZ Euler angles and a quaternion derived from the transform, and `matrix_world`.
 
 Mesh objects add vertex, edge and polygon counts, UV layers, color attributes, vertex groups, shape keys, armature modifiers, and topology counts. Armature objects add the bone hierarchy, with each bone's deform flag and its rest transform in armature space (`matrix_local`), from which [skeleton fingerprints](SKELETON_FINGERPRINT.md) are computed. Materials list their viewport color, Principled BSDF base color, roughness and metallic defaults, and the image textures wired into them with the input each one feeds.
 
 `material_count` counts materials assigned to scene objects only.
+
+`bounds_world` is null for objects without a shape, such as empties, lights and cameras. For an armature it is the box around the heads of its bones at rest. Bone ends are left out: glTF does not store them, and the importer makes them up.
+
+### Axes and unit of the source
+
+`source.conventions` says what the file states about itself, before the importer converted it. It is recorded and nothing in the pipeline converts by it: Blender's importers have done that already.
+
+| Field | Meaning |
+|---|---|
+| `status` | `stated`: read from the file. `fixed_by_format`: the format leaves no choice. `not_stated`: the file does not say, or its settings could not be read; `reason` says which |
+| `up_axis`, `front_axis` | Such as `+Y` and `+Z`; the front is where a character faces |
+| `handedness` | `right` or `left`; null when the three axes are not all given |
+| `unit_in_metres` | How long one unit is: 0.01 for centimetres |
+| `original` | What an FBX file says it had before the program that wrote it converted it; null where it does not say |
+
+- FBX: read from the global settings of binary and ASCII files, FBX 6 and 7. What is stated need not be true: a program can write "centimetres" over a model made in metres.
+- glTF: Y up, Z to the front, metres, by its specification.
+- OBJ: names neither.
+- `.blend`: Blender's own axes, and the unit scale of the scene; no unit when the scene's unit system is off.
+
+### What an action animates
+
+`actions[].animates` lists `bones` (with the `channels` that have keys), `shape_keys`, `object_transforms` and `other_properties`. Exporters often write keys for every bone, so each entry has `keys_differ`: false means that all its keys hold one value and the action leaves it where it is. A quaternion that only changes its sign turns nothing and still counts as differing.
 
 ### Raw and welded topology
 
@@ -91,7 +115,7 @@ The source asset is never saved or overwritten.
 
 Tracked in [Known Issues](KNOWN_ISSUES.md):
 
-- The source file's own axis convention and unit are not recorded, bounds exist only for meshes, and actions are listed without what they animate (KI-4).
+- An image that is in the source file but that Blender's importer does not bring in is not reported (KI-4).
 - Automated tests inspect generated assets only. Eight real characters were inspected by hand, all of one rig family (KI-14).
 - Blender 4.5.18 and 5.3.0 are tested (KI-7).
 

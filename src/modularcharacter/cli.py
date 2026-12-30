@@ -121,7 +121,7 @@ from modularcharacter.core.validation.pairs import (
 )
 
 MANIFEST_SCHEMA_VERSION = "1.4"
-REPORT_SCHEMA_VERSION = "1.3"
+REPORT_SCHEMA_VERSION = "1.4"
 MANIFEST_NAME = "manifest.json"
 INSPECTION_NAME = "inspection.json"
 CHARACTER_NAME = "character.json"

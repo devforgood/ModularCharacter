@@ -30,7 +30,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 
 | Stage | Level | Evidence | Missing for production |
 |---|---|---|---|
-| Inspect | verified | eight third-party samples inspected; schema-validated reports | source axis/unit recovery (KI-4); a Blender version matrix (KI-7) |
+| Inspect | verified | eight third-party samples inspected; schema-validated reports | the stated axes and unit read from third-party files (KI-4); a Blender version matrix (KI-7) |
 | Pose (rigged) | verified | T/A classification and T→A conversion on real characters; deformation limits calibrated on 5 characters and checked on 7 more (#8) | angle thresholds uncalibrated; self-intersection added by a conversion is told on generated meshes only, without a calibrated limit; representative-animation validation; poses other than T/A |
 | Pose (unrigged) | none | — | landmark estimation, auto-rig evaluation (MIA runs locally for the game, not wired here) |
 | Segment | verified in part | scored against reference labels on four real characters; shell-vote thresholds calibrated on them (at most 2.2 % of the labelled area wrong, 29–57 % labelled; leave-one-out within 3 % on 2 of 4); the optional skin colour step cuts what filling gets wrong on six of six, two of them unseen | bare chests and legs of generated characters (their hair is found with the optional `--hair`); no self-assessed signal predicts the error, so every real run needs review; a reference for one-surface meshes |

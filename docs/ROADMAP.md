@@ -96,7 +96,7 @@ Set with the project owner on 2026-12-24. The phases below stay the full checkli
 - [x] Report world transforms/quaternion mode, materials/textures, shape keys, actions, raw and welded topology.
 - [x] Run Blender 4.5.18 fixture tests in CI.
 - [~] Validate real rigged character assets. Eight were inspected by hand ([results](REAL_CHARACTER_RESULTS.md)); the automated fixtures are still synthetic (KI-14).
-- [ ] Add format-specific source-axis/unit recovery where needed (KI-4).
+- [x] Record the axes and unit the source file states, read from the FBX file itself, and what its actions animate (KI-4).
 - [ ] Expand Blender version matrix after selecting supported versions (KI-7). On Blender 5.3 (2026-12-22) seven tests of `tests/test_blender_segmentation.py` failed: the segmentation fixture adds a shape key that Blender 5 starts at value 1, so the render drew the mesh 1.1 times wider than the face map (silhouette mismatch 0.036, limit 0.005). Fixed: the fixture sets the key to 0, and the face map is drawn from the mesh as the render draws it, with shape keys and modifiers that keep the vertices; a test renders the fixture with its key on. The whole suite passes on 5.3.
 
 ## Phase 2 — Contracts and deterministic extraction

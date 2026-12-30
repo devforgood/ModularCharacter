@@ -98,7 +98,7 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 ### 7.2 Schema versions
 | Schema | Version | Written by |
 |---|---|---|
-| `inspection-report` | 1.3 (1.1 and 1.2 still accepted) | `scripts/blender_inspect.py` |
+| `inspection-report` | 1.4 (1.1 to 1.3 still accepted) | `scripts/blender_inspect.py` |
 | `character` | 1.0 | `modularcharacter inspect` / `extract` |
 | `part` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter extract` / `segment --separate` / `convert` |
 | `manifest` | 1.4 (1.0 to 1.3 still accepted) | `modularcharacter inspect` / `extract` / `parameters` / `segment` / `convert` |
