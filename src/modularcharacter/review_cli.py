@@ -135,7 +135,7 @@ def gate_request(root: Path, run_dir: Path, report: dict[str, Any], subject: str
                 if len(workspaces) > 1 and asset_id in workspaces else "pose")
         names = (stem, f"{stem}_source", f"{stem}_converted")
         pictures = pictures_in(run_dir / PICTURES_DIR, lambda name: name in names)
-        # The file a conversion marks its stretched edges in lies with the asset
+        # The file a conversion marks stretched edges and crossings in lies with the asset
         # the copy was made from.
         try:
             relative = (cli.read_json(folder / cli.POSE_PROFILE_NAME).get("parameters")

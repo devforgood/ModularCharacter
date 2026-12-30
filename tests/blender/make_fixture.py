@@ -19,7 +19,9 @@ skinned to them, with arms 45 degrees down (humanoid_a, humanoid_a_outfit with a
 box, humanoid_a_shifted with the box moved sideways so that it cuts into the others, humanoid_a_plain without clavicles), horizontal (humanoid_t), 85 degrees down
 (humanoid_down) and one of each (humanoid_uneven). humanoid_a_folded has one more
 face: a triangle on three corners of one of the box's quads. humanoid_t_sleeve adds a box skinned
-to the left upper arm, with a shape key, and an action on the rig.
+to the left upper arm, with a shape key, and an action on the rig. humanoid_t_pouch adds
+a coat of one mesh: a sleeve on the left upper arm, a pouch at the hip that the sleeve cuts
+into once the arm is 45 degrees down, and a flap that cuts into the pouch as it is.
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 
 def principled(material):
@@ -156,6 +158,7 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
                    all_influences: bool = False,
                    max_influences: int | None = None, every_bone: bool = False,
                    extra_roots: int = 0, helper_root: bool = False, extra_props: int = 0,
+                   pouch: bool = False,
                    prop_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)) -> None:
     """A humanoid rig with a box skinned to it. Arm angles are degrees below horizontal.
 
@@ -432,6 +435,30 @@ def build_humanoid(*, left_arm: float = 45.0, right_arm: float | None = None,
         bpy.context.view_layer.update()
         sheet.matrix_parent_inverse = rig.matrix_world.inverted()
 
+    if pouch:
+        coat_mesh = bmesh.new()
+        belongs = {left_upper_arm: [], "Bone02": []}
+        for owner, middle, size in ((left_upper_arm, (0.38, 0.0, 1.45), (0.3, 0.08, 0.08)),
+                                    ("Bone02", (0.4, 0.0, 1.22), (0.1, 0.1, 0.1)),
+                                    ("Bone02", (0.4, 0.075, 1.22), (0.06, 0.06, 0.06))):
+            place = Matrix.Translation(middle) @ Matrix.Diagonal((*size, 1.0))
+            start = len(coat_mesh.verts)
+            made = bmesh.ops.create_cube(coat_mesh, size=1.0, matrix=place)["verts"]
+            belongs[owner] += range(start, start + len(made))
+        data = bpy.data.meshes.new("CoatMesh")
+        coat_mesh.to_mesh(data)
+        coat_mesh.free()
+        coat = bpy.data.objects.new("Coat", data)
+        bpy.context.scene.collection.objects.link(coat)
+        cloth = bpy.data.materials.new("CoatCloth")
+        cloth.use_nodes = True
+        data.materials.append(cloth)
+        data.uv_layers.new()
+        for owner, indices in belongs.items():
+            coat.vertex_groups.new(name=owner).add(indices, 1.0, "REPLACE")
+        coat.modifiers.new("Armature", "ARMATURE").object = rig
+        coat.parent = rig
+
     if sleeve:  # a box that follows the left upper arm only, with shape keys and animation
         bpy.ops.mesh.primitive_cube_add(size=0.1, location=sleeve_center)
         cuff = bpy.context.active_object
@@ -497,6 +524,7 @@ def main() -> None:
         "humanoid_a_cm": {"left_arm": 45.0, "centimetres": True},
         "humanoid_a_folded": {"left_arm": 45.0, "folded": True},
         "humanoid_t": {"left_arm": 0.0},
+        "humanoid_t_pouch": {"left_arm": 0.0, "pouch": True},
         "humanoid_t_sleeve": {"left_arm": 0.0, "sleeve": True},
         "humanoid_t_sleeve_deforming": {
             "left_arm": 0.0, "sleeve": True, "body_size": 0.6, "max_influences": 3},

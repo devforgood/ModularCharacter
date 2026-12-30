@@ -30,8 +30,8 @@ def create_bounded_displacement_candidate(
 
     import bpy
     from mathutils import Vector
-    from mathutils.bvhtree import BVHTree
 
+    from modularcharacter.adapters.blender.crossing import self_crossing_pairs
     from modularcharacter.core.body_fit import places_of
 
     def fail(reason: str, metrics: dict | None = None) -> dict:
@@ -133,23 +133,14 @@ def create_bounded_displacement_candidate(
         bpy.data.meshes.remove(derived_mesh)
         return fail("topology_changed_during_coordinate_application")
 
-    # Build a triangle BVH over the candidate. Ignore triangle pairs that share a vertex
-    # or meet in one place of the source, as at a seam where a format split the vertices:
-    # those are neighbours, not self-intersections.
     derived_mesh.calc_loop_triangles()
     triangles = list(derived_mesh.loop_triangles)
     triangle_vertices = [tuple(triangle.vertices) for triangle in triangles]
     place = places_of([tuple(vertex.co) for vertex in source_mesh.vertices])
-    triangle_places = [{place[index] for index in triangle} for triangle in triangle_vertices]
 
     def crossing_pairs(mesh) -> set[tuple[int, int]]:
-        if len(triangle_vertices) < 2:
-            return set()
-        tree = BVHTree.FromPolygons([vertex.co.copy() for vertex in mesh.vertices],
-                                    triangle_vertices, all_triangles=True)
-        return {(first, second) for first, second in tree.overlap(tree)
-                if first < second and triangle_places[first].isdisjoint(
-                    triangle_places[second])}
+        return self_crossing_pairs([vertex.co for vertex in mesh.vertices],
+                                   triangle_vertices, place)
 
     # Characters often cross themselves as their author made them. Only what the
     # displacement added counts against it, told by the same triangles in the source.

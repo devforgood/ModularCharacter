@@ -125,4 +125,4 @@ Implemented:
 
 An asset already in A-pose gets a `passed` profile. A converted asset gets `needs_review` unless `pose.accept_converted` is on. Everything else gets `needs_review`.
 
-Not implemented: conversion of poses other than T-pose and those between it and A-pose, the unrigged route, auto-rigging, weight generation, and self-intersection and representative-pose deformation validation of a conversion. The angle thresholds are not calibrated. What was run on real characters is in [Results on Real Characters](REAL_CHARACTER_RESULTS.md#pose).
+Not implemented: conversion of poses other than T-pose and those between it and A-pose, the unrigged route, auto-rigging, weight generation, and representative-pose deformation validation of a conversion. The angle thresholds are not calibrated. What was run on real characters is in [Results on Real Characters](REAL_CHARACTER_RESULTS.md#pose).

@@ -6,6 +6,8 @@ compared.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -69,6 +71,20 @@ class Solid:
                 worst = max(worst, reach[index])
             far[face] = worst
         return far
+
+
+def self_crossing_pairs(points: Sequence, triangles: Sequence[Sequence[int]],
+                        places: Sequence[int]) -> set[tuple[int, int]]:
+    """The pairs of a mesh's triangles that cross each other at these `points`. Triangles
+    that share a vertex, or meet in one of the `places` (for each vertex, which place it
+    is in) as at a seam where a format split the vertices, are neighbours and not told."""
+    if len(triangles) < 2:
+        return set()
+    tree = BVHTree.FromPolygons([Vector(point) for point in points], triangles,
+                                all_triangles=True)
+    at = [{places[index] for index in triangle} for triangle in triangles]
+    return {(first, second) for first, second in tree.overlap(tree)
+            if first < second and at[first].isdisjoint(at[second])}
 
 
 def shared_faces(solid: Solid, other: Solid, tolerance: float) -> dict:

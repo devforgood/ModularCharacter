@@ -27,6 +27,7 @@ from modularcharacter.core.validation.deformation import (
     describe_summary,
     describe_tears,
 )
+from modularcharacter.core.validation.self_crossings import describe_self_crossings
 
 POSE_PROFILE_SCHEMA_VERSION = "1.0"
 TARGET_POSE = "a_pose"
@@ -236,6 +237,10 @@ def build_conversion_profile(
     distorted = bool(torn)
     reasons += [f"{mesh['name']} is torn: {describe_tears(mesh['tears'])} "
                 f"{describe_summary(mesh['edge_changes'])}" for mesh in torn]
+    # What the asset had is its author's; what turning the arms added is for a person.
+    crossed = [mesh for mesh in conversion["meshes"] if mesh["self_crossings"]["added_pairs"]]
+    reasons += [describe_self_crossings(mesh["name"], mesh["self_crossings"])
+                for mesh in crossed]
     if stray["patches"] and not repaired:
         count = sum(patch["vertex_count"] for patch in stray["patches"])
         limbs = ", ".join(sorted({patch["limb"] for patch in stray["patches"]}))
@@ -243,7 +248,7 @@ def build_conversion_profile(
             f"{count} vertices far from the limbs are weighted to them ({limbs}), as cloth is "
             "after automatic rigging; pose.repair_stray_weights removes such weight."
         )
-    checks_passed = in_target and not lost and not distorted
+    checks_passed = in_target and not lost and not distorted and not crossed
     if checks_passed and not accept_converted:
         reasons.append(
             "Converted assets need review before assembly; pose.accept_converted is off."
@@ -269,7 +274,7 @@ def build_conversion_profile(
         "validation": {
             "symmetry": "passed" if in_target else "needs_review",
             "distortion": "needs_review" if distorted else "passed",
-            "self_intersection": "not_run",
+            "self_intersection": "needs_review" if crossed else "passed",
             "weight_integrity": "passed" if conversion["preservation"]["weights"] == "preserved"
             else "needs_review",
             "deformation": "not_run",
