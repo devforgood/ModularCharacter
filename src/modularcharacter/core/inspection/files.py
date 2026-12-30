@@ -18,7 +18,7 @@ def sha256_file(path: Path) -> str:
 
 
 MIN_FBX_VERSION = 7100  # FBX 7.1 (2011); Blender's standard importer refuses anything older
-_FBX_BINARY_MAGIC = b"Kaydara FBX Binary  \x00"
+FBX_BINARY_MAGIC = b"Kaydara FBX Binary  \x00"
 
 
 def fbx_version(path: Path) -> int | None:
@@ -29,8 +29,8 @@ def fbx_version(path: Path) -> int | None:
     """
     with Path(path).open("rb") as stream:
         head = stream.read(4096)
-    if head.startswith(_FBX_BINARY_MAGIC):
-        start = len(_FBX_BINARY_MAGIC) + 2
+    if head.startswith(FBX_BINARY_MAGIC):
+        start = len(FBX_BINARY_MAGIC) + 2
         return int.from_bytes(head[start:start + 4], "little") if len(head) >= start + 4 else None
     match = re.search(rb"FBXVersion:\s*(\d+)", head)
     return int(match.group(1)) if match else None
@@ -43,7 +43,7 @@ def old_fbx_reason(path: Path) -> str | None:
     in use has one (adapters/blender/scene.py).
     """
     with Path(path).open("rb") as stream:
-        binary = stream.read(len(_FBX_BINARY_MAGIC)) == _FBX_BINARY_MAGIC
+        binary = stream.read(len(FBX_BINARY_MAGIC)) == FBX_BINARY_MAGIC
     version = fbx_version(path)
     if not binary:
         return "it is an ASCII FBX file" + (

@@ -5,10 +5,10 @@ Defects, inconsistencies, and open decisions. Numbers are stable identifiers; ga
 ## Inspector limitations
 
 ### KI-4 — Some source metadata is not recoverable from Blender inspection alone
-- The original source file's axis convention/unit is not recorded. Blender importers normalize into Blender's frame; format-specific parsing is needed to recover source conventions.
-- Bounds are reported only for mesh objects.
-- Actions are listed by name/frame range; animated bones/properties are not identified.
-- Only image textures wired into material node trees are discovered.
+The report has the axes and unit the source file states, what each action animates, bounds of every object with a shape, and images outside the materials' own nodes ([Asset Inspector](ASSET_INSPECTOR.md#report-contents)). What remains:
+- An image that lies in the source file and that Blender's importer does not bring in, because no material uses it, is not reported.
+- The stated axes and unit are recorded, not checked against the model's size, and were read from generated files only.
+- An OBJ file names neither.
 
 ### KI-14 — Automated tests use generated assets only
 The tests use generated geometry and small generated rigs. Eight third-party characters were run by hand once ([Results on Real Characters](REAL_CHARACTER_RESULTS.md), KI-23); they cannot be redistributed, so nothing in the repository or in CI repeats those runs. All eight are humanoids on one family of rig at armature scale 0.01, without shape keys. Deep custom hierarchies, several UV sets, non-uniform scale, other rig families and non-humanoids are untried.

@@ -14,6 +14,10 @@ Contents:
 Rig variants, FBX only: same_rig (a smaller Body on the same rig), helper_bone (an
 extra non-deform bone, also saved as .blend), moved_bone (Tip shifted 0.1 in X), renamed_bone (Tip called Head).
 
+described.blend and described_z_up.fbx (Z up, in metres): the same character whose Tip bone
+turns and whose shape key moves, with a curve, an empty, an image in a node group of
+"Trim", one on a material no object uses, and one nothing uses.
+
 Humanoid rigs, FBX (humanoid_a also GLB): a spine, two arms and two legs with a box
 skinned to them, with arms 45 degrees down (humanoid_a, humanoid_a_outfit with a larger
 box, humanoid_a_shifted with the box moved sideways so that it cuts into the others, humanoid_a_plain without clavicles), horizontal (humanoid_t), 85 degrees down
@@ -127,6 +131,41 @@ def build_scene(out_dir: Path, *, tip_name: str = "Tip", tip_offset_x: float = 0
     rig.keyframe_insert("location", frame=10)
     rig.animation_data.action.name = "Walk"
     bpy.context.scene.frame_set(1)
+
+
+def build_described(out_dir: Path) -> None:
+    build_scene(out_dir)
+    rig, body = bpy.data.objects["Rig"], bpy.data.objects["Body"]
+    tip = rig.pose.bones["Tip"]
+    tip.rotation_mode = "XYZ"
+    tip.keyframe_insert("rotation_euler", frame=1)
+    tip.rotation_euler.x = 0.5
+    tip.keyframe_insert("rotation_euler", frame=10)
+    rig.pose.bones["Root"].keyframe_insert("scale", frame=1)
+    smile = body.data.shape_keys.key_blocks["Smile"]
+    smile.value = 0.0
+    smile.keyframe_insert("value", frame=1)
+    smile.value = 1.0
+    smile.keyframe_insert("value", frame=10)
+    images = {}
+    for name in ("InGroup", "OnUnused", "Loose"):
+        images[name] = bpy.data.images.new(name, width=4, height=4)
+        images[name].use_fake_user = True
+    group = bpy.data.node_groups.new("Pattern", "ShaderNodeTree")
+    group.nodes.new("ShaderNodeTexImage").image = images["InGroup"]
+    nodes = bpy.data.materials["Trim"].node_tree.nodes
+    nodes.new("ShaderNodeGroup").node_tree = group
+    unused = bpy.data.materials.new("Unused")
+    unused.use_nodes = unused.use_fake_user = True
+    unused.node_tree.nodes.new("ShaderNodeTexImage").image = images["OnUnused"]
+    line = bpy.data.curves.new("Line", "CURVE")
+    line.dimensions = "3D"
+    points = line.splines.new("POLY").points
+    points.add(1)
+    points[0].co, points[1].co = (0.0, 0.0, 0.0, 1.0), (1.0, 2.0, 3.0, 1.0)
+    for name, data in (("Line", line), ("Mark", None)):
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, data))
+    bpy.context.view_layer.update()
 
 
 def box_over_every_bone(body, armature) -> None:
@@ -505,6 +544,11 @@ def main() -> None:
         bpy.ops.export_scene.fbx(filepath=str(out_dir / f"{name}.fbx"), add_leaf_bones=False)
         if name == "helper_bone":  # FBX cannot carry the deform flag; a .blend can
             bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / f"{name}.blend"))
+
+    build_described(out_dir)
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / "described.blend"))
+    bpy.ops.export_scene.fbx(filepath=str(out_dir / "described_z_up.fbx"), add_leaf_bones=False,
+                             axis_up="Z", axis_forward="Y", apply_scale_options="FBX_SCALE_UNITS")
 
     # Humanoid rigs in different rest poses, for pose classification.
     humanoids = {
