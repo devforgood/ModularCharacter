@@ -41,6 +41,8 @@ venv/
 *.tif
 *.tiff
 *.png
+# The picture of the generated sample character (docs/SAMPLE.md).
+!/docs/images/sample-character.png
 *.jpg
 *.jpeg
 *.webp

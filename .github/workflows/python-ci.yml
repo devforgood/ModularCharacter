@@ -91,7 +91,17 @@ jobs:
       - name: Run Blender test group
         env:
           REQUIRE_BLENDER: "1"
+          SAMPLE_OUTPUT: ${{ github.workspace }}/sample-character
         run: |
           export BLENDER_BIN="$HOME/blender/blender"
           "$BLENDER_BIN" --version
           pytest -m "blender and ${{ matrix.group }}" -n ${{ matrix.workers }} --dist loadfile
+
+      # Built by tests/test_blender_sample.py (docs/SAMPLE.md).
+      - name: Keep the sample character
+        if: matrix.group == 'blender_assets'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-character
+          path: sample-character
+          if-no-files-found: error

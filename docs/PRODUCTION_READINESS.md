@@ -58,7 +58,7 @@ Test kinds are kept apart, as the brief asks: generated fixtures (`tests/blender
 | 7 | Face repair with real local inference | works on three characters with real inference, onto a copy of the asset whose rest is checked; only good enough after a person chose the painting; the model is approved by the owner |
 | 8 | Exports import correctly into UE 5.9 | met for import and skinning on generated and real exports |
 | 9 | Runtime part swapping | not met |
-| 10 | Reproducible end-to-end tests | partly: `run` takes generated fixtures from file to export under test; no real character completes it |
+| 10 | Reproducible end-to-end tests | partly: `run` takes generated fixtures from file to export under test, and a [sample](SAMPLE.md) is built again and compared with a published record; no real character completes it |
 | 11 | Every limitation documented | kept in [Known Issues](KNOWN_ISSUES.md) |
 | 12 | No stage bypasses validation silently | holds for every existing stage (fail-closed gate, `needs_review` statuses, export refuses unvalidated plans); to be kept by the orchestrator |
 
