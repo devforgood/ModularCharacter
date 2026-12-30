@@ -41,7 +41,8 @@ REVIEW_DECISIONS_NAME = "review-decisions.json"
 #      made, listed by itself (`reviews --plan`, `reviews --workspace`) with `plan` or
 #      `workspace` and the state `clear`; `reviews --steps`.
 # 1.4: the subject `conversion`; `conversion` of a workspace.
-REVIEWS_VERSION = "1.4"
+# 1.5: `pairs_to_keep` of a request about crossings, `decide --keep-pairs`.
+REVIEWS_VERSION = "1.5"
 # The answers that are not an approval.
 DECISIONS = ("rejected", "changes_requested")
 # What a decision is asked as, and the state it leaves the request in.

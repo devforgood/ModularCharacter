@@ -148,7 +148,7 @@ The finding quotes these, and `validate` writes `review/intersections.blend` bes
 |---|---|---|
 | `source_asset` | The parts cross as they did in the asset as it was given | no review |
 | `before_conversion` | They cross as when extracted from a copy in a converted pose, and the conversion added nothing to the crossing (below) | no review |
-| `approved_pair` | A converted garment and its reference body cross as they did in the [conversion](CONVERSION.md) a person approved | no review |
+| `approved_pair` | A converted garment and its reference body cross as they did in the [conversion](CONVERSION.md) a person approved (`measured_on` `approved_pair`), or two parts of different assets cross as they did in an assembly where a person approved it and [asked to keep it](#keeping-an-approved-crossing) (`measured_on` `approved_in_assembly`, since assembly plan 1.17) | no review |
 | `derived_copy` | They cross as when extracted, but were cut from a copy the pipeline changed first, and that change added to the crossing (`added_by_conversion` lists how) or what it added is not known | needs review |
 | `increased` | On either part the crossing area or its reach exceeds the baseline by more than `intersection_growth_tolerance`, or the parts did not cross before; `growth` lists the figures | needs review |
 | `no_baseline` | Parts of different assets, a part an anchor placed, a part file that is not the one measured, or no baseline | needs review |
@@ -168,17 +168,30 @@ Six checks ask a person to look, and a person can let each of them pass: `seams`
 ```powershell
 python -m modularcharacter approve <plan or its folder> --subject validation --check seams --reviewer "<name>" --note "<what was looked at>"
 python -m modularcharacter approve <plan> --subject validation --check pose_deformation --reviewer "<name>" --reviewed <picture> [<picture> ...]
+python -m modularcharacter approve <plan> --subject validation --check intersections --reviewer "<name>" --keep-pairs
 python -m modularcharacter approve <plan> --subject validation --check seams --withdraw
 ```
 
 - The record goes to `validation-approvals.json` beside the plan ([schema](../schemas/validation-approvals.schema.json), 1.3; 1.0 had no `bone_influences`, 1.1 no `engine_import`, 1.2 no `garment_slots`): who, what kind of approval (`--kind`, as for [approvals of a pose or a segmentation](COMPATIBILITY.md#approvals)), when, the note, the check, the sentences validation had written about it (`accepted`), and the SHA-256 of the assembled file and of `seam-baseline.json`.
-- **It holds for that assembly and that finding only.** It applies while both files have those hashes, the check still needs review, and validation says of it word for word what was accepted. Validating again changes nothing when the result is the same. Assembling again makes another file, and the approval no longer applies; `run` therefore keeps an assembly it made before from the same parts under the same decisions ([Run](RUN.md)).
+- **It holds for that assembly and that finding only,** unless crossings are [kept](#keeping-an-approved-crossing). It applies while both files have those hashes, the check still needs review, and validation says of it word for word what was accepted. Validating again changes nothing when the result is the same. Assembling again makes another file, and the approval no longer applies; `run` therefore keeps an assembly it made before from the same parts under the same decisions ([Run](RUN.md)).
 - **Only "needs review" of these six can be approved.** A check that failed or was not run cannot, and neither can any other check: `weight_integrity` (weights that do not add up to 1), `categories` (two bodies, say) and `pose_profiles` (a plan made with `--allow-unknown-pose`) keep a plan from being exported whatever was approved. Exit code `2`, nothing written.
 - **A tear is not approved unseen.** `--check pose_deformation` needs `--reviewed` with the pictures that were looked at; their names and hashes are recorded. Of five torn meshes of real characters looked at, four were damaged ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)). The other checks take pictures and do not require them. `run` draws the pictures when it stops at validation ([Run](RUN.md#the-review-page)); after `validate` alone there are only the review files, `.blend` files to open and look at, which `tools/render_views.py --color-attribute` draws.
 - **The plan does not change.** The check still says `needs_review`, the plan stays `assembled` and is not `validated`. `export` takes it when every check that is not `passed` is one of the six and has an approval that applies; the export manifest then has `validated: false`, lists the approvals under `validation_approvals` with what each accepted, and carries a warning. An export that rests on a `development` approval is marked as no production export.
 - One approval per check and assembly. A new one replaces the old; replaced and withdrawn approvals stay in `superseded`. Nothing approves by itself, and the reviewer's name is free text that nothing verifies.
 - A program records the same approval with `decide <run> <request ID> --decision approve`, which also takes `reject` and `request-changes`. Those two are written to `review-decisions.json` beside the plan ([schema](../schemas/review-decisions.schema.json), 1.0), are never an approval, and withdraw an approval of the same check and state that stood ([ComfyUI Extension](COMFYUI_EXTENSION.md#recording-a-decision)).
 - Two commands that write `validation-approvals.json` at the same moment do not undo each other: the one that finds the file changed since it read it writes nothing and ends with exit code `1`.
+
+### Keeping an approved crossing
+
+An approval is of one assembled file, so two parts of different assets that cross would be asked about in every assembly that has both. `--keep-pairs`, with an approval of `intersections`, keeps each crossing it covers as `<output root>/pair-baselines/<pair ID>.json` ([schema](../schemas/pair-baseline.schema.json) 1.0): both files by SHA-256, the skeleton profile, the crossing as measured, and whose approval it was, of what kind and in which assembly. The project owner decided on 2026-12-30 that such records come before any threshold.
+
+- **Only when asked for, and only by a person's approval.** Without the option an approval means what it always did.
+- **What counts later:** `validate` looks the pair up for parts of different assets. With the same two files on the same skeleton, and a crossing that exceeds the kept one by no more than `intersection_growth_tolerance` in area and reach on either part, the origin is `approved_pair` and nobody is asked. A larger crossing, a changed file or another skeleton is reviewed as before. The plan lists what it rested on in `validation.approved_pairs`, `validate` and `export` print it, and the export manifest names each approval (`approved_pairs`, 1.17). One that rests on a `development` approval is no production export.
+- **What cannot be kept:** parts of one asset (its own baseline speaks for them), a part an anchor placed or whose vertices a body candidate moved (it is not where its file has it), and the same surface twice, which stays a finding whatever is on record. When none of the crossings can be kept, nothing is approved either and the exit code is `2`. The plan has to lie in an output root (`<output root>/assemblies/<id>/`, where `plan` and `run` put it).
+- **It ends with the approval.** `approve --withdraw` in that assembly, or a later rejection there, ends the record; what it said stays in `superseded`. A plan validated on it before is refused by `export` until it is validated again. When the assembly is gone, removing the file does the same: the crossing is asked about again.
+- **No limit follows from it.** Pairs nobody looked at are reviewed whatever is on record, and tears and open edges are still approved for each assembled file.
+
+Tested on generated meshes. No real pair has been kept yet.
 
 ## Mesh attribute round-trip regression checks
 

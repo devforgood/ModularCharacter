@@ -635,9 +635,22 @@ try {
                    written_to: "C:/out/assemblies/assembly-1/validation-approvals.json",
                    run_state: "approved" }];
   };
+  // No crossing can be kept here, so nothing offers it; then the listing has one.
+  const keepLabel = model.text(texts, "request.keep_pairs", { pairs: "coat · boots" });
+  assert.ok(!element.textContent.includes(keepLabel));
+  planListing = { ...planListing, requests: [
+    { ...seam, pairs_to_keep: [{ a: "coat", b: "boots" }] }] };
+  await buttons(element, texts.panel.refresh)[0].fire("click");
+  await settle();
+  assert.ok(element.textContent.includes(keepLabel));
+  const boxes = element.all((found) => found.tag === "input" && found.type === "checkbox");
+  const keepBox = boxes[boxes.length - 1];
+  keepBox.checked = true;
+  await keepBox.fire("change");
   await buttons(element, texts.request.approve)[0].fire("click");
   await settle();
   assert.equal(posts().length, stepsBefore + 1);
+  assert.equal(JSON.parse(posts()[stepsBefore].options.body).keep_pairs, true);
   const stepSent = JSON.parse(posts()[stepsBefore].options.body);
   assert.deepEqual([stepSent.root, stepSent.run, stepSent.scope, stepSent.request_id,
                     stepSent.decision],

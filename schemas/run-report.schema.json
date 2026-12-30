@@ -34,7 +34,8 @@
         "1.9",
         "1.10",
         "1.11",
-        "1.12"
+        "1.12",
+        "1.13"
       ]
     },
     "run_id": {
@@ -281,6 +282,21 @@
           "items": {
             "type": "string",
             "pattern": "^approval-[0-9a-f]{16}$"
+          }
+        },
+        "approved_pairs": {
+          "description": "Since 1.13. Crossings of parts of different assets that were not asked about in this run, because a person had approved them in an earlier assembly and asked to keep them: the two parts, the record (`pair-baselines/<pair_id>.json`) and the approval it rests on.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["a", "b", "pair_id", "approval_id"],
+            "properties": {
+              "a": { "type": "string" },
+              "b": { "type": "string" },
+              "pair_id": { "type": "string", "pattern": "^pair-[0-9a-f]{16}$" },
+              "approval_id": { "type": "string", "pattern": "^approval-[0-9a-f]{16}$" }
+            },
+            "additionalProperties": false
           }
         }
       },

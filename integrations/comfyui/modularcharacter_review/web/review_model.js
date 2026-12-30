@@ -248,7 +248,14 @@ export function decisionBody(root, run, request, decision, form, kind) {
     reviewer: String(form.reviewer || "").trim(),
     comment: comment || null,
     reviewed: [...(form.reviewed || [])],
+    ...(decision === "approve" && form.keepPairs && pairsToKeep(request).length
+      ? { keep_pairs: true } : {}),
   };
+}
+
+/** The crossings an approval of this request can keep for other assemblies. */
+export function pairsToKeep(request) {
+  return request.pairs_to_keep || [];
 }
 
 export function requestTitle(texts, request) {

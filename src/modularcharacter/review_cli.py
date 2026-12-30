@@ -64,6 +64,7 @@ from modularcharacter.core.review.requests import (
     make_decision, make_request, request_id_of, run_state, step_state, validation_reviews,
     with_decision,
 )
+from modularcharacter.core.validation.pairs import CHECK as PAIR_CHECK, pairs_to_keep
 
 REPORT_NAME = "run-report.json"
 PICTURES_DIR = "review"
@@ -200,7 +201,12 @@ def validation_requests(plan_path: Path, plan: dict[str, Any], run_dir: Path
             review_files=[str(marked[check])] if check in marked and marked[check].is_file()
             else [],
             standing=standing.get(check), approvals=approvals, decisions=decisions)
-        requests.append({**request, "records": str(folder), "plan": str(plan_path)})
+        crossings = (pairs_to_keep(plan)[0] if check == PAIR_CHECK and refusal is None
+                     and cli.pairs_folder(plan_path) else [])
+        requests.append({**request, "records": str(folder), "plan": str(plan_path),
+                         # What an approval can keep for other assemblies, if asked to.
+                         "pairs_to_keep": [{"a": pair["a"], "b": pair["b"]}
+                                           for pair in crossings]})
     return requests
 
 
@@ -607,6 +613,9 @@ def withdraw_standing(request: dict[str, Any]) -> str | None:
     if not mine:
         raise Refused("conflict", f"{path} was changed by somebody else since it was read; "
                                   "nothing was written. List the requests again.")
+    if validation:      # what was kept for other assemblies ends with it, and before it
+        cli.end_pairs(cli.pairs_folder(Path(request["plan"])),
+                      cli.approval_ids(document, request["check"]))
     replace_json(path, without_validation_approval(document, request["check"]) if validation
                  else without_approval(document, request["subject"]), token)
     return mine[0]["approval_id"]
@@ -615,9 +624,11 @@ def withdraw_standing(request: dict[str, Any]) -> str | None:
 def decide(run: Path | None, identity: str, answer: str, reviewer: str | None,
            comment: str | None = None, kind: str = "human",
            reviewed: Sequence[Path] = (), *, plan: Path | None = None,
-           workspace: Path | None = None) -> dict[str, Any]:
+           workspace: Path | None = None, keep_pairs: bool = False) -> dict[str, Any]:
     """Record what a person decided about one review request of a run, or of a
     plan or an asset workspace that is looked at by itself (`plan`, `workspace`).
+    With `keep_pairs`, an approval of crossings keeps those the request lists in
+    `pairs_to_keep` for other assemblies of the same files.
 
     `answer` is `approve`, `reject` or `request-changes`. Raises `Refused` when
     the request is not (or no longer) there, cannot be approved by anybody, or
@@ -644,7 +655,11 @@ def decide(run: Path | None, identity: str, answer: str, reviewer: str | None,
     if not request["approvable"]:
         raise Refused("not_approvable", "This result did not pass and nobody can approve "
                                         f"it: there is nothing to decide. {request['refusal']}")
+    if keep_pairs and (answer != "approve" or not request.get("pairs_to_keep")):
+        raise cli.UsageError("--keep-pairs goes with an approval of crossings that can be kept; "
+                             "the request lists them in `pairs_to_keep`.")
     folder = Path(request["records"])
+    kept: list[Path] = []
     try:
         if request["subject"] == "body_reconstruction":
             body_report = cli.read_json(Path(request["body_report"]))
@@ -658,9 +673,9 @@ def decide(run: Path | None, identity: str, answer: str, reviewer: str | None,
                              else BODY_REGION_DECISIONS_NAME)
         elif answer == "approve":
             if request["subject"] == "validation":
-                record, path = cli.approve_validation(
+                record, path, kept = cli.approve_validation(
                     Path(request["plan"]), request["check"], reviewer, comment, False, kind, reviewed,
-                    request_id=identity)
+                    request_id=identity, keep=keep_pairs)
             else:
                 record, path = cli.approve(folder, request["subject"], reviewer, comment,
                                            False, kind, reviewed, request_id=identity)
@@ -698,7 +713,8 @@ def decide(run: Path | None, identity: str, answer: str, reviewer: str | None,
             "Run again with the same inputs" + (f": {after['resume_command']}"
                                                 if after["resume_command"] else "."))
     return {"status": "recorded", "request_id": identity, "decision": ANSWERS[answer],
-            "record": record, "written_to": str(path), "run_state": after["state"],
+            "record": record, "written_to": str(path),
+            "kept_pairs": [str(pair) for pair in kept], "run_state": after["state"],
             "next": following}
 
 
@@ -733,6 +749,10 @@ def build_parser() -> argparse.ArgumentParser:
              "agent a person let decide, or a stand-in entered while developing")
     decider.add_argument("--comment", help="what was looked at and why; needed to reject "
                                            "or to request changes")
+    decider.add_argument("--keep-pairs", action="store_true",
+                         help="with an approval of crossings: keep those listed in the "
+                              "request's `pairs_to_keep`, so that another assembly of the same "
+                              "files is not asked about them unless they are larger there")
     decider.add_argument("--reviewed", type=Path, nargs="+", default=[], metavar="PICTURE",
                          help="the pictures that were looked at; their hashes are recorded")
     return parser
@@ -752,7 +772,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if listing["state"] in ("completed", "approved", "clear") else 1
         print(json.dumps(decide(args.run, args.request, args.decision, args.reviewer,
                                 args.comment, args.kind, args.reviewed, plan=args.plan,
-                                workspace=args.workspace),
+                                workspace=args.workspace, keep_pairs=args.keep_pairs),
                          indent=2, ensure_ascii=False))
         return 0
     except Refused as error:

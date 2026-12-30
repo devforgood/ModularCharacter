@@ -56,7 +56,7 @@ from modularcharacter.core.inspection.files import sha256_file
 from modularcharacter.core.materials.profiles import MaterialProfileError, load_profile
 
 REPORT_NAME = "run-report.json"
-SCHEMA_VERSION = "1.12"
+SCHEMA_VERSION = "1.13"
 STAGES = ("materials", "extract", "segment", "convert", "plan", "assemble", "validate", "export")
 SEGMENTATION_DIR = "segmentation"
 SEGMENTATION_REPORT = "segmentation-report.json"
@@ -775,6 +775,13 @@ def validate_stage(config: PipelineConfig, state: dict) -> dict:
     outputs = [state["plan"], *(state["plan"].parent / review["file"]
                                 for review in checks.get("review_files", []))]
     findings = [f"Validation {checks['result']}."]
+    # What nobody is asked about here because a person approved it in another assembly.
+    kept = checks.get("approved_pairs", [])
+    state["approved_pairs"] = [{**{key: pair[key] for key in ("a", "b", "pair_id")},
+                                "approval_id": pair["approval"]["approval_id"]} for pair in kept]
+    findings += [f"{pair['a']} and {pair['b']} cross as {pair['approval']['reviewer']} approved "
+                 f"in {pair['assembly_id']} ({pair['pair_id']}, {pair['approval']['kind']})."
+                 for pair in kept]
     if result["status"] == "validated":
         return {"findings": findings, "outputs": outputs}
     findings += [f"{check}: {text}" for check, texts in checks["findings"].items()
@@ -1050,7 +1057,8 @@ def carry_out(sources: list[Path], config: PipelineConfig, name: str | None,
         "bone_mappings": [cli.mapping_entry(mapping) for mapping in mappings] or None,
         "policy": {"require_pose_profile": True, "require_validated": True,
                    "approvals_used": state.get("approvals_used", []),
-                   "validation_approvals": state.get("validation_approvals", [])},
+                   "validation_approvals": state.get("validation_approvals", []),
+                   "approved_pairs": state.get("approved_pairs", [])},
         "workspaces": [workspace.name for workspace in state.get("workspaces", [])],
         "plan": described([state["plan"]], root)[0]["path"] if state.get("plan") else None,
         "stages": stages,
@@ -1109,7 +1117,9 @@ def page_checks(state: dict, pictures: dict[str, list[dict]]) -> tuple[list[dict
                 + "".join(f' --reviewed "{state["run_dir"] / picture["path"]}"'
                           for picture in shown))
         checks.append(entry)
-    return checks, [*approvals, *(standing[check] for check in sorted(standing))]
+    kept = [{**pair["approval"], "check": "intersections"}
+            for pair in validation.get("approved_pairs", [])]
+    return checks, [*approvals, *(standing[check] for check in sorted(standing)), *kept]
 
 
 def write_page(run_dir: Path, report: dict, state: dict, root: Path) -> Path | None:

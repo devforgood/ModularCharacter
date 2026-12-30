@@ -191,6 +191,14 @@ assert.deepEqual(
     { reviewer: " Kim ", comment: "  ", reviewed: ["a.png"] }),
   { root: 0, run: "run-1", request_id: tear.request_id, decision: "approve",
     reviewer: "Kim", comment: null, reviewed: ["a.png"] });
+// Keeping crossings is sent only with an approval of a request that lists some.
+const crossing = { ...tear, pairs_to_keep: [{ a: "coat", b: "boots" }] };
+const keeping = { reviewer: "Kim", keepPairs: true };
+assert.equal(model.decisionBody(0, "run-1", crossing, "approve", keeping).keep_pairs, true);
+assert.equal("keep_pairs" in model.decisionBody(0, "run-1", crossing, "reject", keeping), false);
+assert.equal("keep_pairs" in model.decisionBody(0, "run-1", tear, "approve", keeping), false);
+assert.equal("keep_pairs" in model.decisionBody(0, "run-1", crossing, "approve",
+  { reviewer: "Kim" }), false);
 assert.deepEqual(model.DECISIONS, ["approve", "reject", "request-changes"]);
 
 assert.equal(model.requestTitle(texts, open), "자세");

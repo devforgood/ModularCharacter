@@ -39,7 +39,8 @@
         "1.13",
         "1.14",
         "1.15",
-        "1.16"
+        "1.16",
+        "1.17"
       ]
     },
     "assembly_id": {
@@ -799,6 +800,25 @@
         }
       }
     },
+    "approved_pairs": {
+      "description": "Since 1.17. Crossings of parts of different assets that nobody was asked about in this assembly, because a person had approved the same crossing of the same two files in the assembly `assembly_id` and asked to keep it. Empty when there were none, and when the plan was exported as not validated.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["a", "b", "pair_id", "assembly_id", "approval_id", "reviewer", "kind"],
+        "properties": {
+          "a": { "type": "string" },
+          "b": { "type": "string" },
+          "pair_id": { "type": "string", "pattern": "^pair-[0-9a-f]{16}$" },
+          "assembly_id": { "type": "string" },
+          "approval_id": { "type": "string" },
+          "reviewer": { "type": "string" },
+          "approved_at": { "type": ["string", "null"] },
+          "kind": { "enum": ["human", "delegated", "development"] }
+        },
+        "additionalProperties": false
+      }
+    },
     "validation_approvals": {
       "description": "Since 1.6. Approvals by a person of checks that validation sent to review, without which the plan would not have been exported; `accepted` is what validation said of the check. Empty when the checks alone validated the plan, and when it was exported as not validated. `validated` stays false for a plan that rests on these.",
       "type": "array",
@@ -984,7 +1004,8 @@
               "1.13",
               "1.14",
               "1.15",
-              "1.16"
+              "1.16",
+              "1.17"
             ]
           }
         },

@@ -495,6 +495,7 @@ def test_a_decision_that_is_badly_formed_never_reaches_core(root: Path) -> None:
                    {"reviewer": "Kim\x00"}, {"comment": "c" * 4001}, {"comment": ["a"]},
                    {"request_id": "review-XYZ"}, {"request_id": "--reviewed"},
                    {"request_id": None}, {"reviewed": "pose.png"}, {"reviewed": [1]},
+                   {"keep_pairs": "yes"}, {"keep_pairs": 1},
                    {"run": "../.."}, {"root": 4}):
         reply = served.decision(call(body={**good, **change}))
         assert reply.status in (400, 404) and reply.body["status"] == "error", change
@@ -509,6 +510,11 @@ def test_a_decision_that_is_badly_formed_never_reaches_core(root: Path) -> None:
     assert reply.status == 404
     assert not any(arguments[0] == "decide" for arguments in asked)
     assert records(root) == []
+
+    # Keeping crossings is passed on as asked, and Core refuses it where there are none.
+    reply = served.decision(call(body={**good, "keep_pairs": True}))
+    assert reply.status == 400 and "pairs_to_keep" in reply.body["message"]
+    assert "--keep-pairs" in asked[-1] and records(root) == []
 
     # What a person types is one argument, whatever it looks like.
     reply = served.decision(call(body={**good, "reviewer": "--kind=development",

@@ -56,6 +56,7 @@ def test_expected_schemas_exist() -> None:
         "material-manifest.schema.json",
         "material-validation.schema.json",
         "parameter-catalog.schema.json",
+        "pair-baseline.schema.json",
         "part.schema.json",
         "pose-profile.schema.json",
         "run-report.schema.json",
@@ -417,7 +418,7 @@ def test_the_writer_of_run_reports_writes_the_newest_version() -> None:
     from modularcharacter import run_cli
 
     versions = load("run-report.schema.json")["properties"]["schema_version"]["enum"]
-    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.12"
+    assert run_cli.SCHEMA_VERSION == versions[-1] == "1.13"
 
 
 def test_body_reconstruction_report_contract_distinguishes_occlusion_and_missing_geometry() -> None:

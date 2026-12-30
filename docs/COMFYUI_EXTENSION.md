@@ -79,7 +79,7 @@ A review request is one thing a person is asked to judge in a run: the pose, the
 python -m modularcharacter reviews <run folder or run-report.json>
 ```
 
-prints one JSON object (`reviews_version` 1.4, which added the subject `conversion` and `conversion` of a workspace; 1.3 added `scope` and `scope_id` and the listing of a plan or an asset workspace by itself, [below](#a-plan-or-a-workspace-by-itself); 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`; 1.1 had not the state `cancelled`, no `finished_at`, `stages`, `stop_request` and `validation`, no `stages` and `stop_request` inside `running`, and no `held_back` and `next_steps` in a request):
+prints one JSON object (`reviews_version` 1.5, which added `pairs_to_keep` of a request; 1.4 added the subject `conversion` and `conversion` of a workspace; 1.3 added `scope` and `scope_id` and the listing of a plan or an asset workspace by itself, [below](#a-plan-or-a-workspace-by-itself); 1.0 had no `running`, no `resume_command` and not the states `running` and `interrupted`; 1.1 had not the state `cancelled`, no `finished_at`, `stages`, `stop_request` and `validation`, no `stages` and `stop_request` inside `running`, and no `held_back` and `next_steps` in a request):
 
 | Field | Meaning |
 |---|---|
@@ -113,6 +113,7 @@ and for each request:
 | `pictures` | The sheets `run`, or for a conversion `convert`, drew for it (those of a conversion have `shows` as well, a sentence that says what is in the picture): `name`, absolute `path`, `sha256`, and `of`, the hash of the file each was drawn of when known. Empty where Blender could not render |
 | `review_files` | Files to open in Blender: the pose conversion's review file, the parts of a segmentation, the review file `validate` wrote for the check |
 | `approval` | The approval of it that applies now, or null |
+| `pairs_to_keep` | Of a request about a plan's validation: the crossings (`a`, `b`) an approval with `--keep-pairs` keeps for other assemblies ([Validation](VALIDATION.md#keeping-an-approved-crossing)); empty for every check but `intersections` |
 | `history` | Every answer to this request, oldest first: approvals (with `standing` true, or false once replaced or withdrawn) and the decisions that are not approvals |
 | `held_back` | For a request whose state is `rejected` or `changes_requested`: the "no" that holds it back now (`decision`, `reviewer`, `at`, `kind`, `comment`). Null otherwise |
 | `next_steps` | For such a request, sentences for a person: the comment first, then that the decision started nothing, that changed inputs, labels or configuration are given with `run` (and with changed inputs or labels are another run), and that the same files can still be approved. Empty otherwise |
@@ -132,7 +133,7 @@ The requests are read from the files as they are when the command runs, not from
 ### Recording a decision
 
 ```powershell
-python -m modularcharacter decide <run> <request ID> --decision approve --reviewer "<name>" [--comment "<text>"] [--reviewed <picture> ...] [--kind human|delegated|development]
+python -m modularcharacter decide <run> <request ID> --decision approve --reviewer "<name>" [--comment "<text>"] [--reviewed <picture> ...] [--kind human|delegated|development] [--keep-pairs]
 python -m modularcharacter decide <run> <request ID> --decision reject --reviewer "<name>" --comment "<why>"
 python -m modularcharacter decide <run> <request ID> --decision request-changes --reviewer "<name>" --comment "<what is to change>"
 ```
@@ -140,6 +141,7 @@ python -m modularcharacter decide <run> <request ID> --decision request-changes 
 - **`approve` writes the record `approve` writes**, through the same functions (`cli.approve`, `cli.approve_validation`, and under them `make_approval` and `make_validation_approval`): the same file, the same schema, the same refusals. The comment becomes the approval's `note`. There is no second kind of approval, and `plan`, `run` and `export` read approvals exactly as before.
 - **`reject` and `request-changes` write a decision** to `review-decisions.json` in the same folder as the approvals ([schema](../schemas/review-decisions.schema.json) 1.0): decision ID, request ID, `rejected` or `changes_requested`, subject and check, reviewer, kind, the comment (required), when, the tool version, the findings and the files with their hashes as the request had them, the pictures named, and `withdrew`. Entries are only added.
 - **A "no" after a "yes" takes the approval back.** When the request has an approval that applies, a rejection or request for changes withdraws it first (it moves to `superseded`, as with `approve --withdraw`) and names it in `withdrew`. Otherwise the earlier approval would still let the result pass.
+- **`--keep-pairs` keeps the crossings the request lists** in `pairs_to_keep`, and only with `approve`; anything else is `bad_input` and nothing is written. The answer names the records in `kept_pairs`. Withdrawing the approval, also by a later "no", ends them. The panel shows a box for it when a request lists some; it is off until a person ticks it.
 - **A "yes" after a "no" is possible** while the files are unchanged. The approval is recorded and applies; the rejection stays in `review-decisions.json` and in the request's `history`.
 - **A stale decision is refused.** The request ID names the files and findings as they were when it was listed. `decide` lists the run again and takes the request only if that ID is still there; the approval itself compares the ID once more against the files it hashes at that moment, before it writes. Exit code `1`, `"reason": "stale_request"`, nothing written.
 - **What nobody can approve cannot be decided either**: exit code `1`, `"reason": "not_approvable"`.
@@ -770,7 +772,7 @@ The fourth slice. The first person who tries the extension has many places to ge
 |---|---|---|---|
 | `settings_file`, `settings_keys`, `settings_variables`, `settings_values` | The file `settings.json` (or the one the variable names): there, a JSON object; keys the extension does not know; which documented variables stand in for values; values `load` could not use | No file and no variable; not JSON (with the parser's words) | Unknown keys (a typing error is likely); a value that was replaced by its default |
 | `python` | `python`: set; a file (a bare name: on `PATH`); runs `-c` and prints its version within 30 seconds | Any of these is not so | – |
-| `core` | `<python> -m modularcharacter versions` ([Run](RUN.md#for-a-program-versions)) with the environment and folder Core is always started with; compares `reviews_version`, `result_version` and `step_version` with what the extension needs (`version.NEEDS`: 1.3, 1.1 and 1.0) and looks for the eleven commands it gives and reads the answer of (`version.COMMANDS`) | No answer (no pipeline there); a pipeline from before `versions` (it is asked for `--version` then, and the version is shown); a lower version than needed, or a command missing; another first number (then it is the extension that is old) | – |
+| `core` | `<python> -m modularcharacter versions` ([Run](RUN.md#for-a-program-versions)) with the environment and folder Core is always started with; compares `reviews_version`, `result_version` and `step_version` with what the extension needs (`version.NEEDS`: 1.5, 1.1 and 1.0) and looks for the eleven commands it gives and reads the answer of (`version.COMMANDS`) | No answer (no pipeline there); a pipeline from before `versions` (it is asked for `--version` then, and the version is shown); a lower version than needed, or a command missing; another first number (then it is the extension that is old) | – |
 | `blender` | The Blender a command would use, as Core looks for it: `blender` of the settings, then `BLENDER_BIN`, then `blender` on `PATH`; that it is a file; `--version` within 20 seconds | None found; the one named is no file | It ran and printed no version. One that does not answer in time is ended and the check is `ok`, saying that the version was not learned |
 | `output_roots`, `output_root.<n>` | Every entry as written: absolute (judged before the file system is asked), there, a folder, and writable, which is learned by making one empty file in it and removing it. Says the number a node names it by | None; an entry that fails; a list that holds something that is no text (as `load`, none is used then) | – |
 | `output_root.<n>.in_input`, `output_root.<n>.in_comfyui` | Where an output root lies | – | Inside an input root, or the same folder; inside ComfyUI's folder |
@@ -884,7 +886,7 @@ A node needs to know how a command ended without reading its sentences, and a st
 - `validate --review-pictures`: the pictures a person approves a check by, in `review/validation/` beside the plan, as `run` draws them in its run folder and when it does: while a check waits or cannot be approved, and not again once every one is approved. What Blender prints while drawing is kept in `logs/validation_pictures.log` beside the plan; the plan does not name that file.
 - `reviews --plan`, `reviews --workspace`, `reviews --steps <output root>`, `decide --plan`, `decide --workspace` (`reviews_version` 1.3): what waits in a plan or a workspace that no run stands behind, and a decision about it. The requests are built by the same code as a run's, so their IDs, their rules (a tear needs pictures, a failed check cannot be approved) and their records are the same, for all five checks a person can approve and for the body regions of a plan that binds a body reconstruction. A listing says its `scope`; one that asks nothing of anybody has the state `clear`. A workspace by itself is not asked for body regions ([section 3](#a-plan-or-a-workspace-by-itself)).
 
-The extension needs `reviews_version` 1.4 and `step_version` 1.0; the setup check says so of an older pipeline.
+The extension needs `reviews_version` 1.5 and `step_version` 1.0; the setup check says so of an older pipeline.
 
 ### The two new references
 

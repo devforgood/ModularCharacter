@@ -371,6 +371,75 @@ def test_intersecting_parts_need_review(setup: Setup, capsys: pytest.CaptureFixt
     assert hashlib.sha256(review_file.read_bytes()).hexdigest() == review["sha256"]
 
 
+def test_a_crossing_a_person_asked_to_keep_is_not_asked_about_again(
+    setup: Setup, capsys: pytest.CaptureFixture
+) -> None:
+    root, body = setup.root / "kept", setup.workspaces["humanoid_a"]
+    config = setup.root / "worn.yaml"
+    config.write_text("extraction:\n  category_rules:\n    - {match: '*', category: clothing, "
+                      "subcategory: shirt}\n", encoding="utf-8")
+    assert main(["extract", str(setup.assets / "humanoid_a_shifted.fbx"), "--output-root",
+                 str(root), "--blender", setup.blender, "--config", str(config)]) == 0
+    worn = root / setup.workspaces["humanoid_a_shifted"].name
+
+    def assembled(root: Path, label: str) -> Path:
+        plan_path = root / "assemblies" / label / "assembly-plan.json"
+        assert main(["plan", str(body), str(worn), "--target", str(body),
+                     "--output", str(plan_path)]) == 0
+        assert main(["assemble", str(plan_path), "--output-root", str(root), "--workspace",
+                     str(body), "--blender", setup.blender]) == 0
+        return plan_path
+
+    first = assembled(root, "first")
+    approve = ["approve", str(first), "--subject", "validation", "--check", "intersections"]
+    assert setup.validate(first)[1]["validation"]["intersections"] == "needs_review"
+    assert main([*approve, "--reviewer", "Kim", "--kind", "development", "--keep-pairs"]) == 0
+    [record] = (root / "pair-baselines").glob("pair-*.json")
+
+    second = assembled(root, "second")
+    capsys.readouterr()
+    _, plan = setup.validate(second)
+    checks = plan["validation"]
+    assert checks["intersections"] == "passed"
+    [used] = checks["approved_pairs"]
+    assert used["pair_id"] == record.stem and used["approval"]["reviewer"] == "Kim"
+    assert f"({record.stem}, development)" in capsys.readouterr().out
+    [origin] = checks["intersection_origins"]
+    assert (origin["origin"], origin["measured_on"]) == ("approved_pair", "approved_in_assembly")
+
+    # The export names it; what else is open here is approved first.
+    for check in [name for name, result in checks.items()
+                  if result == "needs_review" and name != "result"]:
+        assert main(["approve", str(second), "--subject", "validation", "--check", check,
+                     "--reviewer", "Kim"]) == 0
+    export = ["export", str(second), "--output-root", str(root), "--blender", setup.blender]
+    assert main(export) == 0
+    manifest = read(second.parent / "export" / "export.json")
+    schema = read(SCHEMAS / "export-manifest.schema.json")
+    assert [error.message for error in Draft202012Validator(schema).iter_errors(manifest)] == []
+    assert [pair["pair_id"] for pair in manifest["approved_pairs"]] == [record.stem]
+    assert any("development" in warning for warning in manifest["warnings"])
+
+    # A smaller crossing on record than there is now: asked about again.
+    kept = read(record)
+    grown = json.loads(json.dumps(kept))
+    grown["standing"]["pair"]["in_a"]["area"] *= 0.9
+    record.write_text(json.dumps(grown), encoding="utf-8")
+    checks = setup.validate(second)[1]["validation"]
+    assert checks["intersections"] == "needs_review" and checks["approved_pairs"] == []
+    assert "More than in the assembly in which a person approved it" in (
+        checks["findings"]["intersections"][0])
+    record.write_text(json.dumps(kept), encoding="utf-8")
+    assert setup.validate(second)[1]["validation"]["intersections"] == "passed"
+
+    # Taken back where it was given: the export is refused, and validation asks again.
+    assert main([*approve, "--withdraw"]) == 0
+    capsys.readouterr()
+    assert main(export) == 2
+    assert "no longer stands" in capsys.readouterr().err
+    assert setup.validate(second)[1]["validation"]["intersections"] == "needs_review"
+
+
 def test_parts_that_do_not_cross_leave_no_review_file(setup: Setup) -> None:
     plan_path = setup.assembled("alone", "humanoid_a")
     code, plan = setup.validate(plan_path)

@@ -77,7 +77,7 @@ def test_a_workspace_by_itself_asks_for_the_pose_that_did_not_pass(tmp_path: Pat
     folder = workspace(tmp_path)
     assert main(["reviews", "--workspace", str(folder)]) == 1
     listing = said(capsys)
-    assert listing["reviews_version"] == REVIEWS_VERSION == "1.4"
+    assert listing["reviews_version"] == REVIEWS_VERSION == "1.5"
     assert listing["scope"] == "workspace" and listing["scope_id"] == ASSET
     assert listing["run_id"] is None and listing["report"] is None
     assert listing["resume_command"] is None and listing["running"] is None

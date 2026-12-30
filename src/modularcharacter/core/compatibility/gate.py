@@ -30,7 +30,7 @@ from modularcharacter.core.rigging.fingerprint import (
 )
 from modularcharacter.core.validation.deformation import body_bones, skeleton_size
 
-PLAN_SCHEMA_VERSION = "1.16"
+PLAN_SCHEMA_VERSION = "1.17"
 POLICY_VERSION = "same-skeleton-v2"
 ACCEPTED_CLASSES = ("exact",)
 SKELETON_ANCHOR = "skeleton"

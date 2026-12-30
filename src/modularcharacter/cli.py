@@ -115,6 +115,10 @@ from modularcharacter.core.validation.weight_storage import judge_storage, stora
 from modularcharacter.core.validation.baseline import (
     APPROVED_PAIR, BASELINE_NAME, baseline_pair, make_baseline, seam_baseline,
 )
+from modularcharacter.core.validation.pairs import (
+    CHECK as PAIR_CHECK, PAIRS_DIR, candidates, pair_id, pairs_to_keep, rested_on,
+    standing_pair, with_pair, without_approval_of,
+)
 
 MANIFEST_SCHEMA_VERSION = "1.4"
 REPORT_SCHEMA_VERSION = "1.3"
@@ -902,12 +906,80 @@ def validation_approvals(plan_path: Path, plan: dict[str, Any]) -> dict[str, dic
         plan.get("validation") or {})
 
 
+def pairs_folder(plan_path: Path, output_root: Path | None = None) -> Path | None:
+    """Where the crossings a person asked to keep are: in the output root the plan lies in
+    (`<output root>/assemblies/<id>/`). A plan written elsewhere is compared with those of
+    `output_root` and keeps none (None): a decision about it could not find them again."""
+    assemblies = plan_path.parent.parent
+    if assemblies.name == ASSEMBLIES_DIR:
+        return assemblies.parent / PAIRS_DIR
+    return output_root.expanduser().resolve() / PAIRS_DIR if output_root else None
+
+
+def keep_pairs(folder: Path, plan: dict[str, Any], crossings: Sequence[dict[str, Any]],
+               approval: dict[str, Any]) -> list[Path]:
+    """Keep the crossings of a plan that `approval` accepted, one file for each pair."""
+    hashes = {entry["part_id"]: (entry.get("file") or {}).get("sha256")
+              for entry in plan["parts"]}
+    written = []
+    for pair in crossings:
+        path = folder / (pair_id((hashes[pair["a"]], hashes[pair["b"]]),
+                                 plan["target_skeleton_profile_id"]) + ".json")
+        document, token = read_json_guarded(path)
+        replace_json(path, with_pair(document, plan, pair, approval, __version__), token)
+        written.append(path)
+    return written
+
+
+def end_pairs(folder: Path | None, approvals: Sequence[str]) -> list[Path]:
+    """End every kept crossing that rests on one of these approvals (their IDs)."""
+    ended = []
+    for path in sorted(folder.glob("pair-*.json")) if folder and folder.is_dir() else []:
+        try:
+            document, token = read_json_guarded(path)
+            after = without_approval_of(document, approvals, now())
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue            # not a record; nothing is taken from it either
+        if after is not None:
+            replace_json(path, after, token)
+            ended.append(path)
+    return ended
+
+
+def kept_pairs(folder: Path | None, plan: dict[str, Any],
+               baselines: Mapping[tuple[str, str], Mapping[str, Any]]
+               ) -> dict[tuple[str, str], dict[str, Any]]:
+    """The crossings kept in `folder` that speak for pairs of a plan, by the two parts."""
+    found = {}
+    for identity, files in candidates(plan, baselines) if folder else []:
+        path = folder / f"{identity}.json"
+        try:
+            pair = standing_pair(read_json(path), files, plan["target_skeleton_profile_id"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue            # no record, or one that cannot be read: the crossing is asked about
+        if pair is not None:
+            found[pair["a"], pair["b"]] = pair
+    return found
+
+
+def lapsed_pairs(folder: Path | None, plan: dict[str, Any]) -> list[str]:
+    """The kept crossings a validated plan rests on whose approval no longer stands."""
+    used = plan["validation"].get("approved_pairs") or []
+    standing = kept_pairs(folder, plan, {}) if used else {}
+    return [f"{entry['a']} and {entry['b']} ({entry['pair_id']})" for entry in used
+            if (standing.get((entry["a"], entry["b"])) or {}).get("approval", {}).get(
+                "approval_id") != entry["approval"]["approval_id"]]
+
+
 def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: str | None,
                        withdraw: bool, kind: str = "human",
                        reviewed: Sequence[Path] = (), *,
-                       request_id: str | None = None) -> tuple[dict[str, Any] | None, Path]:
+                       request_id: str | None = None, keep: bool = False
+                       ) -> tuple[dict[str, Any] | None, Path, list[Path]]:
     """Record the approval of one check that validation sent to review, or withdraw
-    it. `plan_path` is the plan or its folder."""
+    it. `plan_path` is the plan or its folder. With `keep`, the approved crossings of parts
+    of different assets are kept for other assemblies (`pairs_folder`). Withdrawing ends
+    what was kept. The last value is the pair records that were written."""
     plan_path = plan_path.expanduser().resolve()
     if plan_path.is_dir():
         plan_path = plan_path / "assembly-plan.json"
@@ -919,13 +991,20 @@ def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: 
     path = plan_path.parent / VALIDATION_APPROVALS_NAME
     document, token = read_json_guarded(path)
     try:
+        folder = pairs_folder(plan_path)
         if withdraw:
-            replace_json(path, without_validation_approval(document or {}, check), token)
-            return None, path
+            remaining = without_validation_approval(document or {}, check)
+            # Before the approval: what is kept must never rest on one that is gone.
+            ended = end_pairs(folder, approval_ids(document, check))
+            replace_json(path, remaining, token)
+            return None, path, ended
         if plan.get("status") != "assembled" or "result" not in plan.get("validation", {}):
             raise ApprovalError("Only an assembled plan that `validate` sent to review has "
                                 "anything to approve.")
         accepted = check_validation(plan["validation"], check)
+        crossings: list[dict[str, Any]] = []
+        if keep:
+            crossings = crossings_to_keep(plan, check, folder)
         files = reviewed_files(plan_path.parent, plan)
         if files[plan["output"]["path"]] != plan["output"]["sha256"]:
             raise ApprovalError("The assembled file is missing or not the one the plan "
@@ -937,9 +1016,33 @@ def approve_validation(plan_path: Path, check: str, reviewer: str | None, note: 
             kind=kind, reviewed=reviewed_pictures(reviewed))
         replace_json(path, with_validation_approval(document, plan["assembly_id"], approval),
                      token)
+        written = keep_pairs(folder, plan, crossings, approval) if crossings else []
     except ApprovalError as error:
         raise UsageError(str(error)) from error
-    return approval, path
+    return approval, path, written
+
+
+def approval_ids(document: Mapping[str, Any] | None, check: str) -> list[str]:
+    """Every approval of a check there is or was in an assembly's approvals."""
+    return [entry["approval_id"] for name in ("approvals", "superseded")
+            for entry in (document or {}).get(name) or [] if entry.get("check") == check]
+
+
+def crossings_to_keep(plan: dict[str, Any], check: str, folder: Path | None
+                      ) -> list[dict[str, Any]]:
+    """The crossings an approval of `check` can keep; an ApprovalError when there are none."""
+    if check != PAIR_CHECK:
+        raise ApprovalError(f"Only an approval of {PAIR_CHECK} can keep pairs, not of {check}.")
+    if folder is None:
+        raise ApprovalError("Pairs are kept in the output root of an assembly, and this plan "
+                            f"does not lie in an output root's {ASSEMBLIES_DIR} folder. "
+                            "Approve them without keeping them.")
+    crossings, left = pairs_to_keep(plan)
+    if not crossings:
+        raise ApprovalError("None of these crossings can be kept for other assemblies"
+                            + (": " + " ".join(left) if left else ".")
+                            + " Approve them without keeping them.")
+    return crossings
 
 
 def standing_in(folder: Path) -> dict[str, dict[str, Any]]:
@@ -1641,6 +1744,15 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
     if sha256_file(output) != result["output"]["sha256"]:
         raise BlenderRunError(f"The assembled file changed while it was validated: {output}")
 
+    # A plan assembled before baselines were recorded has none: every crossing is then
+    # reviewed as it was. Kept pairs are looked up now, not when it was assembled: one
+    # whose approval was withdrawn since no longer counts.
+    baselines, on_record = None, {}
+    if "intersection_baselines" in result.get("assembly", {}):
+        baselines = {(entry["a"], entry["b"]): entry
+                     for entry in result["assembly"]["intersection_baselines"]}
+        on_record = kept_pairs(pairs_folder(plan_path, config.output_root), result, baselines)
+        baselines |= on_record
     verdict = evaluate_assembly(
         measured,
         expected_parts=[entry["part_id"] for entry in result["parts"]],
@@ -1650,12 +1762,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         part_geometry={part["part_id"]: part["source_geometry"]
                        for part in result.get("assembly", {}).get("parts", [])
                        if part.get("source_geometry")},
-        # A plan assembled before baselines were recorded has none: every crossing
-        # is then reviewed as it was.
-        intersection_baselines=(
-            {(entry["a"], entry["b"]): entry
-             for entry in result["assembly"]["intersection_baselines"]}
-            if "intersection_baselines" in result.get("assembly", {}) else None),
+        intersection_baselines=baselines,
         limits=limits, attachments=attachments,
         deform_bones_only=config.export.deform_bones_only,
     )
@@ -1686,6 +1793,7 @@ def validate(plan_path: Path, config: PipelineConfig) -> dict[str, Any]:
         "unreal_import": storage,
         "seam_origins": verdict["seam_origins"],
         "intersection_origins": verdict["intersection_origins"],
+        "approved_pairs": rested_on(verdict["intersection_origins"], on_record),
         "review_files": [
             {"file": f"{REVIEW_DIR}/{path.name}", "sha256": sha256_file(path),
              "check": check, "description": description}
@@ -1907,6 +2015,13 @@ def export(
                     "`validate` again with the same configuration, or pass "
                     "--allow-unvalidated to export it marked as not validated.")
             validated, reviews = False, []
+        if lapsed := lapsed_pairs(pairs_folder(plan_path, config.output_root), result):
+            if config.export.require_validated:
+                raise UsageError(
+                    "Validation rested on crossings a person had approved, and that approval "
+                    f"no longer stands: {', '.join(lapsed)}. Run `validate` again, or pass "
+                    "--allow-unvalidated to export it marked as not validated.")
+            validated, reviews = False, []
     body_candidate = applied_body_candidate(plan_path, result)
     assembled = plan_path.parent / result["output"]["path"]
     if not assembled.is_file() or sha256_file(assembled) != result["output"]["sha256"]:
@@ -2062,6 +2177,14 @@ def export(
                 ("approval_id", "check", "reviewer", "approved_at", "kind")},
              "accepted": list(approval.get("accepted") or [])}
             for approval in reviews],
+        # Crossings of parts of different assets that nobody was asked about, because a
+        # person had approved them in an earlier assembly and asked to keep them.
+        "approved_pairs": [
+            {**{key: entry[key] for key in ("a", "b", "pair_id", "assembly_id")},
+             **{key: entry["approval"].get(key) for key in
+                ("approval_id", "reviewer", "approved_at", "kind")}}
+            for entry in result["validation"].get("approved_pairs") or []]
+        if validated or reviews else [],
         "warnings": [] if validated else [
             "Validation sent " + ", ".join(approval["check"] for approval in reviews)
             + " to review, and a person approved: the plan is not validated by the "
@@ -2081,6 +2204,7 @@ def export(
         for warning in approval_kind_warnings(
             [approval["kind"] for approval in manifest["approvals_used"]]
             + [approval["kind"] for approval in manifest["validation_approvals"]]
+            + [pair["kind"] for pair in manifest["approved_pairs"]]
             + [approval["kind"] for approval in (body_candidate or {}).get("approvals", [])])]
     if customization and customization["status"] == "needs_review":
         manifest["warnings"].append(
@@ -2306,7 +2430,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="the pictures that were looked at; their hashes are recorded")
     approver.add_argument("--note", help="what was looked at and why it may pass")
     approver.add_argument("--withdraw", action="store_true",
-                          help="withdraw the approval of that subject")
+                          help="withdraw the approval of that subject, and end the pairs that "
+                               "were kept with it")
+    approver.add_argument("--keep-pairs", action="store_true",
+                          help="with --check intersections: keep the approved crossings of "
+                               "parts of different assets, so that another assembly of the "
+                               "same files on the same skeleton is not asked about them "
+                               "unless they are larger there")
     approver.add_argument("--config", type=Path, help="YAML configuration file")
     approver.add_argument("--output-root", type=Path, help="override output_root")
     mapper = commands.add_parser(
@@ -2545,10 +2675,13 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
                 raise UsageError("Say who reviewed it with --reviewer.")
             if (args.subject == "validation") != bool(args.check):
                 raise UsageError("--check goes with --subject validation, and that needs it.")
+            if args.keep_pairs and (args.withdraw or args.check != PAIR_CHECK):
+                raise UsageError(f"--keep-pairs goes with an approval of --check {PAIR_CHECK}.")
+            pairs: list[Path] = []
             if args.subject == "validation":
-                approval, path = approve_validation(
+                approval, path, pairs = approve_validation(
                     args.workspace, args.check, args.reviewer, args.note, args.withdraw,
-                    args.kind, args.reviewed)
+                    args.kind, args.reviewed, keep=args.keep_pairs)
             else:
                 approval, path = approve(args.workspace, args.subject, args.reviewer,
                                          args.note, args.withdraw, args.kind, args.reviewed)
@@ -2568,6 +2701,9 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
                     print(f"  accepted: {item}")
                 print("  It holds while these files are unchanged: "
                       + ", ".join(approval["files"]))
+            for pair in pairs:
+                print(f"  {'no longer kept' if approval is None else 'kept'} for other "
+                      f"assemblies: {pair}")
             print(f"Approvals: {path}")
             return 0
         if args.command == "parameters":
@@ -2635,8 +2771,13 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
             for approval in manifest["validation_approvals"]:
                 print(f"Rests on an approval: {approval['check']} of validation approved by "
                       f"{approval['reviewer']} ({approval['approval_id']}, {approval['kind']}).")
+            for pair in manifest["approved_pairs"]:
+                print(f"Rests on an approval: {pair['a']} and {pair['b']} cross as approved by "
+                      f"{pair['reviewer']} in {pair['assembly_id']} ({pair['approval_id']}, "
+                      f"{pair['kind']}).")
             if any(approval["kind"] == "development" for approval in
-                   (*manifest["approvals_used"], *manifest["validation_approvals"])):
+                   (*manifest["approvals_used"], *manifest["validation_approvals"],
+                    *manifest["approved_pairs"])):
                 print("DEVELOPMENT APPROVAL: nobody signed off. Not a production export.")
             print(f"Exported {manifest['name']}: {len(manifest['parts'])} part files, "
                   f"{manifest['combined']['file']}, {manifest['review']['file']}.")
@@ -2671,6 +2812,10 @@ def carry_out(args: argparse.Namespace, facts: dict[str, Any]) -> int:
                     print(f"  {checks[check]} {check}: {finding}")
             if note := (checks.get("garment_slot_parts") or {}).get("note"):
                 print(f"  garments: {note}")
+            for pair in checks.get("approved_pairs", []):
+                print(f"  {pair['a']} and {pair['b']} cross as {pair['approval']['reviewer']} "
+                      f"approved in {pair['assembly_id']} ({pair['pair_id']}, "
+                      f"{pair['approval']['kind']})")
             for check in ("categories", "pose_profiles"):
                 if checks.get(check) != "passed":
                     print(f"  {checks.get(check, 'not_run')} {check}")

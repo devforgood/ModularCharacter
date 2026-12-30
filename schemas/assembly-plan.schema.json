@@ -32,7 +32,8 @@
         "1.13",
         "1.14",
         "1.15",
-        "1.16"
+        "1.16",
+        "1.17"
       ]
     },
     "assembly_id": {
@@ -849,7 +850,7 @@
           }
         },
         "intersection_origins": {
-          "description": "Since 1.4. For every crossing that was measured, how it stands to the baseline of the asset its parts are from (docs/VALIDATION.md). source_asset, before_conversion and, since 1.14, approved_pair need no review; approved_pair is a converted garment on its reference body, crossing as in the conversion a person approved. `growth` lists the figures that exceed the baseline; `added_by_conversion` what a pose conversion added, null when that was not measured.",
+          "description": "Since 1.4. For every crossing that was measured, how it stands to the baseline of the asset its parts are from (docs/VALIDATION.md). source_asset, before_conversion and, since 1.14, approved_pair need no review; approved_pair is a converted garment on its reference body, crossing as in the conversion a person approved, or, since 1.17 and with `measured_on` approved_in_assembly, two parts of different assets that cross as a person approved in an assembly and asked to keep (`approved_pairs`). `growth` lists the figures that exceed the baseline; `added_by_conversion` what a pose conversion added, null when that was not measured.",
           "type": "array",
           "items": {
             "type": "object",
@@ -907,6 +908,34 @@
                   "increased",
                   "no_baseline"
                 ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "approved_pairs": {
+          "description": "Since 1.17. The crossings of parts of different assets that need no review because a person approved the same crossing of the same two files on the same skeleton in the assembly `assembly_id` and asked to keep it (`pair-baselines/<pair_id>.json` in the output root). `export` refuses the plan when that approval no longer stands.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["a", "b", "pair_id", "assembly_id", "approval"],
+            "properties": {
+              "a": { "type": "string" },
+              "b": { "type": "string" },
+              "pair_id": { "type": "string", "pattern": "^pair-[0-9a-f]{16}$" },
+              "assembly_id": { "type": "string" },
+              "approval": {
+                "description": "Whose approval it was. As in schemas/pair-baseline.schema.json.",
+                "type": "object",
+                "required": ["approval_id", "reviewer", "kind"],
+                "properties": {
+                  "approval_id": { "type": "string" },
+                  "reviewer": { "type": "string" },
+                  "approved_at": { "type": ["string", "null"] },
+                  "kind": { "enum": ["human", "delegated", "development"] },
+                  "note": { "type": ["string", "null"] }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false

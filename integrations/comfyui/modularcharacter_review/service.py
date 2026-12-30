@@ -443,7 +443,8 @@ def _words(value: Any, name: str, limit: int, *, needed: bool = False) -> str | 
 
 def decide(settings: Settings, run_dir: Path, request_id: Any, decision: Any, reviewer: Any,
            comment: Any = None, reviewed: Any = None, runner: Runner = run_core,
-           pictures: Pictures = PICTURES, kind: str = "run") -> tuple[int, dict[str, Any]]:
+           pictures: Pictures = PICTURES, kind: str = "run",
+           keep_pairs: Any = None) -> tuple[int, dict[str, Any]]:
     """Pass one decision to `modularcharacter decide` and give back what it said,
     with the HTTP status that goes with it: 200 recorded, 409 refused by Core
     (`stale_request`, `conflict`, `not_approvable`, `running`), 400 bad input.
@@ -468,6 +469,10 @@ def decide(settings: Settings, run_dir: Path, request_id: Any, decision: Any, re
                  f"--reviewer={reviewer}", "--kind=human"]
     if comment is not None:
         arguments.append(f"--comment={comment}")
+    if keep_pairs is not None and not isinstance(keep_pairs, bool):
+        raise Problem("bad_input", "`keep_pairs` must be true or false.", 400)
+    if keep_pairs:
+        arguments.append("--keep-pairs")
     if paths:
         arguments += ["--reviewed", *paths]
     code, out, err = runner(arguments, settings)
