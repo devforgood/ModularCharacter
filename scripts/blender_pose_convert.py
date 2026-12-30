@@ -18,11 +18,16 @@ from pathlib import Path
 
 import bmesh
 import bpy
+import numpy
 from mathutils import Matrix, Vector
 
 # Blender's bundled Python does not have this repository installed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from modularcharacter.adapters.blender.crossing import (  # noqa: E402
+    Solid,
+    self_crossing_pairs,
+)
 from modularcharacter.adapters.blender.review import (  # noqa: E402
     review_object,
     vertex_factors,
@@ -34,6 +39,7 @@ from modularcharacter.adapters.blender.scene import (  # noqa: E402
     load_source,
     triangles_of,
 )
+from modularcharacter.core.body_fit import places_of  # noqa: E402
 from modularcharacter.core.inspection.topology import weld_by_position  # noqa: E402
 from modularcharacter.core.rigging.cape import (  # noqa: E402
     MAX_INFLUENCES,
@@ -43,6 +49,7 @@ from modularcharacter.core.rigging.cape import (  # noqa: E402
     strongest,
 )
 from modularcharacter.core.rigging.cut import FREE_SHARE, cloth_faces  # noqa: E402
+from modularcharacter.core.rigging.fingerprint import SAME_POSITION_SHARE  # noqa: E402
 from modularcharacter.core.rigging.skirt import build_skirt, find_skirt, free_legs  # noqa: E402
 from modularcharacter.core.rigging.stray import (  # noqa: E402
     distance_to_segments,
@@ -60,6 +67,9 @@ from modularcharacter.core.validation.deformation import (  # noqa: E402
     ratio,
     skeleton_size,
     summarize_edge_changes,
+)
+from modularcharacter.core.validation.self_crossings import (  # noqa: E402
+    compare_self_crossings,
 )
 
 
@@ -394,6 +404,22 @@ def stray_weights(armature, meshes, limbs: list[dict], repair: bool) -> dict:
     return {"repaired": repair, "changed_vertices": changed, "patches": found}
 
 
+def self_crossings(obj, points_before: list, points_after: list, size: float
+                   ) -> tuple[dict, list[int]]:
+    """Where the mesh crosses itself now and did before, and the vertices of the
+    triangles that do only now."""
+    solid = Solid(obj, numpy.array(points_after, dtype=numpy.float64).reshape(-1, 3))
+    before = [tuple(point) for point in points_before]
+    places = places_of(before)
+    found, faces = compare_self_crossings(
+        self_crossing_pairs(before, solid.triangles, places),
+        self_crossing_pairs(points_after, solid.triangles, places),
+        triangles=solid.triangles, points_before=before,
+        points_after=[tuple(point) for point in points_after],
+        areas=solid.areas(), bones=solid.bones(), tolerance=SAME_POSITION_SHARE * size)
+    return found, sorted({index for face in faces for index in solid.triangles[face]})
+
+
 def main():
     args = arguments()
     job = json.loads(args.job.read_text(encoding="utf-8"))
@@ -504,18 +530,20 @@ def main():
              for point in midpoints],
             size=size, edge_count=len(old_lengths), stretch_limit=limit,
             limits=job.get("tear_limits"))
-        if args.review_file is not None and tears["torn"]:
+        crossings, crossing_vertices = self_crossings(obj, old_points, new_points, size)
+        if args.review_file is not None and (tears["torn"] or crossing_vertices):
             factors = [change_factor(old, new)
                        for old, new in zip(old_lengths, new_lengths, strict=True)]
             edges = [tuple(edge.vertices) for edge in obj.data.edges]
             review.append(review_object(
                 f"{obj.name}_converted", obj, new_points,
-                vertex_factors(edges, factors, len(new_points)), limit))
+                vertex_factors(edges, factors, len(new_points)), limit, crossing_vertices))
         report.append({
             "name": obj.name, "vertex_count": now["vertex_count"],
             "edge_count": len(old_lengths),
             "max_edge_stretch": round(stretch, 6) if stretch != math.inf else 1e9,
             "tears": tears,
+            "self_crossings": crossings,
             "edge_changes": summarize_edge_changes(
                 old_lengths, new_lengths, limit=limit, midpoints=midpoints,
                 labels=edge_bone_labels(obj), reference_size=size if size > 0 else None),

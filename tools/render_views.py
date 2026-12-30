@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--color-attribute", metavar="NAME",
                         help="draw meshes that have this colour attribute with it instead of "
                              "their textures, and add a close-up of what it marks in red; "
-                             "review files use edge_change")
+                             "review files use edge_change, intersection or open_edges")
     args = parser.parse_args(argv)
     try:
         done = render(find_blender(args.blender), [labelled(item) for item in args.files],

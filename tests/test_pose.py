@@ -420,6 +420,10 @@ def test_rig_class_from_report_ignores_non_meshes_and_empty_meshes() -> None:
 # -- conversion profiles ---------------------------------------------------------
 
 
+NOT_CROSSED = {"pairs_before": 2, "pairs_after": 2, "added_pairs": 0, "touching_pairs": 0,
+               "added_faces": 0, "added_area_share": 0.0, "added_at": []}
+
+
 def conversion(**overrides) -> dict:
     result = {
         "preservation": {key: "preserved" for key in
@@ -473,7 +477,7 @@ def test_distortion_and_lost_attributes_need_review_even_when_accepted() -> None
     tears = {"torn": True, "largest_change": 0.14, "long_changes": 3, "far_changes": 0,
              "far_edges": 0, "far_fraction": 0.0}
     stretched = converted(max_edge_stretch=2.4, meshes=[{
-        "name": "Cape", "tears": tears,
+        "name": "Cape", "tears": tears, "self_crossings": NOT_CROSSED,
         "edge_changes": summarize_edge_changes([1.0], [2.4], limit=1.5)}])
     assert "Cape is torn: 3 edges" in stretched["validation"]["reasons"][0]
     assert stretched["status"] == "needs_review"
@@ -484,6 +488,23 @@ def test_distortion_and_lost_attributes_need_review_even_when_accepted() -> None
     assert lost["validation"]["weight_integrity"] == "needs_review"
     assert "Not preserved by the conversion: uvs, weights." in lost["validation"]["reasons"]
 
+
+def test_crossings_the_conversion_added_need_review_even_when_accepted() -> None:
+    whole = {"torn": False}
+    coat = {"name": "Coat", "tears": whole, "self_crossings": NOT_CROSSED}
+    sound = converted(meshes=[coat])    # what the asset had is not held against it
+    assert sound["status"] == "passed"
+    assert sound["validation"]["self_intersection"] == "passed"
+    crossed = converted(meshes=[coat | {"self_crossings": NOT_CROSSED | {
+        "pairs_after": 5, "added_pairs": 3, "added_faces": 4, "added_area_share": 0.012,
+        "added_at": [{"bones": ["Arm", "Hip"], "pairs": 2}, {"bones": [None, None],
+                                                             "pairs": 1}]}}])
+    assert crossed["status"] == "needs_review"
+    assert crossed["validation"]["self_intersection"] == "needs_review"
+    assert crossed["validation"]["distortion"] == "passed"
+    assert crossed["validation"]["reasons"] == [
+        "Coat crosses itself where it did not before: 3 pairs of 4 triangles, 1.2% of its "
+        "area, most at Arm with Hip (2), no bone (1); 2 pairs crossed before."]
 
 
 # -- deformation edge distribution --------------------------------------------

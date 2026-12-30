@@ -48,8 +48,11 @@ def colour(factor: float, limit: float) -> tuple[float, float, float, float]:
 
 
 def review_object(name: str, source, positions: Sequence[Sequence[float]],
-                  factors: Sequence[float], limit: float):
-    """A static copy of `source`'s faces at world `positions`, coloured by `factors`."""
+                  factors: Sequence[float], limit: float,
+                  crossing_vertices: Sequence[int] | None = None):
+    """A static copy of `source`'s faces at world `positions`, coloured by `factors`.
+    With `crossing_vertices` it has the colour attribute `intersection` as well, in which
+    those are red."""
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([tuple(point) for point in positions], [],
                      [tuple(polygon.vertices) for polygon in source.data.polygons])
@@ -57,12 +60,25 @@ def review_object(name: str, source, positions: Sequence[Sequence[float]],
     attribute = mesh.color_attributes.new(ATTRIBUTE, "FLOAT_COLOR", "POINT")
     for item, factor in zip(attribute.data, factors, strict=True):
         item.color = colour(factor, limit)
-    mesh.color_attributes.active_color = attribute
+    if crossing_vertices is not None:
+        mark_crossing(mesh, crossing_vertices)
+    # Adding an attribute may move the others: look it up again.
+    mesh.color_attributes.active_color = mesh.color_attributes[ATTRIBUTE]
     mesh.color_attributes.render_color_index = 0
     # Custom properties say what the colours mean to whoever opens the file.
     mesh["edge_change_limit"] = limit
     mesh["edge_change_max"] = max(factors, default=1.0)
     return bpy.data.objects.new(name, mesh)
+
+
+def mark_crossing(mesh, crossing_vertices: Sequence[int]):
+    """Add the colour attribute `intersection`: these vertices red, the others white."""
+    attribute = mesh.color_attributes.new(CROSSING_ATTRIBUTE, "FLOAT_COLOR", "POINT")
+    marked = set(crossing_vertices)
+    for index, item in enumerate(attribute.data):
+        item.color = OVER_LIMIT if index in marked else (1.0, 1.0, 1.0, 1.0)
+    mesh["intersection_vertex_count"] = len(marked)
+    return attribute
 
 
 def crossing_object(name: str, source, positions: Sequence[Sequence[float]],
@@ -73,13 +89,8 @@ def crossing_object(name: str, source, positions: Sequence[Sequence[float]],
     mesh.from_pydata([tuple(point) for point in positions], [],
                      [tuple(polygon.vertices) for polygon in source.data.polygons])
     mesh.update()
-    attribute = mesh.color_attributes.new(CROSSING_ATTRIBUTE, "FLOAT_COLOR", "POINT")
-    marked = set(crossing_vertices)
-    for index, item in enumerate(attribute.data):
-        item.color = OVER_LIMIT if index in marked else (1.0, 1.0, 1.0, 1.0)
-    mesh.color_attributes.active_color = attribute
+    mesh.color_attributes.active_color = mark_crossing(mesh, crossing_vertices)
     mesh.color_attributes.render_color_index = 0
-    mesh["intersection_vertex_count"] = len(marked)
     return bpy.data.objects.new(name, mesh)
 
 

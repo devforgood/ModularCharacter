@@ -76,6 +76,9 @@ def test_conversion_is_recorded_and_needs_review_by_default(run: Run) -> None:
     assert profile["parameters"]["arm_angles"]["right"] == pytest.approx(45.0, abs=0.01)
     assert set(profile["preservation"].values()) == {"preserved"}
     assert profile["validation"]["distortion"] == "passed"
+    assert profile["validation"]["self_intersection"] == "passed"
+    assert {mesh["self_crossings"]["pairs_after"]
+            for mesh in profile["parameters"]["meshes"]} == {0}
     assert profile["validation"]["deformation"] == "not_run"
     assert profile["output_skeleton_profile_id"] != profile["source_skeleton_profile_id"]
     assert any("Animation was removed" in warning for warning in profile["warnings"])
@@ -233,6 +236,61 @@ def test_a_conversion_over_the_limit_leaves_a_file_to_look_at(
     over = {mesh["name"] for mesh in tight.profile["parameters"]["meshes"]
             if mesh["tears"]["torn"]}
     assert over == {"Body"}
+
+
+def test_a_sleeve_turned_into_the_mesh_it_belongs_to_needs_review(
+    blender: str, assets: Path, tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    config = tmp_path / "pipeline.yaml"
+    config.write_text("extraction:\n  category_rules:\n"
+                      "    - {match: body, category: body, applies_to: object}\n"
+                      "    - {match: coat, category: clothing, applies_to: object}\n"
+                      "pose: {accept_converted: true}\n", encoding="utf-8")
+    source = assets / "humanoid_t_pouch.fbx"
+    assert main(["extract", str(source), "--output-root", str(tmp_path),
+                 "--blender", blender, "--config", str(config)]) == 0
+    workspace = tmp_path / asset_id(source)
+    profile = read(workspace / "pose-profile.json")
+    assert errors("pose-profile.schema.json", profile) == []
+    meshes = {mesh["name"]: mesh["self_crossings"] for mesh in profile["parameters"]["meshes"]}
+    assert (meshes["Body"]["pairs_before"], meshes["Body"]["pairs_after"]) == (0, 0)
+    coat = meshes["Coat"]
+    # The flap was in the pouch before and still is; only the sleeve is the conversion's.
+    assert coat["pairs_before"] > 0 and coat["added_pairs"] > 0
+    assert coat["pairs_after"] == coat["pairs_before"] + coat["added_pairs"]
+    assert coat["touching_pairs"] == 0
+    [place] = coat["added_at"]
+    assert place["pairs"] == coat["added_pairs"] and len(set(place["bones"])) == 2
+    assert "Bone02" in place["bones"]
+    # Not torn, and accept_converted is on: this alone holds it.
+    assert profile["validation"]["distortion"] == "passed"
+    assert profile["validation"]["self_intersection"] == "needs_review"
+    assert profile["status"] == "needs_review"
+    [reason] = profile["validation"]["reasons"]
+    assert reason.startswith("Coat crosses itself where it did not before")
+    derived = tmp_path / profile["derived_asset_id"]
+    records = [read(derived / entry["record"])
+               for entry in read(derived / "character.json")["parts"]]
+    assert {record["pose_status"] for record in records} == {"needs_review"}
+
+    # The file to look at has the coat alone, with the sleeve and the pouch marked.
+    assert profile["parameters"]["review_file"] == "review/pose_conversion.blend"
+    review = workspace / "review" / "pose_conversion.blend"
+    assert str(review) in capsys.readouterr().out
+    expression = (
+        "import bpy; [obj] = bpy.data.objects; mesh = obj.data; "
+        "marked = [i for i, c in enumerate(mesh.color_attributes['intersection'].data) "
+        "if c.color[1] < 0.5]; "
+        "print('MARKED', obj.name, len(mesh.vertices), len(marked), "
+        "mesh.color_attributes.active_color.name, 'edge_change' in mesh.color_attributes)")
+    done = run_blender(blender, str(review), "--python-exit-code", "1",
+                       "--python-expr", expression)
+    assert done.returncode == 0, done.stdout + done.stderr
+    [line] = [line for line in done.stdout.splitlines() if line.startswith("MARKED")]
+    _, name, vertices, marked, active, has_edges = line.split()
+    assert (name, int(vertices), active, has_edges) == ("Coat_converted", 24, "edge_change",
+                                                        "True")
+    assert 0 < int(marked) <= 16  # nothing of the flap
 
 
 def test_uneven_arms_are_each_turned_by_their_own_amount(

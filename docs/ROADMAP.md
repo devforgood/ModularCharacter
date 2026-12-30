@@ -142,7 +142,7 @@ Pose normalization is an asset-level stage that runs before extraction in the pi
 - [ ] Unrigged route: landmark/region estimation adapter with per-joint confidence and provenance.
 - [ ] Implement joint-aware mesh deformation and attribute-preservation tests.
 - [ ] Evaluate local auto-rig and weight-generation backends separately; verify code/model/dataset licenses.
-- [~] Add symmetry, distortion, self-intersection, weight, and representative-deformation validation. Arm symmetry, edge stretch and weight/attribute preservation are checked; self-intersection and deformation are not.
+- [~] Add symmetry, distortion, self-intersection, weight, and representative-deformation validation. Arm symmetry, edge stretch, weight/attribute preservation and the crossings of a mesh with itself that the conversion added are checked; deformation in representative poses is not.
 - [~] Emit pose-profile records and manual-review artifacts for low-confidence/unsupported cases. Profiles are written with `needs_review` and reasons; `run` draws the asset as given and as converted when it stops for a pose review; otherwise there are no review artifacts beyond the profile and, for a torn mesh, `review/pose_conversion.blend`.
 - [~] Validate both routes on licensed real character fixtures. The rigged route was tried on real characters ([results](REAL_CHARACTER_RESULTS.md#pose)), none of which can be a fixture here; the unrigged route does not exist.
 

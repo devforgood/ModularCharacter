@@ -112,12 +112,28 @@ The pose profile records `normalization_method: bone_transform`, `bind_pose_bake
 | Target pose reached | The derived skeleton is classified again | It is not `a_pose` with enough confidence; `result_pose` is then `unknown` |
 | Attributes preserved | Topology counts, UV layers, material slots and indices, vertex groups and weights, shape-key names compared before and after | Any differs |
 | Distortion | Every edge's length before and after | A mesh is torn, as defined under [Validation](VALIDATION.md#folds-and-tears) |
+| Self-intersection | The pairs of a mesh's triangles that cross each other, before and after | A pair crosses that did not before |
 
 For each mesh the profile records the verdict (`parameters.meshes[].tears`) and the distribution of the changes (`edge_changes`, `surface_area_ratio`, `volume_ratio`; fields as in [Validation](VALIDATION.md#pose-deformation)). The reasons quote both for a torn mesh, and say when the mesh is coarse: then a sound fold can be held as well ([Validation](VALIDATION.md#folds-and-tears)).
 
-When a mesh is torn, the conversion also writes `review/pose_conversion.blend` in the source asset's workspace and `pose` and `extract` print its path: every torn mesh, in its converted shape, coloured by edge change as described under [Validation](VALIDATION.md#pose-deformation). The profile names it in `parameters.review_file` and the manifest lists it with the stage's files. `tools/render_views.py --color-attribute edge_change` draws it.
+Self-intersection is told within one mesh; how the parts of an asset cross each other is measured when they are cut ([Validation](VALIDATION.md)). For each mesh the profile records in `parameters.meshes[].self_crossings`:
 
-Not checked: self-intersection, and deformation in representative poses. Both are `not_run`. Nor whether the mesh fits its skeleton: a character whose arm mesh stops short of its hand bone converts as its weights say and passes ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)).
+| Field | Meaning |
+|---|---|
+| `pairs_before`, `pairs_after` | Pairs of triangles that cross before and after the conversion |
+| `added_pairs` | Those that cross only after it. Any at all sends the conversion to review; what the asset had is recorded and not held against it |
+| `added_faces`, `added_area_share` | The triangles in the added pairs, and their share of the mesh's area |
+| `added_at` | The bones the two triangles of those pairs are weighted to most, with counts, the most frequent first |
+| `touching_pairs` | Pairs said to cross only after it although their corners kept their distances to each other within 0.0001 of the character's height. They touch, rounding decides whether they cross, and they are not counted as added |
+
+- Triangles that share a vertex, or meet in one place as at a seam, are neighbours and not counted. A fold in which neighbours pass through each other is therefore not found here.
+- The base shape is measured, not the shape keys.
+- There is no limit under which an added crossing passes: none is calibrated. A sleeve that presses into the armpit counts like one that goes through a pouch, and a person tells them apart. How often sound real characters are held by this has not been measured.
+- Pairs are compared one by one. A layer that already lay in another and slides along it crosses other triangles than before, and those count as added.
+
+When a mesh is torn or crosses itself where it did not, the conversion also writes `review/pose_conversion.blend` in the source asset's workspace and `pose` and `extract` print its path: every such mesh, in its converted shape, coloured by edge change as described under [Validation](VALIDATION.md#pose-deformation). The profile names it in `parameters.review_file` and the manifest lists it with the stage's files. In a second colour attribute, `intersection`, the corners of the triangles that cross only since the conversion are red. `tools/render_views.py --color-attribute edge_change`, or `intersection`, draws it.
+
+Not checked: deformation in representative poses, which is `not_run`. Nor whether the mesh fits its skeleton: a character whose arm mesh stops short of its hand bone converts as its weights say and passes ([results](REAL_CHARACTER_RESULTS.md#the-limits-on-seven-more-characters)).
 
 A failed check leaves the derived asset in place for inspection with a `needs_review` profile and the reasons.
 
@@ -125,7 +141,7 @@ If Blender fails during the conversion, no derived asset is kept. The source ass
 
 ## Review gate
 
-**A converted asset needs review by default, even when every check passes.** Its profile says `needs_review`, so the [compatibility gate](COMPATIBILITY.md) rejects its parts with `pose_not_validated`. The checks above cannot tell whether a shoulder collapsed or a sleeve cut into a torso.
+**A converted asset needs review by default, even when every check passes.** Its profile says `needs_review`, so the [compatibility gate](COMPATIBILITY.md) rejects its parts with `pose_not_validated`. The checks above cannot tell whether a shoulder collapsed, or whether a sleeve cut into a torso that is another mesh.
 
 `pose.accept_converted: true` lets a conversion whose checks pass count as `passed`. The profile records that the setting was on. Turn it on only for assets whose converted result has been looked at, or for a batch whose rigs are known to convert cleanly.
 
