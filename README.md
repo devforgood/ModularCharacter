@@ -100,6 +100,8 @@ python -m modularcharacter validate data\output\assemblies\assembly-<id>\assembl
 python -m modularcharacter export data\output\assemblies\assembly-<id>\assembly-plan.json --name Hero
 ```
 
+No character at hand? `python tools\build_sample.py --blender <blender>` generates two small files and takes them through the whole pipeline to an export ([The Sample Character](docs/SAMPLE.md)).
+
 Everything about one asset goes to `data/output/asset-<id>/`, where `<id>` comes from the hash of the source file: reports, part files, part records, profiles and a `manifest.json` that lists every stage that ran and its result. An assembly, which can take parts from several assets, gets a folder of its own under `data/output/assemblies/`. Each stage's page describes its options.
 
 For a character whose body and clothes are one mesh:
