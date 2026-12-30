@@ -17,7 +17,7 @@ from modularcharacter.core.validation.deformation import (
     describe_tears,
 )
 from modularcharacter.core.validation.baseline import (
-    APPROVED_PAIR,
+    MEASURED_BY_APPROVAL,
     AS_GIVEN,
     compare_crossing,
     describe_origin,
@@ -311,7 +311,8 @@ def evaluate_assembly(
     # A crossing needs review unless the asset its parts are from had it already:
     # sound characters cross themselves, and that is told from a crossing that
     # assembly or a later change added by the baseline of the asset. So is a converted
-    # garment on its reference body, by the crossing a person approved with the conversion.
+    # garment on its reference body, by the crossing a person approved with the conversion,
+    # and any two parts of different assets whose crossing a person approved to be kept.
     overlaps = [pair for pair in measured.get("intersections", []) if pair["face_pairs"]]
     intersection_origins = []
     for pair in overlaps:
@@ -328,7 +329,7 @@ def evaluate_assembly(
     # each other need not cross at all. Parts of one asset are as the asset has them.
     for pair in measured.get("intersections", []):
         known = (intersection_baselines or {}).get(tuple(sorted((pair["a"], pair["b"]))))
-        if (not known or known["measured_on"] == APPROVED_PAIR) and (copied := describe_copy(pair)):
+        if (not known or known["measured_on"] in MEASURED_BY_APPROVAL) and (copied := describe_copy(pair)):
             findings["intersections"].append(copied)
     results["intersections"] = "needs_review" if findings["intersections"] else "passed"
 

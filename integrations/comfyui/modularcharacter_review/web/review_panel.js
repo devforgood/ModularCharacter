@@ -310,7 +310,7 @@ class ReviewPanel {
 
   form(request) {
     if (!this.forms.has(request.request_id)) {
-      this.forms.set(request.request_id, { comment: "", reviewed: new Set() });
+      this.forms.set(request.request_id, { comment: "", reviewed: new Set(), keepPairs: false });
     }
     return this.forms.get(request.request_id);
   }
@@ -318,7 +318,7 @@ class ReviewPanel {
   async decide(request, decision) {
     const form = this.form(request);
     const filled = { reviewer: this.reviewer, comment: form.comment,
-                     reviewed: [...form.reviewed] };
+                     reviewed: [...form.reviewed], keepPairs: form.keepPairs };
     const lacking = model.formProblem(request, decision, filled);
     if (lacking) {
       this.messages.set(request.request_id, { kind: "error", lines: [this.t(lacking)] });
@@ -334,7 +334,9 @@ class ReviewPanel {
       this.forms.delete(request.request_id);
       this.messages.set(request.request_id, { kind: "ok", lines: [
         this.t("request.recorded", { decision: this.t(`decision.${answer.decision}`) }),
-        this.t("request.written_to", { path: answer.written_to })] });
+        this.t("request.written_to", { path: answer.written_to }),
+        (answer.kept_pairs || []).length
+          ? this.t("request.pairs_kept", { count: answer.kept_pairs.length }) : null] });
     } else {
       const problem = model.problemOf(this.texts, answer);
       this.messages.set(request.request_id, { kind: "error", lines: [
@@ -771,6 +773,11 @@ class ReviewPanel {
         h("textarea", { value: form.comment, maxLength: 4000,
                         placeholder: this.t("request.comment_hint"),
                         oninput: (event) => { form.comment = event.target.value; } }),
+        model.pairsToKeep(request).length ? h("label", { class: "mcr-row" },
+          h("input", { type: "checkbox", checked: form.keepPairs,
+                       onchange: (event) => { form.keepPairs = event.target.checked; } }),
+          h("span", {}, this.t("request.keep_pairs", { pairs: model.pairsToKeep(request)
+            .map((pair) => `${pair.a} · ${pair.b}`).join(", ") }))) : null,
         h("div", { class: "mcr-row", style: "margin-top: 6px" },
           act("approve", "request.approve"), act("reject", "request.reject"),
           act("request-changes", "request.request_changes")));

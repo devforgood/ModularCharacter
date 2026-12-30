@@ -698,6 +698,7 @@ def export_summary(manifest: Any, folder: Path) -> dict[str, Any]:
         "experimental_override": bool(manifest.get("experimental_override")),
         "approvals_used": manifest.get("approvals_used") or [],
         "validation_approvals": manifest.get("validation_approvals") or [],
+        "approved_pairs": manifest.get("approved_pairs") or [],
         "warnings": list(manifest.get("warnings") or []),
         "combined": manifest["combined"]["file"], "review": manifest["review"]["file"],
         "parts": [{"file": part.get("file"), "category": part.get("category"),

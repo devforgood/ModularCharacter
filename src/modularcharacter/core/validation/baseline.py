@@ -18,6 +18,10 @@ MEASURED_ON = ("source", "derived_copy")
 # What a plan says a pair was measured on when no asset had it: a converted garment on its
 # reference body, as in the conversion record that a person approved.
 APPROVED_PAIR = "approved_pair"
+# The same for any two parts of different assets whose crossing a person approved in an
+# assembly and asked to keep (pairs.py). Its crossings have the origin `approved_pair` too.
+APPROVED_IN_ASSEMBLY = "approved_in_assembly"
+MEASURED_BY_APPROVAL = (APPROVED_PAIR, APPROVED_IN_ASSEMBLY)
 
 
 def make_baseline(*, asset_id: str, measured_on: str, part_files: Mapping[str, str],
@@ -134,7 +138,7 @@ def baseline_pair(baseline: Mapping[str, Any] | None, first: str, second: str,
 # How a crossing in an assembly stands to the baseline of the asset its parts are from.
 ORIGINS = (
     "source_asset",   # as in the asset as it was given: nothing for a person to look at
-    "approved_pair",  # of two assets, and as in the conversion of these files a person approved
+    "approved_pair",  # of two assets, and as a person approved it for these two files
     "derived_copy",   # as when extracted, but from a copy the pipeline changed first
     "before_conversion",  # from a copy in a converted pose, and as before the conversion
     "increased",      # more than the baseline says
@@ -187,7 +191,7 @@ def compare_crossing(pair: Mapping[str, Any], base: Mapping[str, Any] | None,
         return {**found, "origin": "increased"}
     if measured_on == "source":
         return {**found, "origin": "source_asset"}
-    if measured_on == APPROVED_PAIR:
+    if measured_on in MEASURED_BY_APPROVAL:
         return {**found, "origin": APPROVED_PAIR}
     found["added_by_conversion"] = added_by_conversion(base, first, tolerance)
     return {**found, "origin": "derived_copy" if found["added_by_conversion"] != []
@@ -234,8 +238,9 @@ def describe_origin(found: Mapping[str, Any]) -> str:
             f"{entry['measured']:.4g}" if entry["part"] and entry["baseline"] is not None
             else f"{entry['figure']} {entry['baseline'] or 0} -> {entry['measured']}"
             for entry in found["growth"])
-        when = ("in the conversion a person approved"
-                if found["measured_on"] == APPROVED_PAIR else "when the parts were extracted")
+        when = {APPROVED_PAIR: "in the conversion a person approved",
+                APPROVED_IN_ASSEMBLY: "in the assembly in which a person approved it"}.get(
+                    found["measured_on"], "when the parts were extracted")
         return (f"More than {when} "
                 f"({found['baseline_face_pairs']} face pairs then): {grown}.")
     if found["origin"] == "derived_copy" and found.get("added_by_conversion"):
@@ -257,6 +262,9 @@ def describe_origin(found: Mapping[str, Any]) -> str:
         return (f"As when the parts were extracted ({found['baseline_face_pairs']} face pairs) "
                 "from a copy in a converted pose, and the conversion added nothing to it: "
                 "the asset as it was given crossed there already.")
+    if found["origin"] == APPROVED_PAIR and found["measured_on"] == APPROVED_IN_ASSEMBLY:
+        return (f"As a person approved it for these two files "
+                f"({found['baseline_face_pairs']} face pairs).")
     if found["origin"] == APPROVED_PAIR:
         return (f"As in the conversion of these two files that a person approved "
                 f"({found['baseline_face_pairs']} face pairs).")

@@ -205,7 +205,7 @@ A summary as of 2026-12-29, in the order planned. The checklist, with what is do
 
 ### 3. Parts of different characters
 
-- **Garments on another skeleton** ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34), [Converting a Garment](docs/CONVERSION.md)). `convert` scales a garment, takes its weights from the other character's body, and fits the length and direction of the limbs on request (`--fit-limbs`). A person has to approve each result. On the real characters tried, the converted mesh tears in more bends than the original. Next: approved crossings between other parts, and better weights for what lies far from the body.
+- **Garments on another skeleton** ([issue #34](https://github.com/devforgood/ModularCharacter/issues/34), [Converting a Garment](docs/CONVERSION.md)). `convert` scales a garment, takes its weights from the other character's body, and fits the length and direction of the limbs on request (`--fit-limbs`). A person has to approve each result. On the real characters tried, the converted mesh tears in more bends than the original. A crossing between parts of different assets can be approved once and kept for later assemblies. Next: better weights for what lies far from the body.
 - **Fitting to other body shapes.** Nothing fits a garment's width yet.
 - **Unrigged characters**: landmark estimation, posing and rigging. Not started.
 - **Unreal at runtime**: part swapping with Leader Pose, and an evaluation of Mutable as an optional backend ([proposal](docs/UNREAL_MUTABLE.md)). Not started.

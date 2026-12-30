@@ -250,7 +250,7 @@ Not guaranteed:
 
 ## The report
 
-`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.12; 1.11 had no `bone_mappings`, 1.10 had no `convert` stage and no `conversions`, 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`, 1.9 no `body_reconstruction` in `invocation`):
+`<output_root>/runs/<run_id>/run-report.json` ([schema](../schemas/run-report.schema.json), version 1.13; 1.12 had no `approved_pairs` in `policy`, 1.11 had no `bone_mappings`, 1.10 had no `convert` stage and no `conversions`, 1.0 had no `segment` stage and no `segmentation_labels`, 1.1 no kind `words`, 1.2 no `materials` stage and no `material_refinement`, 1.3 no `policy.validation_approvals`, 1.4 no `invocation`, 1.5 no status `cancelled` and no `stop_request`, 1.6 no `attachment_anchors`, 1.7 no `logs` of a stage, 1.8 no `chosen_parts`, 1.9 no `body_reconstruction` in `invocation`):
 
 | Field | Meaning |
 |---|---|
@@ -263,7 +263,7 @@ Not guaranteed:
 | `chosen_parts` | The IDs given with `--part`, sorted, or null when every part was planned |
 | `conversions` | The `garment` and `body` of every `--convert`, sorted, or null (since 1.11) |
 | `bone_mappings` | File name and SHA-256 of every `--mapping` file and the garment's skeleton it is for, or null (since 1.12) |
-| `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on |
+| `policy` | The two requirements above (always true) and the IDs of the approvals the plan rested on; `approved_pairs` (since 1.13) lists the crossings that were not asked about because a person had [kept](VALIDATION.md#keeping-an-approved-crossing) them |
 | `workspaces`, `plan` | Where the assets' workspaces and the assembly plan are, from the output root |
 | `stages` | For each stage: status (`passed`, `needs_review`, `failed`, `not_run`, or `skipped` for a stage not asked for), findings (the sentences the stage's own command prints), the files it wrote or updated with their hashes when the stage ended, the logs of the programs it started (`logs`: path and hash; [Development](DEVELOPMENT.md)), start time and seconds |
 | `next_steps` | What a person can do when the run stopped. For a cancelled run: who asked, and the command that gives it again |
@@ -315,7 +315,7 @@ python -m modularcharacter decide <output_root>/runs/<run_id> <request ID> --dec
 ```
 
 - `reviews` prints as JSON every review request of the run (`scope` `run`, with the run's ID as `scope_id`): the pose or segmentation the gate holds back, and each validation check that did not pass, with its findings, the files and their hashes, the pictures, whether a person can approve it, and what was decided so far. Since `reviews_version` 1.2 it also gives the report's stages (status, seconds, findings), the result of every validation check, and the report's `stop_request`. It reads the files as they are now and needs no Blender. Exit code `0` when the run is completed or everything asked is approved, `1` otherwise (a cancelled run included), `2` without a report.
-- `decide` answers one request by its ID. `approve` records the same approval as the `approve` command, through the same code. `reject` and `request-changes` need a comment and are written to `review-decisions.json` beside the approvals; they let nothing pass, and they withdraw an approval of the same request that stood.
+- `decide` answers one request by its ID. `approve` records the same approval as the `approve` command, through the same code. `reject` and `request-changes` need a comment and are written to `review-decisions.json` beside the approvals; they let nothing pass, and they withdraw an approval of the same request that stood. `--keep-pairs` with an approval of crossings keeps them for other assemblies ([Validation](VALIDATION.md#keeping-an-approved-crossing)).
 - **A "no" starts nothing.** `reject` and `request-changes` run no stage again, repair nothing and delete nothing. `reviews` then shows, for that request, who said no with their comment (`held_back`) and what a person can do (`next_steps`): change the input, the labels or the configuration and give `run` with them, which with changed inputs or labels is another run with its own ID and reviews; or approve the request after all, which is possible while its files are unchanged.
 - The ID of a request is derived from its files and findings. When they change, a decision for the old ID is refused (exit code `1`, `stale_request`).
 - Neither command runs a stage. After an approval the run is given again, as above. A run does not go on by itself. When the report says how the run was given, `reviews` names the command for that (`resume_command`), and `decide` repeats it in `next` once everything asked is approved.

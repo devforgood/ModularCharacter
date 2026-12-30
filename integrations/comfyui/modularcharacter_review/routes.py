@@ -263,7 +263,7 @@ class ReviewRoutes:
             status, answer = service.decide(
                 settings, run_dir, body.get("request_id"), body.get("decision"),
                 body.get("reviewer"), body.get("comment"), body.get("reviewed"),
-                self._runner, self._pictures, kind)
+                self._runner, self._pictures, kind, body.get("keep_pairs"))
             return Reply(status, answer)
         return self._answer(call, action, write=True)
 

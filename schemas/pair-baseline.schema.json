@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devforgood/ModularCharacter/schemas/pair-baseline.schema.json",
+  "title": "Kept crossing of two parts",
+  "description": "How two part files of different assets cross on one skeleton, as a person approved it in an assembly and asked to keep it (pair-baselines/<pair_id>.json in the output root). `validate` compares a later crossing of the same two files with it and asks again only when that is larger. Nothing is kept without an approval, and withdrawing the approval ends it. No limit follows from the figures.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "pair_id",
+    "target_skeleton_profile_id",
+    "parts",
+    "standing",
+    "superseded"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "pair_id": {
+      "type": "string",
+      "pattern": "^pair-[0-9a-f]{16}$",
+      "description": "From the SHA-256 of both files and the skeleton profile ID."
+    },
+    "target_skeleton_profile_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "part_id",
+          "source_asset_id",
+          "sha256"
+        ],
+        "properties": {
+          "part_id": {
+            "type": "string"
+          },
+          "source_asset_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "standing": {
+      "description": "What counts now; null after the approval was withdrawn.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/approved"
+        }
+      ]
+    },
+    "superseded": {
+      "type": "array",
+      "description": "What counted before, oldest first.",
+      "items": {
+        "$ref": "#/$defs/approved"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "approved": {
+      "type": "object",
+      "required": [
+        "assembly_id",
+        "validated_at",
+        "tool",
+        "pair",
+        "approval"
+      ],
+      "properties": {
+        "assembly_id": {
+          "type": "string",
+          "description": "The assembly in which it was measured and approved."
+        },
+        "validated_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "type": "object",
+          "required": [
+            "name",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "const": "modularcharacter"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "pair": {
+          "type": "object",
+          "description": "The crossing as `validate` measured it: `face_pairs`, and per part (`in_a`, `in_b`) the crossing area and its reach, which a later crossing is compared with.",
+          "required": [
+            "a",
+            "b",
+            "face_pairs"
+          ],
+          "properties": {
+            "a": {
+              "type": "string"
+            },
+            "b": {
+              "type": "string"
+            },
+            "face_pairs": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": true
+        },
+        "approval": {
+          "type": "object",
+          "description": "The approval of the check `intersections` it rests on, as in validation-approvals.json of that assembly.",
+          "required": [
+            "approval_id",
+            "reviewer",
+            "approved_at",
+            "kind",
+            "note"
+          ],
+          "properties": {
+            "approval_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reviewer": {
+              "type": "string",
+              "minLength": 1
+            },
+            "approved_at": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "human",
+                "delegated",
+                "development"
+              ]
+            },
+            "note": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "withdrawn_at": {
+          "type": "string",
+          "description": "In `superseded`: when its approval was taken back. Absent when a later approval took its place."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

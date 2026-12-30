@@ -107,13 +107,14 @@ Rig state has two levels with different vocabularies. A part's `rig.status` (`sk
 | `bone-mapping` | 1.0 | a person, from a draft of `modularcharacter convert --propose-mapping`; read by `convert --mapping` |
 | `pose-profile` | 1.0 | `modularcharacter pose` / `extract` |
 | `attachment-anchors` | 1.0 | a person; read by `modularcharacter plan --anchors` and `run --anchors` |
-| `assembly-plan` | 1.16 (1.0 to 1.15 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
+| `assembly-plan` | 1.17 (1.0 to 1.16 still accepted) | `modularcharacter plan` / `assemble` / `validate` / `export` |
 | `approvals` | 1.2 (1.0 and 1.1 still accepted) | `modularcharacter approve` |
 | `validation-approvals` | 1.3 (1.0 to 1.2 still accepted) | `modularcharacter approve --subject validation` |
+| `pair-baseline` | 1.0 | `modularcharacter approve --subject validation --check intersections --keep-pairs` / `decide --keep-pairs`; read by `validate` and `export` |
 | `review-decisions` | 1.1 (1.0 still accepted) | `modularcharacter decide` (rejections and requests for changes; never an approval; [ComfyUI Extension](COMFYUI_EXTENSION.md)) |
 | `intersection-baseline` | 1.3 (1.0 to 1.2 still accepted) | `modularcharacter extract` / `segment --separate` / `convert` |
-| `run-report` | 1.12 (1.0 to 1.11 still accepted) | `modularcharacter run` / `resume` |
-| `export-manifest` | 1.16 (1.0 to 1.15 still accepted) | `modularcharacter export` |
+| `run-report` | 1.13 (1.0 to 1.12 still accepted) | `modularcharacter run` / `resume` |
+| `export-manifest` | 1.17 (1.0 to 1.16 still accepted) | `modularcharacter export` |
 | `parameter-catalog` | 1.0 | the built-in catalog file; read by `modularcharacter parameters` |
 | `deformation-profile` | 1.1 (1.0 still accepted) | `modularcharacter parameters` |
 | `body-fit-request` | 1.0 | a person, from the draft of `modularcharacter body-template`; read by `modularcharacter body-fit` ([Body Fit](BODY_FIT.md)) |
