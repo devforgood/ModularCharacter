@@ -129,7 +129,7 @@ Two shirts on one character are a mistake; a jacket over a shirt is not. Names c
 
 ## Limits
 
-- **No fitting.** Parts are placed where they were authored. A shirt from one character is not adjusted to another character's body; if the bodies differ in shape, the meshes intersect or leave gaps, and nothing reports it.
+- **No fitting.** Parts are placed where they were authored. A shirt from one character is not adjusted to another character's body; if the bodies differ in shape, the meshes intersect or leave gaps. [`validate`](VALIDATION.md#fit) reports crossings and records how far a garment lies from the body, which no check judges. Between different skeletons a garment is [converted](CONVERSION.md) first.
 - **`assembled` means the file was built, not that it looks right.** Run [`validate`](VALIDATION.md) for structure, weight, pose and intersection checks.
 - **An anchor is taken at its word.** That the part ends up there and follows its bone is checked. That it is the right bone and place is not; look at the result.
 - **One bone per rigid part.** A part hung between two bones, or one that should swing, is not covered.
@@ -137,4 +137,4 @@ Two shirts on one character are a mistake; a jacket over a shirt is not. Names c
 - **Materials are not merged.** Two parts with a material of the same name keep both; Blender renames the second (`Skin.001`).
 - **Under the default policy only parts of assets with a passed pose profile reach this stage**: fully rigged humanoids already in A-pose ([Pose Classification](POSE_CLASSIFICATION.md)). A plan made with the experimental `--allow-unknown-pose` override can also be assembled; the run prints `EXPERIMENTAL`, records `validation.pose_profiles: not_run`, and is a diagnostic result, not a production assembly.
 - **Fingerprints must survive the part file format.** A part file is exported and imported again before its armature is compared with the target. The comparison allows the small numeric change a file round trip causes; a real rig whose bone orientation an exporter changes beyond that fails with "bind pose differs" rather than proceeding (KI-20).
-- Tested on generated fixtures only, with Blender 4.5.18 and 5.3; anchors with no real prop. Import into Unreal is not tested.
+- The automated tests use generated fixtures only, with Blender 4.5.18, and 5.3 by hand; anchors were tried with no real prop. Assemblies of real characters were exported and [imported into Unreal](UNREAL_VERIFICATION.md#results) by hand.

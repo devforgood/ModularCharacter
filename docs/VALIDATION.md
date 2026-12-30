@@ -265,6 +265,6 @@ They are in `validation.measurements.meshes`. Where a mesh has vertices on more 
 - **Left and right are compared as sums per bone pair.** Bones are paired about X = 0 by position, so a character that does not stand on the centre plane gets no pairs. Mirrored vertices are not compared.
 - **The distribution figures are recorded, not judged.** No limit is set on area and volume change.
 - **`seams` looks at each part's own open edges.** It does not measure whether the edge of one part meets the edge of its neighbour. An edge the asset was given with passes without a person looking at it, also when the author left it open by mistake, unless it ends at a fold: the check tells what the pipeline did from what it was given, not a sound mesh from a faulty one. Edges where more than two faces meet are counted and not judged by themselves. The tolerance for "the same place" is 20 to 450 times the offset seen on six real characters, 0.0000008 ([results](REAL_CHARACTER_RESULTS.md#the-baseline-tolerances-on-six-characters)); no case that is close and should not match has been tried.
-- **The check reads the file through Blender's importer.** Unreal's import of the same file is not tested.
+- **The check reads the file through Blender's importer.** Unreal's import is checked apart from it, by hand and in an engine ([Unreal Import Verification](UNREAL_VERIFICATION.md)).
 - **The bend test's cost grows with bones times vertices.** It has not been timed on a production character.
-- Tested on generated fixtures and Blender 4.5.18 only.
+- The automated tests use generated fixtures and Blender 4.5.18. Runs on real characters were made by hand ([results](REAL_CHARACTER_RESULTS.md)).

@@ -1,6 +1,6 @@
 # Numeric Customization (design)
 
-**Status: design, not implemented.** The direction and scope were decided by the owner in [issue #5](https://github.com/devforgood/ModularCharacter/issues/5) on 2026-12-21 and are recorded under [Decisions](#decisions). Two things are implemented: a test that shape keys survive the existing pipeline, and the parameter catalog with the per-asset deformation profile that maps existing shape keys to it ([Customization Parameters](PARAMETERS.md)). Everything else here is design; record fields described here that those schemas do not have are sketches.
+**Status: design, implemented in small part.** The direction and scope were decided by the owner in [issue #5](https://github.com/devforgood/ModularCharacter/issues/5) on 2026-12-21 and are recorded under [Decisions](#decisions). Three things are implemented: a test that shape keys survive the existing pipeline, the parameter catalog with the per-asset deformation profile that maps existing shape keys to it, and, experimentally, two parameters that move bones ([Customization Parameters](PARAMETERS.md)). Everything else here is design; record fields described here that those schemas do not have are sketches.
 
 The goal is continuous control of face and body shape by numbers ("jaw length 0.3", "shoulder width −0.2"), in addition to swapping parts.
 

@@ -151,7 +151,7 @@ Tried in Unreal 5.9: size and orientation need no correction, no extra root bone
 
 ## Limits
 
-- Rendering and animation in Unreal Engine are not tested.
+- What was tried in Unreal Engine, animation clips and the look of one character among it, was done by hand ([record](UNREAL_VERIFICATION.md)); a running game was not.
 - No animation, no LODs, no collision or physics assets, no material conversion.
 - Parameters reach only the parts whose own shape keys were mapped. Clothing does not follow a body parameter unless it has a mapped key of its own.
 - Materials are not converted. Only the texture links FBX carries are in the files; the rest are described in the manifest, from which a script makes them in Unreal ([Materials from the manifest](UNREAL_VERIFICATION.md#materials-from-the-manifest)). Texture files keep their format and size.
