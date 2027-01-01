@@ -190,6 +190,7 @@ def split_body_prior_boundary_edges(
         "output_triangle_count": len(output_faces),
         "split_face_count": split_face_count,
         "sample_vertex_indices": sample_vertices,
+        "sample_edge_locations": locations,
         "review_reasons": [
             "the original piecewise-planar surface is subdivided without intentional deformation",
             "seam faces have not yet been generated",
