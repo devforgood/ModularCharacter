@@ -2565,6 +2565,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["body-review"]:
         from modularcharacter.body_review_cli import main as body_review_main
         return body_review_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-candidate"]:
+        from modularcharacter.body_prior_candidate_cli import main as body_prior_candidate_main
+        return body_prior_candidate_main(effective_argv[1:])
     if effective_argv[:1] == ["body-fit"]:
         from modularcharacter.body_fit_cli import main as body_fit_main
         return body_fit_main(effective_argv[1:])
