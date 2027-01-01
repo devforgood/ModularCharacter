@@ -42,7 +42,7 @@ A missing model must not be silently substituted with another artifact. An artif
 
 ## Current scope
 
-The provider contract, optional reliable-surface observation input, mesh-candidate provenance record and deterministic mock tests are implemented. No learned model adapter, model weights, inference framework, geometry synthesis or real-character validation is included in this slice.
+The provider contract, optional reliable-surface observation input, mesh-candidate provenance record and deterministic contract tests are implemented. The optional MHR adapter and candidate validation, landmark registration, and explicit region-limited transfer stages are described below. No MHR inference with real weights, automatic anatomical face labelling, boundary stitching, or real-character validation has yet been performed.
 
 
 ## Optional MHR adapter
