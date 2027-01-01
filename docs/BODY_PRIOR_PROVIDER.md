@@ -324,3 +324,26 @@ The result remains `needs_review`. It does not split source mesh edges,
 change vertex counts, create faces, infer anatomical region pairing, or modify
 either input. A later seam builder must explicitly consume the edge/fraction
 references and split edges consistently before triangulation.
+
+
+## Boundary edge splitting
+
+The next geometry stage is exposed as the Core API
+`split_body_prior_boundary_edges(mesh_path=..., split_spec_path=..., output_path=...)`.
+Its JSON specification binds to the exact input PLY and supplies ordered boundary
+loops plus per-sample `edge_index` / `edge_fraction` locations from the loop
+correspondence stage. Every loop must follow the directed manifold boundary winding
+of its incident faces.
+
+The splitter inserts the requested sample vertices on boundary edges and
+retriangulates only incident source triangles as centroid fans. Since each centroid
+lies in its original triangle plane, this subdivides the existing piecewise-planar
+surface rather than intentionally smoothing or displacing it. The output report
+maps each correspondence sample to its new vertex index, so the seam stage can
+consume equal-sized loops without guessing or re-sampling.
+
+The source PLY remains immutable. The separate output and hash-bound
+`.split.json` report remain `needs_review` and `approval_ready: false`.
+This stage does not create seam faces, weld vertices, fair the seam, infer anatomy,
+or validate UV/material/skin-weight preservation. Run the topology and Blender
+geometry audits after seam construction; manual review remains mandatory.
