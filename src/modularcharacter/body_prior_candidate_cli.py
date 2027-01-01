@@ -37,6 +37,17 @@ def main(argv: list[str] | None = None) -> int:
             args.fit_result, args.source, args.template, args.artifact_root
         )
         output = args.output.expanduser().resolve()
+        protected_paths = {
+            args.fit_result.expanduser().resolve(),
+            args.source.expanduser().resolve(),
+            args.template.expanduser().resolve(),
+            (args.artifact_root.expanduser().resolve()
+             / Path(*report["candidate"]["file"].split("/"))).resolve(),
+        }
+        if output in protected_paths:
+            raise BodyPriorCandidateError(
+                "review report output must not overwrite an input or candidate artifact"
+            )
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n",
