@@ -35,10 +35,12 @@ def test_discovers_closed_boundary_loop_deterministically(tmp_path):
     assert discover_body_prior_boundary_loops(mesh)["loops"] == report["loops"]
 
 
-def test_reports_open_boundary_chain_instead_of_guessing_loop(tmp_path):
-    mesh = tmp_path / "open-chain.ply"
-    vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
-    write_ply(mesh, vertices, [(0, 1, 2)])
+def test_reports_branched_boundary_component_instead_of_guessing_loop(tmp_path):
+    mesh = tmp_path / "branched-boundary.ply"
+    vertices = [
+        (0, 0, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0)
+    ]
+    write_ply(mesh, vertices, [(0, 1, 2), (0, 3, 4)])
 
     report = discover_body_prior_boundary_loops(mesh)
 
@@ -47,6 +49,10 @@ def test_reports_open_boundary_chain_instead_of_guessing_loop(tmp_path):
     assert report["rejected_components"][0]["reason"] == (
         "boundary component is open or branched"
     )
+    assert report["rejected_components"][0]["invalid_vertex_degrees"][0] == {
+        "vertex_index": 0,
+        "degree": 4,
+    }
 
 
 def test_reports_multiple_disconnected_boundary_loops(tmp_path):
