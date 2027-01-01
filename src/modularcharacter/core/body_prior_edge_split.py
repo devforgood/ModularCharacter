@@ -189,6 +189,7 @@ def split_body_prior_boundary_edges(
         "source_triangle_count": len(faces),
         "output_triangle_count": len(output_faces),
         "split_face_count": split_face_count,
+        "boundary_loops": normalized,
         "sample_vertex_indices": sample_vertices,
         "sample_edge_locations": locations,
         "review_reasons": [
