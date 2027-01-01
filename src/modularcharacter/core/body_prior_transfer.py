@@ -25,18 +25,18 @@ class BodyPriorTransferError(ValueError):
 
 def _write_ply(path: Path, vertices: Sequence[Sequence[float]],
                faces: Sequence[Sequence[int]]) -> None:
-    with path.open("x", encoding="ascii", newline="\\n") as stream:
-        stream.write("ply\\nformat ascii 1.0\\n")
-        stream.write(f"element vertex {len(vertices)}\\n")
-        stream.write("property float x\\nproperty float y\\nproperty float z\\n")
-        stream.write(f"element face {len(faces)}\\n")
-        stream.write("property list uchar int vertex_indices\\nend_header\\n")
+    with path.open("x", encoding="ascii", newline="\n") as stream:
+        stream.write("ply\nformat ascii 1.0\n")
+        stream.write(f"element vertex {len(vertices)}\n")
+        stream.write("property float x\nproperty float y\nproperty float z\n")
+        stream.write(f"element face {len(faces)}\n")
+        stream.write("property list uchar int vertex_indices\nend_header\n")
         for vertex in vertices:
             if len(vertex) != 3 or any(not math.isfinite(float(v)) for v in vertex):
                 raise BodyPriorTransferError("composite contains invalid vertex coordinates")
-            stream.write(f"{vertex[0]:.9g} {vertex[1]:.9g} {vertex[2]:.9g}\\n")
+            stream.write(f"{vertex[0]:.9g} {vertex[1]:.9g} {vertex[2]:.9g}\n")
         for face in faces:
-            stream.write(f"3 {face[0]} {face[1]} {face[2]}\\n")
+            stream.write(f"3 {face[0]} {face[1]} {face[2]}\n")
 
 
 def build_region_transfer_candidate(
