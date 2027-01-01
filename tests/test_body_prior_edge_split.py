@@ -55,6 +55,7 @@ def test_splits_boundary_edges_and_maps_samples(tmp_path):
     assert report["output_vertex_count"] == 10
     assert report["split_face_count"] == 2
     assert len(report["sample_vertex_indices"]["loop_a"]) == 4
+    assert len(report["split_boundary_loops"]["loop_a"]) == 8
     assert output.is_file()
     assert (tmp_path / "split.ply.split.json").is_file()
 
