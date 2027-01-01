@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
+from types import MappingProxyType
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, runtime_checkable
 
@@ -89,9 +91,9 @@ class BodyPriorFitRequest:
     template_profile_sha256: str
     coordinate_system: CoordinateSystem
     unit_scale: float
-    landmarks: dict[str, tuple[float, float, float]]
+    landmarks: Mapping[str, tuple[float, float, float]]
     device: ComputeDevice = "cpu"
-    options: dict[str, str | int | float | bool] = field(default_factory=dict)
+    options: Mapping[str, str | int | float | bool] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _sha256("source_sha256", self.source_sha256)
@@ -105,9 +107,22 @@ class BodyPriorFitRequest:
             raise ValueError("device must be cpu or cuda")
         if not isinstance(self.landmarks, dict) or not self.landmarks:
             raise ValueError("landmarks must be a non-empty mapping")
+        normalized_landmarks = {}
         for name, position in self.landmarks.items():
             _non_empty("landmark name", name)
-            _finite_vector(f"landmark {name}", position)
+            normalized_landmarks[name] = _finite_vector(f"landmark {name}", position)
+        object.__setattr__(self, "landmarks", MappingProxyType(normalized_landmarks))
+        if not isinstance(self.options, Mapping):
+            raise ValueError("options must be a mapping")
+        normalized_options = {}
+        for name, value in self.options.items():
+            _non_empty("option name", name)
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError(f"option {name} must be finite")
+            if not isinstance(value, (str, int, float, bool)):
+                raise ValueError(f"option {name} must be a scalar value")
+            normalized_options[name] = value
+        object.__setattr__(self, "options", MappingProxyType(normalized_options))
 
 
 @dataclass(frozen=True)
@@ -120,9 +135,9 @@ class BodyPriorFitResult:
     source_sha256: str
     template_profile_sha256: str
     confidence: float | None
-    parameters: dict[str, float] = field(default_factory=dict)
-    joints: dict[str, tuple[float, float, float]] = field(default_factory=dict)
-    landmarks: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    parameters: Mapping[str, float] = field(default_factory=dict)
+    joints: Mapping[str, tuple[float, float, float]] = field(default_factory=dict)
+    landmarks: Mapping[str, tuple[float, float, float]] = field(default_factory=dict)
     residual_rms: float | None = None
     review_reasons: tuple[str, ...] = ()
     message: str | None = None
@@ -135,14 +150,20 @@ class BodyPriorFitResult:
         _sha256("source_sha256", self.source_sha256)
         _sha256("template_profile_sha256", self.template_profile_sha256)
         _confidence(self.confidence)
+        normalized_parameters = {}
         for name, value in self.parameters.items():
             _non_empty("parameter name", name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
                 raise ValueError(f"parameter {name} must be finite")
-        for group_name, values in (("joints", self.joints), ("landmarks", self.landmarks)):
+            normalized_parameters[name] = float(value)
+        object.__setattr__(self, "parameters", MappingProxyType(normalized_parameters))
+        for group_name in ("joints", "landmarks"):
+            values = getattr(self, group_name)
+            normalized_values = {}
             for name, position in values.items():
                 _non_empty(f"{group_name} name", name)
-                _finite_vector(f"{group_name} {name}", position)
+                normalized_values[name] = _finite_vector(f"{group_name} {name}", position)
+            object.__setattr__(self, group_name, MappingProxyType(normalized_values))
         if self.residual_rms is not None and (
             isinstance(self.residual_rms, bool) or not isinstance(self.residual_rms, (int, float))
             or not math.isfinite(float(self.residual_rms)) or self.residual_rms < 0
