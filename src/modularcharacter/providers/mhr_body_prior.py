@@ -100,6 +100,8 @@ class MHRBodyPriorProvider:
     Only the 20 body identity coefficients are optimized in this first adapter.
     Pose, head identity, hand identity and expression remain neutral. A caller
     must provide an independently verified MHR-to-project rotation and translation.
+    The transform translation is expressed in MHR centimetres; observed source
+    samples are converted to metres with request.unit_scale.
     """
 
     def __init__(self, assets_dir: str | Path, output_dir: str | Path,
@@ -132,6 +134,8 @@ class MHRBodyPriorProvider:
         )
         self._model.eval()
         self._faces = self._model.faces.detach().cpu().numpy().tolist()
+        if not self._faces or any(len(face) != 3 for face in self._faces):
+            raise ValueError("MHR LOD1 topology must contain non-empty triangle faces")
         self._model_sha256 = _asset_digest(self.assets_dir)
         self._info = BodyPriorModelInfo(
             provider_id="modularcharacter.mhr",
@@ -182,7 +186,10 @@ class MHRBodyPriorProvider:
                 ),
             )
 
+        # Request observations are in the project coordinate system; unit_scale
+        # converts their source-unit coordinates into metres.
         target = torch.tensor(request.observed_surface_points, dtype=torch.float32)
+        target = target * float(request.unit_scale)
         if target.shape[0] > 12000:
             # Deterministic uniform subsampling bounds CPU memory and runtime.
             indices = torch.linspace(0, target.shape[0] - 1, 12000).long()
@@ -235,7 +242,14 @@ class MHRBodyPriorProvider:
             final_vertices = self._vertices_project_meters(best_identity, pose, expression)[0]
         vertices = final_vertices.cpu().tolist()
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        output_path = self.output_dir / f"body-prior-{request.source_sha256[:12]}.ply"
+        output_path = self.output_dir / (
+            f"body-prior-{request.source_sha256[:12]}-"
+            f"{request.template_profile_sha256[:8]}.ply"
+        )
+        if output_path.exists():
+            raise FileExistsError(
+                f"candidate already exists; use a fresh output directory: {output_path}"
+            )
         _write_ascii_ply(output_path, vertices, self._faces)
         file_hash = _sha256_file(output_path)
         topology_hash = _topology_digest(self._faces)
