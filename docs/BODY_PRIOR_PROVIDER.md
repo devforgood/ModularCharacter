@@ -234,3 +234,31 @@ skin weights or anatomy. Output remains `needs_review` and is never auto-approve
 The seam report now includes minimum, maximum, mean and standard deviation of paired boundary gaps, plus mean and maximum angle between generated seam-face normals and the original faces bordering the two loops. These values are diagnostic only; no universal angle or variance threshold is assumed because acceptable values depend on mesh scale and local curvature.
 
 The body-prior-validate command now performs a sweep-and-prune AABB broad phase followed by a triangle separating-axis test. It reports non-adjacent intersecting face pairs and includes them in the topology-validity result. Face pairs sharing a vertex are excluded to avoid treating ordinary mesh adjacency as an intersection. The test uses a small numeric tolerance and is a candidate-level geometric screen, not a substitute for Blender's robust BVH/intersection and normal validation. A zero count is not proof of anatomical correctness or approval.
+
+
+## Blender BVH seam validation
+
+After stitching, run the Blender-specific audit against the exact stitched PLY
+and its `.seam.json` manifest:
+
+```bash
+blender --background --python scripts/body_prior_blender_validate.py -- \
+  --mesh stitched-candidate.ply \
+  --seam-manifest stitched-candidate.ply.seam.json \
+  --result blender-validation.json
+```
+
+The script imports the PLY into a temporary Blender scene, verifies the manifest's
+output SHA-256 and seam face range, builds a `BVHTree`, and reports non-adjacent
+triangle overlap pairs. It also measures normal-angle differences across edges
+between original and generated seam faces. The source PLY is not saved or modified;
+the JSON result is diagnostic and remains unapproved.
+
+The pure-Python SAT audit now includes in-plane axes for coplanar triangles. This
+prevents disjoint coplanar triangles from being classified as intersecting merely
+because all edge-cross-edge axes collapse to the shared plane normal. Dedicated
+coplanar-overlap and coplanar-separation tests cover this case.
+
+The Blender BVH audit is still a geometric screen, not a proof of watertightness,
+anatomical correctness, attribute preservation, or production readiness. It
+requires Blender 4.5 with the PLY import operator available.
