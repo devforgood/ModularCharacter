@@ -347,3 +347,33 @@ The source PLY remains immutable. The separate output and hash-bound
 This stage does not create seam faces, weld vertices, fair the seam, infer anatomy,
 or validate UV/material/skin-weight preservation. Run the topology and Blender
 geometry audits after seam construction; manual review remains mandatory.
+
+
+## Correspondence-driven seam reconstruction
+
+After `body-prior-correspond` has produced equal-count sample locations and
+`body-prior-edge-split` has inserted those samples into the composite mesh, the
+`body-prior-reconstruct` command can consume the split manifest and create the
+bridge in one hash-checked operation:
+
+```bash
+modularcharacter body-prior-reconstruct \
+  --split-mesh <split-candidate.ply> \
+  --split-manifest <split-candidate.ply.split.json> \
+  --output <reconstructed-candidate.ply> \
+  --max-gap <maximum-gap-in-mesh-units>
+```
+
+The command verifies the exact split-mesh hash, reads the original loop and
+sample edge/fraction mappings, restores each sampled loop to its directed
+boundary order, and delegates seam generation to the existing explicit seam
+builder. It writes a separate reconstructed PLY, seam report and
+`.reconstruction.json` manifest. Unequal sample counts, stale manifests,
+invalid indices/fractions, excessive gaps and output collisions fail closed.
+
+This is a linear bridge only. It does not perform Laplacian fairing, anatomical
+shape inference, self-intersection clearance, UV/material/vertex-group/shape-key
+or skin-weight preservation. The ASCII PLY interchange path contains positions
+and triangle indices only; do not treat it as a full character asset round trip.
+Run `body-prior-validate` and the Blender BVH/normal audit, then review the
+result manually. Output remains `needs_review` and `approval_ready: false`.
