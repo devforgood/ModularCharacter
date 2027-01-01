@@ -211,8 +211,8 @@ The JSON specification binds to the exact input PLY:
 Each loop is an ordered list of unique vertex indices following its existing
 directed boundary edges. Reversed order is normalized; the second loop is
 reversed for bridging and cyclic offsets are searched for minimum squared
-correspondence distance. Every generated cross-edge must be within `max_gap` in mesh
-units. Unequal loops are connected with a deterministic arc-length zipper triangulation. Every original boundary segment is retained; no vertex is discarded. No implicit vertex insertion, welding, loop discovery or deformation is performed.
+correspondence distance. The aligned loops are compared at uniform normalized arc-length samples;
+each sampled gap must be within `max_gap` in mesh units. Unequal loops are connected with a deterministic arc-length zipper triangulation. Every original boundary segment is retained; no vertex is discarded. No implicit vertex insertion, welding, loop discovery or deformation is performed.
 
 ```bash
 modularcharacter body-prior-seam \
