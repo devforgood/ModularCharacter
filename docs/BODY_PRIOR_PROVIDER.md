@@ -377,3 +377,13 @@ or skin-weight preservation. The ASCII PLY interchange path contains positions
 and triangle indices only; do not treat it as a full character asset round trip.
 Run `body-prior-validate` and the Blender BVH/normal audit, then review the
 result manually. Output remains `needs_review` and `approval_ready: false`.
+
+
+**Boundary ring note:** edge-split manifests retain both correspondence sample indices
+and the complete directed boundary ring, including original corner vertices and
+inserted samples. Seam reconstruction stitches the complete ring, not just the
+correspondence samples; otherwise original boundary segments would remain open.
+The current bridge requires the two complete rings to have equal cardinality.
+When source boundary vertex counts differ, the boundary sampling must first be
+equalized with additional edge splits; the reconstruction command fails closed
+rather than dropping original boundary vertices.
