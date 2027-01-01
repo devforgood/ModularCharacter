@@ -80,7 +80,7 @@ def build_region_transfer_candidate(
         raise BodyPriorTransferError("region_statuses must be a non-empty object")
     if any(not isinstance(key, str) or not key for key in statuses):
         raise BodyPriorTransferError("region IDs must be non-empty strings")
-    if any(value not in {
+    if any(not isinstance(value, str) or value not in {
         "complete", "partial", "missing_geometry", "clothing_occluded",
         "intentionally_internal", "insufficient_evidence",
     } for value in statuses.values()):
