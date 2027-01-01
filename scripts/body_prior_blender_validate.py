@@ -99,7 +99,7 @@ def main():
             edge_faces[tuple(sorted((start, end)))].append(face_index)
 
     seam_angles = []
-    for edge, adjacent in edge_faces.items():
+    for _edge, adjacent in edge_faces.items():
         if len(adjacent) != 2:
             continue
         first, second = adjacent
