@@ -4,7 +4,10 @@ import json
 
 import pytest
 
-from modularcharacter.core.body_prior_mesh_validation import validate_body_prior_mesh_topology
+from modularcharacter.core.body_prior_mesh_validation import (
+    _triangles_intersect,
+    validate_body_prior_mesh_topology,
+)
 from modularcharacter.core.body_prior_seam import (
     BodyPriorSeamError,
     stitch_body_prior_boundary_loops,
@@ -135,3 +138,16 @@ def test_topology_audit_does_not_flag_separated_triangles(tmp_path):
     write_ply(mesh, vertices, [(0, 1, 2), (3, 4, 5)])
     report = validate_body_prior_mesh_topology(mesh)
     assert report["topology"]["self_intersection_pair_count"] == 0
+
+
+
+def test_triangle_sat_separates_coplanar_disjoint_triangles():
+    left = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+    right = ((2.0, 0.0, 0.0), (3.0, 0.0, 0.0), (2.0, 1.0, 0.0))
+    assert _triangles_intersect(left, right, 1e-10) is False
+
+
+def test_triangle_sat_detects_coplanar_overlapping_triangles():
+    left = ((0.0, 0.0, 0.0), (2.0, 0.0, 0.0), (0.0, 2.0, 0.0))
+    right = ((0.5, 0.5, 0.0), (2.0, 0.5, 0.0), (0.5, 2.0, 0.0))
+    assert _triangles_intersect(left, right, 1e-10) is True
