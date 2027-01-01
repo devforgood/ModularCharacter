@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         output = args.output.expanduser().resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\\n",
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         print("Body prior candidate: needs_review (not approval-ready)")
