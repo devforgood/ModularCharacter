@@ -23,11 +23,12 @@ def reconstruct_body_prior_seam(
     *, split_mesh_path: Path, split_manifest_path: Path, output_path: Path,
     max_gap: float,
 ) -> dict[str, Any]:
-    """Consume a hash-bound split manifest and bridge its two sampled boundary loops.
+    """Consume a hash-bound split manifest and bridge both complete boundary rings.
 
-    Sample indices are restored to each source loop's directed order using their
-    original edge/fraction references. The existing seam builder then performs
-    gap, winding, degeneracy and manifold checks. No smoothing or approval occurs.
+    Original corner vertices and inserted correspondence samples are retained in
+    the ordered rings. Equal ring cardinality is required; the existing seam builder
+    performs gap, winding, degeneracy and manifold checks. No smoothing or approval
+    occurs.
     """
     mesh = Path(split_mesh_path).expanduser().resolve()
     split_manifest = Path(split_manifest_path).expanduser().resolve()
