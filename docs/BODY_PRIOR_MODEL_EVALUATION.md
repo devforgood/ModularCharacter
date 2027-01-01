@@ -45,6 +45,7 @@ MHR is not itself a mesh-completion algorithm. The proposed adapter must impleme
 
 - Existing local ComfyUI environment is Python 3.11.9. MHR and GNM document Python >= 3.12, so test them in a separate Python 3.12 environment; do not upgrade or contaminate the existing ComfyUI environment.
 - Start with CPU execution. The GTX 1060 6 GB is not a requirement for the first adapter.
+- MHR model vertices are documented in centimeters (the official MHR-to-SMPL conversion explicitly converts centimeters to meters). Convert units explicitly; do not infer axes from unit conventions. The MHR-to-Blender axis transform must be established with a known-pose fixture and validated landmark directions before fitting.
 - MHR's documented 25 MB LOD 1 asset size is not a measure of total runtime memory. PyTorch, optimizer state, mesh buffers and Blender may consume substantially more RAM.
 - No MHR/GNM run has yet been performed on the user's GTX 1060 or local Blender environment. GPU compatibility, latency and peak RAM remain unverified.
 - Do not bundle downloaded model assets in the repository until the exact release archive, license and redistribution terms are checked.
