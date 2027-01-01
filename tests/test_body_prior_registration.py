@@ -53,10 +53,11 @@ def test_register_candidate_aligns_full_candidate_into_source_space(tmp_path):
     assert report["registration"]["status"] == "registered"
     assert report["registration"]["rms_error"] < 1e-5
     content = output.read_text(encoding="ascii")
-    assert "0 0 0" in content
-    assert "1 0 0" in content
-    assert "0 1 0" in content
-    assert "0 0 1" in content
+    vertex_lines = content.split("end_header\\n", 1)[1].splitlines()[:4]
+    aligned_vertices = [tuple(float(value) for value in line.split()) for line in vertex_lines]
+    expected_vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+    for actual, expected in zip(aligned_vertices, expected_vertices, strict=True):
+        assert actual == pytest.approx(expected, abs=1e-8)
     assert source.read_text(encoding="ascii") == "immutable source"
 
 
