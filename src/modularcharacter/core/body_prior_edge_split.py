@@ -66,6 +66,7 @@ def split_body_prior_boundary_edges(
         raise BodyPriorEdgeSplitError("boundary_loops and split_locations must have matching names")
     uses = _edge_uses(faces)
     normalized: dict[str, list[int]] = {}
+    sample_vertices: dict[str, list[int]] = {}
     grouped: dict[tuple[int, int], list[tuple[float, str, int]]] = defaultdict(list)
     sample_count = 0
     for name in sorted(loops):
@@ -82,6 +83,7 @@ def split_body_prior_boundary_edges(
             if len(edge_uses) != 1 or edge_uses[0][1:] != (start, end):
                 raise BodyPriorEdgeSplitError(f"{name} must follow directed manifold boundary edges")
         normalized[name] = loop
+        sample_vertices[name] = [-1] * len(samples)
         for sample_index, item in enumerate(samples):
             if not isinstance(item, dict):
                 raise BodyPriorEdgeSplitError(f"{name} split locations must be objects")
@@ -106,7 +108,6 @@ def split_body_prior_boundary_edges(
             raise BodyPriorEdgeSplitError(f"duplicate split fractions on edge {edge}")
 
     new_vertices = list(vertices)
-    sample_vertices: dict[str, list[int]] = {name: [-1] * len(locations[name]) for name in normalized}
     # Samples exactly at an edge start reuse that original vertex; no zero-length split is created.
     edge_split_indices: dict[tuple[int, int], list[tuple[float, int]]] = {}
     for edge, entries in grouped.items():
