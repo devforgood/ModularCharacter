@@ -2571,6 +2571,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["body-prior-register"]:
         from modularcharacter.body_prior_register_cli import main as body_prior_register_main
         return body_prior_register_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-transfer"]:
+        from modularcharacter.body_prior_transfer_cli import main as body_prior_transfer_main
+        return body_prior_transfer_main(effective_argv[1:])
     if effective_argv[:1] == ["body-fit"]:
         from modularcharacter.body_fit_cli import main as body_fit_main
         return body_fit_main(effective_argv[1:])
