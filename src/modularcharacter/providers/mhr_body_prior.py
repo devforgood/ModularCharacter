@@ -7,6 +7,7 @@ this module never guesses axis orientation or scale.
 from __future__ import annotations
 
 import hashlib
+import json
 from importlib.metadata import PackageNotFoundError, version
 import math
 from collections.abc import Sequence
@@ -283,9 +284,11 @@ class MHRBodyPriorProvider:
             f"body-prior-{request.source_sha256[:12]}-"
             f"{request.template_profile_sha256[:8]}.ply"
         )
-        if output_path.exists():
+        result_path = output_path.with_name(output_path.stem + "-fit-result.json")
+        if output_path.exists() or result_path.exists():
             raise FileExistsError(
-                f"candidate already exists; use a fresh output directory: {output_path}"
+                f"candidate or fit-result sidecar already exists; use a fresh output directory: "
+                f"{output_path.parent}"
             )
         _write_ascii_ply(output_path, vertices, self._faces)
         file_hash = _sha256_file(output_path)
@@ -304,7 +307,7 @@ class MHRBodyPriorProvider:
             )[0].min(dim=1).values
             residual_rms = float(torch.sqrt(torch.mean(final_distances.square())))
         confidence = max(0.0, min(1.0, math.exp(-residual_rms / 0.03)))
-        return BodyPriorFitResult(
+        fit_result = BodyPriorFitResult(
             model=self._info, status="needs_review",
             coordinate_system=request.coordinate_system,
             source_sha256=request.source_sha256,
@@ -331,3 +334,40 @@ class MHRBodyPriorProvider:
                 vertex_count=len(vertices), triangle_count=len(self._faces), format="ply",
             ),
         )
+        sidecar = {
+            "schema_version": "1.0",
+            "status": fit_result.status,
+            "coordinate_system": fit_result.coordinate_system,
+            "source_sha256": fit_result.source_sha256,
+            "template_profile_sha256": fit_result.template_profile_sha256,
+            "confidence": fit_result.confidence,
+            "parameters": dict(fit_result.parameters),
+            "residual_rms": fit_result.residual_rms,
+            "review_reasons": list(fit_result.review_reasons),
+            "model": {
+                "provider_id": self._info.provider_id,
+                "model_id": self._info.model_id,
+                "model_version": self._info.model_version,
+                "artifact_sha256": self._info.artifact_sha256,
+                "license_status": self._info.license_status,
+                "license_name": self._info.license_name,
+                "license_url": self._info.license_url,
+                "code_url": self._info.code_url,
+            },
+            "mesh_artifact": {
+                "artifact_uri": fit_result.mesh_artifact.artifact_uri,
+                "artifact_sha256": fit_result.mesh_artifact.artifact_sha256,
+                "topology_sha256": fit_result.mesh_artifact.topology_sha256,
+                "coordinate_system": fit_result.mesh_artifact.coordinate_system,
+                "unit": fit_result.mesh_artifact.unit,
+                "vertex_count": fit_result.mesh_artifact.vertex_count,
+                "triangle_count": fit_result.mesh_artifact.triangle_count,
+                "format": fit_result.mesh_artifact.format,
+            },
+        }
+        result_path.write_text(
+            json.dumps(sidecar, indent=2, ensure_ascii=False) + "\\n",
+            encoding="utf-8",
+        )
+        self.last_result_path = result_path
+        return fit_result
