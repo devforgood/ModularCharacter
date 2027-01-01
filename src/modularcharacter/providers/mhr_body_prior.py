@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from modularcharacter.core.jsonfile import write_json
 from modularcharacter.core.body_prior import (
     BodyPriorFitRequest,
     BodyPriorFitResult,
