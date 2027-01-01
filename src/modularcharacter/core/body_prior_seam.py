@@ -146,11 +146,15 @@ def stitch_body_prior_boundary_loops(
     if not isinstance(loops, dict):
         raise BodyPriorSeamError("boundary_loops must contain loop_a and loop_b")
 
-    edge_directions = _edges(faces)
-    loop_a = _loop(loops.get("loop_a"), "loop_a", len(vertices), edge_directions)
-    loop_b = _loop(loops.get("loop_b"), "loop_b", len(vertices), edge_directions)
-    if len(loop_a) != len(loop_b):
+    raw_loop_a = loops.get("loop_a")
+    raw_loop_b = loops.get("loop_b")
+    if not isinstance(raw_loop_a, list) or not isinstance(raw_loop_b, list):
+        raise BodyPriorSeamError("boundary_loops must contain loop_a and loop_b arrays")
+    if len(raw_loop_a) != len(raw_loop_b):
         raise BodyPriorSeamError("boundary loops must have equal vertex counts")
+    edge_directions = _edges(faces)
+    loop_a = _loop(raw_loop_a, "loop_a", len(vertices), edge_directions)
+    loop_b = _loop(raw_loop_b, "loop_b", len(vertices), edge_directions)
     if set(loop_a) & set(loop_b):
         raise BodyPriorSeamError("boundary loops must not share vertices")
 
