@@ -42,10 +42,13 @@ def _triangles_intersect(
 ) -> bool:
     left_edges = tuple(_sub(left[(i + 1) % 3], left[i]) for i in range(3))
     right_edges = tuple(_sub(right[(i + 1) % 3], right[i]) for i in range(3))
-    axes = [
-        _cross(left_edges[0], left_edges[1]),
-        _cross(right_edges[0], right_edges[1]),
-    ]
+    left_normal = _cross(left_edges[0], left_edges[1])
+    right_normal = _cross(right_edges[0], right_edges[1])
+    axes = [left_normal, right_normal]
+    # For coplanar triangles, edge cross edge axes collapse to the shared
+    # plane normal. In-plane edge normals are also required to separate them.
+    axes.extend(_cross(left_normal, edge) for edge in left_edges)
+    axes.extend(_cross(right_normal, edge) for edge in right_edges)
     axes.extend(_cross(a, b) for a in left_edges for b in right_edges)
     for axis in axes:
         length_sq = _dot(axis, axis)
