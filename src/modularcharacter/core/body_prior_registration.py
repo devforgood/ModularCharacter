@@ -6,7 +6,6 @@ transfer topology, infer missing-region masks, or modify the source mesh.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
