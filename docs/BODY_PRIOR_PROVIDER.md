@@ -193,7 +193,7 @@ clearance.
 
 ## Explicit boundary-loop seam construction
 
-`body-prior-seam` bridges two explicitly supplied, equal-sized boundary loops.
+`body-prior-seam` bridges two explicitly supplied boundary loops, including loops with different vertex counts.
 The JSON specification binds to the exact input PLY:
 
 ```json
@@ -212,8 +212,7 @@ Each loop is an ordered list of unique vertex indices following its existing
 directed boundary edges. Reversed order is normalized; the second loop is
 reversed for bridging and cyclic offsets are searched for minimum squared
 correspondence distance. Every paired vertex must be within `max_gap` in mesh
-units. Unequal loops are rejected; no implicit resampling, welding, loop
-discovery or deformation is performed.
+units. Unequal loops are connected with a deterministic arc-length zipper triangulation. Every original boundary segment is retained; no vertex is discarded. No implicit vertex insertion, welding, loop discovery or deformation is performed.
 
 ```bash
 modularcharacter body-prior-seam \
@@ -367,8 +366,9 @@ modularcharacter body-prior-reconstruct \
 The command verifies the exact split-mesh hash and uses the complete directed
 boundary rings recorded by edge splitting, including original corner vertices
 and inserted correspondence samples. It delegates seam generation to the
-existing explicit seam builder. It never bridges only the sample points, which
-would leave the original boundary segments open. It writes a separate reconstructed PLY, seam report and
+explicit seam builder, which uses an arc-length zipper when ring cardinalities
+differ. It never bridges only the sample points, which would leave original
+boundary segments open. It writes a separate reconstructed PLY, seam report and
 `.reconstruction.json` manifest. Unequal sample counts, stale manifests,
 invalid indices/fractions, excessive gaps and output collisions fail closed.
 
@@ -384,10 +384,11 @@ result manually. Output remains `needs_review` and `approval_ready: false`.
 and the complete directed boundary ring, including original corner vertices and
 inserted samples. Seam reconstruction stitches the complete ring, not just the
 correspondence samples; otherwise original boundary segments would remain open.
-The current bridge requires the two complete rings to have equal cardinality.
-When source boundary vertex counts differ, the boundary sampling must first be
-equalized with additional edge splits; the reconstruction command fails closed
-rather than dropping original boundary vertices.
+The bridge supports different complete-ring cardinalities with a deterministic
+arc-length zipper. It emits one triangle per boundary-edge advance (n+m total),
+preserves all original boundary vertices and validates every generated cross-edge
+against `max_gap`. It still fails closed on excessive gaps, degenerate triangles,
+non-manifold topology or invalid boundary winding.
 
 
 The CLI equivalent is:
