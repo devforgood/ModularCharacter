@@ -227,3 +227,9 @@ zero-area seam triangles, non-manifold edges and existing output paths. It
 does not detect self-intersections or validate fairing, normals, UVs, materials,
 skin weights or anatomy. Output remains `needs_review` and is never auto-approved.
 
+
+## Seam geometry quality and self-intersection audit
+
+The seam report now includes minimum, maximum, mean and standard deviation of paired boundary gaps, plus mean and maximum angle between generated seam-face normals and the original faces bordering the two loops. These values are diagnostic only; no universal angle or variance threshold is assumed because acceptable values depend on mesh scale and local curvature.
+
+The body-prior-validate command now performs a sweep-and-prune AABB broad phase followed by a triangle separating-axis test. It reports non-adjacent intersecting face pairs and includes them in the topology-validity result. Face pairs sharing a vertex are excluded to avoid treating ordinary mesh adjacency as an intersection. The test uses a small numeric tolerance and is a candidate-level geometric screen, not a substitute for Blender's robust BVH/intersection and normal validation. A zero count is not proof of anatomical correctness or approval.
