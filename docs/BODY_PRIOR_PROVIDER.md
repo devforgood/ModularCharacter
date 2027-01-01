@@ -114,3 +114,45 @@ labels, cut candidate triangles at anatomical boundaries, transfer surfaces to s
 topology, or prove source-region preservation. The next stage must define and validate
 anatomical region masks and build a separate composite candidate, followed by the existing
 geometry, topology, vertex-link, per-region coverage and human-review checks.
+
+
+## Region-limited candidate transfer
+
+After registration, `body-prior-transfer` can append candidate faces selected by an
+explicit, hash-bound region mask to a source mesh exported as ASCII PLY:
+
+```bash
+modularcharacter body-prior-transfer \
+  --source <source.ply> \
+  --aligned-candidate <aligned-candidate.ply> \
+  --region-mask <region-mask.json> \
+  --output <composite-candidate.ply>
+```
+
+The mask schema is:
+
+```json
+{
+  "schema_version": "1.0",
+  "candidate_sha256": "<sha256 of aligned-candidate.ply>",
+  "region_statuses": {
+    "torso": "partial",
+    "head": "complete"
+  },
+  "face_region_ids": ["torso", "head"]
+}
+```
+
+There must be exactly one region ID per candidate triangle, and every ID must exist
+in `region_statuses`. Only faces assigned to `partial` or `missing_geometry`
+regions are appended. Faces from `complete`, `clothing_occluded`,
+`intentionally_internal` and `insufficient_evidence` regions are excluded.
+Candidate vertices are compacted and remapped; original source vertices and faces
+are copied unchanged.
+
+This is deliberately an explicit-mask first version: it does not infer anatomical
+labels, clip triangles at region boundaries, weld candidate boundaries to the source,
+or run geometric intersection checks. The mask producer must provide face labels
+whose triangles are already appropriately clipped to the intended anatomical region.
+The output and transfer manifest are always `needs_review`; they cannot be treated
+as a stitched or approved character mesh.
