@@ -248,6 +248,8 @@ def stitch_body_prior_boundary_loops(
         "output": output.name,
         "boundary_loop_vertex_count": len(loop_a),
         "seam_triangle_count": len(seam_faces),
+        "seam_face_start_index": len(faces),
+        "seam_face_end_index": len(combined_faces),
         "cyclic_offset": offset,
         "max_gap": max_gap,
         "max_observed_gap": max(gaps),
