@@ -7,7 +7,6 @@ this module never guesses axis orientation or scale.
 from __future__ import annotations
 
 import hashlib
-import json
 from importlib.metadata import PackageNotFoundError, version
 import math
 from collections.abc import Sequence
