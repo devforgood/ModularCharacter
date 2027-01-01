@@ -78,16 +78,16 @@ def _topology_sha256(faces: Sequence[Sequence[int]]) -> str:
 
 def _write_ply(path: Path, vertices: Sequence[Sequence[float]],
                faces: Sequence[Sequence[int]]) -> None:
-    with path.open("x", encoding="ascii", newline="\\n") as stream:
-        stream.write("ply\\nformat ascii 1.0\\n")
-        stream.write(f"element vertex {len(vertices)}\\n")
-        stream.write("property float x\\nproperty float y\\nproperty float z\\n")
-        stream.write(f"element face {len(faces)}\\n")
-        stream.write("property list uchar int vertex_indices\\nend_header\\n")
+    with path.open("x", encoding="ascii", newline="\n") as stream:
+        stream.write("ply\nformat ascii 1.0\n")
+        stream.write(f"element vertex {len(vertices)}\n")
+        stream.write("property float x\nproperty float y\nproperty float z\n")
+        stream.write(f"element face {len(faces)}\n")
+        stream.write("property list uchar int vertex_indices\nend_header\n")
         for vertex in vertices:
-            stream.write(f"{vertex[0]:.9g} {vertex[1]:.9g} {vertex[2]:.9g}\\n")
+            stream.write(f"{vertex[0]:.9g} {vertex[1]:.9g} {vertex[2]:.9g}\n")
         for face in faces:
-            stream.write(f"{len(face)} " + " ".join(str(int(i)) for i in face) + "\\n")
+            stream.write(f"{len(face)} " + " ".join(str(int(i)) for i in face) + "\n")
 
 
 def register_body_prior_candidate(
@@ -131,8 +131,11 @@ def register_body_prior_candidate(
             f"landmark registration exceeds RMS limit: {registration['rms_error']:.6g}"
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path = output_path.with_suffix(output_path.suffix + ".registration.json")
     if output_path.exists():
         raise FileExistsError(f"aligned candidate already exists: {output_path}")
+    if report_path.exists():
+        raise FileExistsError(f"registration report already exists: {report_path}")
     _write_ply(output_path, aligned, faces)
     report = {
         "schema_version": "1.0",
@@ -162,10 +165,6 @@ def register_body_prior_candidate(
             "human review is required; this report is not an approval",
         ],
     }
-    report_path = output_path.with_suffix(output_path.suffix + ".registration.json")
-    if report_path.exists():
-        output_path.unlink()
-        raise FileExistsError(f"registration report already exists: {report_path}")
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\\n",
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
                            encoding="utf-8")
     return report
