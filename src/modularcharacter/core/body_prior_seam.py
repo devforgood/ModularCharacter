@@ -150,6 +150,15 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
             best = (score, offset, candidate)
     assert best is not None
     _, offset, paired_b = best
+    alignment_gaps = [
+        math.dist(
+            _point_on_loop(vertices, loop_a, sample / sample_count),
+            _point_on_loop(vertices, paired_b, sample / sample_count),
+        )
+        for sample in range(sample_count)
+    ]
+    if any(not math.isfinite(distance) or distance > max_gap for distance in alignment_gaps):
+        raise BodyPriorSeamError("a paired boundary sample exceeds max_gap")
 
     # Monotone zipper triangulation advances whichever next boundary vertex
     # occurs first in normalized arc length. Every original boundary segment
@@ -161,7 +170,6 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
     seam_faces: list[tuple[int, int, int]] = []
     a_seam_face: dict[int, int] = {}
     b_seam_face: dict[int, int] = {}
-    cross_gaps: list[float] = []
     while i < count_a or j < count_b:
         next_a = progress_a[i + 1] if i + 1 < count_a else (1.0 if i < count_a else math.inf)
         next_b = progress_b[j + 1] if j + 1 < count_b else (1.0 if j < count_b else math.inf)
@@ -178,10 +186,7 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
             b_seam_face[b_index] = len(seam_faces)
             j += 1
         seam_faces.append(face)
-        cross_gaps.append(math.dist(vertices[loop_a[i % count_a]], vertices[paired_b[j % count_b]]))
-    if any(not math.isfinite(distance) or distance > max_gap for distance in cross_gaps):
-        raise BodyPriorSeamError("a seam cross-edge exceeds max_gap")
-    gaps = cross_gaps
+    gaps = alignment_gaps
     edge_face_index = {
         tuple(sorted((start, end))): face_index
         for face_index, face in enumerate(faces)
