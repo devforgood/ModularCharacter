@@ -9,8 +9,9 @@ from __future__ import annotations
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import math
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from modularcharacter.core.body_prior import (
     BodyPriorFitRequest,
