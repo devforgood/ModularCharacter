@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+from modularcharacter.core.jsonfile import write_json
+
 from modularcharacter.core.body_prior_candidate import (
     BodyPriorCandidateError,
     validate_body_prior_candidate,
@@ -49,10 +51,7 @@ def main(argv: list[str] | None = None) -> int:
                 "review report output must not overwrite an input or candidate artifact"
             )
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        write_json(output, report)
         print("Body prior candidate: needs_review (not approval-ready)")
         print(f"Validated candidate: {report['candidate']['file']}")
         print(f"Review report: {output}")
