@@ -4,6 +4,7 @@ import pytest
 
 from modularcharacter.providers.mhr_body_prior import (
     MHR_VERTEX_UNIT_TO_METER,
+    _even_sample_indices,
     _matrix4,
     _topology_digest,
     _write_ascii_ply,
@@ -57,3 +58,13 @@ def test_ascii_ply_writer_preserves_vertex_and_face_counts(tmp_path):
     assert "element vertex 3" in contents
     assert "element face 1" in contents
     assert "3 0 1 2" in contents
+
+
+
+def test_mhr_fit_sampling_is_deterministic_and_bounded():
+    indices = _even_sample_indices(100000, 2048)
+    assert len(indices) == 2048
+    assert indices[0] == 0
+    assert indices[-1] == 99999
+    assert indices == _even_sample_indices(100000, 2048)
+    assert len(_even_sample_indices(12, 2048)) == 12
