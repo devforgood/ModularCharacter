@@ -2583,6 +2583,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["body-prior-reconstruct"]:
         from modularcharacter.body_prior_reconstruction_cli import main as body_prior_reconstruction_main
         return body_prior_reconstruction_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-edge-split"]:
+        from modularcharacter.body_prior_edge_split_cli import main as body_prior_edge_split_main
+        return body_prior_edge_split_main(effective_argv[1:])
     if effective_argv[:1] == ["body-prior-boundary"]:
         from modularcharacter.body_prior_boundary_cli import main as body_prior_boundary_main
         return body_prior_boundary_main(effective_argv[1:])
