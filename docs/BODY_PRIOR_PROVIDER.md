@@ -189,3 +189,41 @@ defects are found, and code 2 for invalid input. Open boundaries alone do not
 cause failure because the transfer output is expected to contain unstitched
 patches at this stage. A zero exit code is not an approval or a self-intersection
 clearance.
+
+## Explicit boundary-loop seam construction
+
+`body-prior-seam` bridges two explicitly supplied, equal-sized boundary loops.
+The JSON specification binds to the exact input PLY:
+
+```json
+{
+  "schema_version": "1.0",
+  "mesh_sha256": "<sha256 of composite-candidate.ply>",
+  "boundary_loops": {
+    "loop_a": [10, 11, 12, 13],
+    "loop_b": [40, 41, 42, 43]
+  },
+  "max_gap": 0.02
+}
+```
+
+Each loop is an ordered list of unique vertex indices following its existing
+directed boundary edges. Reversed order is normalized; the second loop is
+reversed for bridging and cyclic offsets are searched for minimum squared
+correspondence distance. Every paired vertex must be within `max_gap` in mesh
+units. Unequal loops are rejected; no implicit resampling, welding, loop
+discovery or deformation is performed.
+
+```bash
+modularcharacter body-prior-seam \
+  --mesh <composite-candidate.ply> \
+  --seam-spec <seam-spec.json> \
+  --output <stitched-candidate.ply>
+```
+
+The command writes a separate PLY and hash-bound `.seam.json` report. It
+rejects non-boundary edges, shared vertices, excessive gaps, duplicate or
+zero-area seam triangles, non-manifold edges and existing output paths. It
+does not detect self-intersections or validate fairing, normals, UVs, materials,
+skin weights or anatomy. Output remains `needs_review` and is never auto-approved.
+
