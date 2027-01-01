@@ -10,6 +10,7 @@ from modularcharacter.core.body_prior import (
     BodyPriorFitRequest,
     BodyPriorFitResult,
     BodyPriorModelInfo,
+    BodyPriorMeshArtifact,
     BodyPriorProvider,
 )
 
@@ -148,3 +149,42 @@ def test_result_mappings_are_immutable_and_defensively_copied():
         fitted.parameters["height_scale"] = 2.0
     with pytest.raises(TypeError):
         fitted.joints["pelvis"] = (1.0, 1.0, 1.0)
+
+
+
+def mesh_artifact(**overrides):
+    values = {
+        "artifact_uri": "candidates/body-prior-fit.ply",
+        "artifact_sha256": "c" * 64,
+        "topology_sha256": "d" * 64,
+        "coordinate_system": "blender_z_up_neg_y_forward",
+        "unit": "meter",
+        "vertex_count": 12000,
+        "triangle_count": 24000,
+        "format": "ply",
+    }
+    values.update(overrides)
+    return BodyPriorMeshArtifact(**values)
+
+
+def test_mesh_artifact_requires_provenance_and_positive_geometry_counts():
+    with pytest.raises(ValueError, match="SHA-256"):
+        mesh_artifact(artifact_sha256="bad")
+    with pytest.raises(ValueError, match="positive integer"):
+        mesh_artifact(vertex_count=0)
+    with pytest.raises(ValueError, match="positive integer"):
+        mesh_artifact(triangle_count=-1)
+    with pytest.raises(ValueError, match="unit"):
+        mesh_artifact(unit="unknown")
+
+
+def test_fit_result_can_reference_a_separate_mesh_candidate():
+    candidate = mesh_artifact()
+    fitted = result(mesh_artifact=candidate)
+    assert fitted.mesh_artifact is candidate
+    assert fitted.mesh_artifact.artifact_uri == "candidates/body-prior-fit.ply"
+
+
+def test_fit_result_rejects_untyped_mesh_artifact():
+    with pytest.raises(ValueError, match="BodyPriorMeshArtifact"):
+        result(mesh_artifact={"artifact_uri": "candidate.ply"})
