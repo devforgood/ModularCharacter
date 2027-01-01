@@ -366,7 +366,7 @@ class MHRBodyPriorProvider:
             },
         }
         result_path.write_text(
-            json.dumps(sidecar, indent=2, ensure_ascii=False) + "\\n",
+            json.dumps(sidecar, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         self.last_result_path = result_path
