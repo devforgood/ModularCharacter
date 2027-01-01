@@ -172,10 +172,11 @@ boundary edges separately from non-manifold edges. A candidate with no
 non-manifold edges, duplicate faces or zero-area faces can still be an open,
 disconnected surface and remains `needs_review`.
 
-This audit does **not** detect geometric self-intersections, establish anatomical
-correctness, stitch seams, preserve UV/material/skin-weight attributes, or grant
-approval. Blender-based geometric validation and an explicit seam-connection
-stage are still required.
+This audit does not establish anatomical correctness, stitch seams, preserve
+UV/material/skin-weight attributes, or grant approval. Its initial version did
+not test geometric self-intersections; the current version adds a conservative
+triangle-intersection screen, with limitations documented below. Blender-based
+geometric validation and an explicit seam-connection stage are still required.
 
 Run the audit with:
 
