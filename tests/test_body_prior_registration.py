@@ -11,16 +11,16 @@ from modularcharacter.core.body_prior_registration import (
 
 
 def _write_ply(path: Path, vertices, faces):
-    with path.open("w", encoding="ascii", newline="\\n") as stream:
-        stream.write("ply\\nformat ascii 1.0\\n")
-        stream.write(f"element vertex {len(vertices)}\\n")
-        stream.write("property float x\\nproperty float y\\nproperty float z\\n")
-        stream.write(f"element face {len(faces)}\\n")
-        stream.write("property list uchar int vertex_indices\\nend_header\\n")
+    with path.open("w", encoding="ascii", newline="\n") as stream:
+        stream.write("ply\nformat ascii 1.0\n")
+        stream.write(f"element vertex {len(vertices)}\n")
+        stream.write("property float x\nproperty float y\nproperty float z\n")
+        stream.write(f"element face {len(faces)}\n")
+        stream.write("property list uchar int vertex_indices\nend_header\n")
         for point in vertices:
-            stream.write(f"{point[0]} {point[1]} {point[2]}\\n")
+            stream.write(f"{point[0]} {point[1]} {point[2]}\n")
         for face in faces:
-            stream.write(f"3 {face[0]} {face[1]} {face[2]}\\n")
+            stream.write(f"3 {face[0]} {face[1]} {face[2]}\n")
 
 
 def test_register_candidate_aligns_full_candidate_into_source_space(tmp_path):
