@@ -59,14 +59,27 @@ def test_rejects_stale_mesh_hash(tmp_path):
         stitch_body_prior_boundary_loops(mesh_path=mesh, seam_spec_path=spec, output_path=tmp_path/"out.ply")
 
 
-def test_rejects_unequal_loops(tmp_path):
-    mesh, spec = fixture(tmp_path)
-    data = json.loads(spec.read_text(encoding="utf-8"))
-    data["boundary_loops"]["loop_b"].pop()
-    data["mesh_sha256"] = sha256_file(mesh)
-    spec.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(BodyPriorSeamError, match="equal vertex counts"):
-        stitch_body_prior_boundary_loops(mesh_path=mesh, seam_spec_path=spec, output_path=tmp_path/"out.ply")
+def test_stitches_unequal_boundary_loops_with_zipper_triangulation(tmp_path):
+    mesh = tmp_path / "unequal.ply"
+    lower = [(0,0,0),(1,0,0),(1,1,0),(0,1,0)]
+    upper = [(0,0,0.1),(0.7,0,0.1),(1,0.7,0.1),(0.5,1,0.1),(0,0.7,0.1)]
+    vertices = [*lower, (0.5,0.5,-0.2), *upper, (0.5,0.5,0.3)]
+    faces = [(i,(i+1)%4,4) for i in range(4)]
+    faces.extend((5+(i+1)%5,5+i,10) for i in range(5))
+    write_ply(mesh, vertices, faces)
+    spec = tmp_path / "unequal-seam.json"
+    spec.write_text(json.dumps({
+        "schema_version":"1.0", "mesh_sha256":sha256_file(mesh),
+        "boundary_loops":{"loop_a":[0,1,2,3],"loop_b":[5,6,7,8,9]}, "max_gap":0.5,
+    }), encoding="utf-8")
+    output = tmp_path / "unequal-stitched.ply"
+    report = stitch_body_prior_boundary_loops(mesh_path=mesh, seam_spec_path=spec, output_path=output)
+    assert report["seam_triangle_count"] == 9
+    assert report["boundary_loop_vertex_count"] == {"loop_a":4,"loop_b":5}
+    topology = validate_body_prior_mesh_topology(output)["topology"]
+    assert topology["boundary_edge_count"] == 0
+    assert topology["non_manifold_edge_count"] == 0
+    assert topology["topology_valid"] is True
 
 
 def test_rejects_excessive_gap_without_output(tmp_path):
