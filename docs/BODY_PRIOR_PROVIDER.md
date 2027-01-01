@@ -158,3 +158,22 @@ or run geometric intersection checks. The mask producer must provide face labels
 whose triangles are already appropriately clipped to the intended anatomical region.
 The output and transfer manifest are always `needs_review`; they cannot be treated
 as a stitched or approved character mesh.
+
+## Composite topology audit
+
+The Blender-independent `validate_body_prior_mesh_topology` audit reports edge
+incidence, open boundary edges, edges shared by more than two faces, duplicate
+triangles, zero-area triangles, connected components and unused vertices. It
+binds the report to the exact PLY file SHA-256 and never edits the candidate.
+
+An open boundary is not automatically an error: the current region-transfer
+stage deliberately appends unstitched patches. The audit therefore reports
+boundary edges separately from non-manifold edges. A candidate with no
+non-manifold edges, duplicate faces or zero-area faces can still be an open,
+disconnected surface and remains `needs_review`.
+
+This audit does **not** detect geometric self-intersections, establish anatomical
+correctness, stitch seams, preserve UV/material/skin-weight attributes, or grant
+approval. Blender-based geometric validation and an explicit seam-connection
+stage are still required.
+
