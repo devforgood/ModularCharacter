@@ -72,6 +72,34 @@ def _triangle_area_twice(
     return math.sqrt(sum(value * value for value in cross))
 
 
+def _unit_normal(
+    vertices: list[tuple[float, float, float]],
+    face: tuple[int, int, int],
+) -> tuple[float, float, float] | None:
+    a, b, c = (vertices[index] for index in face)
+    ab = tuple(b[axis] - a[axis] for axis in range(3))
+    ac = tuple(c[axis] - a[axis] for axis in range(3))
+    normal = (
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+    )
+    length = math.sqrt(sum(value * value for value in normal))
+    if length <= 1e-12:
+        return None
+    return tuple(value / length for value in normal)
+
+
+def _normal_angle_degrees(
+    left: tuple[float, float, float] | None,
+    right: tuple[float, float, float] | None,
+) -> float | None:
+    if left is None or right is None:
+        return None
+    cosine = max(-1.0, min(1.0, sum(left[i] * right[i] for i in range(3))))
+    return math.degrees(math.acos(cosine))
+
+
 def stitch_body_prior_boundary_loops(
     *,
     mesh_path: Path,
@@ -150,6 +178,33 @@ def stitch_body_prior_boundary_loops(
         b0, b1 = paired_b[index], paired_b[next_index]
         seam_faces.extend(((a1, a0, b0), (a1, b0, b1)))
 
+    edge_face_index = {
+        tuple(sorted((start, end))): face_index
+        for face_index, face in enumerate(faces)
+        for start, end in (
+            (face[0], face[1]),
+            (face[1], face[2]),
+            (face[2], face[0]),
+        )
+    }
+    normal_angles = []
+    for index in range(len(loop_a)):
+        next_index = (index + 1) % len(loop_a)
+        for loop, seam_face in (
+            (loop_a, seam_faces[index * 2]),
+            (paired_b, seam_faces[index * 2 + 1]),
+        ):
+            edge = tuple(sorted((loop[index], loop[next_index])))
+            original_face_index = edge_face_index[edge]
+            angle = _normal_angle_degrees(
+                _unit_normal(vertices, faces[original_face_index]),
+                _unit_normal(vertices, seam_face),
+            )
+            if angle is not None:
+                normal_angles.append(angle)
+
+    gap_mean = sum(gaps) / len(gaps)
+    gap_variance = sum((distance - gap_mean) ** 2 for distance in gaps) / len(gaps)
     combined_faces = [*faces, *seam_faces]
     incidence: Counter[tuple[int, int]] = Counter(
         tuple(sorted((start, end)))
@@ -196,10 +251,18 @@ def stitch_body_prior_boundary_loops(
         "cyclic_offset": offset,
         "max_gap": max_gap,
         "max_observed_gap": max(gaps),
-        "mean_observed_gap": sum(gaps) / len(gaps),
+        "min_observed_gap": min(gaps),
+        "mean_observed_gap": gap_mean,
+        "gap_standard_deviation": math.sqrt(gap_variance),
+        "seam_boundary_normal_angle_max_degrees": max(normal_angles) if normal_angles else None,
+        "seam_boundary_normal_angle_mean_degrees": (
+            sum(normal_angles) / len(normal_angles) if normal_angles else None
+        ),
         "review_reasons": [
             "bridge is not surface fairing or anatomical reconstruction",
-            "self-intersections, normals, UVs, materials and skin weights are not checked",
+            "normal-angle and gap-variation metrics are diagnostic only and have no automatic pass threshold",
+            "self-intersections must be checked separately with body-prior-validate",
+            "UVs, materials, skin weights and anatomical coverage are not checked",
             "human review remains mandatory; no approval is granted",
         ],
     }
