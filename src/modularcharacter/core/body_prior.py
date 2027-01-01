@@ -93,6 +93,7 @@ class BodyPriorFitRequest:
     coordinate_system: CoordinateSystem
     unit_scale: float
     landmarks: Mapping[str, tuple[float, float, float]]
+    observed_surface_points: tuple[tuple[float, float, float], ...] = ()
     device: ComputeDevice = "cpu"
     options: Mapping[str, str | int | float | bool] = field(default_factory=dict)
 
@@ -113,6 +114,15 @@ class BodyPriorFitRequest:
             _non_empty("landmark name", name)
             normalized_landmarks[name] = _finite_vector(f"landmark {name}", position)
         object.__setattr__(self, "landmarks", MappingProxyType(normalized_landmarks))
+        if not isinstance(self.observed_surface_points, (tuple, list)):
+            raise ValueError("observed_surface_points must be a sequence of 3D points")
+        normalized_points = tuple(
+            _finite_vector(f"observed_surface_points[{index}]", point)
+            for index, point in enumerate(self.observed_surface_points)
+        )
+        if normalized_points and len(normalized_points) < 3:
+            raise ValueError("observed_surface_points must contain at least three points")
+        object.__setattr__(self, "observed_surface_points", normalized_points)
         if not isinstance(self.options, Mapping):
             raise ValueError("options must be a mapping")
         normalized_options = {}
