@@ -42,6 +42,7 @@ def _bundle(tmp_path):
     mask.write_text(json.dumps({
         "schema_version": "1.0",
         "candidate_sha256": _sha(candidate),
+        "source_sha256": _sha(source),
         "region_statuses": {
             "torso": "partial",
             "head": "complete",
@@ -101,4 +102,29 @@ def test_transfer_rejects_complete_only_mask(tmp_path):
         build_region_transfer_candidate(
             source_mesh_path=source, aligned_candidate_path=candidate,
             region_mask_path=mask, output_path=tmp_path / "composite.ply",
+        )
+
+
+
+def test_transfer_rejects_mask_bound_to_another_source(tmp_path):
+    source, candidate, mask = _bundle(tmp_path)
+    data = json.loads(mask.read_text(encoding="utf-8"))
+    data["source_sha256"] = "0" * 64
+    mask.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(BodyPriorTransferError, match="not bound to this source"):
+        build_region_transfer_candidate(
+            source_mesh_path=source, aligned_candidate_path=candidate,
+            region_mask_path=mask, output_path=tmp_path / "composite.ply",
+        )
+
+
+def test_transfer_manifest_cannot_overwrite_region_mask(tmp_path):
+    source, candidate, mask = _bundle(tmp_path)
+    output = tmp_path / "composite.ply"
+    manifest_path = output.with_suffix(output.suffix + ".transfer.json")
+    mask.rename(manifest_path)
+    with pytest.raises(BodyPriorTransferError, match="must not overwrite inputs"):
+        build_region_transfer_candidate(
+            source_mesh_path=source, aligned_candidate_path=candidate,
+            region_mask_path=manifest_path, output_path=output,
         )
