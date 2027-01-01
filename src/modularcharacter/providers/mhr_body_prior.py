@@ -31,6 +31,8 @@ def _even_sample_indices(count: int, limit: int) -> tuple[int, ...]:
         raise ValueError("sample count and limit must be positive")
     if count <= limit:
         return tuple(range(count))
+    if limit == 1:
+        return (0,)
     return tuple(round(index * (count - 1) / (limit - 1)) for index in range(limit))
 
 
