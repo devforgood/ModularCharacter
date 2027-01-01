@@ -83,3 +83,34 @@ modularcharacter body-prior-candidate \
 This gate verifies source and template bindings, candidate file hash, ASCII PLY structure, vertex/triangle counts and topology hash. Its report is always `needs_review` and `approval_ready: false`. It does not create an approval record and cannot be passed directly to the existing `body-review` command: that workflow requires per-region candidate coverage assessments and Blender geometry validation against the actual source/candidate pair.
 
 The MHR mesh still has a different topology from the source. The next integration stage must register the candidate to the source, transfer only approved missing-region surfaces, preserve reliable source regions, and then produce the existing schema 1.1 per-region report plus topology and geometry-validation artifacts. Only that downstream report can enter the existing hash-bound body-region approval workflow.
+
+
+## Landmark-based candidate registration
+
+The `body-prior-register` command aligns the MHR PLY candidate into the source mesh's
+landmark coordinate space. Supply matching landmark IDs and positions in two JSON arrays:
+trusted source-space landmarks and the corresponding MHR candidate-space landmarks.
+Each record has `landmark_id`, `position` (three coordinates), and `confidence`.
+
+```bash
+modularcharacter body-prior-register \
+  --source <original-source-mesh> \
+  --candidate <mhr-candidate.ply> \
+  --source-landmarks <source-landmarks.json> \
+  --candidate-landmarks <mhr-landmarks.json> \
+  --output <aligned-candidate.ply> \
+  --max-rms-error <maximum-in-source-units>
+```
+
+The implementation reuses Core's weighted rigid landmark registration and applies its
+inverse to every candidate vertex. At least three non-collinear, sufficiently confident
+paired landmarks are required. An RMS error above the caller's limit fails closed and
+does not write an aligned candidate. The source mesh is read-only; the aligned candidate
+and its registration sidecar are separate outputs. The aligned result is still
+`needs_review` and `approval_ready: false`.
+
+This is coordinate registration only. It does not scale, non-rigidly deform, infer region
+labels, cut candidate triangles at anatomical boundaries, transfer surfaces to source
+topology, or prove source-region preservation. The next stage must define and validate
+anatomical region masks and build a separate composite candidate, followed by the existing
+geometry, topology, vertex-link, per-region coverage and human-review checks.
