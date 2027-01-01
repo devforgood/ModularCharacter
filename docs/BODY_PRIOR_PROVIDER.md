@@ -277,3 +277,17 @@ This first stage does not pair loops, infer anatomy, resample vertices, modify
 the mesh, or construct a seam. Its report is always `needs_review` and
 `approval_ready: false`. A caller must review the proposed loop pair and
 coordinate system before passing explicit indices to `body-prior-seam`.
+
+
+Command-line discovery writes the same diagnostic report to stdout and can
+optionally persist it to a new JSON file:
+
+```bash
+modularcharacter body-prior-boundary \
+  --mesh <composite-candidate.ply> \
+  --output <boundary-loops.json>
+```
+
+The output path must not exist and must be distinct from the input mesh. The
+report contains the input SHA-256 so loop indices can be checked against the
+exact mesh revision before any seam specification is authored.
