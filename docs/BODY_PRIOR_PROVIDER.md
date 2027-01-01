@@ -291,3 +291,36 @@ modularcharacter body-prior-boundary \
 The output path must not exist and must be distinct from the input mesh. The
 report contains the input SHA-256 so loop indices can be checked against the
 exact mesh revision before any seam specification is authored.
+
+
+## Boundary-loop resampling and correspondence
+
+The diagnostic API `resample_and_correspond_body_prior_loops` accepts two
+explicit closed 3D polylines, even when their vertex counts differ. It samples
+both uniformly by arc length (default sample count is the larger input vertex
+count), evaluates both winding directions and all cyclic offsets for loop B,
+and selects the lowest-RMS geometric correspondence. The report includes
+sample positions, source edge indices and interpolation fractions, per-sample
+gaps, RMS/max/mean gap and gap standard deviation.
+
+Example input JSON:
+
+```json
+{
+  "loop_a": [[0, 0, 0], [1, 0, 0], [1, 1, 0]],
+  "loop_b": [[0, 0, 0.02], [0.5, 0, 0.02], [1, 0, 0.02], [1, 1, 0.02]]
+}
+```
+
+Run:
+
+```bash
+modularcharacter body-prior-correspond \
+  --input loops.json \
+  --output correspondence.json
+```
+
+The result remains `needs_review`. It does not split source mesh edges,
+change vertex counts, create faces, infer anatomical region pairing, or modify
+either input. A later seam builder must explicitly consume the edge/fraction
+references and split edges consistently before triangulation.
