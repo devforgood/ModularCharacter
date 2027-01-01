@@ -216,3 +216,15 @@ def test_request_rejects_too_few_or_non_finite_surface_samples():
     with pytest.raises(ValueError, match="finite"):
         request(observed_surface_points=((0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
                                          (math.nan, 1.0, 0.0)))
+
+
+
+@pytest.mark.parametrize("artifact_uri", [
+    "../outside.ply",
+    "/absolute/candidate.ply",
+    "C:/candidate.ply",
+    "nested\\\\candidate.ply",
+])
+def test_mesh_artifact_rejects_unsafe_paths(artifact_uri):
+    with pytest.raises(ValueError, match="safe relative POSIX path"):
+        mesh_artifact(artifact_uri=artifact_uri)
