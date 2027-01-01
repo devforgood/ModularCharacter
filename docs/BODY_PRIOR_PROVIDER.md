@@ -10,7 +10,8 @@ Define a model-agnostic boundary for learned human-body priors without importing
 
 - `BodyPriorModelInfo`: provider/model identity, exact artifact SHA-256, license status and references, runtime requirements, and supported devices.
 - `BodyPriorFitRequest`: source and template-profile hashes, coordinate convention, unit scale, observed landmarks, device and serializable options.
-- `BodyPriorFitResult`: model identity, matching input hashes, fit status, confidence, parameters, joints/landmarks, residual RMS and review reasons.
+- `BodyPriorMeshArtifact`: reference to a separately stored, unapproved candidate mesh, bound to its file SHA-256, topology SHA-256, coordinate convention, unit, vertex count, triangle count and format. The reference does not imply approval.
+- `BodyPriorFitResult`: model identity, matching input hashes, fit status, confidence, parameters, joints/landmarks, residual RMS, review reasons and an optional `BodyPriorMeshArtifact`.
 - `BodyPriorProvider`: a protocol exposing `model_info` and `fit(request)`.
 
 Core uses only the Python standard library for this contract. Concrete adapters may add optional dependencies outside Core.
@@ -35,8 +36,10 @@ A missing model must not be silently substituted with another artifact. An artif
 5. Never treat model confidence as geometric validity or approval.
 6. Route low confidence, missing provenance, poor residuals and unsupported anatomy to review.
 7. Convert provider output into existing body-template/region assessment contracts; do not create a parallel approval state.
-8. Surface generation and mesh integration are later stages and require independent topology, intersection, seam and attribute-preservation checks.
+8. Store generated geometry as a separate candidate artifact; never overwrite the source mesh during fitting.
+9. Bind the candidate to its file and topology hashes, coordinate convention, unit, vertex/triangle counts and format.
+10. Surface generation and mesh integration require independent topology, intersection, seam and attribute-preservation checks before approval.
 
 ## Current scope
 
-The contract and deterministic mock tests are implemented. No learned model adapter, model weights, inference framework, geometry synthesis or real-character validation is included in this slice.
+The provider contract, mesh-candidate provenance record and deterministic mock tests are implemented. No learned model adapter, model weights, inference framework, geometry synthesis or real-character validation is included in this slice.
