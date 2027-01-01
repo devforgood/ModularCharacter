@@ -52,37 +52,31 @@ def reconstruct_body_prior_seam(
         raise BodyPriorReconstructionError("split manifest must remain explicitly unapproved")
     if report.get("output_mesh_sha256") != sha256_file(mesh):
         raise BodyPriorReconstructionError("split manifest is not bound to this exact split mesh")
-    loops = report.get("boundary_loops")
+    loops = report.get("split_boundary_loops")
     sample_indices = report.get("sample_vertex_indices")
     locations = report.get("sample_edge_locations")
     if not all(isinstance(value, dict) for value in (loops, sample_indices, locations)):
-        raise BodyPriorReconstructionError("split manifest is missing loop or sample mappings")
+        raise BodyPriorReconstructionError("split manifest is missing complete boundary rings or sample mappings")
     if set(loops) != {"loop_a", "loop_b"} or set(sample_indices) != set(loops) or set(locations) != set(loops):
         raise BodyPriorReconstructionError("split manifest must describe exactly loop_a and loop_b")
     ordered: dict[str, list[int]] = {}
     for name in ("loop_a", "loop_b"):
-        loop = loops[name]
+        ring = loops[name]
         indices = sample_indices[name]
         refs = locations[name]
-        if not isinstance(loop, list) or len(loop) < 3 or not isinstance(indices, list) or not isinstance(refs, list) or len(indices) != len(refs) or len(indices) < 3:
-            raise BodyPriorReconstructionError(f"{name} has incomplete sample mappings")
-        entries = []
-        for vertex_index, ref in zip(indices, refs, strict=True):
-            if type(vertex_index) is not int or vertex_index < 0 or not isinstance(ref, dict):
-                raise BodyPriorReconstructionError(f"{name} has an invalid sample mapping")
-            edge_index, fraction = ref.get("edge_index"), ref.get("edge_fraction")
-            if type(edge_index) is not int or not 0 <= edge_index < len(loop):
-                raise BodyPriorReconstructionError(f"{name} has an invalid source edge index")
-            if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction) or not 0 <= fraction < 1:
-                raise BodyPriorReconstructionError(f"{name} has an invalid source edge fraction")
-            entries.append((edge_index + float(fraction), vertex_index))
-        entries.sort(key=lambda item: item[0])
-        if len({position for position, _ in entries}) != len(entries) or len({index for _, index in entries}) != len(entries):
-            raise BodyPriorReconstructionError(f"{name} has duplicate correspondence samples")
-        ordered[name] = [index for _, index in entries]
+        if not isinstance(ring, list) or len(ring) < 3 or any(type(index) is not int or index < 0 for index in ring):
+            raise BodyPriorReconstructionError(f"{name} has an invalid split boundary ring")
+        if len(set(ring)) != len(ring):
+            raise BodyPriorReconstructionError(f"{name} split boundary ring contains repeated vertices")
+        if not isinstance(indices, list) or not isinstance(refs, list) or len(indices) != len(refs) or len(indices) < 3:
+            raise BodyPriorReconstructionError(f"{name} has incomplete correspondence sample mappings")
+        if any(type(index) is not int or index not in ring for index in indices):
+            raise BodyPriorReconstructionError(f"{name} correspondence sample is absent from its split boundary ring")
+        ordered[name] = ring
     if len(ordered["loop_a"]) != len(ordered["loop_b"]):
-        raise BodyPriorReconstructionError("correspondence loops must have equal sample counts")
-
+        raise BodyPriorReconstructionError(
+            "complete split boundary rings have unequal vertex counts; equalize their boundary sampling before seam reconstruction"
+        )
     seam_spec = {
         "schema_version": "1.0",
         "mesh_sha256": sha256_file(mesh),
@@ -108,7 +102,8 @@ def reconstruct_body_prior_seam(
         "split_manifest_sha256": sha256_file(split_manifest),
         "output_mesh_sha256": seam_report["output_mesh_sha256"],
         "output": output.name,
-        "sample_count": len(ordered["loop_a"]),
+        "correspondence_sample_count": len(sample_indices["loop_a"]),
+        "boundary_ring_vertex_count": len(ordered["loop_a"]),
         "seam_triangle_count": seam_report["seam_triangle_count"],
         "seam_report": seam_report_path.name,
         "review_reasons": [
