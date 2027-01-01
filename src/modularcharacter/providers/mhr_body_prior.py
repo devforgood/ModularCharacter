@@ -255,14 +255,16 @@ class MHRBodyPriorProvider:
             ).mean()
             regularizer = body_identity.square().mean() * 0.002
             loss = robust_target + 0.25 * robust_candidate + regularizer
+            value = float(loss.detach())
+            if value < best_loss:
+                # Snapshot the exact parameters that produced this loss. The
+                # optimizer step below changes body_identity for the next round.
+                best_loss = value
+                best_identity = body_identity.detach().clone()
             loss.backward()
             optimizer.step()
             with torch.no_grad():
                 body_identity.clamp_(-3.0, 3.0)
-            value = float(loss.detach())
-            if value < best_loss:
-                best_loss = value
-                best_identity = body_identity.detach().clone()
 
         if best_identity is None or not math.isfinite(best_loss):
             return BodyPriorFitResult(
