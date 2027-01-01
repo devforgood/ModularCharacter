@@ -72,6 +72,8 @@ def main():
         raise SystemExit("PLY import did not produce exactly one mesh object")
 
     obj = objects[0]
+    if seam_start < 0 or seam_end < seam_start or seam_end != len(obj.data.polygons):
+        raise SystemExit("seam face range does not match the imported triangle mesh")
     mesh = obj.data
     mesh.calc_loop_triangles()
     points = [tuple(vertex.co) for vertex in mesh.vertices]
@@ -97,7 +99,6 @@ def main():
             edge_faces[tuple(sorted((start, end)))].append(face_index)
 
     seam_angles = []
-    malformed_seam_edges = 0
     for edge, adjacent in edge_faces.items():
         if len(adjacent) != 2:
             continue
@@ -110,9 +111,6 @@ def main():
             -1.0, min(1.0, face_normals[first].dot(face_normals[second]))
         )))
         seam_angles.append(angle)
-
-    if seam_end > len(mesh.polygons) or seam_start < 0 or seam_end < seam_start:
-        raise SystemExit("seam face range is outside the imported mesh")
 
     report = {
         "schema_version": "1.0",
