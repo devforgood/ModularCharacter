@@ -54,10 +54,10 @@ Install it in an isolated Python 3.12+ environment with
 The adapter currently:
 - loads converted MHR LOD1 assets through the pure-PyTorch `from mhr import MHR` API, explicitly on CPU;
 - optimizes only the 20 body identity coefficients; pose, head, hands and expression stay neutral;
-- fits reliable observed surface samples using a robust symmetric nearest-vertex objective;
+- fits reliable observed surface samples using a robust symmetric nearest-vertex objective with deterministic 2,048-point sampling to bound CPU pairwise-distance memory;
 - writes a separate ASCII PLY candidate and records file/topology hashes and geometry counts;
 - always returns `needs_review`, because candidate generation is not source-region preservation or approval.
 
-The adapter requires an explicit proper-rotation 4x4 `mhr_to_project` transform. Its translation is in MHR centimetres; the resulting geometry is converted to metres. Do not use an identity or guessed transform in production. Establish the axis mapping and origin with a known-pose fixture first. Request surface samples are scaled by `unit_scale` into metres.
+The adapter requires an explicit proper-rotation 4x4 `mhr_to_project` transform, rejects unsafe candidate paths and refuses to overwrite existing candidate files. Its translation is in MHR centimetres; the resulting geometry is converted to metres. Do not use an identity or guessed transform in production. Establish the axis mapping and origin with a known-pose fixture first. Request surface samples are scaled by `unit_scale` into metres.
 
 No MHR inference, GPU benchmark, Blender integration test or real-character test has yet been run by CI. The optional adapter tests cover import isolation, transform validation and PLY/provenance helpers only.
