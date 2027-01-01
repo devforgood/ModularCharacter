@@ -177,3 +177,15 @@ correctness, stitch seams, preserve UV/material/skin-weight attributes, or grant
 approval. Blender-based geometric validation and an explicit seam-connection
 stage are still required.
 
+Run the audit with:
+
+```bash
+modularcharacter body-prior-validate --mesh <composite-candidate.ply>
+```
+
+The command exits with code 0 when the edge-incidence audit finds no duplicate
+faces, zero-area triangles or non-manifold edges, code 1 when those topology
+defects are found, and code 2 for invalid input. Open boundaries alone do not
+cause failure because the transfer output is expected to contain unstitched
+patches at this stage. A zero exit code is not an approval or a self-intersection
+clearance.
