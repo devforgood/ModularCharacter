@@ -1,0 +1,87 @@
+# Body Prior Model Evaluation
+
+Issue: https://github.com/devforgood/ModularCharacter/issues/89
+Contract: https://github.com/devforgood/ModularCharacter/pull/100
+
+## Decision
+
+Use **Meta MHR as the first integration candidate** and keep **Google GNM Body as the comparison/fallback candidate**. Do not integrate SMPL-X or STAR model assets into the commercial pipeline unless a suitable commercial license is obtained.
+
+This is a candidate selection for a local prototype, not a legal opinion or a claim that the models have been validated on our hardware.
+
+## Candidate comparison
+
+| Candidate | Model capability | Runtime / footprint evidence | License finding | Decision |
+|---|---|---|---|---|
+| Meta MHR | Parametric full-body model; 45 identity parameters (20 body, 20 head, 5 hands), 204 pose parameters, 72 expression parameters; 7 LODs; differentiable PyTorch forward pass | Python >= 3.12 and PyTorch. Pure-PyTorch LOD 1 assets are documented as about 25 MB. CPU is supported; PyMomentum offers a fast CPU solver. | Repository declares Apache-2.0. Its LICENSE includes a separately attributed MIT tongue-animation component. Preserve notices and verify the exact downloaded release archive and assets before redistribution. | First integration candidate |
+| Google GNM Body | Preview parametric body/head/hands model; 37,105 vertices; 352 identity dimensions; 64 control joints and 88-joint deformation rig | Python >= 3.12; NumPy/JAX/PyTorch/TensorFlow backends. No GTX 1060 benchmark found. Initial body release has no trained pose-corrective layers. | Repository and body guide declare Apache-2.0. The guide says raw scans and per-subject data are not distributed. | Secondary candidate; evaluate after MHR |
+| SMPL-X | Full body, hands and face; 10,475 vertices and 54 joints | Python/PyTorch ecosystem; exact local runtime not benchmarked here | The commonly distributed SMPL-X model/software license is for non-commercial research. A separate SMPL-X Body subset has a CC BY 4.0 license, but that subset excludes shape blendshapes and the tools for creating bodies from the full model. Do not assume this grants commercial use of the full fitting model. | Exclude pending commercial license/legal review |
+| STAR | Parametric articulated human body model | Runtime not benchmarked | Official license page states academic research terms and points commercial users to a separate licensing route. | Exclude pending commercial license |
+
+## Why MHR first
+
+1. Its parameterized identity and pose representation is a natural body prior for fitting an incomplete mesh.
+2. The documented pure-PyTorch API can run on CPU without requiring the PyMomentum extension.
+3. LOD 1 assets are documented at approximately 25 MB, making a low-cost prototype practical to investigate.
+4. The repository declares Apache-2.0, subject to preserving the license and third-party notices.
+5. The model is differentiable, allowing an optimization loop to fit shape/pose parameters to observed source geometry.
+
+MHR is not itself a mesh-completion algorithm. The proposed adapter must implement robust fitting against surviving source regions and landmarks, then evaluate the generated complete body as a candidate for downstream region blending and review.
+
+## Proposed reconstruction flow
+
+1. Keep the source mesh immutable and compute its SHA-256.
+2. Run existing body-region assessment and identify reliable observed regions.
+3. Generate stable landmarks and sampled surface points from reliable regions only.
+4. Fit MHR identity parameters (body first; head/hands only when evidence supports them) with robust point-to-surface and landmark losses.
+5. Add anatomical and symmetry priors with conservative weights; do not force symmetry where the source provides credible asymmetry.
+6. Generate a complete body candidate from the fitted parameters.
+7. Compare candidate against observed regions using per-region residuals, normal consistency, bounds and intersection checks.
+8. Preserve reliable source geometry; use the candidate only to fill missing/low-confidence regions.
+9. Route large residuals, unsupported body proportions, or low confidence to manual review.
+10. Record model ID, version, exact artifact SHA-256, code/weights license references, parameters, residuals and source/template hashes in the existing approval workflow.
+
+## Hardware and environment constraints
+
+- Existing local ComfyUI environment is Python 3.11.9. MHR and GNM document Python >= 3.12, so test them in a separate Python 3.12 environment; do not upgrade or contaminate the existing ComfyUI environment.
+- Start with CPU execution. The GTX 1060 6 GB is not a requirement for the first adapter.
+- MHR's documented 25 MB LOD 1 asset size is not a measure of total runtime memory. PyTorch, optimizer state, mesh buffers and Blender may consume substantially more RAM.
+- No MHR/GNM run has yet been performed on the user's GTX 1060 or local Blender environment. GPU compatibility, latency and peak RAM remain unverified.
+- Do not bundle downloaded model assets in the repository until the exact release archive, license and redistribution terms are checked.
+
+## Implementation sequence
+
+### MHR adapter prototype
+- Add an optional dependency group isolated from Core.
+- Implement MHRBodyPriorProvider behind BodyPriorProvider.
+- Keep import lazy so the base package works without PyTorch/MHR installed.
+- Expose CPU as default; permit CUDA only after a runtime capability check.
+- Fit a deterministic synthetic damaged-body fixture first.
+- Emit fit parameters, generated vertices, landmark positions, residual metrics and review reasons; do not mutate input geometry.
+
+### Validation gates
+- Contract tests pass without optional model dependencies.
+- Optional adapter tests skip cleanly when MHR assets/dependencies are absent.
+- CPU benchmark records wall time and peak process memory.
+- Blender integration validates coordinate conversion, scale, topology, normals and source preservation.
+- Real character validation checks missing limb/torso regions, body proportions, skin-clothing overlap and seam artifacts.
+- Commercial asset use remains blocked until the exact model/asset licensing and notices are approved.
+
+## Sources
+
+- MHR repository and installation/runtime documentation: https://github.com/facebookresearch/MHR
+- MHR Apache-2.0 license and third-party notices: https://github.com/facebookresearch/MHR/blob/main/LICENSE
+- GNM Body model guide and limitations: https://github.com/google/GNM/blob/main/gnm/shape/README_BODY.md
+- GNM Apache-2.0 license: https://github.com/google/GNM/blob/main/LICENSE
+- SMPL-X software/model license: https://github.com/vchoutas/smplx/blob/main/LICENSE
+- SMPL-X Body subset license: https://smpl-x.is.tuebingen.mpg.de/bodylicense.html
+- STAR license: https://star.is.tue.mpg.de/license.html
+
+## Evidence status
+
+- Public repository documentation and license files inspected: yes.
+- Exact model asset archives and their checksums inspected: no.
+- Local Python 3.12 installation: no.
+- MHR/GNM inference or parameter fitting executed: no.
+- GTX 1060 6 GB benchmark: no.
+- Blender real-character validation: no.
