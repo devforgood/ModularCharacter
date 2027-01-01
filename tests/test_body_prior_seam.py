@@ -75,7 +75,8 @@ def test_stitches_unequal_boundary_loops_with_zipper_triangulation(tmp_path):
     output = tmp_path / "unequal-stitched.ply"
     report = stitch_body_prior_boundary_loops(mesh_path=mesh, seam_spec_path=spec, output_path=output)
     assert report["seam_triangle_count"] == 9
-    assert report["boundary_loop_vertex_count"] == {"loop_a":4,"loop_b":5}
+    assert report["boundary_loop_vertex_count"] == 4
+    assert report["boundary_loop_vertex_counts"] == {"loop_a":4,"loop_b":5}
     topology = validate_body_prior_mesh_topology(output)["topology"]
     assert topology["boundary_edge_count"] == 0
     assert topology["non_manifold_edge_count"] == 0
