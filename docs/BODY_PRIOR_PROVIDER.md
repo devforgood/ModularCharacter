@@ -61,3 +61,25 @@ The adapter currently:
 The adapter requires an explicit proper-rotation 4x4 `mhr_to_project` transform, rejects unsafe candidate paths and refuses to overwrite existing candidate files. Its translation is in MHR centimetres; the resulting geometry is converted to metres. Do not use an identity or guessed transform in production. Establish the axis mapping and origin with a known-pose fixture first. Request surface samples are scaled by `unit_scale` into metres.
 
 No MHR inference, GPU benchmark, Blender integration test or real-character test has yet been run by CI. The optional adapter tests cover import isolation, transform validation and PLY/provenance helpers only.
+
+
+## Candidate handoff and validation gate
+
+A successful MHR fit writes two separate files in the configured output directory:
+- the PLY candidate mesh;
+- a hash-bound `*-fit-result.json` sidecar containing source/profile hashes, model provenance, fit metrics and mesh artifact metadata.
+
+Before any manual geometry review, run:
+
+```bash
+modularcharacter body-prior-candidate \
+  --fit-result <fit-result.json> \
+  --source <original-source-mesh> \
+  --template <template-profile.json> \
+  --artifact-root <mhr-output-directory> \
+  --output <body-prior-review-report.json>
+```
+
+This gate verifies source and template bindings, candidate file hash, ASCII PLY structure, vertex/triangle counts and topology hash. Its report is always `needs_review` and `approval_ready: false`. It does not create an approval record and cannot be passed directly to the existing `body-review` command: that workflow requires per-region candidate coverage assessments and Blender geometry validation against the actual source/candidate pair.
+
+The MHR mesh still has a different topology from the source. The next integration stage must register the candidate to the source, transfer only approved missing-region surfaces, preserve reliable source regions, and then produce the existing schema 1.1 per-region report plus topology and geometry-validation artifacts. Only that downstream report can enter the existing hash-bound body-region approval workflow.
