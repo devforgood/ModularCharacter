@@ -106,7 +106,7 @@ class BodyPriorFitRequest:
             raise ValueError("unit_scale must be a finite number greater than zero")
         if self.device not in ("cpu", "cuda"):
             raise ValueError("device must be cpu or cuda")
-        if not isinstance(self.landmarks, dict) or not self.landmarks:
+        if not isinstance(self.landmarks, Mapping) or not self.landmarks:
             raise ValueError("landmarks must be a non-empty mapping")
         normalized_landmarks = {}
         for name, position in self.landmarks.items():
@@ -185,6 +185,8 @@ class BodyPriorFitResult:
         _sha256("source_sha256", self.source_sha256)
         _sha256("template_profile_sha256", self.template_profile_sha256)
         _confidence(self.confidence)
+        if not isinstance(self.parameters, Mapping):
+            raise ValueError("parameters must be a mapping")
         normalized_parameters = {}
         for name, value in self.parameters.items():
             _non_empty("parameter name", name)
@@ -194,6 +196,8 @@ class BodyPriorFitResult:
         object.__setattr__(self, "parameters", MappingProxyType(normalized_parameters))
         for group_name in ("joints", "landmarks"):
             values = getattr(self, group_name)
+            if not isinstance(values, Mapping):
+                raise ValueError(f"{group_name} must be a mapping")
             normalized_values = {}
             for name, position in values.items():
                 _non_empty(f"{group_name} name", name)
