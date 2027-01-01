@@ -2565,6 +2565,33 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["body-review"]:
         from modularcharacter.body_review_cli import main as body_review_main
         return body_review_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-candidate"]:
+        from modularcharacter.body_prior_candidate_cli import main as body_prior_candidate_main
+        return body_prior_candidate_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-register"]:
+        from modularcharacter.body_prior_register_cli import main as body_prior_register_main
+        return body_prior_register_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-transfer"]:
+        from modularcharacter.body_prior_transfer_cli import main as body_prior_transfer_main
+        return body_prior_transfer_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-validate"]:
+        from modularcharacter.body_prior_mesh_validation_cli import main as body_prior_mesh_validation_main
+        return body_prior_mesh_validation_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-seam"]:
+        from modularcharacter.body_prior_seam_cli import main as body_prior_seam_main
+        return body_prior_seam_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-reconstruct"]:
+        from modularcharacter.body_prior_reconstruction_cli import main as body_prior_reconstruction_main
+        return body_prior_reconstruction_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-edge-split"]:
+        from modularcharacter.body_prior_edge_split_cli import main as body_prior_edge_split_main
+        return body_prior_edge_split_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-boundary"]:
+        from modularcharacter.body_prior_boundary_cli import main as body_prior_boundary_main
+        return body_prior_boundary_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-correspond"]:
+        from modularcharacter.body_prior_correspondence_cli import main as body_prior_correspondence_main
+        return body_prior_correspondence_main(effective_argv[1:])
     if effective_argv[:1] == ["body-fit"]:
         from modularcharacter.body_fit_cli import main as body_fit_main
         return body_fit_main(effective_argv[1:])
