@@ -107,3 +107,27 @@ def test_rejects_non_boundary_edge(tmp_path):
         stitch_body_prior_boundary_loops(
             mesh_path=mesh, seam_spec_path=spec, output_path=tmp_path / "out.ply"
         )
+
+
+
+def test_topology_audit_detects_non_adjacent_triangle_intersection(tmp_path):
+    mesh = tmp_path / "crossing.ply"
+    vertices = [
+        (-1, -1, 0), (1, -1, 0), (0, 1, 0),
+        (0, -0.5, -1), (0, -0.5, 1), (0, 0.8, 0),
+    ]
+    write_ply(mesh, vertices, [(0, 1, 2), (3, 4, 5)])
+    report = validate_body_prior_mesh_topology(mesh)
+    assert report["topology"]["self_intersection_pair_count"] == 1
+    assert report["topology"]["topology_valid"] is False
+
+
+def test_topology_audit_does_not_flag_separated_triangles(tmp_path):
+    mesh = tmp_path / "separated.ply"
+    vertices = [
+        (0, 0, 0), (1, 0, 0), (0, 1, 0),
+        (0, 0, 2), (1, 0, 2), (0, 1, 2),
+    ]
+    write_ply(mesh, vertices, [(0, 1, 2), (3, 4, 5)])
+    report = validate_body_prior_mesh_topology(mesh)
+    assert report["topology"]["self_intersection_pair_count"] == 0
