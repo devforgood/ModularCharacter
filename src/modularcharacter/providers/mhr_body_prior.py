@@ -23,6 +23,15 @@ MHR_BODY_IDENTITY_DIMENSIONS = 20
 MHR_POSE_DIMENSIONS = 204
 MHR_EXPRESSION_DIMENSIONS = 72
 MHR_VERTEX_UNIT_TO_METER = 0.01
+FIT_SAMPLE_LIMIT = 2048
+
+
+def _even_sample_indices(count: int, limit: int) -> tuple[int, ...]:
+    if count <= 0 or limit <= 0:
+        raise ValueError("sample count and limit must be positive")
+    if count <= limit:
+        return tuple(range(count))
+    return tuple(round(index * (count - 1) / (limit - 1)) for index in range(limit))
 
 
 def _matrix4(value: Sequence[Sequence[float]]) -> tuple[tuple[float, ...], ...]:
@@ -190,9 +199,11 @@ class MHRBodyPriorProvider:
         # converts their source-unit coordinates into metres.
         target = torch.tensor(request.observed_surface_points, dtype=torch.float32)
         target = target * float(request.unit_scale)
-        if target.shape[0] > 12000:
+        if target.shape[0] > FIT_SAMPLE_LIMIT:
             # Deterministic uniform subsampling bounds CPU memory and runtime.
-            indices = torch.linspace(0, target.shape[0] - 1, 12000).long()
+            indices = torch.tensor(
+                _even_sample_indices(target.shape[0], FIT_SAMPLE_LIMIT), dtype=torch.long
+            )
             target = target[indices]
         identity = torch.zeros((1, MHR_IDENTITY_DIMENSIONS), dtype=torch.float32,
                                requires_grad=True)
@@ -204,8 +215,14 @@ class MHRBodyPriorProvider:
 
         for _ in range(self.iterations):
             optimizer.zero_grad(set_to_none=True)
-            candidate = self._vertices_project_meters(identity, pose, expression)[0]
-            # Symmetric nearest-neighbour distance with a robust Huber penalty.
+            candidate_full = self._vertices_project_meters(identity, pose, expression)[0]
+            candidate_indices = torch.tensor(
+                _even_sample_indices(candidate_full.shape[0], FIT_SAMPLE_LIMIT),
+                dtype=torch.long,
+            )
+            candidate = candidate_full[candidate_indices]
+            # Symmetric nearest-neighbour distance on deterministic samples. This
+            # bounds the pairwise matrix to at most 2048 x 2048 on CPU.
             distances = torch.cdist(target.unsqueeze(0), candidate.unsqueeze(0))[0]
             point_to_vertex = distances.min(dim=1).values
             vertex_to_point = distances.min(dim=0).values
@@ -257,8 +274,13 @@ class MHRBodyPriorProvider:
         # Confidence is intentionally conservative and derived from the observed
         # point-to-surface residual, not from an uncalibrated learned probability.
         with torch.no_grad():
+            final_indices = torch.tensor(
+                _even_sample_indices(final_vertices.shape[0], FIT_SAMPLE_LIMIT),
+                dtype=torch.long,
+            )
+            final_sample = final_vertices[final_indices]
             final_distances = torch.cdist(
-                target.unsqueeze(0), final_vertices.unsqueeze(0)
+                target.unsqueeze(0), final_sample.unsqueeze(0)
             )[0].min(dim=1).values
             residual_rms = float(torch.sqrt(torch.mean(final_distances.square())))
         confidence = max(0.0, min(1.0, math.exp(-residual_rms / 0.03)))
