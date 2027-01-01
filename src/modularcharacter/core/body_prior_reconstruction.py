@@ -86,7 +86,7 @@ def reconstruct_body_prior_seam(
     try:
         with tempfile.TemporaryDirectory(prefix="body-prior-seam-") as temporary:
             spec_path = Path(temporary) / "seam-spec.json"
-            spec_path.write_text(json.dumps(seam_spec, indent=2), encoding="utf-8")
+            write_json(spec_path, seam_spec)
             seam_report = stitch_body_prior_boundary_loops(
                 mesh_path=mesh, seam_spec_path=spec_path, output_path=output
             )
