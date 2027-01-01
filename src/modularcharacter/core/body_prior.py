@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import re
+from pathlib import PurePosixPath
 from collections.abc import Mapping
 from types import MappingProxyType
 from dataclasses import dataclass, field
@@ -153,6 +154,11 @@ class BodyPriorMeshArtifact:
 
     def __post_init__(self) -> None:
         _non_empty("artifact_uri", self.artifact_uri)
+        artifact_path = PurePosixPath(self.artifact_uri)
+        if (artifact_path.is_absolute() or not artifact_path.parts
+                or any(part in (".", "..") for part in artifact_path.parts)
+                or "\\" in self.artifact_uri or ":" in self.artifact_uri):
+            raise ValueError("artifact_uri must be a safe relative POSIX path")
         _sha256("artifact_sha256", self.artifact_sha256)
         _sha256("topology_sha256", self.topology_sha256)
         if self.coordinate_system != "blender_z_up_neg_y_forward":
