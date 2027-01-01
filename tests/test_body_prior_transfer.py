@@ -17,16 +17,16 @@ def _sha(path):
 
 
 def _write_ply(path, vertices, faces):
-    with path.open("w", encoding="ascii", newline="\\n") as stream:
-        stream.write("ply\\nformat ascii 1.0\\n")
-        stream.write(f"element vertex {len(vertices)}\\n")
-        stream.write("property float x\\nproperty float y\\nproperty float z\\n")
-        stream.write(f"element face {len(faces)}\\n")
-        stream.write("property list uchar int vertex_indices\\nend_header\\n")
+    with path.open("w", encoding="ascii", newline="\n") as stream:
+        stream.write("ply\nformat ascii 1.0\n")
+        stream.write(f"element vertex {len(vertices)}\n")
+        stream.write("property float x\nproperty float y\nproperty float z\n")
+        stream.write(f"element face {len(faces)}\n")
+        stream.write("property list uchar int vertex_indices\nend_header\n")
         for point in vertices:
-            stream.write(f"{point[0]} {point[1]} {point[2]}\\n")
+            stream.write(f"{point[0]} {point[1]} {point[2]}\n")
         for face in faces:
-            stream.write(f"3 {face[0]} {face[1]} {face[2]}\\n")
+            stream.write(f"3 {face[0]} {face[1]} {face[2]}\n")
 
 
 def _bundle(tmp_path):
@@ -54,6 +54,7 @@ def _bundle(tmp_path):
 def test_transfer_appends_only_faces_from_incomplete_regions(tmp_path):
     source, candidate, mask = _bundle(tmp_path)
     output = tmp_path / "composite.ply"
+    source_before = source.read_bytes()
     report = build_region_transfer_candidate(
         source_mesh_path=source, aligned_candidate_path=candidate,
         region_mask_path=mask, output_path=output,
@@ -66,7 +67,7 @@ def test_transfer_appends_only_faces_from_incomplete_regions(tmp_path):
     assert faces[0] == (0, 1, 2)
     assert faces[1] == (3, 4, 5)
     assert report["transfer"]["appended_faces_by_region"] == {"torso": 1}
-    assert source.read_bytes() == source.read_bytes()
+    assert source.read_bytes() == source_before
 
 
 def test_transfer_rejects_stale_candidate_mask(tmp_path):
