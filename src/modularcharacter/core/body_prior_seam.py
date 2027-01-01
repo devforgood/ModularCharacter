@@ -74,6 +74,32 @@ def _normal_angle_degrees(left: tuple[float, float, float] | None,
     return math.degrees(math.acos(cosine))
 
 
+
+def _point_on_loop(vertices: list[tuple[float, float, float]], loop: list[int], fraction: float) -> tuple[float, float, float]:
+    """Interpolate a point at normalized arc length on a closed vertex loop."""
+    lengths = [math.dist(vertices[loop[i]], vertices[loop[(i + 1) % len(loop)]]) for i in range(len(loop))]
+    perimeter = sum(lengths)
+    target = (fraction % 1.0) * perimeter
+    for index, length in enumerate(lengths):
+        if target <= length or index == len(lengths) - 1:
+            alpha = 0.0 if length <= 1e-15 else min(1.0, target / length)
+            left, right = vertices[loop[index]], vertices[loop[(index + 1) % len(loop)]]
+            return tuple(left[axis] + (right[axis] - left[axis]) * alpha for axis in range(3))
+        target -= length
+    raise AssertionError("unreachable loop interpolation state")
+
+
+def _normalized_edge_progress(vertices: list[tuple[float, float, float]], loop: list[int]) -> list[float]:
+    lengths = [math.dist(vertices[loop[i]], vertices[loop[(i + 1) % len(loop)]]) for i in range(len(loop))]
+    perimeter = sum(lengths)
+    if not math.isfinite(perimeter) or perimeter <= 1e-15:
+        raise BodyPriorSeamError("boundary loop has zero or invalid perimeter")
+    progress = [0.0]
+    for length in lengths[:-1]:
+        progress.append(progress[-1] + length / perimeter)
+    return progress
+
+
 def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
                                      output_path: Path) -> dict[str, Any]:
     """Bridge two caller-supplied equal-sized boundary loops without modifying inputs."""
@@ -103,43 +129,73 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
     raw_loop_a, raw_loop_b = loops.get("loop_a"), loops.get("loop_b")
     if not isinstance(raw_loop_a, list) or not isinstance(raw_loop_b, list):
         raise BodyPriorSeamError("boundary_loops must contain loop_a and loop_b arrays")
-    # Cardinality is an independent input contract; validate it before edge topology.
-    if len(raw_loop_a) != len(raw_loop_b):
-        raise BodyPriorSeamError("boundary loops must have equal vertex counts")
     edge_directions = _edges(faces)
     loop_a = _loop(raw_loop_a, "loop_a", len(vertices), edge_directions)
     loop_b = _loop(raw_loop_b, "loop_b", len(vertices), edge_directions)
     if set(loop_a) & set(loop_b):
         raise BodyPriorSeamError("boundary loops must not share vertices")
     reversed_b = list(reversed(loop_b))
-    best: tuple[float, int, list[int], list[float]] | None = None
-    for offset in range(len(loop_a)):
-        paired = reversed_b[offset:] + reversed_b[:offset]
-        gaps = [math.dist(vertices[left], vertices[right]) for left, right in zip(loop_a, paired, strict=True)]
-        score = sum(distance * distance for distance in gaps)
+    # Select a deterministic cyclic origin by comparing equal arc-length samples.
+    sample_count = max(32, len(loop_a), len(reversed_b))
+    best: tuple[float, int, list[int]] | None = None
+    for offset in range(len(reversed_b)):
+        candidate = reversed_b[offset:] + reversed_b[:offset]
+        score = 0.0
+        for sample in range(sample_count):
+            fraction = sample / sample_count
+            left = _point_on_loop(vertices, loop_a, fraction)
+            right = _point_on_loop(vertices, candidate, fraction)
+            score += sum((left[axis] - right[axis]) ** 2 for axis in range(3))
         if best is None or score < best[0]:
-            best = (score, offset, paired, gaps)
+            best = (score, offset, candidate)
     assert best is not None
-    _, offset, paired_b, gaps = best
-    if any(not math.isfinite(distance) or distance > max_gap for distance in gaps):
-        raise BodyPriorSeamError("a paired boundary vertex exceeds max_gap")
+    _, offset, paired_b = best
+
+    # Monotone zipper triangulation advances whichever next boundary vertex
+    # occurs first in normalized arc length. Every original boundary segment
+    # is retained; n and m loops produce exactly n+m bridge triangles.
+    progress_a = _normalized_edge_progress(vertices, loop_a)
+    progress_b = _normalized_edge_progress(vertices, paired_b)
+    count_a, count_b = len(loop_a), len(paired_b)
+    i = j = 0
     seam_faces: list[tuple[int, int, int]] = []
-    for index in range(len(loop_a)):
-        next_index = (index + 1) % len(loop_a)
-        a0, a1, b0, b1 = loop_a[index], loop_a[next_index], paired_b[index], paired_b[next_index]
-        seam_faces.extend(((a1, a0, b0), (a1, b0, b1)))
+    a_seam_face: dict[int, int] = {}
+    b_seam_face: dict[int, int] = {}
+    cross_gaps: list[float] = []
+    while i < count_a or j < count_b:
+        next_a = progress_a[i + 1] if i + 1 < count_a else (1.0 if i < count_a else math.inf)
+        next_b = progress_b[j + 1] if j + 1 < count_b else (1.0 if j < count_b else math.inf)
+        advance_a = i < count_a and (j >= count_b or next_a <= next_b)
+        a_index, b_index = i % count_a, j % count_b
+        if advance_a:
+            next_index = (i + 1) % count_a
+            face = (loop_a[next_index], loop_a[a_index], paired_b[b_index])
+            a_seam_face[a_index] = len(seam_faces)
+            i += 1
+        else:
+            next_index = (j + 1) % count_b
+            face = (loop_a[a_index], paired_b[b_index], paired_b[next_index])
+            b_seam_face[b_index] = len(seam_faces)
+            j += 1
+        seam_faces.append(face)
+        cross_gaps.append(math.dist(vertices[loop_a[i % count_a]], vertices[paired_b[j % count_b]]))
+    if any(not math.isfinite(distance) or distance > max_gap for distance in cross_gaps):
+        raise BodyPriorSeamError("a seam cross-edge exceeds max_gap")
+    gaps = cross_gaps
     edge_face_index = {
         tuple(sorted((start, end))): face_index
         for face_index, face in enumerate(faces)
         for start, end in ((face[0], face[1]), (face[1], face[2]), (face[2], face[0]))
     }
     normal_angles = []
-    for index in range(len(loop_a)):
-        next_index = (index + 1) % len(loop_a)
-        for loop, seam_face in ((loop_a, seam_faces[index * 2]), (paired_b, seam_faces[index * 2 + 1])):
-            edge = tuple(sorted((loop[index], loop[next_index])))
+    for loop, face_map in ((loop_a, a_seam_face), (paired_b, b_seam_face)):
+        for edge_index, seam_index in face_map.items():
+            next_index = (edge_index + 1) % len(loop)
+            edge = tuple(sorted((loop[edge_index], loop[next_index])))
             angle = _normal_angle_degrees(
-                _unit_normal(vertices, faces[edge_face_index[edge]]), _unit_normal(vertices, seam_face))
+                _unit_normal(vertices, faces[edge_face_index[edge]]),
+                _unit_normal(vertices, seam_faces[seam_index]),
+            )
             if angle is not None:
                 normal_angles.append(angle)
     gap_mean = sum(gaps) / len(gaps)
@@ -172,9 +228,9 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
             stream.write(f"3 {face[0]} {face[1]} {face[2]}\n")
     report = {
         "schema_version": "1.0", "status": "needs_review", "approval_ready": False,
-        "method": "explicit_equal_loop_cyclic_seam_v1",
+        "method": "arc_length_zipper_boundary_seam_v2",
         "source_mesh_sha256": sha256_file(mesh), "output_mesh_sha256": sha256_file(output),
-        "output": output.name, "boundary_loop_vertex_count": len(loop_a),
+        "output": output.name, "boundary_loop_vertex_count": {"loop_a": len(loop_a), "loop_b": len(paired_b)},
         "seam_triangle_count": len(seam_faces), "seam_face_start_index": len(faces),
         "seam_face_end_index": len(combined_faces), "cyclic_offset": offset,
         "max_gap": max_gap, "max_observed_gap": max(gaps), "min_observed_gap": min(gaps),
