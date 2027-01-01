@@ -162,6 +162,17 @@ def split_body_prior_boundary_edges(
 
     if any(index < 0 for indices in sample_vertices.values() for index in indices):
         raise BodyPriorEdgeSplitError("not every correspondence sample was mapped to a split vertex")
+    split_boundary_loops: dict[str, list[int]] = {}
+    for name, loop in normalized.items():
+        ring: list[int] = []
+        for edge_index, start in enumerate(loop):
+            end = loop[(edge_index + 1) % len(loop)]
+            ring.append(start)
+            edge = tuple(sorted((start, end)))
+            edge_points = edge_split_indices.get(edge, [])
+            ordered_points = edge_points if (start, end) == edge else list(reversed(edge_points))
+            ring.extend(vertex_index for _, vertex_index in ordered_points)
+        split_boundary_loops[name] = ring
     incidence = Counter(
         tuple(sorted((start, end)))
         for face in output_faces
@@ -195,6 +206,7 @@ def split_body_prior_boundary_edges(
         "output_triangle_count": len(output_faces),
         "split_face_count": split_face_count,
         "boundary_loops": normalized,
+        "split_boundary_loops": split_boundary_loops,
         "sample_vertex_indices": sample_vertices,
         "sample_edge_locations": locations,
         "review_reasons": [
