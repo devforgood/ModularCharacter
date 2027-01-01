@@ -95,7 +95,7 @@ def main():
     face_normals = [polygon.normal.copy() for polygon in mesh.polygons]
     for face_index, polygon in enumerate(mesh.polygons):
         vertices = tuple(polygon.vertices)
-        for start, end in zip(vertices, vertices[1:] + vertices[:1]):
+        for start, end in zip(vertices, vertices[1:] + vertices[:1], strict=True):
             edge_faces[tuple(sorted((start, end)))].append(face_index)
 
     seam_angles = []
