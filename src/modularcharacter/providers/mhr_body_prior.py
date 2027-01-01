@@ -365,9 +365,6 @@ class MHRBodyPriorProvider:
                 "format": fit_result.mesh_artifact.format,
             },
         }
-        result_path.write_text(
-            json.dumps(sidecar, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        write_json(result_path, sidecar)
         self.last_result_path = result_path
         return fit_result
