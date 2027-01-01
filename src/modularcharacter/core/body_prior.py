@@ -16,6 +16,7 @@ CoordinateSystem = Literal["blender_z_up_neg_y_forward"]
 ComputeDevice = Literal["cpu", "cuda"]
 FitStatus = Literal["fitted", "needs_review", "unavailable", "failed"]
 LicenseStatus = Literal["unknown", "review_required", "verified", "restricted"]
+MeshUnit = Literal["meter", "centimeter"]
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -125,6 +126,37 @@ class BodyPriorFitRequest:
         object.__setattr__(self, "options", MappingProxyType(normalized_options))
 
 
+
+
+@dataclass(frozen=True)
+class BodyPriorMeshArtifact:
+    """Immutable reference to an unapproved, separately stored reconstruction candidate."""
+
+    artifact_uri: str
+    artifact_sha256: str
+    topology_sha256: str
+    coordinate_system: CoordinateSystem
+    unit: MeshUnit
+    vertex_count: int
+    triangle_count: int
+    format: str = "ply"
+
+    def __post_init__(self) -> None:
+        _non_empty("artifact_uri", self.artifact_uri)
+        _sha256("artifact_sha256", self.artifact_sha256)
+        _sha256("topology_sha256", self.topology_sha256)
+        if self.coordinate_system != "blender_z_up_neg_y_forward":
+            raise ValueError("unsupported mesh coordinate_system")
+        if self.unit not in ("meter", "centimeter"):
+            raise ValueError("mesh unit must be meter or centimeter")
+        for name in ("vertex_count", "triangle_count"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        if not isinstance(self.format, str) or not self.format.strip():
+            raise ValueError("mesh format must be a non-empty string")
+
+
 @dataclass(frozen=True)
 class BodyPriorFitResult:
     """Serializable model output; geometry is not approved by this result."""
@@ -141,8 +173,11 @@ class BodyPriorFitResult:
     residual_rms: float | None = None
     review_reasons: tuple[str, ...] = ()
     message: str | None = None
+    mesh_artifact: BodyPriorMeshArtifact | None = None
 
     def __post_init__(self) -> None:
+        if self.mesh_artifact is not None and not isinstance(self.mesh_artifact, BodyPriorMeshArtifact):
+            raise ValueError("mesh_artifact must be a BodyPriorMeshArtifact")
         if self.status not in ("fitted", "needs_review", "unavailable", "failed"):
             raise ValueError("unsupported fit status")
         if self.coordinate_system != "blender_z_up_neg_y_forward":
