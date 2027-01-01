@@ -3,6 +3,7 @@ import json
 import pytest
 from modularcharacter.core.body_prior_seam import BodyPriorSeamError, stitch_body_prior_boundary_loops
 from modularcharacter.core.inspection.files import sha256_file
+from modularcharacter.core.body_prior_mesh_validation import validate_body_prior_mesh_topology
 
 def write_ply(path,vertices,faces):
     with path.open("w",encoding="ascii",newline="\n") as s:
@@ -29,6 +30,10 @@ def test_stitches_loops_and_writes_unapproved_manifest(tmp_path):
     assert report["status"]=="needs_review" and report["approval_ready"] is False
     assert report["seam_triangle_count"]==8 and output.is_file()
     assert output.with_suffix(".ply.seam.json").is_file()
+    topology = validate_body_prior_mesh_topology(output)["topology"]
+    assert topology["boundary_edge_count"] == 0
+    assert topology["non_manifold_edge_count"] == 0
+    assert topology["topology_valid"] is True
 
 def test_rejects_stale_mesh_hash(tmp_path):
     mesh,spec=fixture(tmp_path); mesh.write_text(mesh.read_text(encoding="ascii")+"\n",encoding="ascii")
