@@ -14,6 +14,7 @@ from typing import Any
 
 from modularcharacter.core.body_registration import register_template_landmarks
 from modularcharacter.core.inspection.files import sha256_file
+from modularcharacter.core.jsonfile import write_json
 
 
 class BodyPriorRegistrationError(ValueError):
@@ -165,6 +166,5 @@ def register_body_prior_candidate(
             "human review is required; this report is not an approval",
         ],
     }
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                           encoding="utf-8")
+    write_json(report_path, report)
     return report
