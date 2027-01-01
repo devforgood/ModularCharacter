@@ -74,10 +74,6 @@ def reconstruct_body_prior_seam(
         if any(type(index) is not int or index not in ring for index in indices):
             raise BodyPriorReconstructionError(f"{name} correspondence sample is absent from its split boundary ring")
         ordered[name] = ring
-    if len(ordered["loop_a"]) != len(ordered["loop_b"]):
-        raise BodyPriorReconstructionError(
-            "complete split boundary rings have unequal vertex counts; equalize their boundary sampling before seam reconstruction"
-        )
     seam_spec = {
         "schema_version": "1.0",
         "mesh_sha256": sha256_file(mesh),
