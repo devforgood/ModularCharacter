@@ -9,7 +9,7 @@ Define a model-agnostic boundary for learned human-body priors without importing
 ## Core API
 
 - `BodyPriorModelInfo`: provider/model identity, exact artifact SHA-256, license status and references, runtime requirements, and supported devices.
-- `BodyPriorFitRequest`: source and template-profile hashes, coordinate convention, unit scale, observed landmarks, device and serializable options.
+- `BodyPriorFitRequest`: source and template-profile hashes, coordinate convention, unit scale, observed landmarks, optional sampled surface points from reliable source regions, device and serializable options.
 - `BodyPriorMeshArtifact`: reference to a separately stored, unapproved candidate mesh, bound to its file SHA-256, topology SHA-256, coordinate convention, unit, vertex count, triangle count and format. The reference does not imply approval.
 - `BodyPriorFitResult`: model identity, matching input hashes, fit status, confidence, parameters, joints/landmarks, residual RMS, review reasons and an optional `BodyPriorMeshArtifact`.
 - `BodyPriorProvider`: a protocol exposing `model_info` and `fit(request)`.
@@ -30,7 +30,7 @@ A missing model must not be silently substituted with another artifact. An artif
 ## Safety and integration rules
 
 1. Keep source mesh and source workspace immutable.
-2. Verify request hashes and coordinate conventions before inference.
+2. Build surface samples only from reliable, observed source regions; do not sample missing or low-confidence regions as fitting targets. Verify request hashes and coordinate conventions before inference.
 3. Record exact model artifact hash and all available code, weight and training-data license references.
 4. CPU is the default; CUDA is an explicit request and must be supported by the provider.
 5. Never treat model confidence as geometric validity or approval.
@@ -42,4 +42,4 @@ A missing model must not be silently substituted with another artifact. An artif
 
 ## Current scope
 
-The provider contract, mesh-candidate provenance record and deterministic mock tests are implemented. No learned model adapter, model weights, inference framework, geometry synthesis or real-character validation is included in this slice.
+The provider contract, optional reliable-surface observation input, mesh-candidate provenance record and deterministic mock tests are implemented. No learned model adapter, model weights, inference framework, geometry synthesis or real-character validation is included in this slice.
