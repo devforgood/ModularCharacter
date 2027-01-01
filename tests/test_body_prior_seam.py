@@ -58,6 +58,10 @@ def test_stitches_loops_and_writes_unapproved_manifest(tmp_path):
     assert report["status"] == "needs_review"
     assert report["approval_ready"] is False
     assert report["seam_triangle_count"] == 8
+    assert report["min_observed_gap"] <= report["mean_observed_gap"]
+    assert report["mean_observed_gap"] <= report["max_observed_gap"]
+    assert report["gap_standard_deviation"] >= 0
+    assert report["seam_boundary_normal_angle_max_degrees"] is not None
     assert output.is_file()
     assert output.with_suffix(".ply.seam.json").is_file()
     topology = validate_body_prior_mesh_topology(output)["topology"]
