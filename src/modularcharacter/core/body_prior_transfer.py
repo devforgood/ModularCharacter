@@ -71,6 +71,9 @@ def build_region_transfer_candidate(
     candidate_hash = sha256_file(aligned_candidate_path)
     if mask.get("candidate_sha256") != candidate_hash:
         raise BodyPriorTransferError("region mask is not bound to this aligned candidate")
+    source_hash = sha256_file(source_mesh_path)
+    if mask.get("source_sha256") != source_hash:
+        raise BodyPriorTransferError("region mask is not bound to this source mesh")
     statuses = mask.get("region_statuses")
     labels = mask.get("face_region_ids")
     if not isinstance(statuses, Mapping) or not statuses:
@@ -116,6 +119,9 @@ def build_region_transfer_candidate(
     ]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path = output_path.with_suffix(output_path.suffix + ".transfer.json")
+    protected_inputs = {source_mesh_path, aligned_candidate_path, region_mask_path}
+    if output_path in protected_inputs or manifest_path in protected_inputs:
+        raise BodyPriorTransferError("composite output and manifest must not overwrite inputs")
     if output_path.exists() or manifest_path.exists():
         raise FileExistsError("composite candidate or transfer manifest already exists")
     _write_ply(output_path, composite_vertices, composite_faces)
@@ -130,7 +136,7 @@ def build_region_transfer_candidate(
         "method": "explicit_region_face_append_v1",
         "source": {
             "file": source_mesh_path.name,
-            "sha256": sha256_file(source_mesh_path),
+            "sha256": source_hash,
             "vertex_count": len(source_vertices),
             "triangle_count": len(source_faces),
         },
