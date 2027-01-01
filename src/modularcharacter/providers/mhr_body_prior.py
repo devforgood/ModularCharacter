@@ -214,16 +214,24 @@ class MHRBodyPriorProvider:
                 _even_sample_indices(target.shape[0], FIT_SAMPLE_LIMIT), dtype=torch.long
             )
             target = target[indices]
-        identity = torch.zeros((1, MHR_IDENTITY_DIMENSIONS), dtype=torch.float32,
-                               requires_grad=True)
+        # Only the 20 body identity coefficients are trainable. Head and hand
+        # identity coefficients remain exactly zero in this first adapter.
+        body_identity = torch.zeros(
+            (1, MHR_BODY_IDENTITY_DIMENSIONS), dtype=torch.float32, requires_grad=True
+        )
+        fixed_identity = torch.zeros(
+            (1, MHR_IDENTITY_DIMENSIONS - MHR_BODY_IDENTITY_DIMENSIONS),
+            dtype=torch.float32,
+        )
         pose = torch.zeros((1, MHR_POSE_DIMENSIONS), dtype=torch.float32)
         expression = torch.zeros((1, MHR_EXPRESSION_DIMENSIONS), dtype=torch.float32)
-        optimizer = torch.optim.Adam([identity], lr=self.learning_rate)
+        optimizer = torch.optim.Adam([body_identity], lr=self.learning_rate)
         best_loss = math.inf
         best_identity = None
 
         for _ in range(self.iterations):
             optimizer.zero_grad(set_to_none=True)
+            identity = torch.cat((body_identity, fixed_identity), dim=1)
             candidate_full = self._vertices_project_meters(identity, pose, expression)[0]
             candidate_indices = torch.tensor(
                 _even_sample_indices(candidate_full.shape[0], FIT_SAMPLE_LIMIT),
@@ -244,16 +252,16 @@ class MHRBodyPriorProvider:
                 vertex_to_point < delta, 0.5 * vertex_to_point.square() / delta,
                 vertex_to_point - 0.5 * delta,
             ).mean()
-            regularizer = identity[:, :MHR_BODY_IDENTITY_DIMENSIONS].square().mean() * 0.002
+            regularizer = body_identity.square().mean() * 0.002
             loss = robust_target + 0.25 * robust_candidate + regularizer
             loss.backward()
             optimizer.step()
             with torch.no_grad():
-                identity[:, :MHR_BODY_IDENTITY_DIMENSIONS].clamp_(-3.0, 3.0)
+                body_identity.clamp_(-3.0, 3.0)
             value = float(loss.detach())
             if value < best_loss:
                 best_loss = value
-                best_identity = identity.detach().clone()
+                best_identity = body_identity.detach().clone()
 
         if best_identity is None or not math.isfinite(best_loss):
             return BodyPriorFitResult(
@@ -265,7 +273,10 @@ class MHRBodyPriorProvider:
             )
 
         with torch.no_grad():
-            final_vertices = self._vertices_project_meters(best_identity, pose, expression)[0]
+            final_identity = torch.cat((best_identity, fixed_identity), dim=1)
+            final_vertices = self._vertices_project_meters(
+                final_identity, pose, expression
+            )[0]
         vertices = final_vertices.cpu().tolist()
         self.output_dir.mkdir(parents=True, exist_ok=True)
         output_path = self.output_dir / (
@@ -302,6 +313,8 @@ class MHRBodyPriorProvider:
             parameters={
                 **{f"body_identity_{i}": float(best_identity[0, i])
                    for i in range(MHR_BODY_IDENTITY_DIMENSIONS)},
+                **{f"fixed_head_hand_identity_{i}": 0.0 for i in range(
+                    MHR_IDENTITY_DIMENSIONS - MHR_BODY_IDENTITY_DIMENSIONS)},
                 "body_fit_loss": best_loss,
                 "iterations": self.iterations,
             },
