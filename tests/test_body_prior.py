@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+
 import pytest
 
 from modularcharacter.core.body_prior import (
@@ -118,3 +119,32 @@ def test_provider_protocol_is_runtime_checkable():
     provider = MockProvider()
     assert isinstance(provider, BodyPriorProvider)
     assert provider.fit(request()).status == "fitted"
+
+
+
+def test_request_mappings_are_immutable_and_defensively_copied():
+    landmarks = {"pelvis": (0.0, 0.0, 0.0)}
+    options = {"iterations": 10}
+    fit_request = request(landmarks=landmarks, options=options)
+    landmarks["pelvis"] = (99.0, 99.0, 99.0)
+    options["iterations"] = 999
+    assert fit_request.landmarks["pelvis"] == (0.0, 0.0, 0.0)
+    assert fit_request.options["iterations"] == 10
+    with pytest.raises(TypeError):
+        fit_request.landmarks["pelvis"] = (1.0, 1.0, 1.0)
+    with pytest.raises(TypeError):
+        fit_request.options["iterations"] = 11
+
+
+def test_result_mappings_are_immutable_and_defensively_copied():
+    parameters = {"height_scale": 1.0}
+    joints = {"pelvis": (0.0, 0.0, 0.0)}
+    fitted = result(parameters=parameters, joints=joints)
+    parameters["height_scale"] = 9.0
+    joints["pelvis"] = (9.0, 9.0, 9.0)
+    assert fitted.parameters["height_scale"] == 1.0
+    assert fitted.joints["pelvis"] == (0.0, 0.0, 0.0)
+    with pytest.raises(TypeError):
+        fitted.parameters["height_scale"] = 2.0
+    with pytest.raises(TypeError):
+        fitted.joints["pelvis"] = (1.0, 1.0, 1.0)
