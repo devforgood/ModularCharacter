@@ -51,8 +51,9 @@ def test_reconstructs_correspondence_samples_into_closed_seam(tmp_path):
     )
     assert report["status"] == "needs_review"
     assert report["approval_ready"] is False
-    assert report["sample_count"] == 4
-    assert report["seam_triangle_count"] == 8
+    assert report["correspondence_sample_count"] == 4
+    assert report["boundary_ring_vertex_count"] == 8
+    assert report["seam_triangle_count"] == 16
     assert output.is_file()
     assert output.with_suffix(".ply.seam.json").is_file()
     assert output.with_suffix(".ply.reconstruction.json").is_file()
