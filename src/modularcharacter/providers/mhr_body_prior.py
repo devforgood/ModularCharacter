@@ -97,7 +97,7 @@ def _topology_digest(faces: Any) -> str:
 
 def _write_ascii_ply(path: Path, vertices: Sequence[Sequence[float]],
                      faces: Sequence[Sequence[int]]) -> None:
-    with path.open("w", encoding="ascii", newline="\n") as stream:
+    with path.open("x", encoding="ascii", newline="\n") as stream:
         stream.write("ply\nformat ascii 1.0\n")
         stream.write(f"element vertex {len(vertices)}\n")
         stream.write("property float x\nproperty float y\nproperty float z\n")
