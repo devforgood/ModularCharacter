@@ -364,10 +364,11 @@ modularcharacter body-prior-reconstruct \
   --max-gap <maximum-gap-in-mesh-units>
 ```
 
-The command verifies the exact split-mesh hash, reads the original loop and
-sample edge/fraction mappings, restores each sampled loop to its directed
-boundary order, and delegates seam generation to the existing explicit seam
-builder. It writes a separate reconstructed PLY, seam report and
+The command verifies the exact split-mesh hash and uses the complete directed
+boundary rings recorded by edge splitting, including original corner vertices
+and inserted correspondence samples. It delegates seam generation to the
+existing explicit seam builder. It never bridges only the sample points, which
+would leave the original boundary segments open. It writes a separate reconstructed PLY, seam report and
 `.reconstruction.json` manifest. Unequal sample counts, stale manifests,
 invalid indices/fractions, excessive gaps and output collisions fail closed.
 
