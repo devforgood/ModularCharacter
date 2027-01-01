@@ -262,3 +262,18 @@ coplanar-overlap and coplanar-separation tests cover this case.
 The Blender BVH audit is still a geometric screen, not a proof of watertightness,
 anatomical correctness, attribute preservation, or production readiness. It
 requires Blender 4.5 with the PLY import operator available.
+
+
+## Automatic boundary-loop discovery (diagnostic only)
+
+`body_prior_boundary.discover_body_prior_boundary_loops(mesh_path)` extracts
+connected components of manifold boundary edges from an ASCII PLY mesh. Closed
+components whose vertices all have boundary degree two are returned as ordered
+loops with perimeter, centroid and bounds. Open or branched components are
+reported with their invalid vertex degrees rather than guessed into loops.
+Loop ordering is deterministic for a fixed mesh topology.
+
+This first stage does not pair loops, infer anatomy, resample vertices, modify
+the mesh, or construct a seam. Its report is always `needs_review` and
+`approval_ready: false`. A caller must review the proposed loop pair and
+coordinate system before passing explicit indices to `body-prior-seam`.
