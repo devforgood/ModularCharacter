@@ -135,6 +135,7 @@ The mask schema is:
 {
   "schema_version": "1.0",
   "candidate_sha256": "<sha256 of aligned-candidate.ply>",
+  "source_sha256": "<sha256 of source.ply>",
   "region_statuses": {
     "torso": "partial",
     "head": "complete"
@@ -143,6 +144,7 @@ The mask schema is:
 }
 ```
 
+The mask is bound to both the exact source PLY and aligned candidate PLY by SHA-256.
 There must be exactly one region ID per candidate triangle, and every ID must exist
 in `region_statuses`. Only faces assigned to `partial` or `missing_geometry`
 regions are appended. Faces from `complete`, `clothing_occluded`,
