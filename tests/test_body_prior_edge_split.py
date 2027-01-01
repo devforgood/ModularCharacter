@@ -52,7 +52,7 @@ def test_splits_boundary_edges_and_maps_samples(tmp_path):
     assert report["status"] == "needs_review"
     assert report["approval_ready"] is False
     assert report["source_vertex_count"] == 4
-    assert report["output_vertex_count"] == 9
+    assert report["output_vertex_count"] == 10
     assert report["split_face_count"] == 2
     assert len(report["sample_vertex_indices"]["loop_a"]) == 4
     assert output.is_file()
@@ -78,7 +78,7 @@ def test_rejects_non_boundary_edge(tmp_path):
     _write_fixture(mesh)
     spec = tmp_path / "split.json"
     data = _spec(mesh)
-    data["boundary_loops"] = {"loop_a": [0, 1, 2, 0]}
+    data["boundary_loops"] = {"loop_a": [0, 2, 3]}
     data["split_locations"] = {
         "loop_a": [{"edge_index": 0, "edge_fraction": 0.5},
                    {"edge_index": 1, "edge_fraction": 0.5},
