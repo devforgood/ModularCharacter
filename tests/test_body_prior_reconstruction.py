@@ -14,14 +14,14 @@ def _write_ply(path):
     vertices = [(0,0,0),(1,0,0),(1,1,0),(0,1,0),(0.5,0.5,-0.2),
                 (0,0,0.1),(1,0,0.1),(1,1,0.1),(0,1,0.1),(0.5,0.5,0.3)]
     faces = [(0,1,4),(1,2,4),(2,3,4),(3,0,4),(6,5,9),(7,6,9),(8,7,9),(5,8,9)]
-    with path.open("w", encoding="ascii", newline="\\n") as stream:
-        stream.write("ply\\nformat ascii 1.0\\n")
-        stream.write(f"element vertex {len(vertices)}\\nproperty float x\\nproperty float y\\nproperty float z\\n")
-        stream.write(f"element face {len(faces)}\\nproperty list uchar int vertex_indices\\nend_header\\n")
+    with path.open("w", encoding="ascii", newline="\n") as stream:
+        stream.write("ply\nformat ascii 1.0\n")
+        stream.write(f"element vertex {len(vertices)}\nproperty float x\nproperty float y\nproperty float z\n")
+        stream.write(f"element face {len(faces)}\nproperty list uchar int vertex_indices\nend_header\n")
         for point in vertices:
-            stream.write(f"{point[0]} {point[1]} {point[2]}\\n")
+            stream.write(f"{point[0]} {point[1]} {point[2]}\n")
         for face in faces:
-            stream.write(f"3 {face[0]} {face[1]} {face[2]}\\n")
+            stream.write(f"3 {face[0]} {face[1]} {face[2]}\n")
 
 
 def _build_split(tmp_path):
@@ -60,7 +60,7 @@ def test_reconstructs_correspondence_samples_into_closed_seam(tmp_path):
 
 def test_rejects_stale_split_manifest(tmp_path):
     split_mesh, manifest = _build_split(tmp_path)
-    split_mesh.write_text(split_mesh.read_text(encoding="ascii") + "\\n", encoding="ascii")
+    split_mesh.write_text(split_mesh.read_text(encoding="ascii") + "\n", encoding="ascii")
     with pytest.raises(BodyPriorReconstructionError, match="not bound"):
         reconstruct_body_prior_seam(
             split_mesh_path=split_mesh, split_manifest_path=manifest,
