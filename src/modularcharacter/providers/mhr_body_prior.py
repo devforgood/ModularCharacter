@@ -7,6 +7,7 @@ this module never guesses axis orientation or scale.
 from __future__ import annotations
 
 import hashlib
+from importlib.metadata import PackageNotFoundError, version
 import math
 from pathlib import Path
 from typing import Any, Sequence
@@ -70,10 +71,11 @@ def _sha256_file(path: Path) -> str:
 
 
 def _asset_digest(folder: Path) -> str:
-    files = sorted(path for path in folder.iterdir()
-                   if path.is_file() and path.suffix.lower() in {".npz", ".model"})
-    if not files:
-        raise FileNotFoundError(f"no MHR model assets found in {folder}")
+    # Hash only the converted LOD1 inputs loaded by MHR.from_files.
+    files = [folder / "rig.npz", folder / "lod1.npz"]
+    missing = [path for path in files if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("missing MHR LOD1 assets: " + ", ".join(map(str, missing)))
     digest = hashlib.sha256()
     for path in files:
         digest.update(path.name.encode("utf-8"))
@@ -148,10 +150,14 @@ class MHRBodyPriorProvider:
         if not self._faces or any(len(face) != 3 for face in self._faces):
             raise ValueError("MHR LOD1 topology must contain non-empty triangle faces")
         self._model_sha256 = _asset_digest(self.assets_dir)
+        try:
+            mhr_version = version("mhr")
+        except PackageNotFoundError:
+            mhr_version = "unknown"
         self._info = BodyPriorModelInfo(
             provider_id="modularcharacter.mhr",
             model_id="facebookresearch/MHR",
-            model_version="1.x-lod1",
+            model_version=mhr_version,
             artifact_sha256=self._model_sha256,
             license_status="review_required",
             license_name="Apache-2.0 (verify bundled model asset notices before distribution)",
