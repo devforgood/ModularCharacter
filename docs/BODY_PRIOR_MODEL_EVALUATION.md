@@ -86,3 +86,15 @@ MHR is not itself a mesh-completion algorithm. The proposed adapter must impleme
 - MHR/GNM inference or parameter fitting executed: no.
 - GTX 1060 6 GB benchmark: no.
 - Blender real-character validation: no.
+
+
+## First adapter implementation status
+
+An optional CPU-first MHR adapter has been added in `src/modularcharacter/providers/mhr_body_prior.py`.
+It uses the pure-PyTorch LOD1 API (`from mhr import MHR`) and optimizes only the 20 body identity coefficients against reliable surface samples. The pose, head, hands and facial expression remain neutral. A robust symmetric nearest-vertex loss is used as an initial fitting baseline, not as a final production-quality surface registration method.
+
+The adapter requires a caller-supplied proper-rotation transform from MHR coordinates to the project's Blender frame. The transform translation is interpreted in centimetres; generated vertices and observed samples are converted to metres. This transform is intentionally not guessed: MHR axis/origin mapping must be established with a known-pose fixture before a real fit can be trusted.
+
+Candidate geometry is written to a separate ASCII PLY file. The adapter refuses to overwrite an existing candidate, hashes both file and topology, and always marks the result `needs_review`. It does not blend the candidate into the source mesh, recover clothing, optimize pose, or approve geometry.
+
+The optional dependency group is `body-prior-mhr`; use a separate Python 3.12+ environment. Existing Python 3.11/ComfyUI installations should not be modified. The implementation has not yet been run against downloaded MHR assets, a real character, Blender or GTX 1060 hardware.
