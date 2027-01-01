@@ -1,0 +1,120 @@
+"""Tests for the optional, model-agnostic body-prior provider contract."""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from modularcharacter.core.body_prior import (
+    BodyPriorFitRequest,
+    BodyPriorFitResult,
+    BodyPriorModelInfo,
+    BodyPriorProvider,
+)
+
+SHA = "a" * 64
+TEMPLATE_SHA = "b" * 64
+
+
+def model_info(**overrides):
+    values = {
+        "provider_id": "test.mock",
+        "model_id": "mock-human",
+        "model_version": "1.0",
+        "artifact_sha256": SHA,
+        "license_status": "review_required",
+        "supported_devices": ("cpu",),
+    }
+    values.update(overrides)
+    return BodyPriorModelInfo(**values)
+
+
+def request(**overrides):
+    values = {
+        "source_sha256": SHA,
+        "template_profile_sha256": TEMPLATE_SHA,
+        "coordinate_system": "blender_z_up_neg_y_forward",
+        "unit_scale": 1.0,
+        "landmarks": {"pelvis": (0.0, 0.0, 0.0), "neck": (0.0, 0.0, 1.0)},
+    }
+    values.update(overrides)
+    return BodyPriorFitRequest(**values)
+
+
+def result(**overrides):
+    values = {
+        "model": model_info(),
+        "status": "fitted",
+        "coordinate_system": "blender_z_up_neg_y_forward",
+        "source_sha256": SHA,
+        "template_profile_sha256": TEMPLATE_SHA,
+        "confidence": 0.92,
+        "parameters": {"height_scale": 1.0},
+        "joints": {"pelvis": (0.0, 0.0, 0.0)},
+    }
+    values.update(overrides)
+    return BodyPriorFitResult(**values)
+
+
+def test_model_metadata_requires_exact_artifact_hash():
+    with pytest.raises(ValueError, match="SHA-256"):
+        model_info(artifact_sha256="not-a-hash")
+
+
+def test_model_metadata_does_not_assume_license_is_verified():
+    assert model_info().license_status == "review_required"
+
+
+def test_request_rejects_hash_mismatch_shape_and_invalid_unit_scale():
+    with pytest.raises(ValueError, match="SHA-256"):
+        request(source_sha256="bad")
+    with pytest.raises(ValueError, match="unit_scale"):
+        request(unit_scale=0.0)
+    with pytest.raises(ValueError, match="exactly three"):
+        request(landmarks={"pelvis": (0.0, 1.0)})
+
+
+@pytest.mark.parametrize("position", [(math.nan, 0.0, 0.0), (math.inf, 0.0, 0.0)])
+def test_request_rejects_non_finite_landmarks(position):
+    with pytest.raises(ValueError, match="finite"):
+        request(landmarks={"pelvis": position})
+
+
+def test_request_defaults_to_cpu():
+    assert request().device == "cpu"
+
+
+def test_fitted_result_requires_confidence():
+    with pytest.raises(ValueError, match="requires confidence"):
+        result(confidence=None)
+
+
+def test_needs_review_requires_reason():
+    with pytest.raises(ValueError, match="review reason"):
+        result(status="needs_review", review_reasons=())
+
+
+def test_unavailable_and_failed_results_require_explanation():
+    for status in ("unavailable", "failed"):
+        with pytest.raises(ValueError, match="requires a message"):
+            result(status=status, message=None)
+
+
+def test_result_rejects_invalid_parameters_and_geometry_coordinates():
+    with pytest.raises(ValueError, match="finite"):
+        result(parameters={"scale": math.inf})
+    with pytest.raises(ValueError, match="finite"):
+        result(joints={"pelvis": (0.0, math.nan, 0.0)})
+
+
+def test_provider_protocol_is_runtime_checkable():
+    class MockProvider:
+        model_info = model_info()
+
+        def fit(self, fit_request):
+            return result(source_sha256=fit_request.source_sha256,
+                          template_profile_sha256=fit_request.template_profile_sha256)
+
+    provider = MockProvider()
+    assert isinstance(provider, BodyPriorProvider)
+    assert provider.fit(request()).status == "fitted"
