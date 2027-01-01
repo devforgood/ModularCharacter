@@ -81,7 +81,7 @@ def test_candidate_gate_rejects_changed_source_and_template(tmp_path):
 
 def test_candidate_gate_rejects_modified_candidate_file(tmp_path):
     fit_result, source, template, root, candidate = _bundle(tmp_path)
-    candidate.write_text(candidate.read_text(encoding="ascii") + "\\n", encoding="ascii")
+    candidate.write_text(candidate.read_text(encoding="ascii") + "\n", encoding="ascii")
     with pytest.raises(BodyPriorCandidateError, match="file SHA-256"):
         validate_body_prior_candidate(fit_result, source, template, root)
 
