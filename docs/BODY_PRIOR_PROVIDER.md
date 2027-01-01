@@ -388,3 +388,43 @@ The current bridge requires the two complete rings to have equal cardinality.
 When source boundary vertex counts differ, the boundary sampling must first be
 equalized with additional edge splits; the reconstruction command fails closed
 rather than dropping original boundary vertices.
+
+
+The CLI equivalent is:
+
+```bash
+modularcharacter body-prior-edge-split \
+  --mesh <composite-candidate.ply> \
+  --split-spec <edge-split-spec.json> \
+  --output <split-candidate.ply>
+```
+
+The split specification is bound to the exact input mesh and contains the ordered
+boundary loops plus correspondence locations:
+
+```json
+{
+  "schema_version": "1.0",
+  "mesh_sha256": "<sha256 of composite-candidate.ply>",
+  "boundary_loops": {
+    "loop_a": [10, 11, 12, 13],
+    "loop_b": [40, 41, 42, 43]
+  },
+  "split_locations": {
+    "loop_a": [
+      {"edge_index": 0, "edge_fraction": 0.25},
+      {"edge_index": 1, "edge_fraction": 0.50},
+      {"edge_index": 2, "edge_fraction": 0.75}
+    ],
+    "loop_b": [
+      {"edge_index": 0, "edge_fraction": 0.25},
+      {"edge_index": 1, "edge_fraction": 0.50},
+      {"edge_index": 2, "edge_fraction": 0.75}
+    ]
+  }
+}
+```
+
+Each sample is a fraction along the named loop's directed edge. A fraction of zero
+reuses the existing edge-start vertex. The report retains both correspondence sample
+indices and the complete directed boundary ring after subdivision.
