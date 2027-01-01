@@ -36,7 +36,7 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path, o
     mesh=Path(mesh_path).expanduser().resolve(); spec_path=Path(seam_spec_path).expanduser().resolve()
     output=Path(output_path).expanduser().resolve(); manifest=output.with_suffix(output.suffix+".seam.json")
     if not mesh.is_file() or not spec_path.is_file(): raise BodyPriorSeamError("mesh and seam specification must exist")
-    if output in {mesh,spec_path} or output.exists() or manifest.exists():
+    if output in {mesh,spec_path} or manifest in {mesh,spec_path} or output.exists() or manifest.exists():
         raise BodyPriorSeamError("output mesh and manifest must be new paths")
     try: spec=json.loads(spec_path.read_text(encoding="utf-8"))
     except (OSError,UnicodeError,json.JSONDecodeError) as error: raise BodyPriorSeamError(f"cannot read seam specification: {error}") from error
@@ -72,12 +72,12 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path, o
         p,q,r=(vertices[i] for i in f); u=[q[k]-p[k] for k in range(3)]; v=[r[k]-p[k] for k in range(3)]
         cross=(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])
         if math.sqrt(sum(x*x for x in cross))<=1e-12: raise BodyPriorSeamError("seam would introduce a zero-area triangle")
-    with output.open("x",encoding="ascii",newline="\\n") as stream:
-        stream.write("ply\\nformat ascii 1.0\\n"); stream.write(f"element vertex {len(vertices)}\\n")
-        stream.write("property float x\\nproperty float y\\nproperty float z\\n")
-        stream.write(f"element face {len(combined)}\\nproperty list uchar int vertex_indices\\nend_header\\n")
-        for p in vertices: stream.write(f"{p[0]:.9g} {p[1]:.9g} {p[2]:.9g}\\n")
-        for f in combined: stream.write(f"3 {f[0]} {f[1]} {f[2]}\\n")
+    with output.open("x",encoding="ascii",newline="\n") as stream:
+        stream.write("ply\nformat ascii 1.0\n"); stream.write(f"element vertex {len(vertices)}\n")
+        stream.write("property float x\nproperty float y\nproperty float z\n")
+        stream.write(f"element face {len(combined)}\nproperty list uchar int vertex_indices\nend_header\n")
+        for p in vertices: stream.write(f"{p[0]:.9g} {p[1]:.9g} {p[2]:.9g}\n")
+        for f in combined: stream.write(f"3 {f[0]} {f[1]} {f[2]}\n")
     report={"schema_version":"1.0","status":"needs_review","approval_ready":False,
       "method":"explicit_equal_loop_cyclic_seam_v1","source_mesh_sha256":sha256_file(mesh),
       "output_mesh_sha256":sha256_file(output),"output":output.name,"boundary_loop_vertex_count":len(a),
