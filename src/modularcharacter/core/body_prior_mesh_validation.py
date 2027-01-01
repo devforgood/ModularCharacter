@@ -84,7 +84,7 @@ def _self_intersections(
     active = []
     intersections = []
     for record in records:
-        min_x, max_x, mins, maxs, face_index, face, points = record
+        min_x, _max_x, mins, maxs, face_index, face, points = record
         active = [other for other in active if other[1] >= min_x - tolerance]
         for other in active:
             _, _, other_mins, other_maxs, other_index, other_face, other_points = other
