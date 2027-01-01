@@ -2583,6 +2583,9 @@ def main(argv: list[str] | None = None) -> int:
     if effective_argv[:1] == ["body-prior-boundary"]:
         from modularcharacter.body_prior_boundary_cli import main as body_prior_boundary_main
         return body_prior_boundary_main(effective_argv[1:])
+    if effective_argv[:1] == ["body-prior-correspond"]:
+        from modularcharacter.body_prior_correspondence_cli import main as body_prior_correspondence_main
+        return body_prior_correspondence_main(effective_argv[1:])
     if effective_argv[:1] == ["body-fit"]:
         from modularcharacter.body_fit_cli import main as body_fit_main
         return body_fit_main(effective_argv[1:])
