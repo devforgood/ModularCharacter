@@ -89,10 +89,13 @@ def split_body_prior_boundary_edges(
             fraction = item.get("edge_fraction")
             if type(edge_index) is not int or not 0 <= edge_index < len(loop):
                 raise BodyPriorEdgeSplitError(f"{name} has an invalid edge_index")
-            if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction) or not 0.0 < fraction < 1.0:
-                raise BodyPriorEdgeSplitError(f"{name} edge_fraction must be finite and strictly between zero and one")
+            if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction) or not 0.0 <= fraction < 1.0:
+                raise BodyPriorEdgeSplitError(f"{name} edge_fraction must be finite and in the range [0, 1)")
             start, end = loop[edge_index], loop[(edge_index + 1) % len(loop)]
-            grouped[tuple(sorted((start, end)))].append((float(fraction), name, sample_index))
+            if float(fraction) <= 1e-12:
+                sample_vertices[name][sample_index] = start
+            else:
+                grouped[tuple(sorted((start, end)))].append((float(fraction), name, sample_index))
             sample_count += 1
 
     if sample_count > 100_000:
@@ -104,6 +107,7 @@ def split_body_prior_boundary_edges(
 
     new_vertices = list(vertices)
     sample_vertices: dict[str, list[int]] = {name: [-1] * len(locations[name]) for name in normalized}
+    # Samples exactly at an edge start reuse that original vertex; no zero-length split is created.
     edge_split_indices: dict[tuple[int, int], list[tuple[float, int]]] = {}
     for edge, entries in grouped.items():
         start, end = edge
