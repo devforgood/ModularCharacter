@@ -68,3 +68,11 @@ def test_mhr_fit_sampling_is_deterministic_and_bounded():
     assert indices[-1] == 99999
     assert indices == _even_sample_indices(100000, 2048)
     assert len(_even_sample_indices(12, 2048)) == 12
+
+def test_mhr_ply_writer_refuses_to_overwrite_existing_file(tmp_path):
+    path = tmp_path / "candidate.ply"
+    path.write_text("original", encoding="ascii")
+    with pytest.raises(FileExistsError):
+        _write_ascii_ply(path, ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                                (0.0, 1.0, 0.0)), ((0, 1, 2),))
+    assert path.read_text(encoding="ascii") == "original"
