@@ -203,7 +203,8 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
             )
             if angle is not None:
                 normal_angles.append(angle)
-    gap_mean = sum(gaps) / len(gaps)
+    gap_min, gap_max = min(gaps), max(gaps)
+    gap_mean = min(gap_max, max(gap_min, sum(gaps) / len(gaps)))
     gap_variance = sum((distance - gap_mean) ** 2 for distance in gaps) / len(gaps)
     combined_faces = [*faces, *seam_faces]
     incidence: Counter[tuple[int, int]] = Counter(
@@ -239,7 +240,7 @@ def stitch_body_prior_boundary_loops(*, mesh_path: Path, seam_spec_path: Path,
         "boundary_loop_vertex_counts": {"loop_a": len(loop_a), "loop_b": len(paired_b)},
         "seam_triangle_count": len(seam_faces), "seam_face_start_index": len(faces),
         "seam_face_end_index": len(combined_faces), "cyclic_offset": offset,
-        "max_gap": max_gap, "max_observed_gap": max(gaps), "min_observed_gap": min(gaps),
+        "max_gap": max_gap, "max_observed_gap": gap_max, "min_observed_gap": gap_min,
         "mean_observed_gap": gap_mean, "gap_standard_deviation": math.sqrt(gap_variance),
         "seam_boundary_normal_angle_max_degrees": max(normal_angles) if normal_angles else None,
         "seam_boundary_normal_angle_mean_degrees": sum(normal_angles) / len(normal_angles) if normal_angles else None,
