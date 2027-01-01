@@ -13,16 +13,16 @@ from modularcharacter.core.inspection.files import sha256_file
 
 
 def write_ply(path, vertices, faces):
-    with path.open("w", encoding="ascii", newline="\\n") as stream:
-        stream.write("ply\\nformat ascii 1.0\\n")
-        stream.write(f"element vertex {len(vertices)}\\n")
-        stream.write("property float x\\nproperty float y\\nproperty float z\\n")
-        stream.write(f"element face {len(faces)}\\n")
-        stream.write("property list uchar int vertex_indices\\nend_header\\n")
+    with path.open("w", encoding="ascii", newline="\n") as stream:
+        stream.write("ply\nformat ascii 1.0\n")
+        stream.write(f"element vertex {len(vertices)}\n")
+        stream.write("property float x\nproperty float y\nproperty float z\n")
+        stream.write(f"element face {len(faces)}\n")
+        stream.write("property list uchar int vertex_indices\nend_header\n")
         for point in vertices:
-            stream.write(f"{point[0]} {point[1]} {point[2]}\\n")
+            stream.write(f"{point[0]} {point[1]} {point[2]}\n")
         for face in faces:
-            stream.write(f"3 {face[0]} {face[1]} {face[2]}\\n")
+            stream.write(f"3 {face[0]} {face[1]} {face[2]}\n")
 
 
 def fixture(tmp_path, gap=0.2):
@@ -72,7 +72,7 @@ def test_stitches_loops_and_writes_unapproved_manifest(tmp_path):
 
 def test_rejects_stale_mesh_hash(tmp_path):
     mesh, spec = fixture(tmp_path)
-    mesh.write_text(mesh.read_text(encoding="ascii") + "\\n", encoding="ascii")
+    mesh.write_text(mesh.read_text(encoding="ascii") + "\n", encoding="ascii")
     with pytest.raises(BodyPriorSeamError, match="not bound"):
         stitch_body_prior_boundary_loops(
             mesh_path=mesh, seam_spec_path=spec, output_path=tmp_path / "out.ply"
