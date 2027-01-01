@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-
+from types import MappingProxyType
 
 import pytest
 
@@ -188,3 +188,16 @@ def test_fit_result_can_reference_a_separate_mesh_candidate():
 def test_fit_result_rejects_untyped_mesh_artifact():
     with pytest.raises(ValueError, match="BodyPriorMeshArtifact"):
         result(mesh_artifact={"artifact_uri": "candidate.ply"})
+
+
+
+def test_request_accepts_read_only_mapping_inputs():
+    landmarks = MappingProxyType({"pelvis": (0.0, 0.0, 0.0)})
+    assert request(landmarks=landmarks).landmarks["pelvis"] == (0.0, 0.0, 0.0)
+
+
+def test_result_rejects_non_mapping_parameter_and_joint_fields():
+    with pytest.raises(ValueError, match="parameters must be a mapping"):
+        result(parameters=[("height_scale", 1.0)])
+    with pytest.raises(ValueError, match="joints must be a mapping"):
+        result(joints=[("pelvis", (0.0, 0.0, 0.0))])
