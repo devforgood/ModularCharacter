@@ -5,12 +5,12 @@ from modularcharacter.core.body_prior_seam import BodyPriorSeamError, stitch_bod
 from modularcharacter.core.inspection.files import sha256_file
 
 def write_ply(path,vertices,faces):
-    with path.open("w",encoding="ascii",newline="\\n") as s:
-        s.write("ply\\nformat ascii 1.0\\n")
-        s.write(f"element vertex {len(vertices)}\\nproperty float x\\nproperty float y\\nproperty float z\\n")
-        s.write(f"element face {len(faces)}\\nproperty list uchar int vertex_indices\\nend_header\\n")
-        for p in vertices: s.write(f"{p[0]} {p[1]} {p[2]}\\n")
-        for f in faces: s.write(f"3 {f[0]} {f[1]} {f[2]}\\n")
+    with path.open("w",encoding="ascii",newline="\n") as s:
+        s.write("ply\nformat ascii 1.0\n")
+        s.write(f"element vertex {len(vertices)}\nproperty float x\nproperty float y\nproperty float z\n")
+        s.write(f"element face {len(faces)}\nproperty list uchar int vertex_indices\nend_header\n")
+        for p in vertices: s.write(f"{p[0]} {p[1]} {p[2]}\n")
+        for f in faces: s.write(f"3 {f[0]} {f[1]} {f[2]}\n")
 
 def fixture(tmp_path,gap=0.2):
     mesh=tmp_path/"shell.ply"
@@ -31,7 +31,7 @@ def test_stitches_loops_and_writes_unapproved_manifest(tmp_path):
     assert output.with_suffix(".ply.seam.json").is_file()
 
 def test_rejects_stale_mesh_hash(tmp_path):
-    mesh,spec=fixture(tmp_path); mesh.write_text(mesh.read_text(encoding="ascii")+"\\n",encoding="ascii")
+    mesh,spec=fixture(tmp_path); mesh.write_text(mesh.read_text(encoding="ascii")+"\n",encoding="ascii")
     with pytest.raises(BodyPriorSeamError,match="not bound"):
         stitch_body_prior_boundary_loops(mesh_path=mesh,seam_spec_path=spec,output_path=tmp_path/"out.ply")
 
