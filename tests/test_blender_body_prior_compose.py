@@ -108,6 +108,12 @@ assert report["topology_diagnostics"]["boundary_edges"] == 7
 assert report["topology_diagnostics"]["connected_face_components"] == 2
 assert report["topology_diagnostics"]["degenerate_faces"] == 0
 assert report["topology_diagnostics"]["repair_performed"] is False
+assert report["contact_diagnostics"]["source_boundary_edges"] == 4
+assert report["contact_diagnostics"]["candidate_boundary_edges"] == 3
+assert report["contact_diagnostics"]["nearest_boundary_distance"] > 0.0
+assert report["contact_diagnostics"]["source_boundary_vertices_within_tolerance"] == 0
+assert report["contact_diagnostics"]["bvh_intersection_pairs"] == 0
+assert report["contact_diagnostics"]["repair_performed"] is False
 assert report["source_geometry_sha256"]
 assert report["candidate_geometry_sha256"]
 assert output_path.is_file()
