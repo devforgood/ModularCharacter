@@ -67,7 +67,8 @@ def main():
     require(src != cand, "source and candidate must differ")
     require(manifest.get("source_object") == src.name, "source object mismatch")
     require(manifest.get("candidate_object") == cand.name, "candidate object mismatch")
-    require(not src.data.shape_keys, "shape keys require a dedicated transfer policy")
+    require(not src.data.shape_keys and not cand.data.shape_keys,
+            "source/candidate shape keys require a dedicated transfer policy")
 
     statuses, labels = manifest.get("region_statuses"), manifest.get("face_region_ids")
     require(isinstance(statuses, dict) and statuses, "region_statuses must be non-empty")
@@ -85,13 +86,15 @@ def main():
     supported = {"position", "material_index", "sharp_face", "sharp_edge"}
     source_uv_names = {layer.name for layer in src.data.uv_layers}
     candidate_uv_names = {layer.name for layer in cand.data.uv_layers}
+    source_color_names = {attr.name for attr in src.data.color_attributes}
+    candidate_color_names = {attr.name for attr in cand.data.color_attributes}
     for attr in src.data.attributes:
         require(attr.name in supported or attr.name in source_uv_names
-                or attr in src.data.color_attributes or attr.name.startswith("."),
+                or attr.name in source_color_names or attr.name.startswith("."),
                 f"unsupported source mesh attribute: {attr.name}")
     for attr in cand.data.attributes:
         require(attr.name in supported or attr.name in candidate_uv_names
-                or attr in cand.data.color_attributes or attr.name.startswith("."),
+                or attr.name in candidate_color_names or attr.name.startswith("."),
                 f"unsupported candidate mesh attribute: {attr.name}")
 
     sm, cm = src.data, cand.data
@@ -118,8 +121,10 @@ def main():
         mesh.materials.append(mat)
     for i, poly in enumerate(sm.polygons):
         mesh.polygons[i].material_index = poly.material_index
+        mesh.polygons[i].use_smooth = poly.use_smooth
     for out_i, fi in enumerate(selected, start=source_p):
         mesh.polygons[out_i].material_index = slot_map.get(cm.polygons[fi].material_index, 0)
+        mesh.polygons[out_i].use_smooth = cm.polygons[fi].use_smooth
 
     # UV coordinates are copied per loop; layer sets must match exactly.
     require({x.name for x in sm.uv_layers} == {x.name for x in cm.uv_layers},
