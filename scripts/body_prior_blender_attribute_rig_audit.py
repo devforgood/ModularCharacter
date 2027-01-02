@@ -51,15 +51,34 @@ def _same_value(left, right, tolerance):
 
 
 def _armature_signature(obj):
-    return [{
-        "name": modifier.name,
-        "target": modifier.object.name if modifier.object else None,
-        "use_vertex_groups": modifier.use_vertex_groups,
-        "use_bone_envelopes": modifier.use_bone_envelopes,
-        "use_deform_preserve_volume": modifier.use_deform_preserve_volume,
-        "show_viewport": modifier.show_viewport,
-        "show_render": modifier.show_render,
-    } for modifier in obj.modifiers if modifier.type == "ARMATURE"]
+    signatures = []
+    for modifier in obj.modifiers:
+        if modifier.type != "ARMATURE":
+            continue
+        armature = modifier.object
+        bones = []
+        if armature is not None and armature.type == "ARMATURE":
+            for bone in armature.data.bones:
+                bones.append({
+                    "name": bone.name,
+                    "parent": bone.parent.name if bone.parent else None,
+                    "use_deform": bone.use_deform,
+                    "matrix_local": tuple(
+                        tuple(float(value) for value in row) for row in bone.matrix_local
+                    ),
+                })
+        signatures.append({
+            "name": modifier.name,
+            "target": armature.name if armature else None,
+            "target_data": armature.data.name if armature and armature.data else None,
+            "bones": bones,
+            "use_vertex_groups": modifier.use_vertex_groups,
+            "use_bone_envelopes": modifier.use_bone_envelopes,
+            "use_deform_preserve_volume": modifier.use_deform_preserve_volume,
+            "show_viewport": modifier.show_viewport,
+            "show_render": modifier.show_render,
+        })
+    return signatures
 
 
 def audit(source, composite, tolerance):
@@ -139,7 +158,14 @@ def audit(source, composite, tolerance):
 
     src_groups = {group.name: group.index for group in source.vertex_groups}
     out_groups = {group.name: group.index for group in composite.vertex_groups}
-    groups_ok = set(src_groups).issubset(out_groups)
+    groups_ok = (
+        set(src_groups).issubset(out_groups)
+        and all(
+            composite.vertex_groups[index].name == name
+            for name, index in src_groups.items()
+            if index < len(composite.vertex_groups)
+        )
+    )
     if groups_ok:
         for vertex in src.vertices:
             old_weights = {
