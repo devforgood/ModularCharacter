@@ -195,8 +195,12 @@ def audit(source, composite, tolerance):
     generated_weights_ok = True
     if src_armatures:
         for vertex in out.vertices[len(src.vertices):]:
-            total = sum(item.weight for item in vertex.groups)
-            if not math.isfinite(total) or not _close(total, 1.0, 1e-4):
+            weights = [item.weight for item in vertex.groups]
+            if (
+                any(not math.isfinite(weight) or weight < 0.0 or weight > 1.0
+                    for weight in weights)
+                or not _close(sum(weights), 1.0, 1e-4)
+            ):
                 generated_weights_ok = False
                 break
     record("generated_vertex_weights_normalized", generated_weights_ok,
