@@ -10,7 +10,11 @@ face_region_ids, and generated_vertex_weights (candidate vertex index string ->
 source has an armature modifier. This script never grants approval.
 """
 from __future__ import annotations
-import argparse, hashlib, json, math, sys
+import argparse
+import hashlib
+import json
+import math
+import sys
 from pathlib import Path
 import bpy
 
