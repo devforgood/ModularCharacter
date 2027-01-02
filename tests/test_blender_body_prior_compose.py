@@ -104,6 +104,10 @@ report = json.loads(review["body_prior_report"])
 assert report["status"] == "needs_review"
 assert report["approval_ready"] is False
 assert report["appended_polygons"] == 1
+assert report["topology_diagnostics"]["boundary_edges"] == 7
+assert report["topology_diagnostics"]["connected_face_components"] == 2
+assert report["topology_diagnostics"]["degenerate_faces"] == 0
+assert report["topology_diagnostics"]["repair_performed"] is False
 assert report["source_geometry_sha256"]
 assert report["candidate_geometry_sha256"]
 assert output_path.is_file()
