@@ -43,6 +43,17 @@ def require(ok, message):
     if not ok:
         raise ValueError(message)
 
+
+def mesh_geometry_sha256(mesh):
+    payload = {
+        "vertices": [tuple(float(component) for component in vertex.co)
+                     for vertex in mesh.vertices],
+        "polygons": [tuple(int(index) for index in polygon.vertices)
+                     for polygon in mesh.polygons],
+    }
+    encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
 def main():
     args = parse_args()
     manifest_path, output = args.manifest.resolve(), args.output.resolve()
@@ -192,6 +203,8 @@ def main():
         "method": "blender_native_attribute_rig_composition_v1",
         "source_object": src.name, "candidate_object": cand.name,
         "manifest_sha256": sha256(manifest_path),
+        "source_geometry_sha256": mesh_geometry_sha256(sm),
+        "candidate_geometry_sha256": mesh_geometry_sha256(cm),
         "source_vertices_preserved": source_v, "source_polygons_preserved": source_p,
         "appended_vertices": len(used), "appended_polygons": len(selected),
         "uv_layers": [x.name for x in sm.uv_layers],
