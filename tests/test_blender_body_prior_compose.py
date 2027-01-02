@@ -93,7 +93,7 @@ review = bpy.data.objects["Body_BodyPriorReview"]
 assert len(review.data.vertices) == 7
 assert len(review.data.polygons) == 2
 assert len(source.data.vertices) == 4 and len(source.data.polygons) == 1
-assert [round(review.data.vertices[i].co.x, 6) for i in (4, 5, 6)] == [2.0, 3.0, 3.0]
+assert [round((review.matrix_world @ review.data.vertices[i].co).x, 6) for i in (4, 5, 6)] == [2.0, 3.0, 3.0]
 assert len(review.data.uv_layers) == 1
 assert len(review.data.color_attributes["Tint"].data) == 7
 assert review.data.materials[0] == material
