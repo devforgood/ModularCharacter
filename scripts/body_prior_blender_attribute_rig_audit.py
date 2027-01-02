@@ -215,9 +215,9 @@ def main():
         raise SystemExit("source or composite object was not found in the blend file")
     report = audit(source, composite, args.tolerance)
     result_path.parent.mkdir(parents=True, exist_ok=True)
-    with result_path.open("x", encoding="utf-8", newline="\\n") as stream:
+    with result_path.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(report, stream, indent=2, ensure_ascii=False)
-        stream.write("\\n")
+        stream.write("\n")
     if not report["passed"]:
         raise SystemExit("attribute/rig preservation audit failed; see report")
 
