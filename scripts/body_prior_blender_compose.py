@@ -17,6 +17,9 @@ import math
 import sys
 from pathlib import Path
 import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 TRANSFERABLE = {"partial", "missing_geometry"}
 
@@ -101,6 +104,72 @@ def mesh_topology_diagnostics(mesh, area_epsilon=1e-12):
         "duplicate_faces": duplicate_faces,
         "connected_face_components": components,
         "area_epsilon": area_epsilon,
+        "repair_performed": False,
+    }
+
+
+def _boundary_vertices(polygons):
+    edge_owners = {}
+    for polygon in polygons:
+        for edge_key in polygon.edge_keys:
+            key = tuple(sorted(int(v) for v in edge_key))
+            edge_owners[key] = edge_owners.get(key, 0) + 1
+    boundary_edges = [edge for edge, count in edge_owners.items() if count == 1]
+    return boundary_edges, {vertex for edge in boundary_edges for vertex in edge}
+
+
+def mesh_contact_diagnostics(source_mesh, candidate_mesh, candidate_transform,
+                             selected_face_indices, distance_tolerance=1e-5):
+    """Measure boundary proximity and BVH intersections without modifying geometry."""
+    source_boundary_edges, source_boundary_vertices = _boundary_vertices(source_mesh.polygons)
+    selected_polygons = [candidate_mesh.polygons[i] for i in selected_face_indices]
+    candidate_boundary_edges, candidate_boundary_vertices = _boundary_vertices(selected_polygons)
+
+    source_points = [source_mesh.vertices[i].co.copy() for i in sorted(source_boundary_vertices)]
+    candidate_points = {
+        i: candidate_transform @ candidate_mesh.vertices[i].co
+        for i in candidate_boundary_vertices
+    }
+    nearest_boundary_distance = None
+    source_boundary_vertices_within_tolerance = 0
+    if source_points and candidate_points:
+        tree = KDTree(len(candidate_points))
+        for index, point in candidate_points.items():
+            tree.insert(point, index)
+        tree.balance()
+        distances = [tree.find(point)[2] for point in source_points]
+        nearest_boundary_distance = min(distances)
+        source_boundary_vertices_within_tolerance = sum(
+            distance <= distance_tolerance for distance in distances
+        )
+
+    source_bvh = BVHTree.FromPolygons(
+        [vertex.co.copy() for vertex in source_mesh.vertices],
+        [tuple(poly.vertices) for poly in source_mesh.polygons],
+        all_triangles=True,
+    )
+    candidate_used = sorted(candidate_boundary_vertices |
+                            {v for i in selected_face_indices
+                             for v in candidate_mesh.polygons[i].vertices})
+    candidate_remap = {old: new for new, old in enumerate(candidate_used)}
+    candidate_bvh = BVHTree.FromPolygons(
+        [candidate_transform @ candidate_mesh.vertices[i].co for i in candidate_used],
+        [tuple(candidate_remap[v] for v in candidate_mesh.polygons[i].vertices)
+         for i in selected_face_indices],
+        all_triangles=True,
+    )
+    intersection_pairs = candidate_bvh.overlap(source_bvh) if source_mesh.polygons else []
+
+    return {
+        "source_boundary_edges": len(source_boundary_edges),
+        "candidate_boundary_edges": len(candidate_boundary_edges),
+        "nearest_boundary_distance": (
+            float(nearest_boundary_distance) if nearest_boundary_distance is not None else None
+        ),
+        "distance_tolerance": distance_tolerance,
+        "source_boundary_vertices_within_tolerance": source_boundary_vertices_within_tolerance,
+        "bvh_intersection_pairs": len(intersection_pairs),
+        "intersection_check": "Blender BVHTree overlap; review required for coplanar/touching cases",
         "repair_performed": False,
     }
 
@@ -255,7 +324,9 @@ def main():
     collection = src.users_collection[0] if src.users_collection else bpy.context.scene.collection
     collection.objects.link(result)
     topology = mesh_topology_diagnostics(mesh)
+    contact = mesh_contact_diagnostics(sm, cm, transform, selected)
     report = {
+        "contact_diagnostics": contact,
         "topology_diagnostics": topology,
         "schema_version": "1.0", "status": "needs_review", "approval_ready": False,
         "method": "blender_native_attribute_rig_composition_v1",
