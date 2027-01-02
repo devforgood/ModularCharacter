@@ -54,6 +54,57 @@ def mesh_geometry_sha256(mesh):
     encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
+def mesh_topology_diagnostics(mesh, area_epsilon=1e-12):
+    """Measure topology defects without changing or repairing the mesh."""
+    edge_face_counts = {tuple(sorted(edge.vertices)): 0 for edge in mesh.edges}
+    face_adjacency = [set() for _ in mesh.polygons]
+    edge_owners = {}
+    degenerate_faces = 0
+    face_signatures = set()
+    duplicate_faces = 0
+
+    for face_index, polygon in enumerate(mesh.polygons):
+        if not math.isfinite(polygon.area) or polygon.area <= area_epsilon:
+            degenerate_faces += 1
+        signature = tuple(sorted(int(v) for v in polygon.vertices))
+        if signature in face_signatures:
+            duplicate_faces += 1
+        face_signatures.add(signature)
+        for edge_key in polygon.edge_keys:
+            key = tuple(sorted(int(v) for v in edge_key))
+            edge_owners.setdefault(key, []).append(face_index)
+
+    for key, owners in edge_owners.items():
+        edge_face_counts[key] = len(owners)
+        for owner in owners:
+            face_adjacency[owner].update(i for i in owners if i != owner)
+
+    unseen = set(range(len(mesh.polygons)))
+    components = 0
+    while unseen:
+        components += 1
+        pending = [unseen.pop()]
+        while pending:
+            current = pending.pop()
+            neighbors = face_adjacency[current] & unseen
+            unseen.difference_update(neighbors)
+            pending.extend(neighbors)
+
+    boundary_edges = sum(count == 1 for count in edge_face_counts.values())
+    nonmanifold_edges = sum(count > 2 for count in edge_face_counts.values())
+    wire_edges = sum(count == 0 for count in edge_face_counts.values())
+    return {
+        "boundary_edges": boundary_edges,
+        "nonmanifold_edges": nonmanifold_edges,
+        "wire_edges": wire_edges,
+        "degenerate_faces": degenerate_faces,
+        "duplicate_faces": duplicate_faces,
+        "connected_face_components": components,
+        "area_epsilon": area_epsilon,
+        "repair_performed": False,
+    }
+
+
 def main():
     args = parse_args()
     manifest_path, output = args.manifest.resolve(), args.output.resolve()
@@ -203,7 +254,9 @@ def main():
 
     collection = src.users_collection[0] if src.users_collection else bpy.context.scene.collection
     collection.objects.link(result)
+    topology = mesh_topology_diagnostics(mesh)
     report = {
+        "topology_diagnostics": topology,
         "schema_version": "1.0", "status": "needs_review", "approval_ready": False,
         "method": "blender_native_attribute_rig_composition_v1",
         "source_object": src.name, "candidate_object": cand.name,
