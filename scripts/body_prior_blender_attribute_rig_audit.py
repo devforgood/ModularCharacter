@@ -151,8 +151,10 @@ def audit(source, composite, tolerance):
                 for item in out.vertices[vertex.index].groups
                 if item.group < len(composite.vertex_groups)
             }
-            if any(not _close(weight, new_weights.get(name, 0.0), tolerance)
-                   for name, weight in old_weights.items()):
+            if set(old_weights) != set(new_weights) or any(
+                not _close(weight, new_weights[name], tolerance)
+                for name, weight in old_weights.items()
+            ):
                 groups_ok = False
                 break
     record("source_vertex_group_weights_preserved", groups_ok,
