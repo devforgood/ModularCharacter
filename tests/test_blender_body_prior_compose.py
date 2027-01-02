@@ -102,7 +102,23 @@ report = json.loads(review["body_prior_report"])
 assert report["status"] == "needs_review"
 assert report["approval_ready"] is False
 assert report["appended_polygons"] == 1
+assert report["source_geometry_sha256"]
+assert report["candidate_geometry_sha256"]
 assert output_path.is_file()
+
+# Missing generated-vertex weights must fail before writing another artifact.
+manifest["generated_vertex_weights"] = {}
+manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+sys.argv = ["body_prior_blender_compose.py", "--",
+            "--source-object", "Body", "--candidate-object", "Prior",
+            "--manifest", str(manifest_path), "--output", str(root / "must_not_exist.blend")]
+try:
+    runpy.run_path(str(root / "compositor.py"), run_name="__main__")
+except ValueError as error:
+    assert "missing weights" in str(error)
+else:
+    raise AssertionError("missing generated-vertex weights were accepted")
+assert not (root / "must_not_exist.blend").exists()
 """
 
 
