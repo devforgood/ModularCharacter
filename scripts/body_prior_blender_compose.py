@@ -72,11 +72,15 @@ def main():
     # Do not silently discard arbitrary custom data. This slice supports UV maps,
     # material assignments, vertex groups and source object modifiers.
     supported = {"position", "material_index", "sharp_face", "sharp_edge"}
+    source_uv_names = {layer.name for layer in src.data.uv_layers}
+    candidate_uv_names = {layer.name for layer in cand.data.uv_layers}
     for attr in src.data.attributes:
-        require(attr.name in supported or attr in src.data.color_attributes,
+        require(attr.name in supported or attr.name in source_uv_names
+                or attr in src.data.color_attributes or attr.name.startswith("."),
                 f"unsupported source mesh attribute: {attr.name}")
     for attr in cand.data.attributes:
-        require(attr.name in supported or attr in cand.data.color_attributes,
+        require(attr.name in supported or attr.name in candidate_uv_names
+                or attr in cand.data.color_attributes or attr.name.startswith("."),
                 f"unsupported candidate mesh attribute: {attr.name}")
 
     sm, cm = src.data, cand.data
