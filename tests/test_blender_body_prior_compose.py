@@ -60,6 +60,7 @@ candidate_mesh.from_pydata(
     [], [(0,1,2), (0,2,3)])
 candidate_mesh.update()
 candidate = bpy.data.objects.new("Prior", candidate_mesh)
+candidate.location.x = 2.0  # Exercise candidate-world to source-local conversion.
 bpy.context.scene.collection.objects.link(candidate)
 candidate_mesh.materials.append(material)
 cuv = candidate_mesh.uv_layers.new(name="UVMap")
@@ -91,6 +92,8 @@ runpy.run_path(str(root / "compositor.py"), run_name="__main__")
 review = bpy.data.objects["Body_BodyPriorReview"]
 assert len(review.data.vertices) == 7
 assert len(review.data.polygons) == 2
+assert len(source.data.vertices) == 4 and len(source.data.polygons) == 1
+assert [round(review.data.vertices[i].co.x, 6) for i in (4, 5, 6)] == [2.0, 3.0, 3.0]
 assert len(review.data.uv_layers) == 1
 assert len(review.data.color_attributes["Tint"].data) == 7
 assert review.data.materials[0] == material
